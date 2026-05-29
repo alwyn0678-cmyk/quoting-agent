@@ -17,6 +17,7 @@
   "exclude": [
     "**/node_modules",
     "dist",
+    "packages/trigger",
     "apps/web/app",
     "apps/web/lib",
     "apps/web/proxy.ts",
