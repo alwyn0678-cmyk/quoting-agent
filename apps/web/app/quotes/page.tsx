@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 import { createSupabaseServerClient } from "../../lib/supabase/server";
-import { listRequestsForTenant, quotationsOnly } from "../../src/lib/dashboard";
+import { listRequestsForTenant, quotationsOnly, activeOnly, navCounts } from "../../src/lib/dashboard";
 import { AppShell } from "../components/AppShell";
 import { RequestList, type RowItem } from "../components/RequestList";
 import { QuoteDetail } from "../components/QuoteDetail";
@@ -22,7 +22,8 @@ export default async function QuotesPage({
   } = await supabase.auth.getUser();
   if (!user) redirect("/login");
 
-  const quotes = quotationsOnly(await listRequestsForTenant(supabase));
+  const all = await listRequestsForTenant(supabase);
+  const quotes = quotationsOnly(activeOnly(all));
   const selected = quotes.find((r) => r.id === selectedId) ?? null;
   const rows: RowItem[] = quotes.map((r) => ({
     id: r.id,
@@ -40,6 +41,7 @@ export default async function QuotesPage({
       userEmail={user.email ?? ""}
       title="Quotations"
       subtitle={`${quotes.length} quote${quotes.length === 1 ? "" : "s"} · ${awaiting} awaiting review`}
+      counts={navCounts(all)}
     >
       <RequestList rows={rows} selectedId={selectedId} hrefBase="/quotes" />
       {selected ? (
