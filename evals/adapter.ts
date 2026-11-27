@@ -6,8 +6,7 @@ import { runAgentV2 } from "../packages/agents/src/pipeline/run.js";
 import { legacyTenantConfig } from "../packages/agents/src/pipeline/tenant.js";
 import { legacyStaticSource, SupabaseLegacyTariffSource } from "../packages/agents/src/sources/tariff-source.js";
 import { createServiceClient } from "../packages/ingest/src/supabase-store.js";
-import { gateRequest } from "../packages/core/src/gate/gate.js";
-import { scanEmailHazards } from "../packages/core/src/gate/hazards.js";
+import { emailEvidence, gateRequest } from "../packages/core/src/gate/gate.js";
 import { price } from "../packages/core/src/pricing/engine.js";
 import { toWire } from "../packages/core/src/pricing/wire.js";
 import { toMajorString } from "../packages/core/src/money/money.js";
@@ -43,7 +42,7 @@ async function main(): Promise<void> {
   // ── Parity: live snapshot vs static card, priced canonically ──
   let parityOk = true;
   for (const f of fixtures.filter((x) => x.expected.decision === "quote")) {
-    const gate = gateRequest(goldRequest(f), scanEmailHazards(f.input));
+    const gate = gateRequest(goldRequest(f), emailEvidence(f.input));
     if (!gate.pass) throw new Error(`${f.id}: gold request does not pass the gate`);
     const q = { mode: gate.input.mode, origin: gate.input.origin, destination: gate.input.destination };
     const ctx = tenant.pricing(f.as_of);
@@ -59,7 +58,7 @@ async function main(): Promise<void> {
   const scores: FixtureScore[] = [];
   for (let fixture of fixtures) {
     if (fixture.id === FIXTURE_05_ID) {
-      const gate = gateRequest(goldRequest(fixture), scanEmailHazards(fixture.input));
+      const gate = gateRequest(goldRequest(fixture), emailEvidence(fixture.input));
       if (gate.pass) {
         const r = price(gate.input, await live.snapshot(tenant.id, { mode: gate.input.mode, origin: gate.input.origin, destination: gate.input.destination }), tenant.pricing(fixture.as_of));
         if (r.kind === "priced") {

@@ -55,3 +55,30 @@ export function parseDoorKey(key: string): DoorEnd | null {
   if (key[2] !== "-" || !isRoadCountry(country) || normalizePostcode(country, postcode) !== postcode) return null;
   return { country, postcode };
 }
+
+/** How each country's postcodes are written in running text (separators and case as people type them),
+ *  bounded so a postcode is never read out of a longer number. NL letters are optional. */
+const IN_TEXT: Readonly<Record<RoadCountry, RegExp>> = {
+  NL: /(?<![0-9])([1-9][0-9]{3})(?:[ \t]?([A-Za-z]{2}))?(?![A-Za-z0-9])/g,
+  DE: /(?<![0-9])[0-9]{5}(?![0-9])/g,
+  FR: /(?<![0-9])[0-9]{5}(?![0-9])/g,
+  IT: /(?<![0-9])[0-9]{5}(?![0-9])/g,
+  ES: /(?<![0-9])[0-9]{5}(?![0-9])/g,
+  BE: /(?<![0-9])[0-9]{4}(?![0-9])/g,
+  AT: /(?<![0-9])[0-9]{4}(?![0-9])/g,
+  DK: /(?<![0-9])[0-9]{4}(?![0-9])/g,
+  PL: /(?<![0-9])[0-9]{2}[- ]?[0-9]{3}(?![0-9])/g,
+};
+
+/**
+ * Whether the text contains this (canonical) postcode, compared after normalisation (review A M6): a
+ * model may only report a road postcode the customer actually wrote. An NL postcode written with its
+ * letters also counts as its four digits; the letters a model adds must be in the text.
+ */
+export function postcodeInText(end: DoorEnd, text: string): boolean {
+  for (const m of text.matchAll(IN_TEXT[end.country])) {
+    if (normalizePostcode(end.country, m[0]) === end.postcode) return true;
+    if (end.country === "NL" && m[1] === end.postcode) return true;
+  }
+  return false;
+}

@@ -3,13 +3,13 @@ import { airOversize } from "../modes/air.js";
 import { modeModule } from "../modes/modes.js";
 import { isKnownAirport } from "../places/airports.js";
 import { checkPlace } from "../places/resolve.js";
-import { doorKey, isRoadCountry, normalizePostcode, ROAD_COUNTRIES } from "../places/postcodes.js";
+import { doorKey, isRoadCountry, normalizePostcode, postcodeInText, ROAD_COUNTRIES, type DoorEnd } from "../places/postcodes.js";
 import { normalizeCargo, type NormalizedCargo } from "../request/normalize.js";
 import type { RequestField, ShipmentRequest } from "../request/schema.js";
 import type { PriceInput } from "../pricing/engine.js";
 import { CONTAINER_MODES, ROAD_MODES, type TariffMode } from "../tariff/model.js";
 import type { EscalationReason } from "../reasons.js";
-import type { CargoHazards } from "./hazards.js";
+import { scanEmailHazards, type CargoHazards } from "./hazards.js";
 
 /**
  * Gate v2 — deterministic and ordered (first failing check wins), run BEFORE pricing:
@@ -25,8 +25,20 @@ import type { CargoHazards } from "./hazards.js";
  * identify ends by UN/LOCODE. Road ends (LTL, FTL; P1b road) are doors: a road country + a valid
  * postcode (places/postcodes.ts), priced as the door key "DE-60311". Road is door to door by nature, so
  * the sea/air door-service stop does not apply to it; an unstated service is read as door to door, and a
- * port-based service contradicts the mode (ASSUMPTIONS.md L5).
+ * port-based service contradicts the mode (ASSUMPTIONS.md L5). A road postcode must be one the email
+ * itself contains (review A M6), and an unstated mode between addresses asks for the mode (L3).
+ * The gate is pure: what it reads of the email — the hazard scan and the text — comes in as evidence.
  */
+
+/** What the gate reads from the email itself: the hazard scan, and the text (subject + body). */
+export interface EmailEvidence {
+  hazards: CargoHazards;
+  text: string;
+}
+
+export function emailEvidence(email: { subject: string; body: string }): EmailEvidence {
+  return { hazards: scanEmailHazards(email), text: `${email.subject}\n${email.body}` };
+}
 
 export type GateOutcome =
   | { pass: true; input: PriceInput; cargo: NormalizedCargo }
@@ -39,7 +51,8 @@ const stop = (reason: EscalationReason, missing_fields: RequestField[], detail: 
   detail,
 });
 
-export function gateRequest(req: ShipmentRequest, hazards: CargoHazards): GateOutcome {
+export function gateRequest(req: ShipmentRequest, evidence: EmailEvidence): GateOutcome {
+  const { hazards } = evidence;
   // Special cargo is decided first (review R1): whatever else is missing or out of scope, a DG or
   // temperature-controlled request goes to a specialist, and the reason must say so.
   const cargo = normalizeCargo(req.cargo);
@@ -54,6 +67,12 @@ export function gateRequest(req: ShipmentRequest, hazards: CargoHazards): GateOu
   if (road && req.service !== "DOOR_TO_DOOR" && req.service !== "UNKNOWN") {
     return stop("ambiguous_request", ["service"], `${req.mode} is door to door, but the request states ${req.service}`);
   }
+  // An unstated mode between addresses (a postcode, no port or airport code) is a mode question, not a
+  // port question (review A L3).
+  const address = (p: ShipmentRequest["origin"]) => !p.unlocode && !p.iata && p.postcode !== null;
+  if (req.mode === "UNKNOWN" && (address(req.origin) || address(req.destination))) {
+    return stop("missing_required_field", ["mode"], "transport mode not stated (the ends are addresses)");
+  }
   // A stated door service is decided next: a door end is an address, not a port, so asking for its
   // "port" would be the wrong question (held-out fixture h09). Sea and air door legs are not priced yet.
   if (!road && (req.service === "DOOR_TO_PORT" || req.service === "PORT_TO_DOOR" || req.service === "DOOR_TO_DOOR")) {
@@ -62,7 +81,7 @@ export function gateRequest(req: ShipmentRequest, hazards: CargoHazards): GateOu
   // Likewise a stated mode that is not priced: its ends may have no seaport code, so asking for the
   // "port" would be the wrong question (live gate m20). An UNKNOWN mode is still asked after the places.
   if (req.mode !== "UNKNOWN" && !road && !modeModule(req.mode)) return stop("out_of_scope_mode", [], `${req.mode} is not priced yet`);
-  const ends = road ? doorEnds(req) : codedEnds(req);
+  const ends = road ? doorEnds(req, evidence.text) : codedEnds(req);
   if ("pass" in ends) return ends;
   const { origin, destination } = ends;
 
@@ -122,23 +141,28 @@ function codedEnds(req: ShipmentRequest): Ends {
 /**
  * Road ends: each needs a road country and a postcode valid for it (ASSUMPTIONS.md L1–L4, L6). A country
  * outside the road countries makes the lane out of scope, decided before asking for a missing end (asking
- * would not help); a missing or malformed postcode is asked for as the end itself (origin/destination).
+ * would not help); a missing or malformed postcode is asked for as the end itself (origin/destination);
+ * a postcode the email does not contain contradicts it (ambiguous_request, L44).
  */
-function doorEnds(req: ShipmentRequest): Ends {
+function doorEnds(req: ShipmentRequest, text: string): Ends {
   const sides = [["origin", req.origin], ["destination", req.destination]] as const;
   const foreign = sides.filter(([, p]) => p.country !== null && !isRoadCountry(p.country));
   if (foreign.length > 0) {
     const named = foreign.map(([side, p]) => `${side} ${p.country}`).join(", ");
     return stop("out_of_scope_lane", [], `road freight is quoted between ${ROAD_COUNTRIES.join(", ")} only (${named})`) as Ends;
   }
-  const keys: Partial<Record<"origin" | "destination", string>> = {};
-  const missing: RequestField[] = [];
+  const doors: Partial<Record<"origin" | "destination", DoorEnd>> = {};
   for (const [side, p] of sides) {
     const postcode = p.country && p.postcode ? normalizePostcode(p.country, p.postcode) : null;
-    if (postcode && isRoadCountry(p.country)) keys[side] = doorKey({ country: p.country, postcode });
-    else missing.push(side);
+    if (postcode && isRoadCountry(p.country)) doors[side] = { country: p.country, postcode };
   }
-  if (!keys.origin || !keys.destination) return stop("missing_required_field", missing, "origin/destination address (country and postcode) not identified") as Ends;
-  if (keys.origin === keys.destination) return stop("ambiguous_request", ["origin", "destination"], "origin and destination are the same address") as Ends;
-  return { origin: keys.origin, destination: keys.destination };
+  const { origin, destination } = doors;
+  if (!origin || !destination) {
+    const missing = sides.filter(([side]) => !doors[side]).map(([side]) => side);
+    return stop("missing_required_field", missing, "origin/destination address (country and postcode) not identified") as Ends;
+  }
+  const unwritten = sides.filter(([side]) => !postcodeInText(doors[side]!, text)).map(([side]) => side);
+  if (unwritten.length > 0) return stop("ambiguous_request", unwritten, `postcode not found in the email (${unwritten.join(", ")})`) as Ends;
+  if (doorKey(origin) === doorKey(destination)) return stop("ambiguous_request", ["origin", "destination"], "origin and destination are the same address") as Ends;
+  return { origin: doorKey(origin), destination: doorKey(destination) };
 }

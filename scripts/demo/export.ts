@@ -7,8 +7,7 @@ import { CONFIDENCE_THRESHOLD, FIELD_CONFIDENCE_FLOOR } from "../../packages/age
 import { offlineTenant } from "../../packages/agents/src/pipeline/tenant.js";
 import { readMockWorld } from "../../packages/agents/src/mock-world/load.js";
 import type { AgentOutputV2 } from "../../packages/agents/src/pipeline/output.js";
-import { scanEmailHazards } from "../../packages/core/src/gate/hazards.js";
-import { gateRequest } from "../../packages/core/src/gate/gate.js";
+import { emailEvidence, gateRequest } from "../../packages/core/src/gate/gate.js";
 import { normalizeCargo, type NormalizedCargo } from "../../packages/core/src/request/normalize.js";
 import type { ShipmentRequest } from "../../packages/core/src/request/schema.js";
 import { Dec } from "../../packages/core/src/money/dec.js";
@@ -435,8 +434,9 @@ export function buildTrace(ex: DemoExample, fixture: Fixture, output: AgentOutpu
 
   const x = output.extraction;
   const n = x ? normalizeCargo(x.cargo) : null;
-  const hazards = scanEmailHazards(email);
-  const gate = x ? gateRequest(x, hazards) : null;
+  const evidence = emailEvidence(email);
+  const hazards = evidence.hazards;
+  const gate = x ? gateRequest(x, evidence) : null;
   // The gate re-run must agree with the pipeline's own outcome.
   if (gate && !gate.pass && (output.escalation_reason !== gate.reason || output.decision !== "escalate")) {
     throw new Error(`demo: ${fixture.id}: gate re-run (${gate.reason}) disagrees with the run (${output.escalation_reason})`);

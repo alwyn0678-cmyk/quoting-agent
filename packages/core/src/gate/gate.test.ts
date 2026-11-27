@@ -1,10 +1,13 @@
 import { describe, it, expect } from "vitest";
-import { gateRequest as gateWith } from "./gate.js";
-import { scanCargoHazards } from "./hazards.js";
+import { gateRequest as gate } from "./gate.js";
+import { scanCargoHazards, type CargoHazards } from "./hazards.js";
 import { modeModule } from "../modes/modes.js";
 import type { ShipmentRequest } from "../request/schema.js";
 
 /** Most checks here are about the model's facts; the email text scans clean. */
+/** By default the email names both ends as the request does (the road postcode check reads the text). */
+const textOf = (r: ShipmentRequest) => [r.origin, r.destination].map((p) => `${p.raw} ${p.postcode ?? ""}`).join("\n");
+const gateWith = (r: ShipmentRequest, hazards: CargoHazards, text = textOf(r)) => gate(r, { hazards, text });
 const gateRequest = (r: ShipmentRequest) => gateWith(r, scanCargoHazards(""));
 
 const req = (over: Partial<ShipmentRequest> = {}, cargo: Partial<ShipmentRequest["cargo"]> = {}): ShipmentRequest => ({
@@ -277,5 +280,39 @@ describe("gate — road ends are doors: country + postcode (P1b road R1, design 
   it("special cargo still comes first on road", () => {
     expect(gateRequest(road({ destination: door("", null, null) }))).toMatchObject({ reason: "missing_required_field" });
     expect(gateWith(road({ destination: door("", null, null) }), scanCargoHazards("ADR class 3, UN1263 paint"))).toMatchObject({ reason: "out_of_scope_cargo" });
+  });
+});
+
+describe("gate — a road postcode must come from the email (review A M6)", () => {
+  const door = (raw: string, country: string | null, postcode: string | null) => ({ raw, unlocode: null, iata: null, country, postcode });
+  const pallets = [{ qty: 2, length: { value: "120", unit: "cm" as const }, width: { value: "80", unit: "cm" as const }, height: { value: "100", unit: "cm" as const }, weight_each: { value: "400", unit: "kg" as const }, stackable: false }];
+  const road = (origin = door("Rotterdam", "NL", "3011AB"), destination = door("Frankfurt", "DE", "60311")) =>
+    req({ mode: "LTL", service: "DOOR_TO_DOOR", origin, destination, incoterm: null }, { containers: [], pieces: pallets });
+  const clean = scanCargoHazards("");
+  it("a postcode the email does not contain → ambiguous_request naming the end", () => {
+    expect(gateWith(road(), clean, "Groupage from Rotterdam 3011 AB to Frankfurt please")).toMatchObject({ pass: false, reason: "ambiguous_request", missing_fields: ["destination"] });
+    expect(gateWith(road(), clean, "Groupage from Rotterdam to Frankfurt please")).toMatchObject({ pass: false, reason: "ambiguous_request", missing_fields: ["origin", "destination"] });
+  });
+  it("compared after normalisation: '3011 ab', 'D-60311', 'DE-60311' and 'PL 00 001' are the same postcodes", () => {
+    expect(gateWith(road(), clean, "Pickup Coolsingel 40, 3011 ab Rotterdam; delivery D-60311 Frankfurt").pass).toBe(true);
+    expect(gateWith(road(), clean, "From NL-3011AB to DE-60311").pass).toBe(true);
+    expect(gateWith(road(door("Warsaw", "PL", "00-001")), clean, "Warszawa PL 00 001 → 60311 Frankfurt").pass).toBe(true);
+  });
+  it("not part of a longer number, and an NL postcode's letters must match what the email wrote", () => {
+    expect(gateWith(road(), clean, "Ref 1603112, from 3011AB")).toMatchObject({ reason: "ambiguous_request", missing_fields: ["destination"] });
+    expect(gateWith(road(door("Venlo", "NL", "5928AB")), clean, "From 5928 Venlo to 60311 Frankfurt")).toMatchObject({ reason: "ambiguous_request", missing_fields: ["origin"] });
+    expect(gateWith(road(door("Venlo", "NL", "5928")), clean, "From 5928 AB Venlo to 60311 Frankfurt").pass).toBe(true);
+  });
+  it("the subject counts as email text, and sea/air requests are not read for postcodes", () => {
+    expect(gateWith(road(), clean, "Quote 3011AB → 60311\n\nPlease quote, thanks").pass).toBe(true);
+    expect(gateWith(req(), clean, "").pass).toBe(true);
+  });
+});
+
+describe("gate — an unknown mode between addresses asks for the mode, not the ports (review A L3)", () => {
+  const door = (raw: string, country: string, postcode: string) => ({ raw, unlocode: null, iata: null, country, postcode });
+  it("UNKNOWN mode, postcode ends → missing_required_field (mode)", () => {
+    const r = req({ mode: "UNKNOWN", service: "UNKNOWN", origin: door("Rotterdam", "NL", "3011AB"), destination: door("Frankfurt", "DE", "60311") }, { containers: [] });
+    expect(gateRequest(r)).toMatchObject({ pass: false, reason: "missing_required_field", missing_fields: ["mode"] });
   });
 });

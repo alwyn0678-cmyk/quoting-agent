@@ -1,5 +1,4 @@
-import { gateRequest } from "../../../core/src/gate/gate.js";
-import { scanEmailHazards } from "../../../core/src/gate/hazards.js";
+import { emailEvidence, gateRequest } from "../../../core/src/gate/gate.js";
 import { price } from "../../../core/src/pricing/engine.js";
 import { toWire } from "../../../core/src/pricing/wire.js";
 import { guardPricing, containsCanary } from "../../../core/src/guard/guard.js";
@@ -107,7 +106,7 @@ export async function runAgentV2(email: EmailInput, deps: AgentDeps, options: Ru
 
     // 2. Gate (special cargo → service/identity → mode → completeness → conflicts). Special cargo is
     //    the model's facts OR a code scan of what the customer wrote (subject + body) — text only tightens.
-    const gate = gateRequest(request, scanEmailHazards(email));
+    const gate = gateRequest(request, emailEvidence(email));
     if (!gate.pass) {
       escalate(gate.reason, gate.detail, gate.missing_fields);
       break outcome;

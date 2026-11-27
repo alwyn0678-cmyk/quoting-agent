@@ -276,7 +276,13 @@ describe("runAgentV2 — road (P1b road R4): priced, then failed closed until th
     ...fcl, mode: "LTL", service: "DOOR_TO_DOOR", incoterm: null, origin: door("Venlo", "NL", "5928"), destination: door("Frankfurt am Main", "DE", "60311"),
     cargo: { ...fcl.cargo, containers: [], pieces: pallets(stackable) }, ...over,
   });
-  const runRoad = (request: unknown) => runAgentV2(email, { llm: llm(request), tariffs: roadTariffs, tenant: legacyTenantConfig() }, { asOf: ROAD_AS_OF });
+  const roadEmail: EmailInput = { from: "Jan <jan@venlo.example>", subject: "Groupage Venlo → Frankfurt", body: "2 pallets 120x80x180 cm, 400 kg each, from 5928 Venlo to 60311 Frankfurt am Main." };
+  const runRoad = (request: unknown, mail: EmailInput = roadEmail) => runAgentV2(mail, { llm: llm(request), tariffs: roadTariffs, tenant: legacyTenantConfig() }, { asOf: ROAD_AS_OF });
+
+  it("a postcode the email never wrote (the model's own) → ambiguous_request naming the end (review A M6)", async () => {
+    const out = await runRoad(ltl(false), { ...roadEmail, body: "2 pallets 120x80x180 cm, 400 kg each, from Venlo to 60311 Frankfurt am Main." });
+    expect([out.escalation_reason, out.missing_fields]).toEqual(["ambiguous_request", ["origin"]]);
+  });
 
   it("unknown stackability that decides the weight → missing_required_field asking for `stackable`", async () => {
     const out = await runRoad(ltl(null));
