@@ -4,6 +4,44 @@ Per-phase audit trail (self-review + codex second-opinion + reconciliation). New
 
 ---
 
+## Phase 1b-1 Air general cargo — research → build → two review rounds · 2026-11-27
+
+### Scope
+Branch `p1b-air` (from `p1a-closeout`). Owner decisions: air first (A), airport-to-airport general cargo with
+volumetric weight, weight breaks + minimum, per-kg surcharges and per-AWB fees; no ULD, sea-air or express;
+formulas checked against published worked examples. Research `docs/research/air-pricing-worked-examples.md`
+(13 sources; rules R1–R19, examples W1–W14, defaults D1–D10, open items O1–O13), spec
+`docs/superpowers/specs/2026-11-27-p1b-air-design.md`, plan `docs/superpowers/plans/2026-11-27-p1b-air.md`.
+No prompt or schema change: the extraction wire already carried `iata`, so every existing recording stays valid.
+
+### Built
+| Task | What |
+|---|---|
+| T1 | 56-airport list (OurAirports, public domain; NOTICE), IATA identity in the gate for AIR, airport code ↔ place-text check incl. same-city airports |
+| T3 | `AIR` tariff mode: airport ends (checked against the list at load), `volume_divisor`, weight-break freight (`breaks`, M, `higher_break_rule`), `PER_KG_CHARGEABLE` / `PER_KG_GROSS`, strict monotonic-rate checks |
+| T2 | Air quantities: dimension rounding in the given unit, Σ volume ÷ divisor, truncate 3 dp, ceiling 0.5 kg; gross ceiling 0.5 kg; CW = max (sum vs sum); stated-volume paths |
+| T4 | Break pricing (strictly-lower higher-break rule, ties keep the actual break, M per AWB); surcharges on physical CW / rounded gross; receipts name break, rated weight, M; guard re-prices every break by brute force |
+| T5 | Six-locale air cargo line, rated-at line, airport wording, air charge labels; dashboard view shares `present.ts` |
+| T6 | Mock-world air tariffs (6 fictional airlines, 6 lanes, INVENTED bands); m20 becomes a quote; 7 dev + 4 held-out air fixtures; gold readings with iata ends and pieces |
+
+### Reviews
+| Round | Scope | Result |
+|---|---|---|
+| A | T1–T4 | Core unbroken (4,000-case break fuzz vs an integer reference: 0 mismatches; every W example exact). Fixed: AIR skipped the per-field confidence floor (High, fixed in T5–T6), container/ULD lines on AIR/LCL were ignored → `out_of_scope_container`, same-city airports passed the place check, false code pick-ups, leg quantities unchecked by the guard, no air weight bound |
+| Final | Whole branch | Ready for recording. Sea outputs byte-identical except the intended tariff versions; guard caught all 11 tampers. Fixed: the DB refused v2 AIR quotes (0034), tariffs could name unlisted airports, Frankfurt-Hahn passed as FRA. Kept with reason: an LCL request carrying a container line now escalates (contradictory facts; K22). Logged: sea-only incoterms on air quotes, de/nl keep "Airport-to-airport", m20's service reading |
+
+### Verification
+935/935 unit tests; root, worker and web typechecks; 28/28 SQL proofs on a fresh local Supabase; replay 59/71
+— every recorded fixture passes; the 12 air fixtures (m20's draft step, m29–m35, x13–x16) are not yet recorded.
+
+### Not done (owner)
+Live recording of the 12 air fixtures and a pass^3 gate on them (~USD 1.2) were blocked by the session's
+safety check and wait for the owner's explicit approval (`npm run eval:record -- -air`, then
+`npm run eval:gate -- -air`). Until then the air exit test is not met. Hosted deploy: 0034 ships with this
+branch, after the P1a close-out migrations.
+
+---
+
 ## Phase 1a close-out — independent audit → fixes → three review rounds · 2026-11-27
 
 ### Scope
