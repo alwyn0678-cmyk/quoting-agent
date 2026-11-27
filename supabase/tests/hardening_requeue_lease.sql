@@ -16,13 +16,16 @@ insert into auth.users (instance_id, id, aud, role, email, created_at, updated_a
 insert into public.profiles (user_id, tenant_id) values
   ('1f400000-0000-4000-8000-000000000001','0f400000-0000-4000-8000-000000000001');
 
--- an escalated request carrying every field requeue must reset — INCLUDING a stale send lease —
--- plus a leftover draft that must be dropped for the fresh re-run
+-- an escalated request carrying every field requeue must reset, plus a leftover draft that must be
+-- dropped for the fresh re-run. 0028: a request can no longer carry a send lease while escalated —
+-- a lease is only ever set on an approved 'sending' row, no row is inserted already claimed, and
+-- requeue_request refuses any request that was ever approved — so the stale-lease premise of 0015 §6
+-- cannot arise any more; the reset of the other fields (and send_claimed_at staying NULL) is kept.
 insert into public.quote_requests
-    (id, tenant_id, source, status, escalation_reason, injection_flag, archived_at, send_claimed_at)
+    (id, tenant_id, source, status, escalation_reason, injection_flag, archived_at)
   values
     ('0f400000-0000-4000-8000-0000000000a1','0f400000-0000-4000-8000-000000000001',
-     'sample','escalated','low_confidence', true, now(), now());
+     'sample','escalated','low_confidence', true, now());
 insert into public.drafts (request_id, tenant_id, subject, body) values
   ('0f400000-0000-4000-8000-0000000000a1','0f400000-0000-4000-8000-000000000001','Re','stale draft');
 

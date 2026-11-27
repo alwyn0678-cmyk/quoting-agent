@@ -11,7 +11,8 @@ import { LINKPORT_TENANT_ID } from "../packages/agents/src/index.js";
  *   - SAFE on crash: a claimed row is never auto-reclaimed; a crash after the Graph send leaves it
  *     claimed-'sending' for manual reconciliation rather than risking a re-send (at-most-once on crash).
  *   - finalize_send (service_role ONLY) records the real, non-forgeable drafts.sent_at on success, or
- *     returns a PROVEN pre-send failure to 'awaiting_review'. An AMBIGUOUS send failure (the Graph call
+ *     leaves every failure claimed: a claimed row never returns to review (migration 0028 — only an
+ *     unclaimed approval can go back, via finalize_send(false)). An AMBIGUOUS send failure (the Graph call
  *     threw — it may have gone through) is NOT requeued; it is left claimed + logged loudly.
  * Run once (npm run send:once) or on a schedule. Requires GRAPH_* + Supabase service env.
  */
@@ -31,15 +32,15 @@ async function main(): Promise<void> {
   }
 
   let sent = 0;
-  let preSendFailed = 0;
   let stuck = 0;
   for (const row of rows) {
     const to = row.from_email ? parseEmailAddress(row.from_email) : null;
     if (!to) {
-      // PROVEN no-send (no valid recipient) → safe to return to awaiting_review for human retry.
-      const { error: finErr } = await supabase.rpc("finalize_send", { p_request_id: row.request_id, p_tenant_id: tenantId, p_ok: false });
-      if (finErr) { console.error(`finalize(false) FAILED ${row.request_id}: ${finErr.message} — row may be stuck in 'sending'`); stuck += 1; }
-      else { preSendFailed += 1; console.error(`no valid recipient for ${row.request_id} (from=${row.from_email}) — returned to awaiting_review`); }
+      // Nothing was sent, but the row is already CLAIMED, and a claimed send never returns to review
+      // (migration 0028: the DB cannot tell a definite failure from a send that went out). Leave it
+      // claimed-'sending' for the owner to reconcile; surface loudly.
+      stuck += 1;
+      console.error(`no valid recipient for ${row.request_id} (from=${row.from_email}) — NOT sent; left claimed in 'sending' for manual reconcile`);
       continue;
     }
     try {
@@ -59,7 +60,7 @@ async function main(): Promise<void> {
     sent += 1;
     console.log(`sent ${row.request_id} -> ${to}`);
   }
-  console.log(`send-outbox: ${sent} sent, ${preSendFailed} returned-to-review, ${stuck} stuck/needs-reconcile (of ${rows.length}).`);
+  console.log(`send-outbox: ${sent} sent, ${stuck} stuck/needs-reconcile (of ${rows.length}).`);
   process.exit(stuck > 0 ? 1 : 0);
 }
 
