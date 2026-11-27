@@ -168,3 +168,12 @@ describe("place cross-check covers airports (P1b air T1)", () => {
     expect(checkPlace("London Heathrow", "NLRTM")).toBe("unrecognised");
   });
 });
+
+describe("airport lane ends (P1b air T3)", () => {
+  it("an airport end matches its own IATA code only", () => {
+    expect(laneEndScore({ iata: "AMS" }, "AMS", {})).toBe(3);
+    expect(laneEndScore({ iata: "AMS" }, "JFK", {})).toBeNull();
+    expect(laneEndScore({ iata: "AMS" }, "NLAMS", {})).toBeNull();
+    expect(laneEndScore({ country: "NL" }, "AMS", {})).toBeNull(); // a country end never matches an airport code
+  });
+});

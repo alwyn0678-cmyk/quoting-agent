@@ -12,17 +12,23 @@ import { IsoDateSchema } from "../time/dates.js";
  * charge definitions with an explicit basis. Wire form = JSON with decimal strings; `loadTariff`
  * validates it completely (fail closed, every error named) and returns the in-memory form with exact
  * decimals, money clamps and a content hash over the canonical serialisation.
+ * AIR lines (P1b) have airport ends, a volume divisor and per-kg charges; a weight-break freight charge
+ * holds N as its own rate, M as its min and Q-breaks in `breaks` (research D1, D5, D6).
  */
 
 export const MAX_LINES_PER_TARIFF = 5000;
 export const MAX_CHARGES_PER_LINE = 50;
 export const MAX_CARRIERS_PER_SNAPSHOT = 20;
+export const MAX_BREAKS_PER_CHARGE = 20;
+/** Volume divisor when an AIR line states none: 6000 cm³ per kg (research R3, D1). */
+export const DEFAULT_VOLUME_DIVISOR = "6000";
 
 export const ChargeBasisSchema = z.enum([
   "PER_CONTAINER", "PER_TEU", "PER_SHIPMENT", "PER_BL", "PER_WM", "PER_CBM", "PER_TON", "PCT_OF",
+  "PER_KG_CHARGEABLE", "PER_KG_GROSS",
 ]);
 export const ChargeCategorySchema = z.enum(["FREIGHT", "SURCHARGE", "LOCAL", "DOCUMENT"]);
-export const TariffModeSchema = z.enum(["FCL", "LCL", "BARGE", "RAIL"]);
+export const TariffModeSchema = z.enum(["FCL", "LCL", "BARGE", "RAIL", "AIR"]);
 /** Modes priced per container/unit (equipment required on every line). */
 export const CONTAINER_MODES = new Set(["FCL", "BARGE", "RAIL"]);
 
@@ -37,6 +43,12 @@ const LaneEndSchema = z.union([
 ]);
 /** Shared with the other strict loader (margin rules). */
 export { id as IdSchema, nonNegDecimal as NonNegDecimalSchema, LaneEndSchema };
+/** An AIR line end: one airport. */
+const AirportEndSchema = z.object({ iata: z.string().regex(/^[A-Z]{3}$/) }).strict();
+const RateLineEndSchema = z.union([LaneEndSchema, AirportEndSchema]);
+
+/** A quantity break of a weight-break freight charge: `rate` applies from `min_kg` chargeable kg. */
+export const WeightBreakWireSchema = z.object({ min_kg: nonNegDecimal, rate: nonNegDecimal }).strict();
 
 export const ChargeWireSchema = z.object({
   id,
@@ -49,6 +61,7 @@ export const ChargeWireSchema = z.object({
   min: nonNegDecimal.optional(),
   max: nonNegDecimal.optional(),
   percent_of: z.array(id).max(20).optional(),
+  breaks: z.array(WeightBreakWireSchema).min(1).max(MAX_BREAKS_PER_CHARGE).optional(),
 }).strict();
 
 export const RateLineWireSchema = z.object({
@@ -56,13 +69,17 @@ export const RateLineWireSchema = z.object({
   offer_id: id,
   mode: TariffModeSchema,
   carrier: z.string().min(1).max(80),
-  origin: LaneEndSchema,
-  destination: LaneEndSchema,
+  origin: RateLineEndSchema,
+  destination: RateLineEndSchema,
   equipment: z.string().optional(),
   priority: z.number().int().min(-1000).max(1000),
   valid_from: isoDate.optional(),
   valid_to: isoDate.optional(),
   transit_days: z.number().int().min(0).max(365).optional(),
+  /** AIR only: cm³ per kg of volume weight (default DEFAULT_VOLUME_DIVISOR). */
+  volume_divisor: nonNegDecimal.optional(),
+  /** AIR only: a higher weight break applies when its charge is lower (research R11; default true). */
+  higher_break_rule: z.boolean().optional(),
   price_kind: z.enum(["BUY", "SELL"]),
   charges: z.array(ChargeWireSchema).min(1).max(MAX_CHARGES_PER_LINE),
   source_ref: z.string().min(1).max(200),
@@ -86,6 +103,11 @@ export type ChargeBasis = z.infer<typeof ChargeBasisSchema>;
 export type ChargeCategory = z.infer<typeof ChargeCategorySchema>;
 export type TariffMode = z.infer<typeof TariffModeSchema>;
 
+export interface WeightBreak {
+  min_kg: Dec;
+  rate: Dec;
+}
+
 export interface ChargeDef {
   id: string;
   code: string;
@@ -97,6 +119,9 @@ export interface ChargeDef {
   min: Money | null;
   max: Money | null;
   percent_of: string[];
+  /** Weight breaks above N (strictly increasing minimums, non-increasing rates); empty unless this is a
+   *  weight-break freight charge. */
+  breaks: WeightBreak[];
   /** Canonical JSON of the wire charge — used for whole-definition equality across composed lines. */
   canonical: string;
 }
@@ -113,6 +138,10 @@ export interface RateLine {
   valid_from: string;
   valid_to: string;
   transit_days: number | null;
+  /** AIR: cm³ per kg (the stated value or DEFAULT_VOLUME_DIVISOR); null for other modes. */
+  volume_divisor: Dec | null;
+  /** AIR: the higher-weight-break rule (default true); null for other modes. */
+  higher_break_rule: boolean | null;
   price_kind: "BUY" | "SELL";
   /** Charges in evaluation order (PCT_OF after everything it references). */
   charges: ChargeDef[];
@@ -137,7 +166,16 @@ export type LoadResult = { ok: true; tariff: Tariff } | { ok: false; errors: str
 const canonDec = (s: string | undefined): string | undefined => (s === undefined ? undefined : Dec.parse(s).toString());
 const byId = <T extends { id: string }>(a: T, b: T) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 function canonicalCharge(c: ChargeWire): Record<string, unknown> {
-  return { ...c, rate: canonDec(c.rate), min: canonDec(c.min), max: canonDec(c.max), percent_of: c.percent_of ? [...c.percent_of].sort() : undefined };
+  return {
+    ...c, rate: canonDec(c.rate), min: canonDec(c.min), max: canonDec(c.max), percent_of: c.percent_of ? [...c.percent_of].sort() : undefined,
+    breaks: c.breaks?.map((b) => ({ min_kg: canonDec(b.min_kg), rate: canonDec(b.rate) })),
+  };
+}
+/** AIR defaults are spelt out so an explicit default and an omitted one hash alike; other modes carry
+ *  no air fields (validated), so their canonical form — and hash — is what it was before AIR existed. */
+function canonicalLine(l: RateLineWire): Record<string, unknown> {
+  const air = l.mode === "AIR" ? { volume_divisor: canonDec(l.volume_divisor ?? DEFAULT_VOLUME_DIVISOR), higher_break_rule: l.higher_break_rule ?? true } : {};
+  return { ...l, ...air, charges: [...l.charges].sort(byId).map(canonicalCharge) };
 }
 
 /** JSON with object keys sorted recursively — the basis of every hash and equality check. */
@@ -156,6 +194,9 @@ const LCL_ONLY = new Set<ChargeBasis>(["PER_WM", "PER_CBM", "PER_TON"]);
 /** Charged once per shipment (offer), not per equipment line. */
 export const SHIPMENT_LEVEL = new Set<ChargeBasis>(["PER_SHIPMENT", "PER_BL"]);
 const FCL_ONLY = new Set<ChargeBasis>(["PER_CONTAINER", "PER_TEU"]);
+const AIR_ONLY = new Set<ChargeBasis>(["PER_KG_CHARGEABLE", "PER_KG_GROSS"]);
+/** Container, W/M and B/L bases have no meaning on an air waybill (per-AWB fees are PER_SHIPMENT). */
+const NOT_AIR = new Set<ChargeBasis>([...FCL_ONLY, ...LCL_ONLY, "PER_BL"]);
 
 /** Topologically order charges so every PCT_OF follows what it references; report cycles. */
 function orderCharges(lineId: string, charges: ChargeWire[], errors: string[]): ChargeWire[] {
@@ -208,7 +249,19 @@ export function loadTariff(input: unknown): LoadResult {
       if (!isIsoType(l.equipment)) errors.push(`${l.mode} line '${l.id}' needs a valid ISO 6346 equipment code`);
       else equipment = l.equipment;
     } else if (l.equipment !== undefined) {
-      errors.push(`LCL line '${l.id}' must not set equipment`);
+      errors.push(`${l.mode} line '${l.id}' must not set equipment`);
+    }
+
+    const air = l.mode === "AIR";
+    const airportEnds = ["iata" in l.origin, "iata" in l.destination];
+    if (air && !airportEnds.every(Boolean)) errors.push(`AIR line '${l.id}' needs airport ends ({ iata })`);
+    if (!air && airportEnds.some(Boolean)) errors.push(`${l.mode} line '${l.id}': airport ends are only valid on AIR lines`);
+    let volume_divisor: Dec | null = null;
+    if (air) {
+      volume_divisor = Dec.parse(l.volume_divisor ?? DEFAULT_VOLUME_DIVISOR);
+      if (volume_divisor.isZero()) errors.push(`AIR line '${l.id}': volume_divisor must be > 0`);
+    } else if (l.volume_divisor !== undefined || l.higher_break_rule !== undefined) {
+      errors.push(`${l.mode} line '${l.id}': volume_divisor and higher_break_rule are only valid on AIR lines`);
     }
 
     const offerKey = `${l.carrier}\u0000${l.offer_id}`;
@@ -230,6 +283,23 @@ export function loadTariff(input: unknown): LoadResult {
       }
       if (l.mode === "LCL" && FCL_ONLY.has(c.basis)) errors.push(`line '${l.id}' charge '${c.id}': ${c.basis} is not valid for LCL`);
       if (CONTAINER_MODES.has(l.mode) && LCL_ONLY.has(c.basis)) errors.push(`line '${l.id}' charge '${c.id}': ${c.basis} is not valid for ${l.mode}`);
+      if (air && NOT_AIR.has(c.basis)) errors.push(`line '${l.id}' charge '${c.id}': ${c.basis} is not valid for AIR`);
+      if (!air && AIR_ONLY.has(c.basis)) errors.push(`line '${l.id}' charge '${c.id}': ${c.basis} is not valid for ${l.mode}`);
+      const breaks: WeightBreak[] = (c.breaks ?? []).map((b) => ({ min_kg: Dec.parse(b.min_kg), rate: Dec.parse(b.rate) }));
+      if (c.breaks !== undefined && (c.basis !== "PER_KG_CHARGEABLE" || c.category !== "FREIGHT")) {
+        errors.push(`line '${l.id}' charge '${c.id}': weight breaks are only valid on a PER_KG_CHARGEABLE FREIGHT charge`);
+      }
+      // D5: the break minimum is inclusive and the min() selection is only safe on a monotonic tariff.
+      let prev: WeightBreak = { min_kg: Dec.ZERO, rate: Dec.parse(c.rate) };
+      for (const [i, b] of breaks.entries()) {
+        if (b.min_kg.cmp(prev.min_kg) <= 0) {
+          errors.push(`line '${l.id}' charge '${c.id}': ${i === 0 ? "break minimum must be > 0" : `break minimums must be strictly increasing (${b.min_kg} after ${prev.min_kg})`}`);
+        }
+        if (b.rate.cmp(prev.rate) > 0) {
+          errors.push(`line '${l.id}' charge '${c.id}': break rates are not monotonic (${b.rate} from ${b.min_kg} kg is above ${prev.rate})`);
+        }
+        prev = b;
+      }
       if (c.basis === "PCT_OF") {
         if (!c.percent_of || c.percent_of.length === 0) errors.push(`line '${l.id}' charge '${c.id}': PCT_OF needs percent_of`);
         else if (new Set(c.percent_of).size !== c.percent_of.length) errors.push(`line '${l.id}' charge '${c.id}': duplicate percent_of reference`);
@@ -265,6 +335,7 @@ export function loadTariff(input: unknown): LoadResult {
         min,
         max,
         percent_of: c.percent_of ?? [],
+        breaks,
         canonical: canonicalJson(canonicalCharge(c)),
       });
     }
@@ -281,6 +352,8 @@ export function loadTariff(input: unknown): LoadResult {
       valid_from: vf,
       valid_to: vt,
       transit_days: l.transit_days ?? null,
+      volume_divisor,
+      higher_break_rule: air ? (l.higher_break_rule ?? true) : null,
       price_kind: l.price_kind,
       charges,
       source_ref: l.source_ref,
@@ -302,9 +375,7 @@ export function loadTariff(input: unknown): LoadResult {
   // Hash the SEMANTICS: unordered collections sorted, decimals in canonical spelling.
   const { lines: wireLines, port_groups, ...header } = w;
   const canonGroups = Object.fromEntries(Object.entries(port_groups).map(([g, m]) => [g, [...m].sort()]));
-  const canonLines = [...wireLines]
-    .sort(byId)
-    .map((l) => ({ ...l, charges: [...l.charges].sort(byId).map(canonicalCharge) }));
+  const canonLines = [...wireLines].sort(byId).map(canonicalLine);
   const content_hash = createHash("sha256")
     .update(canonicalJson({ header: { ...header, port_groups: canonGroups }, lines: canonLines }))
     .digest("hex");

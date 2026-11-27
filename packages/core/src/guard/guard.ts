@@ -221,6 +221,9 @@ function expectedQty(ch: ChargeDef, rl: RateLine, l: ChargeLine, option: readonl
       return f.quantities.volume_cbm;
     case "PER_TON":
       return f.quantities.weight_tonnes;
+    case "PER_KG_CHARGEABLE":
+    case "PER_KG_GROSS":
+      return null; // AIR is not priced yet: any such line fails closed (line_recompute)
     case "PCT_OF": {
       // The base is the sum of the referenced charges' amounts on the same rate line.
       let base = 0n;

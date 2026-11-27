@@ -1,6 +1,7 @@
 /**
- * Places and lane ends. A tariff lane end is a UN/LOCODE, a named port group, a country, or "any";
- * matching returns a specificity score (exact 3 > group 2 > country 1 > any 0) or null for no match.
+ * Places and lane ends. A tariff lane end is a UN/LOCODE, a named port group, a country, "any", or (AIR
+ * lines) one airport by IATA code; matching returns a specificity score (exact port or airport 3 >
+ * group 2 > country 1 > any 0) or null for no match.
  * Port groups are data carried in the tariff snapshot — never hard-coded here.
  */
 
@@ -17,12 +18,13 @@ export function countryOf(unlocode: string): string {
   return unlocode.slice(0, 2);
 }
 
-export type LaneEnd = { unlocode: string } | { group: string } | { country: string } | { any: true };
+export type LaneEnd = { unlocode: string } | { iata: string } | { group: string } | { country: string } | { any: true };
 
 export type PortGroups = Readonly<Record<string, readonly string[]>>;
 
 export function laneEndScore(end: LaneEnd, unlocode: string, groups: PortGroups): 3 | 2 | 1 | 0 | null {
   if ("unlocode" in end) return end.unlocode === unlocode ? 3 : null;
+  if ("iata" in end) return end.iata === unlocode ? 3 : null;
   if ("group" in end) return Object.hasOwn(groups, end.group) && groups[end.group]!.includes(unlocode) ? 2 : null; // own groups only
   if ("country" in end) return isUnlocode(unlocode) && countryOf(unlocode) === end.country ? 1 : null;
   return 0;

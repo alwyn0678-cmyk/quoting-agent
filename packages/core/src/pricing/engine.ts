@@ -72,6 +72,10 @@ function qtyFor(basis: ChargeDef["basis"], equipment: IsoType | null, q: Quantit
       return q.weight_tonnes ?? Dec.ZERO;
     case "PCT_OF":
       throw new Error("internal: PCT_OF quantity is its base amount");
+    case "PER_KG_CHARGEABLE":
+    case "PER_KG_GROSS":
+      // Air bases are valid only on AIR lines, and AIR is not priced until weight-break pricing lands.
+      throw new Unpriceable("out_of_scope_mode", `${basis} is not priced yet`);
   }
 }
 

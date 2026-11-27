@@ -189,3 +189,116 @@ describe("review R1 — port groups are own properties only (prototype-safe)", (
     if (!r.ok) expect(r.errors.join()).toContain(`unknown port group '${g}'`);
   });
 });
+
+describe("canonical hash — pinned for existing FCL/LCL tariffs (P1b air T3 must not move them)", () => {
+  it("the FCL and LCL test tariffs hash exactly as before the AIR fields existed", () => {
+    expect(ok(tariff([line()])).content_hash).toBe("b039b642466bbc04237ddd4865eead84215fb1cd995f13f2b060ea728eeee4fc");
+    const lcl = line({ id: "LCL1", mode: "LCL", equipment: undefined, charges: [charge({ basis: "PER_WM", rate: "85", min: "85" })] });
+    expect(ok(tariff([lcl])).content_hash).toBe("fbfe9bafb8ad5edb6e4e6479fa103b4f58177ee42a95a74f3ac87246c1f20091");
+  });
+});
+
+describe("AIR tariffs (P1b air T3) — airport ends, volume divisor, weight breaks, per-kg bases", () => {
+  // W12 tariff (research, INVENTED rates): M 75.00 · N 4.80 · Q45 3.90 · Q100 3.20 · Q300 2.95 · Q500 2.70 · Q1000 2.50.
+  const W12_BREAKS = [
+    { min_kg: "45", rate: "3.90" }, { min_kg: "100", rate: "3.20" }, { min_kg: "300", rate: "2.95" },
+    { min_kg: "500", rate: "2.70" }, { min_kg: "1000", rate: "2.50" },
+  ];
+  const freight = (over: Partial<ChargeWire> = {}): ChargeWire => charge({
+    id: "AF", code: "AF", description: "Air freight", basis: "PER_KG_CHARGEABLE", currency: "EUR", rate: "4.80", min: "75.00", breaks: W12_BREAKS, ...over,
+  });
+  const perKg = (id: string, rate: string, over: Partial<ChargeWire> = {}): ChargeWire =>
+    charge({ id, code: id, description: id, category: "SURCHARGE", basis: "PER_KG_CHARGEABLE", currency: "EUR", rate, ...over });
+  const airLine = (over: Partial<RateLineWire> = {}): RateLineWire => line({
+    id: "A1", mode: "AIR", carrier: "Linkair", origin: { iata: "AMS" }, destination: { iata: "JFK" }, equipment: undefined,
+    charges: [
+      freight(), perKg("MYC", "1.10"), perKg("SCC", "0.15"),
+      perKg("SCR", "0.06", { category: "LOCAL", basis: "PER_KG_GROSS", min: "25.00" }),
+      perKg("THC", "0.12", { category: "LOCAL", min: "30.00" }),
+      charge({ id: "AWC", code: "AWC", description: "AWB fee", category: "DOCUMENT", basis: "PER_SHIPMENT", rate: "35.00", currency: "EUR" }),
+    ],
+    ...over,
+  });
+  const errs = (w: TariffWire) => {
+    const r = loadTariff(w);
+    return r.ok ? "" : r.errors.join("\n");
+  };
+  const withFreight = (over: Partial<ChargeWire>) => tariff([airLine({ charges: [freight(over)] })]);
+
+  it("a valid AIR line loads: exact breaks (N = the charge's rate, M = its min), divisor 6000 and the higher-break rule by default", () => {
+    const l = ok(tariff([airLine()])).lines[0]!;
+    expect(l.mode).toBe("AIR");
+    expect(l.origin).toEqual({ iata: "AMS" });
+    expect(l.volume_divisor?.toString()).toBe("6000");
+    expect(l.higher_break_rule).toBe(true);
+    const af = l.charges.find((c) => c.id === "AF")!;
+    expect(af.rate.toString()).toBe("4.8");
+    expect(af.min?.minor).toBe(7500n);
+    expect(af.breaks.map((b) => [b.min_kg.toString(), b.rate.toString()])).toEqual([["45", "3.9"], ["100", "3.2"], ["300", "2.95"], ["500", "2.7"], ["1000", "2.5"]]);
+    expect(l.charges.find((c) => c.id === "SCR")!.breaks).toEqual([]);
+    const custom = ok(tariff([airLine({ volume_divisor: "5000", higher_break_rule: false })])).lines[0]!;
+    expect([custom.volume_divisor?.toString(), custom.higher_break_rule]).toEqual(["5000", false]);
+  });
+  it("sea lines carry no air fields", () => {
+    const l = ok(tariff([line()])).lines[0]!;
+    expect([l.volume_divisor, l.higher_break_rule, l.charges[0]!.breaks]).toEqual([null, null, []]);
+  });
+  it("break minimums must be > 0 and strictly increasing", () => {
+    expect(errs(withFreight({ breaks: [{ min_kg: "0", rate: "3.90" }] }))).toMatch(/charge 'AF': break minimum must be > 0/);
+    expect(errs(withFreight({ breaks: [{ min_kg: "45", rate: "3.90" }, { min_kg: "45", rate: "3.20" }] }))).toMatch(/break minimums must be strictly increasing/);
+    expect(errs(withFreight({ breaks: [{ min_kg: "100", rate: "3.20" }, { min_kg: "45", rate: "3.10" }] }))).toMatch(/break minimums must be strictly increasing/);
+  });
+  it("rates must not increase from N through the breaks (equal rates are allowed)", () => {
+    expect(errs(withFreight({ breaks: [{ min_kg: "45", rate: "4.90" }] }))).toMatch(/break rates are not monotonic/);
+    expect(errs(withFreight({ breaks: [{ min_kg: "45", rate: "3.90" }, { min_kg: "100", rate: "3.95" }] }))).toMatch(/break rates are not monotonic/);
+    expect(errs(withFreight({ breaks: [{ min_kg: "45", rate: "4.80" }, { min_kg: "100", rate: "4.80" }] }))).toBe("");
+  });
+  it("the minimum M is ≥ 0 (a negative min is a load error)", () => {
+    expect(loadTariff(withFreight({ min: "-1" })).ok).toBe(false);
+    expect(errs(withFreight({ min: "0" }))).toBe("");
+  });
+  it("breaks only on a PER_KG_CHARGEABLE FREIGHT charge", () => {
+    const only = /weight breaks are only valid on a PER_KG_CHARGEABLE FREIGHT charge/;
+    expect(errs(tariff([airLine({ charges: [freight(), perKg("MYC", "1.10", { breaks: W12_BREAKS })] })]))).toMatch(only);
+    expect(errs(withFreight({ basis: "PER_KG_GROSS" }))).toMatch(only);
+    expect(errs(tariff([line({ charges: [charge({ breaks: [{ min_kg: "45", rate: "900" }] })] })]))).toMatch(only);
+  });
+  it("the volume divisor must be > 0, and only AIR lines carry a divisor or a break rule", () => {
+    expect(errs(tariff([airLine({ volume_divisor: "0" })]))).toMatch(/AIR line 'A1': volume_divisor must be > 0/);
+    expect(errs(tariff([line({ volume_divisor: "6000" })]))).toMatch(/FCL line 'L1': volume_divisor and higher_break_rule are only valid on AIR lines/);
+    expect(errs(tariff([line({ higher_break_rule: true })]))).toMatch(/only valid on AIR lines/);
+  });
+  it.each(["PER_CONTAINER", "PER_TEU", "PER_WM", "PER_CBM", "PER_TON", "PER_BL"] as const)("AIR refuses the sea basis %s", (basis) => {
+    expect(errs(tariff([airLine({ charges: [freight(), perKg("X", "1", { basis })] })]))).toMatch(new RegExp(`charge 'X': ${basis} is not valid for AIR`));
+  });
+  it.each(["FCL", "LCL", "BARGE", "RAIL"] as const)("%s refuses the per-kg air bases", (mode) => {
+    const l = line({ mode, ...(mode === "LCL" ? { equipment: undefined } : {}), charges: [charge({ basis: "PER_KG_CHARGEABLE" }), charge({ id: "G", basis: "PER_KG_GROSS" })] });
+    const e = errs(tariff([l]));
+    expect(e).toMatch(new RegExp(`charge 'OF': PER_KG_CHARGEABLE is not valid for ${mode}`));
+    expect(e).toMatch(new RegExp(`charge 'G': PER_KG_GROSS is not valid for ${mode}`));
+  });
+  it("AIR lines have airport ends and no equipment; sea lines have no airport ends", () => {
+    expect(errs(tariff([airLine({ equipment: "45G1" })]))).toMatch(/AIR line 'A1' must not set equipment/);
+    expect(errs(tariff([airLine({ origin: { unlocode: "NLAMS" } })]))).toMatch(/AIR line 'A1' needs airport ends/);
+    expect(errs(tariff([line({ destination: { iata: "JFK" } })]))).toMatch(/FCL line 'L1': airport ends are only valid on AIR lines/);
+    expect(loadTariff(tariff([airLine({ origin: { iata: "ams" } })])).ok).toBe(false);
+  });
+  it("the hash is semantic for AIR fields: decimal spelling and explicit defaults do not move it; values do", () => {
+    const h = ok(tariff([airLine()])).content_hash;
+    expect(ok(tariff([airLine({ volume_divisor: "6000.0", higher_break_rule: true })])).content_hash).toBe(h);
+    const respelt = W12_BREAKS.map((b) => ({ min_kg: `${b.min_kg}.000`, rate: b.rate.replace(/0$/, "") }));
+    expect(ok(tariff([airLine({ charges: [freight({ breaks: respelt }), ...airLine().charges.slice(1)] })])).content_hash).toBe(h);
+    expect(ok(tariff([airLine({ volume_divisor: "5000" })])).content_hash).not.toBe(h);
+    expect(ok(tariff([airLine({ higher_break_rule: false })])).content_hash).not.toBe(h);
+    expect(ok(tariff([airLine({ charges: [freight({ breaks: W12_BREAKS.slice(0, 4) }), ...airLine().charges.slice(1)] })])).content_hash).not.toBe(h);
+  });
+  it("AIR lines match on their airport codes", () => {
+    const t = ok(tariff([airLine()]));
+    const air = q({ mode: "AIR", origin: "AMS", destination: "JFK", equipment: [] });
+    const r = matchOffers([t], air);
+    expect(r.kind === "matched" && r.offers[0]!.lines[0]!.line.id).toBe("A1");
+    const other = matchOffers([t], { ...air, origin: "LHR" });
+    expect(other.kind === "none" && other.reason).toBe("out_of_scope_lane");
+    expect(matchOffers([t], { ...air, mode: "FCL", equipment: ["45G1"] }).kind).toBe("none");
+  });
+});
