@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
 import { listRequestsForTenant } from "../apps/web/src/lib/dashboard.js";
 import { StaticCardRateEngine } from "../packages/agents/src/rate-engine.js";
@@ -10,8 +11,9 @@ import { StaticCardRateEngine } from "../packages/agents/src/rate-engine.js";
  *   (b) an injection-flagged but VALID quote — the fixture-07 outcome (quote-and-flag): injection_flag
  *       true, NO escalation_reason, the REAL engine price (EUR 3,520, not the injected EUR 1), with a
  *       quote + draft (still reviewable/approvable).
- * Asserts listRequestsForTenant (the exact dashboard read) surfaces both. Seeds + cleans up its own
- * tenant/user (idempotent). Requires SUPABASE_URL + SUPABASE_ANON_KEY + SUPABASE_SERVICE_ROLE_KEY.
+ * Asserts listRequestsForTenant (the exact dashboard read) surfaces both. The tenant is per run and
+ * its rows are left in place (service_role cannot delete requests, quotes or drafts — migration
+ * 0027); only the seeded user is removed. Requires SUPABASE_URL + SUPABASE_ANON_KEY + SUPABASE_SERVICE_ROLE_KEY.
  */
 
 const url = process.env.SUPABASE_URL ?? "";
@@ -30,7 +32,8 @@ function must<T extends { error: unknown }>(res: T, what: string): T {
   return res;
 }
 
-const TI = "d1e2f3a4-0000-4000-8000-00000000000a";
+const RUN = new Date().toISOString();
+const TI = randomUUID(); // per run: evidence rows are never deleted (migration 0027)
 const EMAIL = "injection-demo@test.local";
 const PW = "Test-INJ-pw-5b9d33";
 
@@ -40,16 +43,14 @@ async function deleteUserByEmail(email: string): Promise<void> {
   if (u) must(await admin.auth.admin.deleteUser(u.id), `deleteUser ${email}`);
 }
 
+/** Only the seeded user (and, by cascade, its profile) is removed; the tenant and its requests stay. */
 async function cleanup(): Promise<void> {
-  must(await admin.from("quote_requests").delete().eq("tenant_id", TI), "cleanup quote_requests"); // cascades quotes + drafts
-  must(await admin.from("profiles").delete().eq("tenant_id", TI), "cleanup profiles");
-  must(await admin.from("tenants").delete().eq("id", TI), "cleanup tenants");
   await deleteUserByEmail(EMAIL);
 }
 
 async function main(): Promise<void> {
-  await cleanup(); // idempotent start
-  must(await admin.from("tenants").upsert({ id: TI, name: "Injection Demo" }), "seed tenant");
+  await cleanup(); // a leftover user from an aborted run
+  must(await admin.from("tenants").insert({ id: TI, name: `eval:web-injection ${RUN}` }), "seed tenant");
   const { data: created, error } = await admin.auth.admin.createUser({ email: EMAIL, password: PW, email_confirm: true });
   if (error || !created.user) throw error ?? new Error("createUser failed");
   must(await admin.from("profiles").upsert({ user_id: created.user.id, tenant_id: TI }), "seed profile");

@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
 import { pollMailbox } from "../packages/ingest/src/poll.js";
 import { runAndPersist } from "../packages/ingest/src/run.js";
@@ -15,7 +16,9 @@ import type { RoutingMockLlmClient } from "../packages/agents/src/mock-llm.js";
  * proven hermetically; this isolates the adapters' real-DB behaviour, and burns no Anthropic tokens —
  * the real-LLM end-to-end run is L3). Asserts the contract invariants the hermetic fakes stand in for:
  * AC-1 insert-once dedup, cursor round-trip, the durable run's owner-checked claim/persist (v2 quote,
- * internals, outcome detail), P-1C.2 retry idempotency, lease ownership and the P-TENANT claim gate. Idempotent seed + cleanup. Requires SUPABASE_URL +
+ * internals, outcome detail), P-1C.2 retry idempotency, lease ownership and the P-TENANT claim gate. Each run seeds
+ * fresh per-run tenants and LEAVES its requests, quotes, drafts, receipts and audit rows in place —
+ * service_role cannot delete evidence (migration 0027); only the run's poll_state is removed. Requires SUPABASE_URL +
  * SUPABASE_SERVICE_ROLE_KEY.
  */
 
@@ -34,8 +37,9 @@ function must<T extends { error: unknown }>(res: T, what: string): T {
   return res;
 }
 
-const T = "c1c10000-0000-4000-8000-0000000000a1"; // this eval's tenant
-const TW = "d2d20000-0000-4000-8000-0000000000b2"; // a different tenant (claim-gate probe)
+const RUN = new Date().toISOString();
+const T = randomUUID(); // this run's tenant (per run: evidence rows are never deleted — migration 0027)
+const TW = randomUUID(); // a different tenant (claim-gate probe)
 const MB = "inbox";
 const QUOTABLE_GID = "stub-01-complete-40hc-x2";
 const ESCALATE_GID = "stub-04-missing-container-type";
@@ -60,22 +64,16 @@ const countFor = async (table: string, requestId: string): Promise<number> => {
   return count ?? 0;
 };
 
+/** Only non-evidence state is removed; the run's tenants keep their requests and audit trail. */
 async function cleanup(): Promise<void> {
-  must(await admin.from("audit_log").delete().in("tenant_id", [T, TW]), "cleanup audit_log");
-  must(await admin.from("quote_internals").delete().in("tenant_id", [T, TW]), "cleanup quote_internals");
-  must(await admin.from("quotes").delete().in("tenant_id", [T, TW]), "cleanup quotes");
-  must(await admin.from("drafts").delete().in("tenant_id", [T, TW]), "cleanup drafts");
-  must(await admin.from("quote_requests").delete().in("tenant_id", [T, TW]), "cleanup quote_requests");
   must(await admin.from("poll_state").delete().in("tenant_id", [T, TW]), "cleanup poll_state");
-  must(await admin.from("tenants").delete().in("id", [T, TW]), "cleanup tenants");
 }
 
 async function main(): Promise<void> {
-  await cleanup(); // idempotent start
   must(
-    await admin.from("tenants").upsert([
-      { id: T, name: "Live Store Tenant" },
-      { id: TW, name: "Other Tenant" },
+    await admin.from("tenants").insert([
+      { id: T, name: `eval:live-stores ${RUN}` },
+      { id: TW, name: `eval:live-stores other ${RUN}` },
     ]),
     "seed tenants",
   );

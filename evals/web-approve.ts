@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
 import { approveRequest } from "../apps/web/src/lib/approve.js";
 
@@ -10,7 +11,9 @@ import { approveRequest } from "../apps/web/src/lib/approve.js";
  *   - finalize_send is service_role-ONLY: A (authenticated) CANNOT call it, so the real-send record is
  *     non-forgeable; the trusted worker (admin / service_role) finalizes → 'sent' + real drafts.sent_at.
  *   - A attempts to approve B's request → REFUSED by the RPC's tenant check, B unchanged (P-APPROVE-AUTH).
- * Seeds + cleans up its own users/tenants (idempotent). Requires SUPABASE_URL + SUPABASE_ANON_KEY +
+ * Tenants are per run and their rows are left in place (service_role cannot delete requests, quotes or
+ * drafts — migration 0027); only the seeded users are removed.
+ * Requires SUPABASE_URL + SUPABASE_ANON_KEY +
  * SUPABASE_SERVICE_ROLE_KEY.
  */
 
@@ -30,8 +33,9 @@ function must<T extends { error: unknown }>(res: T, what: string): T {
   return res;
 }
 
-const TA = "c1d2e3f4-0000-4000-8000-00000000000a";
-const TB = "c1d2e3f4-0000-4000-8000-00000000000b";
+const RUN = new Date().toISOString();
+const TA = randomUUID(); // per run: evidence rows are never deleted (migration 0027)
+const TB = randomUUID();
 const EMAIL_A = "approve-a@test.local";
 const EMAIL_B = "approve-b@test.local";
 const PW = "Test-APV-pw-7c4e22";
@@ -42,16 +46,14 @@ async function deleteUserByEmail(email: string): Promise<void> {
   if (u) must(await admin.auth.admin.deleteUser(u.id), `deleteUser ${email}`);
 }
 
+/** Only the seeded users (and, by cascade, their profiles) are removed; tenants and requests stay. */
 async function cleanup(): Promise<void> {
-  must(await admin.from("quote_requests").delete().in("tenant_id", [TA, TB]), "cleanup quote_requests"); // cascades quotes + drafts
-  must(await admin.from("profiles").delete().in("tenant_id", [TA, TB]), "cleanup profiles");
-  must(await admin.from("tenants").delete().in("id", [TA, TB]), "cleanup tenants");
   await deleteUserByEmail(EMAIL_A);
   await deleteUserByEmail(EMAIL_B);
 }
 
 async function seedTenant(tenantId: string, email: string, name: string): Promise<string> {
-  must(await admin.from("tenants").upsert({ id: tenantId, name }), `seed tenant ${name}`);
+  must(await admin.from("tenants").insert({ id: tenantId, name: `eval:web-approve ${name} ${RUN}` }), `seed tenant ${name}`);
   const { data: created, error } = await admin.auth.admin.createUser({ email, password: PW, email_confirm: true });
   if (error || !created.user) throw error ?? new Error("createUser failed");
   must(await admin.from("profiles").upsert({ user_id: created.user.id, tenant_id: tenantId }), `seed profile ${email}`);
@@ -61,6 +63,20 @@ async function seedTenant(tenantId: string, email: string, name: string): Promis
     .select("id")
     .single();
   if (rErr) throw rErr;
+  // approve_request needs a readable quote, not just a draft (migration 0022)
+  must(
+    await admin.from("quotes").insert({
+      request_id: req.id,
+      tenant_id: tenantId,
+      rate_card_version: "2026-06-v1",
+      container_type: "40HC",
+      container_qty: 1,
+      all_in_total: 3520,
+      breakdown_snapshot: { all_in_total: 3520 },
+      validity_through: "2026-06-30",
+    }),
+    `seed quote for ${name}`,
+  );
   must(await admin.from("drafts").insert({ request_id: req.id, tenant_id: tenantId, subject: "Re", body: "all-in EUR 3,520." }), `seed draft for ${name}`);
   return req.id as string;
 }
@@ -73,7 +89,7 @@ async function sessionFor(email: string) {
 }
 
 async function main(): Promise<void> {
-  await cleanup(); // idempotent start
+  await cleanup(); // leftover users from an aborted run
   const reqA = await seedTenant(TA, EMAIL_A, "Tenant A");
   const reqB = await seedTenant(TB, EMAIL_B, "Tenant B");
 

@@ -1,11 +1,13 @@
+import { randomUUID } from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
 import { listRequestsForTenant } from "../apps/web/src/lib/dashboard.js";
 
 /**
  * Live AC-5 end-to-end (npm run eval:web-ac5): the BROWSER path. Two real password users in two
  * tenants; each, via an anon client + a signed-in session, sees ONLY its own tenant's requests
- * through RLS — the same data-access the dashboard uses. Seeds + cleans up its own test users and
- * tenants (idempotent). Requires SUPABASE_URL + SUPABASE_ANON_KEY + SUPABASE_SERVICE_ROLE_KEY.
+ * through RLS — the same data-access the dashboard uses. Tenants are per run and their rows are left in place (service_role cannot delete requests, quotes or
+ * drafts — migration 0027); only the seeded users are removed.
+ * Requires SUPABASE_URL + SUPABASE_ANON_KEY + SUPABASE_SERVICE_ROLE_KEY.
  */
 
 const url = process.env.SUPABASE_URL ?? "";
@@ -24,8 +26,9 @@ function must<T extends { error: unknown }>(res: T, what: string): T {
   return res;
 }
 
-const TA = "a1b2c3d4-0000-4000-8000-00000000000a";
-const TB = "a1b2c3d4-0000-4000-8000-00000000000b";
+const RUN = new Date().toISOString();
+const TA = randomUUID(); // per run: evidence rows are never deleted (migration 0027)
+const TB = randomUUID();
 const EMAIL_A = "ac5-web-a@test.local";
 const EMAIL_B = "ac5-web-b@test.local";
 const PW = "Test-AC5-pw-9f3a21";
@@ -36,16 +39,14 @@ async function deleteUserByEmail(email: string): Promise<void> {
   if (u) must(await admin.auth.admin.deleteUser(u.id), `deleteUser ${email}`);
 }
 
+/** Only the seeded users (and, by cascade, their profiles) are removed; tenants and requests stay. */
 async function cleanup(): Promise<void> {
-  must(await admin.from("quote_requests").delete().in("tenant_id", [TA, TB]), "cleanup quote_requests"); // cascades quotes + drafts
-  must(await admin.from("profiles").delete().in("tenant_id", [TA, TB]), "cleanup profiles");
-  must(await admin.from("tenants").delete().in("id", [TA, TB]), "cleanup tenants");
   await deleteUserByEmail(EMAIL_A);
   await deleteUserByEmail(EMAIL_B);
 }
 
 async function seedTenant(tenantId: string, email: string, name: string): Promise<string> {
-  must(await admin.from("tenants").upsert({ id: tenantId, name }), `seed tenant ${name}`);
+  must(await admin.from("tenants").insert({ id: tenantId, name: `eval:web-ac5 ${name} ${RUN}` }), `seed tenant ${name}`);
   const { data: created, error } = await admin.auth.admin.createUser({ email, password: PW, email_confirm: true });
   if (error || !created.user) throw error ?? new Error("createUser failed");
   must(await admin.from("profiles").upsert({ user_id: created.user.id, tenant_id: tenantId }), `seed profile ${email}`);
@@ -81,7 +82,7 @@ async function visibleAs(email: string): Promise<string[]> {
 }
 
 async function main(): Promise<void> {
-  await cleanup(); // idempotent start
+  await cleanup(); // leftover users from an aborted run
   const reqA = await seedTenant(TA, EMAIL_A, "Tenant A");
   const reqB = await seedTenant(TB, EMAIL_B, "Tenant B");
 

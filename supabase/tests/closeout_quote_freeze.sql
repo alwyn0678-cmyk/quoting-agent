@@ -62,6 +62,9 @@ begin
 exception when check_violation then null;
 end $$;
 
+-- 0027 revoked DELETE on quotes from service_role; grant it back for this transaction only so the
+-- freeze trigger's DELETE branch stays proven on its own (defense in depth behind the revoke).
+grant delete on public.quotes to service_role;
 set local role service_role;
 do $$
 declare n int;

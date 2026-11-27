@@ -17,11 +17,11 @@ insert into expected_tbl values
   ('profiles',         '', 'r', 'rawdD'),
   ('rate_cards',       '', 'r', 'rawdD'),
   ('rate_card_lines',  '', 'r', 'rawdD'),
-  ('quote_requests',   '', 'r', 'rawdD'),   -- status/recipient guarded by triggers (0015, 0024)
-  ('quotes',           '', 'r', 'rawdD'),   -- frozen once sending/sent by trigger (0025)
-  ('drafts',           '', 'r', 'rawdD'),   -- content frozen once sending/sent by trigger (0024)
-  -- evidence: append-only for the worker; the browser reads its usage rows.
-  ('audit_log',        '', 'r', 'ra'),
+  ('quote_requests',   '', 'r', 'raw'),     -- status/recipient/delete guarded by triggers (0015, 0024, 0027)
+  ('quotes',           '', 'r', 'raw'),     -- frozen once sending/sent by trigger (0025); no delete (0027)
+  ('drafts',           '', 'r', 'raw'),     -- content frozen once sending/sent by trigger (0024); no delete (0027)
+  -- evidence: written only by SECURITY DEFINER paths (0024, 0027); the browser reads its usage rows.
+  ('audit_log',        '', 'r', 'r'),
   -- worker-only tables (0015 §1); quote_internals is cost-confidential and append-only (0021/0022/0024).
   ('poll_state',       '', '',  'rawdD'),
   ('knowledge_chunks', '', '',  'rawdD'),

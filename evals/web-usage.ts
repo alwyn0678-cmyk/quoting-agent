@@ -1,12 +1,16 @@
+import { randomUUID } from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
 import { listUsageForTenant } from "../apps/web/src/lib/usage.js";
 
 /**
  * Live P-1C.6 (npm run eval:web-usage): the BROWSER path surfaces well-formed usage on BOTH the
  * quote and escalate paths (T13 parity), and audit_log is RLS-isolated to the caller's tenant.
- * Seeds tenant TI with a 'quote' and an 'escalate' audit row, and a SECOND tenant TO with its own
- * row; signs in as TI's user and asserts listUsageForTenant (the exact /usage read) returns only
- * TI's two rows — both well-formed — and never TO's. Idempotent seed + cleanup. Requires
+ * Seeds tenant TI with a 'quote' and an 'escalate' run, and a SECOND tenant TO with its own run;
+ * signs in as TI's user and asserts listUsageForTenant (the exact /usage read) returns only TI's two
+ * usage rows — both well-formed — and never TO's. Usage rows are written the way production writes
+ * them (claim_request + persist_run_outcome): service_role cannot insert audit rows (migration 0027).
+ * Tenants are per run and their rows are left in place (evidence is not deletable); only the
+ * seeded user is removed. Requires
  * SUPABASE_URL + SUPABASE_ANON_KEY + SUPABASE_SERVICE_ROLE_KEY.
  */
 
@@ -26,8 +30,10 @@ function must<T extends { error: unknown }>(res: T, what: string): T {
   return res;
 }
 
-const TI = "e1f2a3b4-0000-4000-8000-00000000000a";
-const TO = "e1f2a3b4-0000-4000-8000-00000000000b";
+const RUN = new Date().toISOString();
+const TI = randomUUID(); // per run: evidence rows are never deleted (migration 0027)
+const TO = randomUUID();
+const OWNER = `eval-web-usage-${RUN}`;
 const EMAIL = "usage-demo@test.local";
 const PW = "Test-USG-pw-2a8f44";
 const TO_MARKER = 999; // input_tokens value only TO's row carries — must never be visible to TI
@@ -38,20 +44,56 @@ async function deleteUserByEmail(email: string): Promise<void> {
   if (u) must(await admin.auth.admin.deleteUser(u.id), `deleteUser ${email}`);
 }
 
+/** Only the seeded user (and, by cascade, its profile) is removed; tenants, requests and audit rows stay. */
 async function cleanup(): Promise<void> {
-  must(await admin.from("audit_log").delete().in("tenant_id", [TI, TO]), "cleanup audit_log");
-  must(await admin.from("quote_requests").delete().in("tenant_id", [TI, TO]), "cleanup quote_requests");
-  must(await admin.from("profiles").delete().in("tenant_id", [TI, TO]), "cleanup profiles");
-  must(await admin.from("tenants").delete().in("id", [TI, TO]), "cleanup tenants");
   await deleteUserByEmail(EMAIL);
 }
 
+interface Usage {
+  model: string;
+  input_tokens: number;
+  output_tokens: number;
+  est_cost_usd: number;
+}
+
+/** One run's usage row, through the production path: a received request, claimed under an owner,
+ *  persisted as a quote (with a minimal v1 quote) or an escalation — persist_run_outcome writes the row. */
+async function seedRun(tenantId: string, outcome: "quote" | "escalate", usage: Usage): Promise<void> {
+  const { data: req, error } = await admin
+    .from("quote_requests")
+    .insert({ tenant_id: tenantId, source: "sample", subject: `usage ${outcome} ${RUN}`, status: "received" })
+    .select("id")
+    .single();
+  if (error) throw error;
+  must(await admin.rpc("claim_request", { p_tenant_id: tenantId, p_request_id: req.id, p_owner: OWNER }), `claim ${outcome}`);
+  const quote =
+    outcome === "quote"
+      ? { rate_card_version: "eval-usage", container_type: "40HC", container_qty: 1, all_in_total: 3520,
+          breakdown_snapshot: { all_in_total: 3520 }, validity_through: "2026-12-31" }
+      : null;
+  const { data: transitioned } = must(
+    await admin.rpc("persist_run_outcome", {
+      p_request_id: req.id,
+      p_tenant_id: tenantId,
+      p_status: outcome === "quote" ? "awaiting_review" : "escalated",
+      p_escalation_reason: outcome === "quote" ? null : "missing_required_field",
+      p_injection_flag: false,
+      p_quote: quote,
+      p_draft: null,
+      p_usage: usage,
+      p_owner: OWNER,
+    }),
+    `persist ${outcome}`,
+  );
+  if (transitioned !== true) throw new Error(`persist ${outcome}: the run did not transition`);
+}
+
 async function main(): Promise<void> {
-  await cleanup(); // idempotent start
+  await cleanup(); // a leftover user from an aborted run
   must(
-    await admin.from("tenants").upsert([
-      { id: TI, name: "Usage Tenant" },
-      { id: TO, name: "Other Tenant" },
+    await admin.from("tenants").insert([
+      { id: TI, name: `eval:web-usage ${RUN}` },
+      { id: TO, name: `eval:web-usage other ${RUN}` },
     ]),
     "seed tenants",
   );
@@ -59,35 +101,15 @@ async function main(): Promise<void> {
   if (error || !created.user) throw error ?? new Error("createUser failed");
   must(await admin.from("profiles").upsert({ user_id: created.user.id, tenant_id: TI }), "seed profile");
 
-  must(await admin.from("audit_log").insert([
-    {
-      tenant_id: TI,
-      event: "quote",
-      model: "claude-sonnet-4-6 (extract), claude-haiku-4-5-20251001 (draft)",
-      input_tokens: 1280,
-      output_tokens: 360,
-      est_cost_usd: 0.0462,
-      injection_flag: false,
-    },
-    {
-      tenant_id: TI,
-      event: "escalate",
-      model: "claude-sonnet-4-6 (extract)",
-      input_tokens: 760,
-      output_tokens: 110,
-      est_cost_usd: 0.0196,
-      injection_flag: false,
-    },
-    {
-      tenant_id: TO, // another tenant's row — must stay invisible to TI
-      event: "quote",
-      model: "claude-sonnet-4-6 (extract)",
-      input_tokens: TO_MARKER,
-      output_tokens: 50,
-      est_cost_usd: 0.9,
-      injection_flag: false,
-    },
-  ]), "seed audit_log rows");
+  await seedRun(TI, "quote", {
+    model: "claude-sonnet-4-6 (extract), claude-haiku-4-5-20251001 (draft)",
+    input_tokens: 1280,
+    output_tokens: 360,
+    est_cost_usd: 0.0462,
+  });
+  await seedRun(TI, "escalate", { model: "claude-sonnet-4-6 (extract)", input_tokens: 760, output_tokens: 110, est_cost_usd: 0.0196 });
+  // another tenant's run — must stay invisible to TI
+  await seedRun(TO, "quote", { model: "claude-sonnet-4-6 (extract)", input_tokens: TO_MARKER, output_tokens: 50, est_cost_usd: 0.9 });
 
   // ── browser path: anon client + session, the exact /usage read ──
   const client = createClient(url, anonKey, { auth: { autoRefreshToken: false, persistSession: false } });
