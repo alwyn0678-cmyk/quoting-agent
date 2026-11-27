@@ -1,0 +1,114 @@
+import { describe, expect, it } from "vitest";
+import { diffTariffs } from "./diff.js";
+import { G03_CATALOG, G03_MAPPING, G03_SHEETS } from "./testing/golden/g03.js";
+import { codesOf, importSheets } from "./testing/import.js";
+import type { SheetSpec } from "./testing/workbook.js";
+import { BLOCKING_CODES, MAX_REVIEWER_SPAN_DAYS, RATE_JUMP_PCT, WARNING_CODES, activationReport, checkReviewerValidTo } from "./validate.js";
+
+/** P2a A5: activation checks (research D6) — every code blocks or warns, the reviewer's end date for an
+ *  open validity, and the activation state an import is in. */
+
+describe("every D6 code is blocking or a warning", () => {
+  it("blocking: file, mapping and data, validity and loader codes (D6 'B'), plus the reader's and ours", () => {
+    expect([...BLOCKING_CODES].sort()).toEqual([
+      // D6 B, file
+      "INGEST_FILE_TYPE", "INGEST_TOO_LARGE", "INGEST_FORMULA_CELL",
+      // D6 B, mapping and data
+      "INGEST_DATE_ORDER_UNDECLARED", "INGEST_UNMAPPED_COLUMN", "INGEST_UNPARSEABLE_CELL", "INGEST_UNKNOWN_PLACE", "INGEST_UNKNOWN_CHARGE_CODE",
+      "INGEST_SUBJECT_TO_UNRESOLVED", "INGEST_RANGE_SHARED_ENDPOINT", "INGEST_CURRENCY_CONFLICT", "INGEST_DUPLICATE_IN_FILE",
+      // D6 B, validity and loader
+      "INGEST_UFN", "INGEST_NO_VALIDITY", "INGEST_ROW_RECONCILIATION", "INGEST_LOADER_ERROR",
+      // each file check its own code; the mapping against the file; the reviewer's date; no currency; nothing to activate
+      "INGEST_FILE_SIGNATURE", "INGEST_FILE_TOO_BIG", "INGEST_FILE_UNREADABLE", "INGEST_MAPPING_INVALID", "INGEST_MAPPING_MISMATCH",
+      "INGEST_REVIEWER_VALID_TO", "INGEST_CURRENCY_MISSING", "INGEST_NO_LINES",
+    ].sort());
+  });
+  it("warnings: D6 'W', plus a hidden row ignored and a formula's cached value used", () => {
+    expect([...WARNING_CODES].sort()).toEqual([
+      "INGEST_RATE_JUMP", "INGEST_LANE_DROPPED", "INGEST_EXPIRED_ROWS", "INGEST_HIDDEN_COLUMN_IGNORED", "INGEST_HIDDEN_SHEET_IGNORED",
+      "INGEST_TABLE_IGNORED", "INGEST_NOTE_IGNORED", "INGEST_NOTE_WITH_AMOUNT",
+      "INGEST_HIDDEN_ROW_IGNORED", "INGEST_FORMULA_CACHED",
+    ].sort());
+  });
+  it("the thresholds are the logged ones: a 25 % rate jump, a 400-day reviewer span", () => {
+    expect([RATE_JUMP_PCT, MAX_REVIEWER_SPAN_DAYS]).toEqual(["25", 400]);
+  });
+});
+
+describe("the reviewer's end date for an open or end-less validity (D6)", () => {
+  it("up to 400 days after the start is accepted; one day more, a date before the start or a non-ISO date is refused", () => {
+    expect(checkReviewerValidTo("2026-12-01", "2028-01-05")).toBeNull();
+    expect(checkReviewerValidTo("2026-12-01", "2026-12-01")).toBeNull();
+    for (const d of ["2028-01-06", "2026-11-30", "28.02.2027"]) {
+      expect(checkReviewerValidTo("2026-12-01", d)).toMatchObject({ code: "INGEST_REVIEWER_VALID_TO", severity: "block", cell: "reviewer:valid_to" });
+    }
+  });
+
+  const UFN_SHEET: SheetSpec[] = [{ name: "FAK", rows: [["valid from 1st December 2026 / valid till Until Further Notice"], ["POL", "POD", "40' HC"], ["Shanghai", "Rotterdam", "USD 2,950"], ["Ningbo", "Rotterdam", "USD 2,990"]] }];
+  const UFN_MAPPING = `
+mapping: test/fak
+version: 1
+match: {}
+tariff:
+  id: aurora-fak
+  mode: FCL
+  price_kind: BUY
+  carrier: { const: Aurora Shipping }
+  validity: { from: { cell: A1, pattern: "valid from (.+?) /" }, to: { cell: A1, pattern: "valid till (.+)$" } }
+tables:
+  - sheet: FAK
+    header_rows: [2]
+    data: { start_row: 3 }
+    columns: { origin: { header: POL, parse: place }, destination: { header: POD, parse: place } }
+    unpivot: { columns: { "40' HC": 45G1 }, charge: { code: OF, category: FREIGHT, basis: PER_CONTAINER } }
+numbers: { decimal: ".", thousands: "," }
+`;
+  const go = (reviewerValidTo?: string) => importSheets(UFN_SHEET, UFN_MAPPING, { catalog: { charge_codes: ["OF"] }, ...(reviewerValidTo ? { reviewerValidTo } : {}) });
+
+  it("'Until Further Notice' blocks every row until the reviewer types an end date (G01 shape)", async () => {
+    const r = await go();
+    expect(codesOf(r)).toEqual(["INGEST_UFN @FAK!A1"]);
+    expect(r.rows.map((o) => o.status)).toEqual(["REJECTED", "REJECTED"]);
+    expect(activationReport(r, null).status).toBe("blocked");
+  });
+  it("with the reviewer's 2027-02-28 the lines import, their end date cited as the reviewer's", async () => {
+    const r = await go("2027-02-28");
+    expect(codesOf(r)).toEqual([]);
+    expect(r.tariffs[0]!.lines.map((l) => [l.valid_from, l.valid_to, l.charges[0]!.rate])).toEqual([["2026-12-01", "2027-02-28", "2950"], ["2026-12-01", "2027-02-28", "2990"]]);
+    expect(r.lines.map((p) => p.validity)).toEqual([{ from: "FAK!A1", to: "reviewer:valid_to" }, { from: "FAK!A1", to: "reviewer:valid_to" }]);
+    expect(activationReport(r, null).status).toBe("ready");
+  });
+  it("a reviewer's date past the 400 days is refused and the rows stay blocked", async () => {
+    const r = await go("2028-03-01");
+    expect(codesOf(r)).toEqual(["INGEST_REVIEWER_VALID_TO @reviewer:valid_to", "INGEST_UFN @FAK!A1"]);
+  });
+});
+
+describe("the activation state: blocked, needs acknowledgement, ready", () => {
+  it("G03 needs its two warnings acknowledged by code, then is ready", async () => {
+    const r = await importSheets(G03_SHEETS, G03_MAPPING, { catalog: G03_CATALOG });
+    const before = activationReport(r, null);
+    expect([before.status, before.unacknowledged, before.blocking]).toEqual(["needs_acknowledgement", ["INGEST_HIDDEN_COLUMN_IGNORED", "INGEST_NOTE_WITH_AMOUNT"], []]);
+    expect(activationReport(r, null, ["INGEST_HIDDEN_COLUMN_IGNORED"]).unacknowledged).toEqual(["INGEST_NOTE_WITH_AMOUNT"]);
+    expect(activationReport(r, null, ["INGEST_HIDDEN_COLUMN_IGNORED", "INGEST_NOTE_WITH_AMOUNT"]).status).toBe("ready");
+  });
+  it("any blocking issue blocks, whatever is acknowledged; an import with no line can never be activated", async () => {
+    const r = await importSheets(G03_SHEETS, G03_MAPPING, { catalog: { charge_codes: ["OF"] } });
+    const a = activationReport(r, null, ["INGEST_HIDDEN_COLUMN_IGNORED", "INGEST_NOTE_WITH_AMOUNT"]);
+    expect([a.status, [...new Set(a.blocking.map((i) => i.code))]]).toEqual(["blocked", ["INGEST_UNKNOWN_CHARGE_CODE"]]);
+    const empty = activationReport({ tariffs: [], rows: [], issues: [], lines: [], reconciliation: [] }, null);
+    expect([empty.status, empty.blocking.map((i) => i.code)]).toEqual(["blocked", ["INGEST_NO_LINES"]]);
+  });
+  it("the diff's warnings join the import's: a rate jump over 25 % and a dropped lane must be acknowledged too", async () => {
+    const r = await importSheets(G03_SHEETS, G03_MAPPING, { catalog: G03_CATALOG });
+    const prev = structuredClone(r.tariffs);
+    prev[0]!.lines[0]!.charges[0]!.rate = "1400"; // 1400 → 1850 is +32.14 %
+    prev[0]!.lines.push({ ...structuredClone(prev[0]!.lines[1]!), id: "old-nyc", destination: { unlocode: "USNYC" } });
+    const report = activationReport(r, diffTariffs(prev, r.tariffs, r.lines), ["INGEST_HIDDEN_COLUMN_IGNORED", "INGEST_NOTE_WITH_AMOUNT"]);
+    expect(report.status).toBe("needs_acknowledgement");
+    expect(report.unacknowledged).toEqual(["INGEST_LANE_DROPPED", "INGEST_RATE_JUMP"]);
+    expect(report.warnings.find((w) => w.code === "INGEST_RATE_JUMP")).toMatchObject({ cell: "FCL Q1!G6", message: expect.stringMatching(/rate 1400 → 1850 \(32\.14 %, over 25 %\)/) });
+    prev[0]!.lines[0]!.charges[0]!.rate = "1480"; // 1480 → 1850 is +25 % exactly: not over the threshold
+    expect(activationReport(r, diffTariffs(prev, r.tariffs, r.lines)).warnings.some((w) => w.code === "INGEST_RATE_JUMP")).toBe(false);
+  });
+});

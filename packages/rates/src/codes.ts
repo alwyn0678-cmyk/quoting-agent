@@ -33,6 +33,7 @@ export const ISSUE_CODES = {
   INGEST_REVIEWER_VALID_TO: { severity: "block", meaning: "the reviewer's end date is not a date within the allowed span" },
   INGEST_ROW_RECONCILIATION: { severity: "block", meaning: "the row outcomes do not add up to the source rows" },
   INGEST_LOADER_ERROR: { severity: "block", meaning: "the canonical tariff fails the strict tariff loader" },
+  INGEST_NO_LINES: { severity: "block", meaning: "the import produced no rate line (it would supersede the active snapshot with nothing)" },
   // Warnings: a named person acknowledges each before activation (D6 "W").
   INGEST_RATE_JUMP: { severity: "warn", meaning: "a rate moved more than the jump threshold against the active snapshot" },
   INGEST_LANE_DROPPED: { severity: "warn", meaning: "a lane of the active snapshot is not in the new one" },

@@ -56,7 +56,7 @@ Grid + mapping + as-of → `{ tariffs: TariffWire[], rows: RowOutcome[], issues:
 - Rows already expired on the as-of date are reported (`INGEST_EXPIRED_ROWS`, warn), not imported (M19).
 - Output passes the existing strict `loadTariff`; its errors become blocking issues with the source cell.
 
-## 5. Validation, diff, activation (`activate.ts` + DB)
+## 5. Validation, diff, activation (`validate.ts`, `diff.ts` + DB)
 - **Codes (D6):** blocking (file type, too large, formula, undeclared date order, unmapped column, unparseable
   cell, unknown place, unknown charge code, subject-to unresolved, shared range endpoint, currency conflict,
   duplicate in file, UFN, no validity, reconciliation, every loader error) and warnings needing a named

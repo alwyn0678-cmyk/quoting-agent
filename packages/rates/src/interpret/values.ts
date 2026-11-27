@@ -8,6 +8,7 @@ import { parseMoney } from "../parse/number.js";
 import { resolvePlace, type PlaceContext } from "../parse/place.js";
 import { norm } from "../parse/result.js";
 import { splitCell } from "../parse/split.js";
+import { REVIEWER_CELL, checkReviewerValidTo } from "../validate.js";
 import type { Ctx, ReadCell } from "./context.js";
 import type { Frame } from "./table.js";
 
@@ -97,7 +98,14 @@ export function validityOf(ctx: Ctx, frame: Frame, row: number | null): Val<Vali
   };
   const from = at(spec?.from, "valid_from");
   if (!from.ok) return from;
-  const to = at(spec?.to, "valid_to");
+  let to = at(spec?.to, "valid_to");
+  // An open end, or none, may be closed by the reviewer's date (D6), within the allowed span.
+  const reviewer = ctx.options.reviewerValidTo;
+  if (!to.ok && reviewer !== undefined && (to.code === "INGEST_UFN" || to.code === "INGEST_NO_VALIDITY")) {
+    const refused = checkReviewerValidTo(from.value.iso, reviewer);
+    if (refused) ctx.addOnce(refused.code, refused.message, REVIEWER_CELL);
+    else to = { ok: true, value: { iso: reviewer, ref: REVIEWER_CELL } };
+  }
   if (!to.ok) return to;
   if (from.value.iso > to.value.iso) return bad("INGEST_UNPARSEABLE_CELL", `valid to ${to.value.iso} is before valid from ${from.value.iso}`, to.value.ref);
   return { ok: true, value: { from: from.value.iso, to: to.value.iso, cells: { from: from.value.ref, to: to.value.ref } } };
