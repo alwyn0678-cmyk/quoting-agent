@@ -1,5 +1,12 @@
 import { describe, it, expect } from "vitest";
-import { pollMailbox, LEASE_MINUTES, type IngestStore, type MailboxReader, type ReceivedRequest } from "./poll.js";
+import {
+  pollMailbox,
+  pollLookbackHours,
+  LEASE_MINUTES,
+  type IngestStore,
+  type MailboxReader,
+  type ReceivedRequest,
+} from "./poll.js";
 import type { InboundMessage } from "../../graph/src/outlook.js";
 
 function msg(id: string): InboundMessage {
@@ -15,7 +22,7 @@ function msg(id: string): InboundMessage {
 /** In-memory store mirroring the DB invariants: graph_message_id is GLOBALLY unique (the dedup key);
  *  rows + cursor are tenant-scoped. */
 class FakeStore implements IngestStore {
-  rows = new Map<string, { id: string; tenant_id: string; status: string; claimed_at: number | null }>(); // keyed by graph_message_id
+  rows = new Map<string, { id: string; tenant_id: string; status: string; claimed_at: number | null; requeue_generation: number }>(); // keyed by graph_message_id
   private cursors = new Map<string, string>();
   private seq = 0;
   async getCursor(t: string, m: string) {
@@ -27,7 +34,7 @@ class FakeStore implements IngestStore {
   async insertReceived(row: ReceivedRequest) {
     if (this.rows.has(row.graph_message_id)) return null; // UNIQUE graph_message_id -> dedup (AC-1)
     const id = `req-${++this.seq}`;
-    this.rows.set(row.graph_message_id, { id, tenant_id: row.tenant_id, status: "received", claimed_at: null });
+    this.rows.set(row.graph_message_id, { id, tenant_id: row.tenant_id, status: "received", claimed_at: null, requeue_generation: 0 });
     return id;
   }
   now = Date.parse("2026-05-25T12:00:00Z");
@@ -35,7 +42,11 @@ class FakeStore implements IngestStore {
     const expired = (r: { claimed_at: number | null }) => r.claimed_at === null || r.claimed_at < this.now - LEASE_MINUTES * 60_000;
     return [...this.rows.values()]
       .filter((r) => r.tenant_id === t && (r.status === "received" || (r.status === "processing" && expired(r))))
-      .map((r) => ({ id: r.id, claimed_at: r.claimed_at === null ? null : new Date(r.claimed_at).toISOString() }));
+      .map((r) => ({
+        id: r.id,
+        claimed_at: r.claimed_at === null ? null : new Date(r.claimed_at).toISOString(),
+        requeue_generation: r.requeue_generation,
+      }));
   }
   claim(graphId: string, minutesAgo: number) {
     const r = this.rows.get(graphId)!;
@@ -46,12 +57,30 @@ class FakeStore implements IngestStore {
     const r = this.rows.get(graphId);
     if (r) r.status = "awaiting_review"; // its agent-run finished
   }
+  /** requeue_request (0021 + 0026): back to 'received', lease cleared, generation bumped. */
+  requeue(graphId: string) {
+    const r = this.rows.get(graphId)!;
+    r.status = "received";
+    r.claimed_at = null;
+    r.requeue_generation += 1;
+  }
 }
 
+/** Forward reads (no `before`) serve one batch per call; window reads (`before` set — the lookback)
+ *  serve the messages of `folder` whose receivedDateTime is in [cursor, before), like Graph's filter. */
 class FakeMailbox implements MailboxReader {
   private i = 0;
-  constructor(private readonly batches: InboundMessage[][]) {}
-  async listSince(cursor: string) {
+  windows: { since: string; before: string }[] = [];
+  constructor(
+    private readonly batches: InboundMessage[][],
+    private readonly folder: InboundMessage[] = [],
+  ) {}
+  async listSince(cursor: string, before?: string) {
+    if (before !== undefined) {
+      this.windows.push({ since: cursor, before });
+      const messages = this.folder.filter((m) => m.receivedDateTime >= cursor && m.receivedDateTime < before);
+      return { messages, cursor: messages.at(-1)?.receivedDateTime ?? cursor };
+    }
     const messages = this.batches[this.i++] ?? [];
     const last = messages.at(-1);
     return { messages, cursor: last ? last.receivedDateTime : cursor };
@@ -151,5 +180,73 @@ describe("1C.1 — scheduled poll (cursor + dedup + re-enqueue)", () => {
     store.claim("m1", LEASE_MINUTES + 1);
     const recovered = await pollMailbox(TA, MB, new FakeMailbox([[]]), store);
     expect(recovered.enqueueKeys[id]).not.toBe(first.enqueueKeys[id]); // crashed lease → fresh key
+  });
+});
+
+describe("C3 — lookback window for mail moved in late; fresh run key after requeue", () => {
+  const at = (rdt: string, id: string): InboundMessage => ({ id, from: "a@b.example", subject: "s", body: "b", receivedDateTime: rdt });
+  const CURSOR = "2026-05-25T12:00:00Z";
+
+  it("fetches a message whose receivedDateTime is 3 h before the cursor but is in the folder now (default 24 h)", async () => {
+    const store = new FakeStore();
+    await store.setCursor(TA, MB, CURSOR);
+    const mailbox = new FakeMailbox([[]], [at("2026-05-25T09:00:00Z", "moved-in")]);
+    const r = await pollMailbox(TA, MB, mailbox, store, { lookbackHours: pollLookbackHours({}) });
+    expect(r.insertedIds).toHaveLength(1);
+    expect(store.rows.has("moved-in")).toBe(true);
+    expect(mailbox.windows).toEqual([{ since: "2026-05-24T12:00:00.000Z", before: CURSOR }]);
+    expect(r.cursor).toBe(CURSOR); // a late message never moves the cursor backward
+  });
+
+  it("a message re-seen by the next poll's lookback is not inserted twice (tenant-scoped dedup)", async () => {
+    const store = new FakeStore();
+    await store.setCursor(TA, MB, CURSOR);
+    const folder = [at("2026-05-25T09:00:00Z", "moved-in")];
+    const first = await pollMailbox(TA, MB, new FakeMailbox([[]], folder), store, { lookbackHours: 24 });
+    const again = await pollMailbox(TA, MB, new FakeMailbox([[]], folder), store, { lookbackHours: 24 });
+    expect(first.insertedIds).toHaveLength(1);
+    expect(again.insertedIds).toEqual([]);
+    expect(again.duplicates).toBe(1);
+    expect(store.rows.size).toBe(1);
+  });
+
+  it("the window is bounded: mail older than the lookback is not read (residual limit)", async () => {
+    const store = new FakeStore();
+    await store.setCursor(TA, MB, CURSOR);
+    const folder = [at("2026-05-25T09:00:00Z", "3h-late"), at("2026-05-25T05:00:00Z", "7h-late")];
+    const r = await pollMailbox(TA, MB, new FakeMailbox([[]], folder), store, { lookbackHours: 6 });
+    expect([...store.rows.keys()]).toEqual(["3h-late"]);
+    expect(r.insertedIds).toHaveLength(1);
+  });
+
+  it("QUOTEAGENT_POLL_LOOKBACK_HOURS: default 24, positive numbers accepted, anything else refused", () => {
+    expect(pollLookbackHours({})).toBe(24);
+    expect(pollLookbackHours({ QUOTEAGENT_POLL_LOOKBACK_HOURS: "" })).toBe(24);
+    expect(pollLookbackHours({ QUOTEAGENT_POLL_LOOKBACK_HOURS: "6" })).toBe(6);
+    expect(pollLookbackHours({ QUOTEAGENT_POLL_LOOKBACK_HOURS: "0.5" })).toBe(0.5);
+    for (const bad of ["0", "-1", "abc", "Infinity", "12h"]) {
+      expect(() => pollLookbackHours({ QUOTEAGENT_POLL_LOOKBACK_HOURS: bad })).toThrow(/QUOTEAGENT_POLL_LOOKBACK_HOURS/);
+    }
+  });
+
+  it("an invalid lookback passed directly is refused before any read", async () => {
+    const mailbox = new FakeMailbox([[msg("m1")]]);
+    await expect(pollMailbox(TA, MB, mailbox, new FakeStore(), { lookbackHours: -2 })).rejects.toThrow(/lookback/);
+    expect(mailbox.windows).toEqual([]);
+  });
+
+  it("after requeue the run idempotency key differs from the original run's key", async () => {
+    const store = new FakeStore();
+    const first = await pollMailbox(TA, MB, new FakeMailbox([[msg("m1")]]), store, { lookbackHours: 24 });
+    const id = first.insertedIds[0]!;
+    store.claim("m1", 5);
+    store.complete("m1"); // the run escalated / errored; a reviewer re-runs it
+    store.requeue("m1");
+    const rerun = await pollMailbox(TA, MB, new FakeMailbox([[]]), store, { lookbackHours: 24 });
+    expect(rerun.toRun).toContain(id);
+    expect(rerun.enqueueKeys[id]).not.toBe(first.enqueueKeys[id]);
+    store.requeue("m1"); // a second re-run is fresh again
+    const rerun2 = await pollMailbox(TA, MB, new FakeMailbox([[]]), store, { lookbackHours: 24 });
+    expect(new Set([first.enqueueKeys[id], rerun.enqueueKeys[id], rerun2.enqueueKeys[id]]).size).toBe(3);
   });
 });

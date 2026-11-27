@@ -107,7 +107,8 @@ async function main(): Promise<void> {
   check("poll cycle 1 ingests both corpus emails", p1.insertedIds.length === 2);
   check("poll advances cursor to latest receivedDateTime", p1.cursor === "2026-05-28T09:05:00Z");
   const p2 = await pollMailbox(T, MB, mailbox, ingest);
-  check("poll cycle 2 ingests nothing new (stub honors the cursor)", p2.insertedIds.length === 0 && p2.duplicates === 0);
+  // the lookback window (P1a close-out C3) re-reads the 09:00 mail received before the cursor: a dedup hit
+  check("poll cycle 2 ingests nothing new (lookback re-read is a dedup hit)", p2.insertedIds.length === 0 && p2.duplicates === 1);
 
   const { data: reqs, error: reqErr } = await admin
     .from("quote_requests")

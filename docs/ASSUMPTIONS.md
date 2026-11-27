@@ -119,6 +119,8 @@ Derived check (given the invented inputs): NLRTM→DEDUI barge 40HC×1 = €755;
 | D3 | Emails carry noise (signatures, quoted threads, pleasantries) the extractor must ignore | INVENTED | as D1 |
 | D4 | Linkport Forwarders BV is a fictional Rotterdam SMB; its reply tone/branding is invented | INVENTED | n/a (fictional tenant) |
 | D5 | The Phase-1C stub mailbox corpus (packages/ingest/src/stub-transport.ts) = verbatim copies of golden fixtures 01/04 (so it inherits D1–D4); its `receivedDateTime` timestamps are fabricated, only to drive the poll cursor | INVENTED | n/a (a test stand-in; replaced by real Outlook mail when the live transport is wired) |
+| D6 | Mail moved into the quote folder (by a rule or a person) keeps its original `receivedDateTime`, and arrives within 24 h of it — so a 24 h poll lookback (`QUOTEAGENT_POLL_LOOKBACK_HOURS`) catches it; later moves are still missed until Graph delta sync (P4) (P1a close-out C3) | INVENTED window; the receivedDateTime behaviour is from the review finding, unverified | Move an old message into a test folder and read it via Graph; ask a forwarder how late mail is triaged into the quote folder |
+| D7 | A message keeps its Graph `id` while it stays in the folder, so lookback re-reads are dedup no-ops (tenant-scoped `graph_message_id`, migration 0008); Graph ids are mutable across folder moves (no `Prefer: IdType="ImmutableId"`), so a message moved out and back in is ingested as a new request | VERIFY (Graph docs on immutable ids) | Graph `Prefer: IdType="ImmutableId"` docs; move a message out and back in a test mailbox and compare ids |
 
 ## E. Agent-behaviour thresholds (INVENTED defaults, to tune against fixtures)
 

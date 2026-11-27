@@ -44,7 +44,8 @@ interface GraphMessage {
 /**
  * Pagination hard cap for ONE listSince call: 20 pages × $top=50 = 1000 messages. A runaway-loop
  * guard, not a correctness bound — the returned cursor is the last message actually seen, so a capped
- * cycle resumes exactly where it stopped on the next poll (`ge` + dedup make the overlap safe).
+ * forward read resumes exactly where it stopped on the next poll (`ge` + dedup make the overlap safe).
+ * A capped WINDOW read (the poll's lookback) only misses late-moved mail beyond the first 1000.
  */
 const MAX_PAGES = 20;
 
@@ -82,14 +83,17 @@ export class OutlookMailbox {
    *   `:` / `+` (ISO timestamps, offsets) would otherwise corrupt the request.
    * Returns the new cursor (latest receivedDateTime seen, or the old cursor if nothing new). The poll
    * (1C.1) persists each message as a quote_request and advances the stored cursor.
+   * With `before`, the read is the window [cursor, before) — the poll's lookback for mail moved into
+   * the folder after its receivedDateTime had passed (P1a close-out C3).
    */
-  async listSince(cursor: string): Promise<{ messages: InboundMessage[]; cursor: string }> {
+  async listSince(cursor: string, before?: string): Promise<{ messages: InboundMessage[]; cursor: string }> {
     const base = this.folderId
       ? `/users/${this.userId}/mailFolders/${encodeURIComponent(this.folderId)}/messages`
       : `/users/${this.userId}/messages`;
     let path: string | null =
       base +
       `?$filter=receivedDateTime ge ${encodeURIComponent(cursor)}` +
+      (before === undefined ? "" : ` and receivedDateTime lt ${encodeURIComponent(before)}`) +
       `&$orderby=receivedDateTime asc` +
       `&$select=id,subject,from,body,receivedDateTime&$top=50`;
     const messages: InboundMessage[] = [];

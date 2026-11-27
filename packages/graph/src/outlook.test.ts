@@ -87,6 +87,21 @@ describe("P-1B.5 — Outlook read by cursor", () => {
     expect(transport.gets[0]).not.toContain("receivedDateTime gt ");
   });
 
+  it("a window read (lookback) bounds the filter with lt <before>, both bounds URL-encoded", async () => {
+    const transport = new FakeTransport({ value: [msg("late", "2026-05-25T09:00:00Z", "maria@apex.example", "Maria")] });
+    const box = new OutlookMailbox(transport, "ops@linkport.example");
+    const { messages, cursor } = await box.listSince("2026-05-24T12:00:00.000Z", "2026-05-25T12:00:00Z");
+    expect(transport.gets[0]).toContain(
+      "$filter=receivedDateTime ge 2026-05-24T12%3A00%3A00.000Z and receivedDateTime lt 2026-05-25T12%3A00%3A00Z",
+    );
+    expect(transport.gets[0]).toContain("$orderby=receivedDateTime asc");
+    expect(messages.map((m) => m.id)).toEqual(["late"]);
+    expect(cursor).toBe("2026-05-25T09:00:00Z");
+    // without `before` the read stays open-ended (the forward read)
+    await box.listSince("2026-05-25T12:00:00Z");
+    expect(transport.gets[1]).not.toContain(" lt ");
+  });
+
   it("follows @odata.nextLink across pages (mail beyond page 1 is not lost)", async () => {
     const nextLink =
       "https://graph.microsoft.com/v1.0/users/ops@linkport.example/messages?$skiptoken=page2";

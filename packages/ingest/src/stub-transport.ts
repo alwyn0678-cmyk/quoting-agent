@@ -39,10 +39,15 @@ const CORPUS: StubMessage[] = [
   },
 ];
 
-/** OutlookMailbox.listSince builds "...$filter=receivedDateTime ge <encoded cursor>&$orderby=...". */
+/** OutlookMailbox.listSince builds "...$filter=receivedDateTime ge <encoded cursor>[ and
+ *  receivedDateTime lt <encoded before>]&$orderby=..." (the `lt` bound only on the lookback read). */
 function parseCursor(path: string): string {
-  const m = /receivedDateTime ge ([^&]+)/.exec(path);
+  const m = /receivedDateTime ge ([^ &]+)/.exec(path);
   return m && m[1] ? decodeURIComponent(m[1]) : "1970-01-01T00:00:00Z";
+}
+function parseBefore(path: string): string | null {
+  const m = /receivedDateTime lt ([^ &]+)/.exec(path);
+  return m && m[1] ? decodeURIComponent(m[1]) : null;
 }
 
 export class StubGraphTransport implements GraphTransport {
@@ -50,10 +55,13 @@ export class StubGraphTransport implements GraphTransport {
    *  Deliberate divergence: the live filter is `ge` (boundary re-read, made safe by dedup — see
    *  listSince), but the stub keeps a strict `>` so its FIXED two-message corpus converges to an
    *  empty steady state instead of re-serving the boundary message as an eternal duplicate every
-   *  cycle (demo/eval noise; the dedup path is proven by the ingest tests, not this stub). */
+   *  cycle (demo/eval noise; the dedup path is proven by the ingest tests, not this stub). The poll's
+   *  lookback window still re-serves corpus mail received in the 24 h before the cursor — faithful to
+   *  Graph, and absorbed by dedup (counted as duplicates). */
   async get(path: string): Promise<unknown> {
     const cursor = parseCursor(path);
-    const value = CORPUS.filter((m) => m.receivedDateTime > cursor)
+    const before = parseBefore(path);
+    const value = CORPUS.filter((m) => m.receivedDateTime > cursor && (before === null || m.receivedDateTime < before))
       .sort((a, b) => (a.receivedDateTime < b.receivedDateTime ? -1 : 1))
       .map((m) => ({
         id: m.id,

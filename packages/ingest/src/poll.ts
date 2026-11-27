@@ -11,11 +11,37 @@ import type { InboundMessage } from "../../graph/src/outlook.js";
  * CODE-LEVEL: every store call is explicitly scoped to `tenantId` (P-TENANT), never left to RLS.
  * Triggering the durable agent-run for `toRun` is the caller's job (the Trigger.dev task, 1C.2);
  * that run is idempotent, so re-enqueuing an in-flight request is harmless.
+ *
+ * Lookback (P1a close-out C3): mail MOVED into the quote folder keeps its original receivedDateTime,
+ * so a cursor-only read never sees it once the cursor has passed that time. Each cycle therefore
+ * also reads the window [cursor − lookback, cursor) — default 24 h, QUOTEAGENT_POLL_LOOKBACK_HOURS.
+ * Re-seen messages are dedup no-ops (tenant-scoped graph_message_id, migration 0008). The forward
+ * read [cursor, …) stays separate so the cursor always advances, however busy the window is.
+ * Residual limit: a message moved in more than the lookback after it was received is still missed
+ * (and a window read is capped at 1000 messages); Graph delta sync replaces this in P4.
  */
 
 /** A claimed run older than this is presumed crashed and may be re-claimed (claim_request default;
  *  beyond the run task's 60-minute max duration). */
 export const LEASE_MINUTES = 70;
+
+/** Default lookback for mail moved into the folder late (hours). */
+export const DEFAULT_POLL_LOOKBACK_HOURS = 24;
+
+function assertLookback(hours: number, source: string): number {
+  if (!Number.isFinite(hours) || hours <= 0) {
+    throw new Error(`poll lookback must be a positive number of hours — ${source}`);
+  }
+  return hours;
+}
+
+/** The lookback from QUOTEAGENT_POLL_LOOKBACK_HOURS (unset/empty → 24). Anything that is not a
+ *  positive number is refused loudly rather than silently shrinking or disabling the window. */
+export function pollLookbackHours(env: Record<string, string | undefined> = process.env): number {
+  const raw = env.QUOTEAGENT_POLL_LOOKBACK_HOURS;
+  if (raw === undefined || raw.trim() === "") return DEFAULT_POLL_LOOKBACK_HOURS;
+  return assertLookback(Number(raw), `QUOTEAGENT_POLL_LOOKBACK_HOURS="${raw}"`);
+}
 
 /** A new message to persist. graph_message_id is UNIQUE → the dedup key. */
 export interface ReceivedRequest {
@@ -43,20 +69,25 @@ export interface RunnableRequest {
   id: string;
   /** The current lease's claim time (null for a never-claimed or requeued request). */
   claimed_at: string | null;
+  /** Bumped by every human requeue (requeue_request, migration 0026); 0 for a fresh request. */
+  requeue_generation: number;
 }
 
 /**
- * Enqueue idempotency key for one run attempt: the request plus its current lease. A re-poll while a
- * run is queued or in flight reuses the key (deduplicated by Trigger.dev within its TTL), while a
- * crashed run's expired lease yields a new key, so recovery is never blocked.
+ * Enqueue idempotency key for one run attempt: the request, its requeue generation and its current
+ * lease. A re-poll while a run is queued or in flight reuses the key (deduplicated by Trigger.dev
+ * within its TTL), while a crashed run's expired lease or a human requeue (which clears the lease, so
+ * the lease part alone would repeat the original run's key) yields a new key — recovery and re-runs
+ * are never answered with the old completed run.
  */
 export function enqueueKey(r: RunnableRequest): string {
-  return `run-request:${r.id}:${r.claimed_at ?? "unclaimed"}`;
+  return `run-request:${r.id}:g${r.requeue_generation}:${r.claimed_at ?? "unclaimed"}`;
 }
 
-/** Just the read half of OutlookMailbox the poll uses (structural — real wrapper + fakes satisfy it). */
+/** Just the read half of OutlookMailbox the poll uses (structural — real wrapper + fakes satisfy it).
+ *  With `before`, a window read of [cursor, before). */
 export interface MailboxReader {
-  listSince(cursor: string): Promise<{ messages: InboundMessage[]; cursor: string }>;
+  listSince(cursor: string, before?: string): Promise<{ messages: InboundMessage[]; cursor: string }>;
 }
 
 export interface PollResult {
@@ -69,14 +100,27 @@ export interface PollResult {
   enqueueKeys: Record<string, string>;
 }
 
+export interface PollOptions {
+  /** Hours before the cursor to re-read for late-moved mail (default: pollLookbackHours()). */
+  lookbackHours?: number;
+}
+
 export async function pollMailbox(
   tenantId: string,
   mailbox: string,
   reader: MailboxReader,
   store: IngestStore,
+  options: PollOptions = {},
 ): Promise<PollResult> {
+  const lookbackHours =
+    options.lookbackHours === undefined
+      ? pollLookbackHours()
+      : assertLookback(options.lookbackHours, `got ${options.lookbackHours}`);
   const cursor = await store.getCursor(tenantId, mailbox);
-  const { messages } = await reader.listSince(cursor);
+  const since = new Date(Date.parse(cursor) - lookbackHours * 3_600_000).toISOString();
+  const late = await reader.listSince(since, cursor); // mail moved in after the cursor passed it
+  const fresh = await reader.listSince(cursor);
+  const messages = [...late.messages, ...fresh.messages];
 
   // Advance the cursor ONLY to the latest receivedDateTime actually seen, never backward — robust to a
   // stale or unsorted page (a non-monotonic cursor would silently skip mail). ISO-8601 sorts
@@ -107,7 +151,7 @@ export async function pollMailbox(
   const runnable = await store.listRunnable(tenantId);
   const reEnqueued = runnable.map((r) => r.id).filter((id) => !insertedIds.includes(id));
   const enqueueKeys: Record<string, string> = {};
-  for (const id of insertedIds) enqueueKeys[id] = enqueueKey({ id, claimed_at: null });
+  for (const id of insertedIds) enqueueKeys[id] = enqueueKey({ id, claimed_at: null, requeue_generation: 0 });
   for (const r of runnable) if (!insertedIds.includes(r.id)) enqueueKeys[r.id] = enqueueKey(r);
 
   return { insertedIds, duplicates, cursor: next, reEnqueued, toRun: [...insertedIds, ...reEnqueued], enqueueKeys };

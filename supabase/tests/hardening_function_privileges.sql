@@ -24,6 +24,8 @@ begin
     ('archive_request',          false, true,  false),
     ('unarchive_request',        false, true,  false),
     ('requeue_request',          false, true,  false),
+    -- browser read: tenant usage totals (SECURITY INVOKER; service_role would see every tenant).
+    ('usage_summary',            false, true,  false),
     -- trusted worker RPCs (service_role only).
     ('persist_run_outcome',      false, false, true),
     ('advance_poll_cursor',      false, false, true),

@@ -65,11 +65,15 @@ export class SupabaseIngestStore implements IngestStore {
     const cutoff = new Date(now.getTime() - LEASE_MINUTES * 60_000).toISOString();
     const { data, error } = await this.client
       .from("quote_requests")
-      .select("id, claimed_at")
+      .select("id, claimed_at, requeue_generation")
       .eq("tenant_id", tenantId)
       .or(`status.eq.received,and(status.eq.processing,claimed_at.lt.${cutoff}),and(status.eq.processing,claimed_at.is.null)`);
     if (error) throw error;
-    return (data ?? []).map((r) => ({ id: r.id as string, claimed_at: (r.claimed_at as string | null) ?? null }));
+    return (data ?? []).map((r) => ({
+      id: r.id as string,
+      claimed_at: (r.claimed_at as string | null) ?? null,
+      requeue_generation: (r.requeue_generation as number | null) ?? 0,
+    }));
   }
 }
 
