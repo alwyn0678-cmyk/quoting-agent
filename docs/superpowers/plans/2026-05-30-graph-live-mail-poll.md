@@ -543,7 +543,7 @@ Test-ApplicationAccessPolicy -Identity desk@linkport.example -AppId <GRAPH_CLIEN
 
 ## 3. Outlook folder + rule
 1. Create a folder named **Quote requests**.
-2. Add a rule: **From `owner@example.com` → move to "Quote requests"**.
+2. Add a rule: **From `customer@example.com` → move to "Quote requests"**.
 
 ## 4. Fill `.env` and verify
 ```
@@ -554,7 +554,7 @@ GRAPH_MAILBOX_USER=desk@linkport.example
 GRAPH_QUOTE_FOLDER=        # get this in the next step
 ```
 - `npm run graph:smoke -- --folders` → copy the **Quote requests** id into `GRAPH_QUOTE_FOLDER`.
-- Send a test quote email from `owner@example.com` (it gets filed into the folder).
+- Send a test quote email from `customer@example.com` (it gets filed into the folder).
 - `npm run graph:smoke` → it should print that message. ✅ Live read works.
 ````
 
@@ -567,7 +567,7 @@ git commit -m "feat(graph): graph_smoke script + graph:smoke + setup doc"
 
 - [ ] **Step 6: Live verification (user-run — AC-G5)**
 
-After the user completes `docs/setup/graph-mail-poll-setup.md`, run `npm run graph:smoke` and confirm a test email from `owner@example.com` appears. This is the acceptance for the live path; it is not a CI test.
+After the user completes `docs/setup/graph-mail-poll-setup.md`, run `npm run graph:smoke` and confirm a test email from `customer@example.com` appears. This is the acceptance for the live path; it is not a CI test.
 
 ---
 

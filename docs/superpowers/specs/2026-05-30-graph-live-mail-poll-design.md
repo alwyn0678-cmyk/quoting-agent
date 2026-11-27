@@ -10,7 +10,7 @@
 Replace the deterministic stub mailbox with a **live, read-only** MS Graph transport so a
 real quote-request email lands in the agent's mailbox and flows end-to-end to the dashboard:
 
-> `owner@example.com` (client) → emails → `desk@linkport.example` (M365 inbox) → an Outlook
+> `customer@example.com` (client) → emails → `desk@linkport.example` (M365 inbox) → an Outlook
 > rule files it into the **"Quote requests"** folder → the scheduled poll reads that folder via
 > Graph → persists it as a `quote_request` → the existing durable run (extract → gate → price →
 > draft) → atomic persist → dashboard.
@@ -79,8 +79,8 @@ escalation), produced by the live poll reading the real folder — with the agen
 ## Data flow
 
 ```
-client (owner@example.com) ──email──▶ desk@linkport.example inbox
-                                        │  Outlook rule: from alwyn0678 → move to "Quote requests"
+client (customer@example.com) ──email──▶ desk@linkport.example inbox
+                                        │  Outlook rule: from customer@example.com → move to "Quote requests"
                                         ▼
                               "Quote requests" folder
                                         │  pollMailboxTask (cron */5) → GraphFetchTransport (Mail.Read)
@@ -134,7 +134,7 @@ GRAPH_QUOTE_FOLDER=…        # the "Quote requests" mailFolder *id* (a custom f
 2. **API permission** `Mail.Read` (Application) → **Grant admin consent**.
 3. **Application Access Policy** (Exchange Online PowerShell) → scope the app to
    `desk@linkport.example` only.
-4. **Outlook**: create the **"Quote requests"** folder + a **rule** (from `owner@example.com` →
+4. **Outlook**: create the **"Quote requests"** folder + a **rule** (from `customer@example.com` →
    move to that folder).
 5. Put the first four values in `.env`; run `graph_smoke.ts --folders` to get the folder id for
    `GRAPH_QUOTE_FOLDER`; then run `graph_smoke.ts` and send a test email to verify.

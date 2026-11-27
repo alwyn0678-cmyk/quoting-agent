@@ -3,7 +3,7 @@ import { parseEmailAddress, buildSendMailBody, OutlookSender, type MailSender } 
 
 describe("parseEmailAddress", () => {
   it("extracts the address from 'Name <addr>' and bare addresses", () => {
-    expect(parseEmailAddress("Alwyn Van Vuuren <owner@example.com>")).toBe("owner@example.com");
+    expect(parseEmailAddress("Jane Buyer <customer@example.com>")).toBe("customer@example.com");
     expect(parseEmailAddress("buyer@apex.example")).toBe("buyer@apex.example");
   });
   it("takes the LAST bracketed group so a spoofed display name can't redirect the reply (P2)", () => {

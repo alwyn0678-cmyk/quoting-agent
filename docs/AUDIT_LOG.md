@@ -336,23 +336,23 @@ instant outbound) is scoped but **NOT built** — a real Phase-1 feature, flagge
 ## Live send round-trip — first real Approve→send proven end-to-end · 2026-06-01
 
 ### Scope
-Alwyn's request: send a real inbound quote (`owner@example.com` → `owner@example.com`), let
+Alwyn's request: send a real inbound quote (`customer@example.com` → `owner@example.com`, the owner's mailbox), let
 the agent process it, **approve it in the LIVE dashboard, and have the real reply land back in
-alwyn0678's inbox** — plus confirm push + redeploy Vercel. This exercises the SEND half of D-27
+the customer's inbox** — plus confirm push + redeploy Vercel. This exercises the SEND half of D-27
 against live services for the first time (Phase 1H proved it in tests + migration only).
 
 ### What ran (all green)
 - **Inbound:** real email *"Quote FCL 2 x 20ft"* (Rotterdam→New York, 2×20ft) sent
-  `owner@example.com` → `owner@example.com` (18:17Z).
+  `customer@example.com` → `owner@example.com` (18:17Z).
 - **`poll:once`** (live Graph read): ingested the new msg (prior one deduped) → durable agent ran →
   decision `quote` → **2×20GP, all-in EUR 5,430** (`2026-06-v1`, valid 2026-06-30) → grounded draft →
   `awaiting_review`. Pricing re-derived: (1800+320+225+290+25)×2 + 65 + 45 = 5430 ✓.
-- **Approve (HITL)** on the LIVE dashboard (Alwyn, signed in as `owner@example.com`): atomically
+- **Approve (HITL)** on the LIVE dashboard (Alwyn, signed in as `reviewer@example.com`): atomically
   claimed `awaiting_review→'sending'`; the browser sent nothing (D-27 holds).
 - **`send:once`** (trusted service_role + Graph): `claim_for_send` lease → `OutlookSender.sendMail`
   (as `owner@example.com`) → `finalize_send(ok)` → `'sent'` + real `drafts.sent_at=18:26:17Z`.
 - **Received:** the reply *"FCL Quote: Rotterdam (RTM) → New York (NYC) | 2×20GP"* arrived UNREAD in
-  alwyn0678's inbox (confirmed via Gmail). End-to-end round-trip closed.
+  the customer's inbox (confirmed via Gmail). End-to-end round-trip closed.
 
 ### Mail.Send grant (Azure IAM — user-authorized)
 The first `send:once` 403'd (`ErrorAccessDenied`). `az` diagnosis: the Graph app `847d146e` had
@@ -695,7 +695,7 @@ Graph poll are untouched. The UX-polish pass + the live dashboard check remain d
 
 ### Scope
 Replace the stub mailbox with a live, read-only MS Graph transport so `desk@linkport.example`'s
-"Quote requests" folder feeds the autonomous poll (client `owner@example.com` sends in). 5 TDD
+"Quote requests" folder feeds the autonomous poll (client `customer@example.com` sends in). 5 TDD
 task-slices on `feat/graph-live-mail-poll` (`201cf9c`→`881ae93`): folder-scoped `OutlookMailbox` read,
 `GraphFetchTransport` (client-credentials + `fetch`, token cache), `createOutlookMailboxFromEnv` /
 `hasGraphEnv` factory, a one-line poll swap (live when `GRAPH_*` set, else stub), `graph_smoke` script
@@ -724,7 +724,7 @@ so the live read activates only when credentials are added.
 ### Remaining (operational, post-merge — not blocking)
 **AC-G5 live smoke:** do `docs/setup/graph-mail-poll-setup.md` (Entra app + `Mail.Read` admin consent +
 Application Access Policy to the single mailbox + Outlook folder/rule) → fill `.env` → `npm run graph:smoke`
-confirms a test email from `owner@example.com` reads through.
+confirms a test email from `customer@example.com` reads through.
 
 ---
 
@@ -751,7 +751,7 @@ actions (GitHub repo, Vercel deploy, Supabase URL config) were each done under e
 1. **Vercel Deployment Protection** returns 401 on the prod URL. User to toggle Vercel Authentication →
    "Only Preview Deployments" (or Disabled) at
    https://vercel.com/alwyn0678-cmyks-projects/quoteagent-dashboard/settings/deployment-protection.
-2. **V5 verify**: open the live URL → magic-link login as **owner@example.com** (mapped to LINKPORT) →
+2. **V5 verify**: open the live URL → magic-link login as **reviewer@example.com** (mapped to LINKPORT) →
    confirm the three quotes render (40HC €6,930 `awaiting_review` / escalated / 20GP €2,770). Then sign off this entry.
 3. Also live now: `scripts/ingest_email.ts` + `npm run ingest -- <email.json>` — push any email through
    the live pipeline into the dashboard (used to add the 20GP €2,770 row).
