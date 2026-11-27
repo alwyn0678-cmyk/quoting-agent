@@ -148,15 +148,29 @@ function subtotals(lines: readonly ChargeLine[], pick: (l: ChargeLine) => Money 
   return new Map([...m.entries()].sort(([a], [b]) => cmpStr(a, b)));
 }
 
+/** Bad data a validating helper rejected: a plain Error (money, decimal and date helpers throw those),
+ *  not an "internal:" invariant. Anything else — a TypeError, RangeError, other subclass, non-Error — is
+ *  a bug in the code, not the tenant's data (review R3). */
+function isDataError(err: unknown): err is Error {
+  return err instanceof Error && Object.getPrototypeOf(err) === Error.prototype && !err.message.startsWith("internal");
+}
+
 /**
- * Pricing is pure code over validated tenant data: any throw inside it is bad data (or a bug), never an
+ * Pricing is pure code over validated tenant data: any throw inside it is bad data or a bug, never an
  * infrastructure fault, so retrying cannot help — it becomes a named tariff_config_error (review R1).
+ * A bug is labelled as one ("internal pricing error (TypeError)") and handed to `onInternalError` so the
+ * caller can log its stack; the detail never carries a bug's message (review R3).
  */
-export function price(input: PriceInput, tariffs: readonly Tariff[], ctx: PricingContext): PricingResult {
+export function price(input: PriceInput, tariffs: readonly Tariff[], ctx: PricingContext, onInternalError?: (err: unknown) => void): PricingResult {
   try {
     return priceOrThrow(input, tariffs, ctx);
   } catch (err) {
-    const detail = `pricing failed on the tenant's data: ${(err instanceof Error ? err.message : String(err)).slice(0, 200)}`;
+    let detail: string;
+    if (isDataError(err)) detail = `pricing failed on the tenant's data: ${err.message.slice(0, 200)}`;
+    else {
+      detail = `internal pricing error (${err instanceof Error ? err.name : typeof err})`;
+      onInternalError?.(err);
+    }
     const trace: PricingTrace = { as_of: ctx.as_of, pricing_date: ctx.as_of, considered: 0, excluded: [], margin_rule_ids: [], fx_age_days: null };
     return { kind: "unpriceable", reason: "tariff_config_error", detail, trace };
   }

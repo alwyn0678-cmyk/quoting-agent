@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { PROMPT_VERSION, promptVersion, runLogLine } from "./observability.js";
-import { PER_STEP_ROUTING, DEFAULT_CALL_PARAMS, DRAFT_MODEL } from "../config.js";
+import { PER_STEP_ROUTING, DEFAULT_CALL_PARAMS, DRAFT_MODEL, EXTRACTION_MODEL } from "../config.js";
 import { runAgentV2 } from "./run.js";
 import { offlineTenant } from "./tenant.js";
 import { pipelineLlm, SAMPLE_FCL_REQUEST } from "./testing.js";
@@ -77,5 +77,18 @@ describe("review R1 LOW 9 — the fingerprint covers how the model is called, an
     expect(other.outcome.evaluated).toBe(false);
     expect(runLogLine(other, { tenant_id: "t", duration_ms: 1 }).evaluated).toBe(false);
     expect((await run({ ...PER_STEP_ROUTING, params: { ...DEFAULT_CALL_PARAMS, effort: "low" } })).outcome.evaluated).toBe(false);
+  });
+
+  it("review R3: mixed routing — one step replayed, one live with QUOTEAGENT_EFFORT set — is stamped unevaluated", async () => {
+    const effort = { ...DEFAULT_CALL_PARAMS, effort: "high" };
+    for (const routing of [
+      { extraction: "demo/replay", draft: DRAFT_MODEL, params: effort },
+      { extraction: EXTRACTION_MODEL, draft: "demo/replay", params: effort },
+    ]) {
+      expect(promptVersion(routing)).not.toBe(PROMPT_VERSION);
+      expect((await run(routing)).outcome.evaluated).toBe(false);
+    }
+    // all-replay keeps the recording's parameters whatever the env says
+    expect(promptVersion({ extraction: "demo/replay", draft: "demo/replay", params: effort })).toBe(PROMPT_VERSION);
   });
 });

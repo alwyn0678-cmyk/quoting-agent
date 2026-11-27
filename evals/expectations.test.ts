@@ -2,8 +2,11 @@ import { describe, it, expect } from "vitest";
 import { readFileSync, readdirSync } from "node:fs";
 import { derive, isDerivable } from "./expectations.js";
 import { scanEmailHazards } from "../packages/core/src/gate/hazards.js";
-import type { Fixture } from "./score.js";
+import { scoreFixture, type Fixture } from "./score.js";
+import { runFixture } from "./run-fixture.js";
 import { offlineTenant } from "../packages/agents/src/pipeline/tenant.js";
+import { createLlmFromEnv } from "../packages/agents/src/index.js";
+import { majorTotal } from "../packages/agents/src/pipeline/output.js";
 
 const fixtures = readdirSync("evals/fixtures")
   .filter((f) => f.endsWith(".json"))
@@ -39,11 +42,12 @@ describe("golden set — stored expectations equal the engine derivation from ea
     expect(m01.as_of).toBe("2026-10-21");
     // re-dated FX (as of 2026-11-27) would be future-dated for this fixture and escalate fx_invalid
     expect(await derive(m01)).toEqual({ decision: "quote", quote: m01.expected.quote });
-    for (const file of ["evals/run.ts", "evals/expectations.ts"]) {
-      const src = readFileSync(file, "utf8");
-      expect(src, file).toMatch(/offlineTenant\((fixture|f)\.tenant\)/);
-      expect(src, file).not.toMatch(/freshMockWorld|fresh-mock-world/);
-    }
+    // review R3: behavioural, not a regex over the source — the eval runner's own per-fixture run (on the
+    // recorded model responses, as `npm run eval:replay`) still quotes the pinned total and passes.
+    const out = await runFixture(m01, createLlmFromEnv({ QUOTEAGENT_MODEL: "demo/replay" }));
+    expect(out.decision).toBe("quote");
+    expect(majorTotal(out.quote_view!)).toBe(m01.expected.quote!.total);
+    expect(scoreFixture(m01, out).pass).toBe(true);
   });
 
   it("the legacy fixtures keep their hand-computed Phase 0 totals (6930, 2770, 9890, 3520)", () => {

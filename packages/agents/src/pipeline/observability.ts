@@ -22,10 +22,11 @@ const PLACEHOLDER_EMAIL = { from: "{{from}}", subject: "{{subject}}", body: "{{b
 
 export function promptVersion(routing: ModelRouting): string {
   // A replayed step is, by the replay model check, the configured model's recorded behaviour (and the
-  // recording's call parameters, which are the defaults).
-  const demo = [routing.extraction, routing.draft].some((ref) => parseModelRef(ref).provider === "demo");
+  // recording's call parameters, which are the defaults). The call parameters are ignored only when EVERY
+  // step is replayed: a live step runs with them, so a mixed routing is fingerprinted with them (review R3).
+  const allDemo = [routing.extraction, routing.draft].every((ref) => parseModelRef(ref).provider === "demo");
   const model = (ref: string, configured: string) => (parseModelRef(ref).provider === "demo" ? configured : ref);
-  const p = demo ? DEFAULT_CALL_PARAMS : (routing.params ?? DEFAULT_CALL_PARAMS);
+  const p = allDemo ? DEFAULT_CALL_PARAMS : (routing.params ?? DEFAULT_CALL_PARAMS);
   return createHash("sha256")
     .update(
       JSON.stringify([
@@ -77,6 +78,20 @@ export interface RunLogLine {
   /** false: this run's models or call parameters were never evaluated (prompt_version ≠ PROMPT_VERSION). */
   evaluated: boolean;
   duration_ms: number;
+}
+
+/** One structured line for a bug a run turned into a named escalation (review R3): the operator log gets
+ *  the stack; the run output only says "internal pricing error (<name>)". Internal only. */
+export interface InternalErrorLogLine {
+  event: "internal_error";
+  stage: "pricing";
+  name: string;
+  stack: string;
+}
+
+export function internalErrorLogLine(stage: InternalErrorLogLine["stage"], err: unknown): InternalErrorLogLine {
+  const e = err instanceof Error ? err : null;
+  return { event: "internal_error", stage, name: e ? e.name : typeof err, stack: e ? (e.stack ?? `${e.name}: ${e.message}`) : String(err) };
 }
 
 interface TraceWire {

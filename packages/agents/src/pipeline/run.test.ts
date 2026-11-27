@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import type { ShipmentRequest } from "../../../core/src/request/schema.js";
 import type { Tariff } from "../../../core/src/tariff/model.js";
 import { RoutingMockLlmClient } from "../mock-llm.js";
@@ -16,6 +16,8 @@ import { ExtractionWireSchema, extractionWireToRequest, requestToExtractionWire 
 import { ShipmentRequestSchema } from "../../../core/src/request/schema.js";
 import { toStrictJsonSchema } from "../llm/strict-json-schema.js";
 import { assumptionLines } from "../../../core/src/draft/present.js";
+import { PHRASES } from "../../../core/src/draft/phrasebook.js";
+import type { InternalErrorLogLine } from "./observability.js";
 
 const email: EmailInput = { from: "Maria <maria@apex.example>", subject: "Quote request", body: "2x40HC Rotterdam to New York please" };
 const AS_OF = "2026-06-01";
@@ -154,6 +156,14 @@ describe("runAgentV2 — cost confidentiality in customer text (security review 
     expect(out.quote_view!.assumptions.length).toBeGreaterThan(0);
   });
 
+  it("review R3: a CIP port-to-port quote says on-carriage and insurance are not included — in the email and the dashboard view", async () => {
+    const out = await runAgentV2(email, { llm: llm({ ...fcl, incoterm: "CIP" }), ...legacy() }, { asOf: AS_OF });
+    expect(out.decision).toBe("quote");
+    const lines = [PHRASES.en.incoterm_scope_carriage!, PHRASES.en.incoterm_insurance!].map((p) => p.replace("{incoterm}", "CIP"));
+    expect(out.quote_view!.assumptions).toEqual(expect.arrayContaining(lines));
+    for (const l of lines) expect(out.draft!.body).toContain(`• ${l}`);
+  });
+
   it("the dashboard view states exactly the email's text: line labels, quantities, assumptions (P1a close-out D3)", async () => {
     const out = await runAgentV2(email, { llm: llm(fcl), ...legacy() }, { asOf: AS_OF });
     const view = out.quote_view!;
@@ -227,6 +237,20 @@ describe("runAgentV2 — escalations (one named reason each)", () => {
     "请报价 2x40HC 鹿特丹到纽约。货物为油漆UN1263，3类。",
     "Ice cream, keep at -20C.",
   ])("review R1: model says DG/temperature 'unknown' on %j → out_of_scope_cargo, no draft", async (body) => {
+    const client = llm({ ...fcl, cargo: { ...fcl.cargo, dangerous_goods: null, temperature_controlled: null } });
+    const out = await runAgentV2({ ...email, body }, { llm: client, ...legacy() }, { asOf: AS_OF });
+    expect(out.escalation_reason).toBe("out_of_scope_cargo");
+    expect(out.draft).toBeNull();
+    expect(client.calls.map((c) => c.toolName)).toEqual(["submit_shipment_request"]);
+  });
+
+  it.each([
+    "Please quote 2x40HC Rotterdam to New York port to port.\nCommodity: Lithium batteries - N.W. 18,000 kgs",
+    "Please quote 2x40HC Rotterdam to New York.\nLithium batteries: N.W. 500KGS",
+    "Please quote 2x40HC Rotterdam to New York.\nLithium ion batteries - No. 18650 cells",
+    "Please quote 2x40HC Rotterdam to New York.\nDangerous goods:\nNo. of drums: 80 (paint)",
+    "Please quote 2x40HC Rotterdam to New York.\nHazardous cargo:\nNo. of drums: 80",
+  ])("review R3: an abbreviation or the next line is not a form answer — model 'unknown' on %j → out_of_scope_cargo", async (body) => {
     const client = llm({ ...fcl, cargo: { ...fcl.cargo, dangerous_goods: null, temperature_controlled: null } });
     const out = await runAgentV2({ ...email, body }, { llm: client, ...legacy() }, { asOf: AS_OF });
     expect(out.escalation_reason).toBe("out_of_scope_cargo");
@@ -319,9 +343,30 @@ describe("runAgentV2 — escalations (one named reason each)", () => {
     const odd: TariffSource = {
       snapshot: async (tenantId: string) => (await good.snapshot(tenantId)).map((t) => ({ ...t, lines: t.lines.map((l) => ({ ...l, charges: null as unknown as typeof l.charges })) })),
     };
-    const out = await runAgentV2(email, { llm: llm(fcl), tariffs: odd, tenant: legacyTenantConfig() }, { asOf: AS_OF });
+    const logged: InternalErrorLogLine[] = [];
+    const out = await runAgentV2(email, { llm: llm(fcl), tariffs: odd, tenant: legacyTenantConfig(), logInternalError: (l) => logged.push(l) }, { asOf: AS_OF });
     expect(out.escalation_reason).toBe("tariff_config_error");
     expect(out.draft).toBeNull();
+    // review R3: a bug is labelled as one, and its stack goes to the operator log — never into the output
+    expect(out.detail).toBe("internal pricing error (TypeError)");
+    expect(logged).toEqual([expect.objectContaining({ event: "internal_error", stage: "pricing", name: "TypeError" })]);
+    expect(logged[0]!.stack).toMatch(/^TypeError: .*not iterable/);
+    expect(JSON.stringify(out)).not.toContain("not iterable");
+  });
+
+  it("review R3: with no log sink configured, the internal-error line goes to stderr as one JSON line", async () => {
+    const good = legacyStaticSource(LINKPORT_TENANT_ID);
+    const odd: TariffSource = {
+      snapshot: async (tenantId: string) => (await good.snapshot(tenantId)).map((t) => ({ ...t, lines: t.lines.map((l) => ({ ...l, charges: null as unknown as typeof l.charges })) })),
+    };
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      await runAgentV2(email, { llm: llm(fcl), tariffs: odd, tenant: legacyTenantConfig() }, { asOf: AS_OF });
+      expect(spy).toHaveBeenCalledTimes(1);
+      expect(JSON.parse(String(spy.mock.calls[0]![0]))).toMatchObject({ event: "internal_error", stage: "pricing", name: "TypeError" });
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it("an invalid tenant margin rule → tariff_config_error (P1a close-out A3; was: sold at cost)", async () => {

@@ -116,12 +116,28 @@ describe("review R1 — a postfix answer negates only when it is a complete answ
 });
 
 describe("review R1 — linear time on adversarial input (LOW 7)", () => {
-  it.each(["temp", "UN", "class", "lithium", "set point", "DG", "dangerous goods", "2"])("'%s' + 60k spaces scans in < 50 ms", (head) => {
-    const text = `${head}${" ".repeat(60_000)}x`;
+  // Review R3: no fixed wall-clock bound (flaky on a slow CI runner). The adversarial scan is compared with
+  // the scan of an ordinary email of the same length on the same machine: a super-linear pattern on 60k
+  // characters is hundreds of times slower than that baseline (seconds), scheduling noise is not. The
+  // baseline is the best of 3 runs; the adversarial scan gets up to 3 tries to come in under the bound.
+  const N = 60_000;
+  const time = (f: () => void) => {
     const t0 = performance.now();
-    scanCargoHazards(text);
-    expect(performance.now() - t0).toBeLessThan(50);
-  });
+    f();
+    return performance.now() - t0;
+  };
+  const ordinary = "Please quote 2x40HC Rotterdam to New York, ready 1 Nov, 18 t per box. ".repeat(N / 70 + 1).slice(0, N);
+  it.each(["temp", "UN", "ONU", "class", "lithium", "set point", "DG", "dangerous goods", "2", "2x", "below", "Room 1", "rates are", "cargo is", "Reefer:"])(
+    "'%s' + 60k spaces scans in time linear in its length (within 20× an ordinary email of that length)",
+    (head) => {
+      const baseline = Math.min(...[0, 1, 2].map(() => time(() => scanCargoHazards(ordinary))));
+      const bound = 20 * baseline + 25;
+      const text = `${head}${" ".repeat(N)}x`;
+      let adversarial = Number.POSITIVE_INFINITY;
+      for (let i = 0; i < 3 && adversarial >= bound; i++) adversarial = Math.min(adversarial, time(() => scanCargoHazards(text)));
+      expect(adversarial).toBeLessThan(bound);
+    },
+  );
 });
 
 describe("review R1 follow-up — a complete form answer negates a marker used as a field label", () => {
@@ -134,7 +150,6 @@ describe("review R1 follow-up — a complete form answer negates a marker used a
     "IMO: n/a",
     "Kühlcontainer: nein",
     "冷藏：否",
-    "Lithium batteries: no",
     "Dangerous goods: n.a.",
     "Reefer: N\nDG: no\nCommodity: toys",
   ])("clean: %s", (t) => expect(clean(t)).toBe(true));
@@ -150,4 +165,87 @@ describe("review R1 follow-up — a complete form answer negates a marker used a
     "Reefer: no idea",
     "no reefer", // a strong label is negated only by a form answer after it
   ])("flags: %s", (t) => expect(clean(t)).toBe(false));
+});
+
+describe("review R3 HIGH 1 — a form answer is a whole answer on the label's own line; lithium batteries are never cancelled", () => {
+  it.each([
+    "Commodity: Lithium batteries - N.W. 18,000 kgs",
+    "Lithium batteries: N.W. 500KGS",
+    "Lithium ion batteries - No. 18650 cells",
+    "Lithium batteries: no", // strong cargo, not a pure label word: no form answer cancels it (was: clean)
+    "Li-ion: N",
+    "锂电池：否",
+    "Dangerous goods:\nNo. of drums: 80 (paint)",
+    "Hazardous cargo:\nNo. of drums: 80",
+    "Reefer:\nNo. of containers: 2",
+    "DG: no, but the drums hold flammable paint",
+    "Reefer: no. Cargo: ice cream",
+  ])("flags: %j", (t) => expect(clean(t)).toBe(false));
+
+  it.each(["DG: no", "DG: No.", "DG: no!", "Dangerous goods: no\nReefer: N/A\nCommodity: toys", "Reefer - n\r\nDG: none"])(
+    "a whole answer at the end of the label's line still cancels the label: %j",
+    (t) => expect(clean(t)).toBe(true),
+  );
+});
+
+describe("review R3 MEDIUM 2 — lexicon gaps flag", () => {
+  it.each([
+    "UN-Nummer 1263", "ONU 1263", "n° ONU 1263", "Nº ONU 1263", "UN n° 1263", "un3480", "Un 3480", "UN–3480",
+    "Gefahrgüter", "Gefahrenklasse 3", "classe de danger 3", "clase de peligro 3", "classe de risco 3",
+    "lithium iron phosphate batteries", "LiFePO4", "LiPo battery", "lithium–ion", "cargo is DG.",
+  ])("DG: %j", (t) => expect(flagsDg(t)).toBe(true));
+  it.each(["contenedor frigorífico", "contêiner frigorífico", "Kühl-Container", "-18 Grad", "minus 18 degrees", "mantener a 4ºC", "2-8ºC"])(
+    "reefer: %j",
+    (t) => expect(flagsReefer(t)).toBe(true),
+  );
+});
+
+describe("review R3 MEDIUM 3 — a container count glued to the reefer code flags", () => {
+  it.each(["2x40RH", "1x20RF", "1X40HR", "3x40REHC", "2x45R1"])("reefer: %j", (t) => expect(flagsReefer(t)).toBe(true));
+});
+
+describe("review R3 LOW 6 — invisible characters and look-alike letters cannot hide a marker", () => {
+  it.each(["re​efer", "ree­fer", "froz​en fish", "rеefer" /* Cyrillic е */, "RЕEFER" /* Cyrillic Е */, "UN⁠3480", "ΟΝU 1263" /* Greek ΟΝ */])(
+    "flags: %j",
+    (t) => expect(clean(t)).toBe(false),
+  );
+});
+
+describe("review R3 LOW 7 — ordinary wording stays clean", () => {
+  it.each([
+    "rates are frozen until 31 Dec",
+    "Our prices remain frozen for Q1",
+    "refrigeration equipment",
+    "Tiefkühltruhen",
+    "家用冰箱冷柜",
+    "冷冻机配件",
+    "store below 30°C",
+    "Room 12-14F",
+    "Units 3-5C",
+    "Vessel MSC X IMO: 9321483",
+    "dangerous to wait",
+    "hazardous weather delays",
+    "Calle Mayor 5, 3º C, Madrid", // an ordinal floor, not a temperature (R1)
+  ])("%j", (t) => expect(clean(t)).toBe(true));
+
+  it.each([
+    "frozen fish",
+    "keep frozen until delivery",
+    "store below 8°C",
+    "store below 25°C",
+    "store below -18°C",
+    "10 units 2-8C",
+    "IMO: 3",
+    "dangerous goods",
+    "hazardous materials",
+    "requires refrigeration",
+    "Tiefkühlware",
+    "冷冻食品",
+    "40尺冷柜",
+  ])("the narrowed words still flag in cargo context: %j", (t) => expect(clean(t)).toBe(false));
+});
+
+describe("review R3 follow-up — more strong markers flag", () => {
+  it.each(["UN编号：3480", "UN 编号 3480", "U.N. 3480"])("DG: %j", (t) => expect(flagsDg(t)).toBe(true));
+  it.each(["40RQ", "2x40RQ", "2x20RF", "set point -18", "setpoint +5"])("reefer: %j", (t) => expect(flagsReefer(t)).toBe(true));
 });
