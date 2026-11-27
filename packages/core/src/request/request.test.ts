@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { ShipmentRequestSchema, type ShipmentRequest, type Piece } from "./schema.js";
+import { ExtractionFieldSchema, RequestFieldSchema, ShipmentRequestSchema, type ShipmentRequest, type Piece } from "./schema.js";
 import { normalizeCargo, CONFLICT_TOLERANCE } from "./normalize.js";
 import { Dec } from "../money/dec.js";
 
@@ -162,5 +162,17 @@ describe("review R1 — a derived total of 0 does not hide a stated total", () =
     const n = normalizeCargo({ ...base.cargo, containers: [], pieces: [piece({ qty: 1, length: mm("1"), width: mm("1"), height: mm("1") })], stated_total_volume: { value: "2", unit: "cbm" } });
     expect(n.conflicts).toContain("volume");
     expect(n.volume_cbm?.toString()).toBe("2");
+  });
+});
+
+describe("request fields — 'stackable' can be asked for, but is not a field the model rates (P1b road R3)", () => {
+  it("RequestFieldSchema (what a clarification can ask for) includes stackable", () => {
+    expect(RequestFieldSchema.options).toContain("stackable");
+  });
+  it("the extraction's field_confidence keeps the model's ten fields, so the extraction schema is unchanged", () => {
+    expect(ExtractionFieldSchema.options).toEqual(["origin", "destination", "mode", "service", "containers", "pieces", "weight", "volume", "incoterm", "ready_date"]);
+    expect(RequestFieldSchema.options).toEqual([...ExtractionFieldSchema.options, "stackable"]);
+    const r = ShipmentRequestSchema.safeParse({ ...base, field_confidence: [{ field: "stackable", confidence: 0.4 }] });
+    expect(r.success).toBe(false);
   });
 });

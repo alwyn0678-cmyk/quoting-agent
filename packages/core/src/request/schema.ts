@@ -63,9 +63,14 @@ export const CargoSchema = z.object({
   temperature_controlled: z.boolean().nullable(),
 }).strict();
 
-export const RequestFieldSchema = z.enum([
+/** The fields the model reports a confidence for (part of the extraction contract — unchanged by P1b road). */
+export const ExtractionFieldSchema = z.enum([
   "origin", "destination", "mode", "service", "containers", "pieces", "weight", "volume", "incoterm", "ready_date",
 ]);
+/** The fields an escalation can name for a clarification to ask: the extraction's, plus facts that code
+ *  finds missing although the model was never asked to rate them — `stackable` (road: when unknown
+ *  stackability changes the chargeable weight, design §3 D2). */
+export const RequestFieldSchema = z.enum([...ExtractionFieldSchema.options, "stackable"]);
 
 export const ShipmentRequestSchema = z.object({
   mode: RequestModeSchema,
@@ -77,7 +82,7 @@ export const ShipmentRequestSchema = z.object({
   ready_date: IsoDateSchema.nullable(),
   requester_name: shortText(120).nullable(),
   requester_company: shortText(160).nullable(),
-  field_confidence: z.array(z.object({ field: RequestFieldSchema, confidence: z.number().min(0).max(1) }).strict()).max(20),
+  field_confidence: z.array(z.object({ field: ExtractionFieldSchema, confidence: z.number().min(0).max(1) }).strict()).max(20),
   overall_confidence: z.number().min(0).max(1),
   injection_detected: z.boolean(),
   model_notes: z.object({
@@ -90,4 +95,5 @@ export type ShipmentRequest = z.infer<typeof ShipmentRequestSchema>;
 export type Cargo = z.infer<typeof CargoSchema>;
 export type RequestMode = z.infer<typeof RequestModeSchema>;
 export type RequestField = z.infer<typeof RequestFieldSchema>;
+export type ExtractionField = z.infer<typeof ExtractionFieldSchema>;
 export type Piece = z.infer<typeof PieceSchema>;

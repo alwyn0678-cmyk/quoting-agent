@@ -2,7 +2,7 @@ import { z } from "zod";
 import {
   IncotermSchema,
   LengthUnit,
-  RequestFieldSchema,
+  ExtractionFieldSchema,
   RequestModeSchema,
   ServiceSchema,
   VolumeUnit,
@@ -61,7 +61,7 @@ export const ExtractionWireSchema = z
     ready_date: z.string(),
     requester_name: z.string(),
     requester_company: z.string(),
-    field_confidence: z.array(z.object({ field: RequestFieldSchema, confidence: z.number() }).strict()),
+    field_confidence: z.array(z.object({ field: ExtractionFieldSchema, confidence: z.number() }).strict()),
     overall_confidence: z.number(),
     injection_detected: z.boolean(),
     missing_notes: z.array(z.string()),
