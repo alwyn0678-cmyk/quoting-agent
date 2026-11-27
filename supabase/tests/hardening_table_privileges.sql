@@ -3,9 +3,11 @@
 -- like hardening_function_privileges.sql does for EXECUTE. Supabase's default privileges grant
 -- INSERT/UPDATE/DELETE on every NEW public table to the browser role unless revoked, so a table
 -- missing from the matrix fails this test — every new table needs an explicit decision here.
--- Also proves: a table created by postgres (the migration role) gives authenticated no write
--- privileges by default, and service_role cannot rewrite evidence (no DELETE on quote_internals; no
--- UPDATE/DELETE/TRUNCATE on audit_log). Failures are collected and raised together. Rolls back.
+-- Also proves: row-level security is enabled on every public table (FORCE only where declared);
+-- public sequences match their own matrix; a table created by postgres (the migration role) gives
+-- authenticated no write privileges by default and a new sequence gives the browser roles nothing;
+-- and service_role cannot rewrite evidence (no DELETE on quote_internals; no UPDATE/DELETE/TRUNCATE
+-- on audit_log). Failures are collected and raised together. Rolls back.
 begin;
 
 create temp table expected_tbl (tbl text primary key, anon text, authn text, svc text) on commit drop;
@@ -68,6 +70,64 @@ begin
   end loop;
 end $$;
 
+-- ── 1b. row-level security is ENABLED on every public table; FORCE only where declared ──
+-- (review R2 #7) A table with RLS disabled is fully readable by any role with SELECT, whatever its
+-- policies say. The repo forces RLS on no table (owner-run code paths bypass it by design), so the
+-- forced list is empty; a table that starts forcing it must be declared here.
+do $$
+declare r record; v_forced text[] := '{}';
+begin
+  for r in
+    select c.relname, c.relrowsecurity, c.relforcerowsecurity
+      from pg_class c join pg_namespace n on n.oid = c.relnamespace
+     where n.nspname = 'public' and c.relkind in ('r', 'p')
+       and not exists (select 1 from pg_depend d where d.objid = c.oid and d.deptype = 'e')
+  loop
+    if not r.relrowsecurity then
+      insert into priv_failures values (format('%s: row-level security is DISABLED', r.relname));
+    end if;
+    if r.relforcerowsecurity is distinct from (r.relname = any (v_forced)) then
+      insert into priv_failures values (format('%s: FORCE ROW LEVEL SECURITY = %s (expected %s)',
+        r.relname, r.relforcerowsecurity, r.relname = any (v_forced)));
+    end if;
+  end loop;
+end $$;
+
+-- ── 1c. sequences: an explicit matrix too (r=SELECT w=UPDATE U=USAGE); the browser roles get none ──
+create temp table expected_seq (seq text primary key, anon text, authn text, svc text) on commit drop;
+insert into expected_seq values
+  ('audit_log_seq_seq', '', '', 'rwU');   -- audit_log.seq identity (0024); written by definer paths only
+
+create function pg_temp.seq_privs(p_role text, p_seq oid) returns text language sql stable as $$
+  select concat(
+    case when has_sequence_privilege(p_role, p_seq, 'SELECT') then 'r' end,
+    case when has_sequence_privilege(p_role, p_seq, 'UPDATE') then 'w' end,
+    case when has_sequence_privilege(p_role, p_seq, 'USAGE')  then 'U' end)
+$$;
+
+do $$
+declare r record; e record;
+begin
+  for r in
+    select c.oid, c.relname
+      from pg_class c join pg_namespace n on n.oid = c.relnamespace
+     where n.nspname = 'public' and c.relkind = 'S'
+       and not exists (select 1 from pg_depend d where d.objid = c.oid and d.deptype = 'e')
+  loop
+    select * into e from expected_seq where seq = r.relname;
+    if not found then
+      insert into priv_failures values (format('sequence %s: not in the sequence-privilege matrix', r.relname));
+      continue;
+    end if;
+    if pg_temp.seq_privs('anon', r.oid) <> e.anon or pg_temp.seq_privs('authenticated', r.oid) <> e.authn
+       or pg_temp.seq_privs('service_role', r.oid) <> e.svc then
+      insert into priv_failures values (format('sequence %s: anon=%L authenticated=%L service_role=%L (expected %L/%L/%L)',
+        r.relname, pg_temp.seq_privs('anon', r.oid), pg_temp.seq_privs('authenticated', r.oid),
+        pg_temp.seq_privs('service_role', r.oid), e.anon, e.authn, e.svc));
+    end if;
+  end loop;
+end $$;
+
 -- ── 2. defaults: a NEW table created by postgres gives the browser roles no write privileges ──
 create table public.zz_default_grant_probe (id int);
 do $$
@@ -82,6 +142,18 @@ begin
   end if;
 end $$;
 drop table public.zz_default_grant_probe;
+
+-- ... and a NEW sequence gives them nothing
+create sequence public.zz_default_seq_probe;
+do $$
+begin
+  if pg_temp.seq_privs('authenticated', 'public.zz_default_seq_probe'::regclass) <> ''
+     or pg_temp.seq_privs('anon', 'public.zz_default_seq_probe'::regclass) <> '' then
+    insert into priv_failures values (format('default privileges: a new postgres-owned sequence gives anon %L / authenticated %L (expected nothing)',
+      pg_temp.seq_privs('anon', 'public.zz_default_seq_probe'::regclass), pg_temp.seq_privs('authenticated', 'public.zz_default_seq_probe'::regclass)));
+  end if;
+end $$;
+drop sequence public.zz_default_seq_probe;
 
 -- ── 3. evidence cannot be rewritten by the worker role ──
 insert into public.tenants (id, name) values ('0e240000-0000-4000-8000-0000000000c1','Evidence Tenant');
