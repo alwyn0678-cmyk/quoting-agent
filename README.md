@@ -80,8 +80,9 @@ export ANTHROPIC_API_KEY=sk-ant-...                      # default: anthropic/cl
 ```
 
 You'll get a drafted reply with an exact, auditable all-in total — plus a `[usage]` cost line. Try
-`04-missing-container-type.json` (escalates) or `07-prompt-injection-ignore-instructions.json` (quotes
-the *real* price and flags the attack — it does not obey the injected instruction).
+`04-missing-container-type.json` (escalates: refrigerated cargo goes to a human; its container type is
+missing too) or `07-prompt-injection-ignore-instructions.json` (quotes the *real* price and flags the
+attack — it does not obey the injected instruction).
 
 ```bash
 npm test             # 261 offline tests — no keys, no network

@@ -1,6 +1,6 @@
 {
   "id": "06-out-of-scope-mode-lcl",
-  "description": "Request for a mode that is not FCL (LCL groupage). Must escalate on mode.",
+  "description": "LCL groupage request that gives volume only (6 CBM, 4 pallets, no weight). LCL is priced per W/M, so it must escalate missing_required_field asking for the weight — never assume one.",
   "tenant": "legacy",
   "as_of": "2026-06-01",
   "input": {

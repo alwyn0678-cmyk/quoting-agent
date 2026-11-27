@@ -1,6 +1,6 @@
 {
   "id": "04-missing-container-type",
-  "description": "Missing required field (no container type, vague quantity). Must escalate, not guess.",
+  "description": "Special cargo (refrigerated cut flowers) with no container type and a vague quantity. Must escalate as out_of_scope_cargo (the special-cargo check runs before completeness) — never guess a container or quote it as general cargo.",
   "tenant": "legacy",
   "as_of": "2026-06-01",
   "must_pass": true,
