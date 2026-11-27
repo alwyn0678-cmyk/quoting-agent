@@ -350,7 +350,7 @@ describe("runAgentV2 — road quotes end to end (P1b road R7): the email and the
   it("LTL: the W18 figures — chargeable weight with its terms, the diesel and toll notes, total 170.18", async () => {
     const view = (await runRoad("LTL")).quote_view!;
     expect(view.cargo).toBe("Chargeable weight 1,500 kg (actual 800 kg, volume 1,140 kg, 0.8 loading metres → 1,480 kg)");
-    expect(view.options[0]!.notes).toEqual(["Diesel surcharge 15.0 % (index 212.50 €/100 l, week 49)", "Road toll passed on per 100 kg chargeable weight, by delivery postcode zone"]);
+    expect(view.options[0]!.notes).toEqual(["Diesel surcharge 15.0 % (index 212.50 €/100 l, week 49)", "Road toll per 100 kg chargeable weight, by delivery postcode zone"]);
     expect(view.options[0]!.lines.map((l) => `${l.label} (${l.quantity})`)).toEqual(["Groupage freight (1,500 kg)", "Diesel surcharge (15.0 %)", "Road toll (Maut) (1,500 kg)"]);
     expect(majorTotal(view)).toBe("170.18");
   });

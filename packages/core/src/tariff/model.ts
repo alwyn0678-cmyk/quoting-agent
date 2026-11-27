@@ -553,6 +553,8 @@ function validateRoadCharge(c: ChargeWire, l: RateLineWire, zc: ZoneContext, err
     if (c.fuel === undefined) errors.push(`${at}: a FUEL_INDEX charge needs a fuel rule`);
     else fuel = loadFuelRule(at, c.fuel, errors);
     if (c.fuel_bearing === true) errors.push(`${at}: a FUEL_INDEX charge cannot be fuel-bearing itself`);
+    // The % is the whole charge, so the % the customer reads holds on the freight it is of (final review).
+    if (c.min !== undefined || c.max !== undefined) errors.push(`${at}: a FUEL_INDEX charge must not set min or max`);
   } else if (c.fuel !== undefined) {
     errors.push(`${at}: fuel is only valid on a FUEL_INDEX charge`);
   }

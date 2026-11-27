@@ -1,5 +1,5 @@
 import { Dec } from "../money/dec.js";
-import { chargeAmount, exponentOf, type Money } from "../money/money.js";
+import { chargeAmount, exponentOf, money, toDec, type Money } from "../money/money.js";
 import type { Quantities } from "../modes/modes.js";
 import type { Gauge, RoadCwRule, RoadQuantities, TruckCapacity, WeightStep } from "../modes/road.js";
 import { fuelIndexProblem, type FuelIndex, type FuelRule } from "../pricing/fuel.js";
@@ -8,7 +8,7 @@ import { toWire } from "../pricing/wire.js";
 import { parseDoorKey } from "../places/postcodes.js";
 import { zoneContains } from "../places/zones.js";
 import type { NormalizedCargo, NormalizedPiece } from "../request/normalize.js";
-import type { ChargeDef, RateLine, RateLineEnd, Tariff, WeightBand } from "../tariff/model.js";
+import type { ChargeCategory, ChargeDef, RateLine, RateLineEnd, Tariff, WeightBand } from "../tariff/model.js";
 
 /**
  * The guard's road checks (P1b road R6, review A M5), written apart from the engine's road code so a
@@ -20,7 +20,9 @@ import type { ChargeDef, RateLine, RateLineEnd, Tariff, WeightBand } from "../ta
  *    within the gauge, the groupage limits on every branch, one truck's payload and loading metres
  *    (over_capacity);
  *  - each road-rated line by its own scan: the weight band and its chained floor, the floater's row
- *    (or gap rule) or counted steps, the destination's toll zone; and receipts stating exactly those.
+ *    (or gap rule) or counted steps, the destination's toll zone; and receipts stating exactly those;
+ *  - the floater's sell: its % of the option's sells of the line's fuel-bearing charges, rounded once
+ *    (each of those sells is checked on its own), so the % the customer reads holds.
  */
 
 /** What the road checks read beyond the rate line: the quote date and fuel indices, the doors, and the
@@ -144,6 +146,9 @@ export interface RoadLineExpectation {
   minor: bigint;
   clamped: "min" | "max" | null;
   facts: Pick<RoadLineReceipt, "band" | "fuel" | "toll">;
+  /** The floater only: its sell, and the categories of the charges it is a % of (the margin rule is
+   *  named on it when the rule applies to one of them); null on every other line. */
+  sale: { sell: Money; base_categories: ChargeCategory[] } | null;
 }
 
 const hundredKg = (kg: Dec): Dec => Dec.of(kg.coef, kg.scale + 2).trimmed();
@@ -173,6 +178,7 @@ function bandByScan(ch: ChargeDef, cw: Dec): RoadLineExpectation {
     minor,
     clamped: floor_applied || minimum_applied ? "min" : null,
     facts: { band: { from_kg: b.from_kg, to_kg: b.to_kg, basis: b.basis, floor_applied, minimum_applied }, fuel: null, toll: null },
+    sale: null,
   };
 }
 
@@ -189,7 +195,8 @@ function countSteps(rule: Extract<FuelRule, { kind: "STEP" }>, value: Dec): numb
 }
 
 /** The floater from the context's index: the one table row that holds it, or the counted steps; its
- *  base is the option's own amounts of the line's fuel-bearing charges. */
+ *  base is the option's own amounts of the line's fuel-bearing charges (buy on a BUY line), and its sell
+ *  the % of their sells. A floater has no min or max (tariff load). */
 function floaterByScan(ch: ChargeDef, rl: RateLine, l: ChargeLine, option: readonly ChargeLine[], f: RoadFacts): RoadLineExpectation {
   const rule = ch.fuel!;
   const found = f.fuel_indices.filter((x) => x.series === rule.series);
@@ -215,20 +222,25 @@ function floaterByScan(ch: ChargeDef, rl: RateLine, l: ChargeLine, option: reado
     steps = countSteps(rule, index.value);
     pct = rule.start_pct.add(rule.step_pct.mul(Dec.fromInt(steps))).trimmed();
   }
-  const bearing = new Set(rl.charges.filter((c) => c.fuel_bearing).map((c) => c.id));
+  const bearing = rl.charges.filter((c) => c.fuel_bearing);
   let base = 0n;
+  let sellBase = 0n;
   for (const x of option) {
     const sameLine = x.receipt.tariff_id === l.receipt.tariff_id && x.receipt.rate_line_id === rl.id;
-    if (sameLine && bearing.has(x.receipt.charge_id)) base += rawOf(x, rl)?.minor ?? 0n;
+    if (sameLine && bearing.some((c) => c.id === x.receipt.charge_id)) {
+      base += rawOf(x, rl)?.minor ?? 0n;
+      sellBase += x.sell.minor;
+    }
   }
   const qty = Dec.of(base, exponentOf(ch.currency));
   const rate = Dec.of(pct.coef, pct.scale + 2).trimmed();
-  const c = clampMinor(chargeAmount(rate, qty, ch.currency).minor, ch);
+  const sell_base = money(sellBase, ch.currency);
   const fuel = {
     series: rule.series, index_value: index.value, unit: index.unit, period: index.period, as_of: index.as_of,
-    rule: rule.kind, row, steps, between_rows, pct,
+    rule: rule.kind, row, steps, between_rows, pct, sell_base,
   };
-  return { rate, qty, ...c, facts: { band: null, fuel, toll: null } };
+  const sale = { sell: chargeAmount(rate, toDec(sell_base), ch.currency), base_categories: bearing.map((c) => c.category) };
+  return { rate, qty, minor: chargeAmount(rate, qty, ch.currency).minor, clamped: null, facts: { band: null, fuel, toll: null }, sale };
 }
 
 /** A zone toll: the destination door's zone found by scanning the charge's zone table. */
@@ -241,7 +253,7 @@ function tollByScan(ch: ChargeDef, rl: RateLine, l: ChargeLine, q: Quantities, f
   const rate = zr.rates[zones[0]!.id]!;
   const qty = hundredKg(q.road.chargeable_kg);
   const c = clampMinor(chargeAmount(rate, qty, ch.currency).minor, ch);
-  return { rate, qty, ...c, facts: { band: null, fuel: null, toll: { zone_table: zr.table, zone: zones[0]!.id } } };
+  return { rate, qty, ...c, facts: { band: null, fuel: null, toll: { zone_table: zr.table, zone: zones[0]!.id } }, sale: null };
 }
 
 export function roadExpectation(

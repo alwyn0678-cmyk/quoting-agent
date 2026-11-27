@@ -7,7 +7,7 @@ import { appliesTo, lineSell, selectMarginRule, type MarginRule } from "../margi
 import { toWire } from "../pricing/wire.js";
 import { price, type PriceInput, type PricingContext } from "../pricing/engine.js";
 import type { AirLineReceipt, ChargeLine, PricingResult, RouteOption } from "../pricing/types.js";
-import { CONTAINER_MODES, SHIPMENT_LEVEL, type ChargeDef, type RateLine, type Tariff, type TariffMode } from "../tariff/model.js";
+import { CONTAINER_MODES, SHIPMENT_LEVEL, type ChargeCategory, type ChargeDef, type RateLine, type Tariff, type TariffMode } from "../tariff/model.js";
 import { roadExpectation, roadFitViolations, roadQuantitiesAlone, roadReceiptHolds, type RoadFacts } from "./road.js";
 
 /**
@@ -68,7 +68,8 @@ export function guardPricing(input: PriceInput, tariffs: readonly Tariff[], ctx:
  *    must agree (else the engine should have asked) — and, each found by its own scan: the weight band
  *    holding CW with its floor (the band ending one kg below it) and minimum, the floater's table row or
  *    step count (counted one increment at a time) from the context's index, and the destination door's
- *    toll zone; the road receipt must state exactly those facts;
+ *    toll zone; the road receipt must state exactly those facts, and a floater is sold at its % of the
+ *    sells of its line's fuel-bearing charges (the % the customer reads holds — P1b road final review);
  *  - line_set_mismatch — the option holds EXACTLY the charges its rate lines produce for this
  *    request: one rate line of one tariff/carrier/offer per requested equipment type (one for LCL),
  *    each of its per-unit charges once, the shared shipment-level charges once (from the first line in
@@ -391,13 +392,16 @@ function checkLines(o: RouteOption, f: Facts, v: Set<GuardViolation>): void {
         continue;
       }
       // 3. Sell: a BUY line carries the tenant's margin rule on its own buy; a SELL line passes through.
+      //    A floater is sold at its % of its base's sells instead (road: the % the customer reads holds).
       if (rl.price_kind === "SELL" ? l.buy !== null : f.rule === null) {
         v.add("line_recompute");
         continue;
       }
       const rule = rl.price_kind === "BUY" ? f.rule : null;
-      const sell = rule ? lineSell(raw, ch.category, rule) : raw;
-      const ruleId = rule && rule.kind !== "FLAT" && appliesTo(rule, ch.category) ? rule.id : null;
+      const ruled = (c: ChargeCategory) => rule !== null && rule.kind !== "FLAT" && appliesTo(rule, c);
+      const sale = road?.sale ?? null;
+      const sell = sale ? sale.sell : rule ? lineSell(raw, ch.category, rule) : raw;
+      const ruleId = rule && (sale ? sale.base_categories.some(ruled) : ruled(ch.category)) ? rule.id : null;
       if (l.sell.currency !== sell.currency || l.sell.minor !== sell.minor || l.receipt.margin_rule_id !== ruleId) v.add("line_recompute");
     } catch {
       v.add("line_recompute"); // e.g. an amount beyond the money bound: fail closed, never throw

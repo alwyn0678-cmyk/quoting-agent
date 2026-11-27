@@ -138,6 +138,7 @@ export function lineQuantityText(l: ChargeLine, lang: Language, locale: string):
     case "PER_TRUCK":
       return phrase(lang, "per_truck");
     case "FUEL_INDEX": {
+      // The % holds on the freight shown: the engine sells the floater at pct × its sell base, once rounded.
       const fuel = l.receipt.road?.fuel;
       return fuel ? phrase(lang, "percent", { pct: pctText(fuel.pct, locale) }) : "";
     }

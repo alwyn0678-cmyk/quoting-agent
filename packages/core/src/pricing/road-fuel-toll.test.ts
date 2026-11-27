@@ -1,5 +1,7 @@
 import { describe, it, expect } from "vitest";
-import { toMajorString } from "../money/money.js";
+import { Dec } from "../money/dec.js";
+import { money, toMajorString } from "../money/money.js";
+import type { MarginRule } from "../margin/margin.js";
 import { loadTariff, type ChargeWire, type RateLineWire, type TariffWire } from "../tariff/model.js";
 import { price } from "./engine.js";
 import type { ChargeLine, PricingResult, RouteOption } from "./types.js";
@@ -250,5 +252,31 @@ describe("fuel and toll charges load fail-closed", () => {
     expect(errs(ltlWith({ ...MAUT, zone_rates: { "MAUT-2": "0.42", "MAUT-4": "0.75", "DE-2": "1" } }))).toMatch(/zone 'DE-2' is not in zone table 'DE-MAUT'/);
     expect(errs(ltlWith({ ...MAUT, rate: "0.42" }))).toMatch(/must not set rate/);
     expect(errs(ltlWith(fee({ zone_table: "DE-MAUT" })))).toMatch(/zone_table and zone_rates are only valid on a PER_100KG_ZONE charge/);
+  });
+});
+
+describe("P1b road final review — the diesel % holds on the freight the customer sees", () => {
+  const W18_BUY = ltlLine({ price_kind: "BUY", charges: [W6_FREIGHT, fuelCharge(W7_TABLE("groupage")), MAUT] });
+  const markup = (applies_to: MarginRule["applies_to"]): MarginRule => ({ id: "M-LTL", match: { mode: "LTL" }, kind: "MARKUP_ON_BUY", value: Dec.parse("0.18"), applies_to, priority: 0 });
+  const w18 = (wire: RateLineWire, rules: MarginRule[]) => priced(price(roadInput(W1_CARGO), [load(roadTariff([wire]))], roadCtx({ fuel_indices: [fuelIndex()], margin_rules: rules })));
+  const amounts = (l: ChargeLine) => [l.buy && toMajorString(l.buy), toMajorString(l.sell)];
+
+  it("BUY under an 18 % markup: sell freight 168.15 → diesel 15.0 % of it = 25.22, one rounding (not 21.38 marked up = 25.23)", () => {
+    const o = w18(W18_BUY, [markup(["FREIGHT", "SURCHARGE"])]);
+    expect([amounts(lineOf(o, "FRT")), amounts(lineOf(o, "FSC")), amounts(lineOf(o, "MAUT"))]).toEqual([["142.50", "168.15"], ["21.38", "25.22"], ["6.30", "7.43"]]);
+    const fsc = lineOf(o, "FSC");
+    expect([fsc.receipt.road!.fuel!.sell_base, String(fsc.receipt.road!.fuel!.pct), fsc.receipt.margin_rule_id]).toEqual([money(16815n, "EUR"), "15", "M-LTL"]);
+  });
+  it("a markup on freight only: the diesel line follows its base — 15.0 % of 168.15 = 25.22 (was the carrier's 21.38); the toll stays at cost", () => {
+    const o = w18(W18_BUY, [markup(["FREIGHT"])]);
+    expect([amounts(lineOf(o, "FSC")), amounts(lineOf(o, "MAUT")), lineOf(o, "FSC").receipt.margin_rule_id]).toEqual([["21.38", "25.22"], ["6.30", "6.30"], "M-LTL"]);
+  });
+  it("a SELL tariff: the base is the freight's own price — 15.0 % of 142.50 = 21.38, as before", () => {
+    const fsc = lineOf(w18(ltlLine({ charges: [W6_FREIGHT, fuelCharge(W7_TABLE("groupage")), MAUT] }), []), "FSC");
+    expect([amounts(fsc), fsc.receipt.road!.fuel!.sell_base, fsc.receipt.margin_rule_id]).toEqual([[null, "21.38"], money(14250n, "EUR"), null]);
+  });
+  it("a FUEL_INDEX charge must not set min or max: the % is the whole charge, so the stated % holds", () => {
+    expect(errs(roadTariff([flat480([fuelCharge(W7_TABLE("groupage"), { min: "10.00" })])]))).toMatch(/a FUEL_INDEX charge must not set min or max/);
+    expect(errs(roadTariff([flat480([fuelCharge(W7_TABLE("groupage"), { max: "90.00" })])]))).toMatch(/a FUEL_INDEX charge must not set min or max/);
   });
 });

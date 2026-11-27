@@ -18,7 +18,7 @@ import { roadOffer, tooLargeDetail, type RoadRefusal } from "./road-offers.js";
 import { parseDoorKey } from "../places/postcodes.js";
 import { lookupZone, noZoneDetail, zoneContains } from "../places/zones.js";
 import type { RequestField } from "../request/schema.js";
-import type { AirLineReceipt, ChargeLine, PricingResult, PricingTrace, RoadLineReceipt, RouteOption, UnpriceableReason } from "./types.js";
+import type { AirLineReceipt, ChargeLine, FuelReceipt, PricingResult, PricingTrace, RoadLineReceipt, RouteOption, UnpriceableReason } from "./types.js";
 
 /**
  * The pricing engine: request + tariff snapshot + context → every priceable option with line-level
@@ -135,8 +135,9 @@ interface Rated {
   clamped: "min" | "max" | null;
   /** Weight-break air freight only. */
   weight_break: AirLineReceipt["weight_break"];
-  /** Road-rated charges only (banded freight, the floater, a zone toll). */
-  road: Pick<RoadLineReceipt, "band" | "fuel" | "toll">;
+  /** Road-rated charges only (banded freight, the floater, a zone toll). The floater's sell base is known
+   *  only after margin (chargeLines). */
+  road: Pick<RoadLineReceipt, "band" | "toll"> & { fuel: Omit<FuelReceipt, "sell_base"> | null };
 }
 
 interface RawLine extends Rated {
@@ -280,7 +281,7 @@ function evaluateOffer(offer: Offer, q: Quantities, env: RoadEnv): RawLine[] {
   return out;
 }
 
-function receiptFor(t: Tariff, rl: RawLine | null, chargeId: string, marginRuleId: string | null, q?: Quantities) {
+function receiptFor(t: Tariff, rl: (Omit<RawLine, "road"> & Pick<Sale, "road">) | null, chargeId: string, marginRuleId: string | null, q?: Quantities) {
   return {
     tariff_id: t.id,
     tariff_version: t.version,
@@ -295,6 +296,57 @@ function receiptFor(t: Tariff, rl: RawLine | null, chargeId: string, marginRuleI
     // Likewise road: every LTL line (its CW), and any line with road facts (an FTL floater).
     ...(rl && (q?.road || rl.road.band || rl.road.fuel || rl.road.toll) ? { road: { cw: q?.road ?? null, ...rl.road } } : {}),
   };
+}
+
+/** How one rated line is sold: its sell, the road facts its receipt states, and whether the margin rule
+ *  set the sell. */
+interface Sale {
+  sell: Money;
+  road: Pick<RoadLineReceipt, "band" | "fuel" | "toll">;
+  ruled: boolean;
+}
+
+/**
+ * An offer's rated lines, sold: each under the margin rule on its own amount — except the diesel floater,
+ * sold at its % of the sells of its line's fuel-bearing charges, rounded once, so the % the customer reads
+ * holds on the freight they see (P1b road final review). The floater's receipt states that sell base and
+ * names the rule when the rule marked up a charge of the base.
+ */
+function sales(raw: readonly RawLine[], rule: MarginRule | null): Sale[] {
+  const ruled = (r: RawLine) => rule !== null && rule.kind !== "FLAT" && appliesTo(rule, r.ch.category);
+  const own = raw.map((r) => (rule ? lineSell(r.amount, r.ch.category, rule) : r.amount));
+  return raw.map((r, i) => {
+    const fuel = r.road.fuel;
+    if (!fuel) return { sell: own[i]!, road: { ...r.road, fuel: null }, ruled: ruled(r) };
+    const base = raw.flatMap((x, j) => (x.ml === r.ml && x.ch.fuel_bearing ? [j] : []));
+    const sell_base = money(base.reduce((acc, j) => acc + own[j]!.minor, 0n), r.ch.currency);
+    return {
+      sell: chargeAmount(r.rate, toDec(sell_base), r.ch.currency),
+      road: { ...r.road, fuel: { ...fuel, sell_base } },
+      ruled: base.some((j) => ruled(raw[j]!)),
+    };
+  });
+}
+
+function chargeLines(tariff: Tariff, raw: readonly RawLine[], rule: MarginRule | null, priceKind: "BUY" | "SELL", q: Quantities): ChargeLine[] {
+  const sold = sales(raw, rule);
+  return raw.map((r, i) => {
+    const sale = sold[i]!;
+    return {
+      id: `${r.ml.line.id}:${r.ch.id}`,
+      code: r.ch.code,
+      description: r.ch.description,
+      category: r.ch.category,
+      basis: r.ch.basis,
+      equipment: r.equipment,
+      qty: r.qty,
+      rate: r.rate,
+      buy: priceKind === "BUY" ? r.amount : null,
+      sell: sale.sell,
+      clamped: r.clamped,
+      receipt: receiptFor(tariff, { ...r, road: sale.road }, r.ch.id, sale.ruled ? rule!.id : null, q),
+    };
+  });
 }
 
 /**
@@ -481,23 +533,7 @@ function priceOrThrow(input: PriceInput, tariffs: readonly Tariff[], ctx: Pricin
         trace.margin_rule_ids = [...marginRuleIds].sort(cmpStr);
       }
 
-      const lines: ChargeLine[] = raw.map((r) => {
-        const applied = rule !== null && rule.kind !== "FLAT" && appliesTo(rule, r.ch.category);
-        return {
-          id: `${r.ml.line.id}:${r.ch.id}`,
-          code: r.ch.code,
-          description: r.ch.description,
-          category: r.ch.category,
-          basis: r.ch.basis,
-          equipment: r.equipment,
-          qty: r.qty,
-          rate: r.rate,
-          buy: priceKind === "BUY" ? r.amount : null,
-          sell: rule ? lineSell(r.amount, r.ch.category, rule) : r.amount,
-          clamped: r.clamped,
-          receipt: receiptFor(offer.tariff, r, r.ch.id, applied ? rule!.id : null, q),
-        };
-      });
+      const lines = chargeLines(offer.tariff, raw, rule, priceKind, q);
 
       const adjustments: ChargeLine[] = [];
       const marginLine = (code: "MARGIN_FLAT" | "MARGIN_ADJ", description: string, sell: Money): ChargeLine => ({

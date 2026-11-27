@@ -104,6 +104,25 @@ describe("a clean road quote passes the guard", () => {
   });
 });
 
+describe("P1b road final review — the guard checks the diesel line on the sell freight", () => {
+  const rule: MarginRule = { id: "M-LTL", match: { mode: "LTL" }, kind: "MARKUP_ON_BUY", value: Dec.parse("0.18"), applies_to: ["FREIGHT"], priority: 0 };
+  const ctx = roadCtx({ fuel_indices: [fuelIndex()], margin_rules: [rule] });
+  const buy = () => setup(roadInput(W1_CARGO), roadTariff([ltlLine({ price_kind: "BUY", charges: [W6_FREIGHT, fuelCharge(W7_TABLE("groupage")), MAUT] })]), ctx);
+  it("15.0 % of the sell freight 168.15 = 25.22 → []", () => {
+    const { tariffs, r } = buy();
+    expect(guardPricing(roadInput(W1_CARGO), tariffs, ctx, r)).toEqual([]);
+  });
+  it("the diesel sold at its buy (21.38) or marked up on its own (25.23), sums kept → line_recompute", () => {
+    const { mutate } = buy();
+    expect(mutate((o) => { lineOf(o, "FSC").sell = money(2138n, "EUR"); }, true)).toEqual(["line_recompute"]);
+    expect(mutate((o) => { lineOf(o, "FSC").sell = money(2523n, "EUR"); }, true)).toEqual(["line_recompute"]);
+  });
+  it("a receipt stating another sell base → line_recompute", () => {
+    const { mutate } = buy();
+    expect(mutate((o) => { lineOf(o, "FSC").receipt.road!.fuel!.sell_base = money(14250n, "EUR"); })).toEqual(["line_recompute"]);
+  });
+});
+
 describe("tampered road lines → line_recompute", () => {
   it("the band: another band's rate, or a receipt naming another band", () => {
     const { mutate } = W18();

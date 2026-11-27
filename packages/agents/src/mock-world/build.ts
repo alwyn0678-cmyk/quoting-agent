@@ -580,8 +580,9 @@ export interface MockTenant {
 const LCL_MIN_MARGIN: Record<string, string> = { EUR: "75", USD: "85", ZAR: "1500", BRL: "450" };
 /** Minimum margin per air shipment (AWB), in each quote currency (INVENTED policy levels, K28). */
 const AIR_MIN_MARGIN: Record<string, string> = { EUR: "45", USD: "50", ZAR: "850", BRL: "260" };
-/** Road margin policy (INVENTED, ASSUMPTIONS.md L65): markup on freight and surcharges (the floater and the
- *  toll scale with the freight, so the floater % a customer reads stays the carrier's), a minimum in EUR. */
+/** Road margin policy (INVENTED, ASSUMPTIONS.md L65, L72): markup on freight and surcharges — the toll is a
+ *  surcharge like any other, and the floater is sold at its % of the sell freight (core engine), so the %
+ *  a customer reads holds — and a minimum in EUR. */
 const ROAD_MARGIN = { LTL: { value: "0.18", min: "35" }, FTL: { value: "0.10", min: "75" } } as const;
 
 /** One fuel index snapshot as the tenant enters it (core FuelIndex, decimal as a string). */

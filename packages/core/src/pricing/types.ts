@@ -36,22 +36,29 @@ export interface RoadLineReceipt {
     /** The charge's minimum was charged. */
     minimum_applied: boolean;
   } | null;
-  /** The diesel floater line: the index snapshot it used and the row (TABLE) or step count (STEP). */
-  fuel: {
-    series: string;
-    index_value: Dec;
-    unit: string;
-    period: string;
-    as_of: string;
-    rule: "TABLE" | "STEP";
-    row: { from: Dec; to: Dec | null } | null;
-    steps: number | null;
-    /** The table's gap rule, when the index fell in a gap and the rule placed it in `row`; else null. */
-    between_rows: "LOWER" | "UPPER" | null;
-    pct: Dec;
-  } | null;
+  /** The diesel floater line: the index snapshot it used, the row (TABLE) or step count (STEP), and
+   *  the sell base its % is of. */
+  fuel: FuelReceipt | null;
   /** A toll by destination zone: the zone table and the destination door's zone. */
   toll: { zone_table: string; zone: string } | null;
+}
+
+export interface FuelReceipt {
+  series: string;
+  index_value: Dec;
+  unit: string;
+  period: string;
+  as_of: string;
+  rule: "TABLE" | "STEP";
+  row: { from: Dec; to: Dec | null } | null;
+  steps: number | null;
+  /** The table's gap rule, when the index fell in a gap and the rule placed it in `row`; else null. */
+  between_rows: "LOWER" | "UPPER" | null;
+  pct: Dec;
+  /** The sells of the line's fuel-bearing charges — the freight the customer sees. The floater's sell is
+   *  pct × sell_base, rounded once, so the % the customer reads holds on it (final review); its buy (a
+   *  BUY line) is pct × the same charges' buy, its quantity. */
+  sell_base: Money;
 }
 
 /** Everything needed to reproduce one line from the tariff snapshot alone. */

@@ -570,12 +570,12 @@ describe("P1b road R7 — road quotes in six languages", () => {
     zh: "柴油附加费 15.0%（指数 212.50 €/100 l，第 49 周）",
   };
   const TOLL: Record<DraftChoice["language"], string> = {
-    en: "Road toll passed on per 100 kg chargeable weight, by delivery postcode zone",
-    nl: "Tol doorberekend per 100 kg belastbaar gewicht, naar postcodezone van aflevering",
-    de: "Maut weiterberechnet je 100 kg frachtpflichtiges Gewicht, nach PLZ-Zone der Zustellung",
-    es: "Peaje repercutido por cada 100 kg de peso tasable, según la zona postal de entrega",
-    pt: "Pedágio repassado por 100 kg de peso taxável, conforme a zona postal de entrega",
-    zh: "道路通行费按交货邮编区域、每 100 kg 计费重量转嫁",
+    en: "Road toll per 100 kg chargeable weight, by delivery postcode zone",
+    nl: "Tol per 100 kg belastbaar gewicht, naar postcodezone van aflevering",
+    de: "Maut je 100 kg frachtpflichtiges Gewicht, nach PLZ-Zone der Zustellung",
+    es: "Peaje por cada 100 kg de peso tasable, según la zona postal de entrega",
+    pt: "Pedágio por 100 kg de peso taxável, conforme a zona postal de entrega",
+    zh: "道路通行费按交货邮编区域、每 100 kg 计费重量计收",
   };
   const NOT_INCLUDED: Record<DraftChoice["language"], string> = {
     en: "Additional services (tail-lift, notification, waiting time) are not included.",
