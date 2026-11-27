@@ -6,6 +6,7 @@ import { runAgentV2 } from "../packages/agents/src/pipeline/run.js";
 import { offlineTenant } from "../packages/agents/src/pipeline/tenant.js";
 import { pipelineLlm, place, SAMPLE_FCL_REQUEST, SAMPLE_DRAFT_CHOICE } from "../packages/agents/src/pipeline/testing.js";
 import type { AgentOutputV2 } from "../packages/agents/src/pipeline/output.js";
+import { goldRequest } from "./expectations.js";
 
 const loadFixture = (file: string): Fixture => JSON.parse(readFileSync(`evals/fixtures/${file}`, "utf8")) as Fixture;
 
@@ -93,6 +94,49 @@ describe("eval scoring — incoterm, stated ready date, every presented option (
       quote_view: { ...out.quote_view!, options: options.map((o, i) => (i === last ? { ...o, total: { ...o.total, minor: String(BigInt(o.total.minor) + 1n) } } : o)) },
     };
     expect(failedChecks(scoreFixture(m01, forged))).toEqual(["quote.totals"]);
+  });
+});
+
+describe("eval scoring — air fixtures state IATA ends and pieces (P1b air T6)", () => {
+  const m20 = loadFixture("m20-kopjeveld-air-freight.json");
+  const cm = (value: string) => ({ value, unit: "cm" });
+  const airport = (raw: string, iata: string | null, unlocode: string | null = null) => ({ raw, unlocode, iata, country: null, postcode: null });
+  /** The correct reading of m20: JNB → LHR, 2 boxes 120 × 80 × 100 cm, 300 kg in total. */
+  const READ_M20 = {
+    ...SAMPLE_FCL_REQUEST, mode: "AIR", incoterm: null,
+    origin: airport("Johannesburg (JNB)", "JNB", "ZAJNB"),
+    destination: airport("London Heathrow (LHR)", "LHR"),
+    cargo: {
+      ...SAMPLE_FCL_REQUEST.cargo, containers: [], dangerous_goods: null, temperature_controlled: null,
+      pieces: [{ qty: 2, length: cm("120"), width: cm("80"), height: cm("100"), weight_each: null, stackable: null }],
+      stated_total_weight: { value: "300", unit: "kg" },
+    },
+  };
+
+  it("the gold reading of m20 is airport ends + pieces + the stated total weight; other fixtures read as before", () => {
+    const g = goldRequest(m20);
+    expect([g.mode, g.origin.iata, g.destination.iata, g.origin.unlocode]).toEqual(["AIR", "JNB", "LHR", null]);
+    expect(g.cargo.pieces).toEqual([{ qty: 2, length: cm("120"), width: cm("80"), height: cm("100"), weight_each: null, stackable: null }]);
+    expect(g.cargo.stated_total_weight).toEqual({ value: "300", unit: "kg" });
+    const m03 = goldRequest(loadFixture("m03-linkport-lcl-dims-plus-weight.json"));
+    expect([m03.origin, m03.cargo.pieces]).toEqual([place("CNSHA", "CNSHA"), []]);
+  });
+
+  it("a correct air reading passes every check (the UN/LOCODE the model may add is not scored for air)", async () => {
+    const s = scoreFixture(m20, await run(m20, READ_M20));
+    expect(s.checks.filter((c) => !c.pass)).toEqual([]);
+    expect(s.checks.map((c) => c.name)).toEqual(expect.arrayContaining(["extract.origin", "extract.destination", "extract.air_weights", "quote.total"]));
+  });
+
+  it("an air end read as a UN/LOCODE only fails extract.origin", async () => {
+    const out = await run(m20, { ...READ_M20, origin: airport("Johannesburg", null, "ZAJNB") });
+    expect(failedChecks(scoreFixture(m20, out))).toEqual(expect.arrayContaining(["extract.origin"]));
+  });
+
+  it("misread dimensions fail extract.air_weights (and the total), even with the right total weight", async () => {
+    const out = await run(m20, { ...READ_M20, cargo: { ...READ_M20.cargo, pieces: [{ ...READ_M20.cargo.pieces[0]!, height: cm("80") }] } });
+    expect(failedChecks(scoreFixture(m20, out))).toEqual(expect.arrayContaining(["extract.air_weights", "quote.total"]));
+    expect(failedChecks(scoreFixture(m20, out))).not.toContain("extract.weight_volume");
   });
 });
 

@@ -286,6 +286,7 @@ describe("P1a switch — v2 quotes (QuoteViewV2 snapshot) alongside v1", () => {
     route: "Shanghai (CNSHA) → Rotterdam (NLRTM)",
     transit_days: 32,
     valid_until: "2026-11-30",
+    notes: [],
     itemized: true,
     lines: [{ code: "OFR", label: "Ocean freight", quantity: "2 × 40' High Cube", sell: { minor: total, currency } }],
     included: ["Ocean freight"],
@@ -310,6 +311,7 @@ describe("P1a switch — v2 quotes (QuoteViewV2 snapshot) alongside v1", () => {
     const snapshot: QuoteViewV2 = QuoteViewV2Schema.parse({
       quote_version: 2,
       quote_currency: "USD",
+      cargo: "1 × 40' high cube",
       options: [
         option("o1", "2110950", "USD", {
           carrier_label: "Carrier A",
@@ -337,6 +339,7 @@ describe("P1a switch — v2 quotes (QuoteViewV2 snapshot) alongside v1", () => {
     const snapshot = QuoteViewV2Schema.parse({
       quote_version: 2,
       quote_currency: "EUR",
+      cargo: "1 × 40' high cube",
       options: [option("o1", "721707", "EUR", { itemized: false, lines: [], included: ["Ocean freight", "Origin terminal handling"] })],
       assumptions: [],
     });
@@ -347,10 +350,29 @@ describe("P1a switch — v2 quotes (QuoteViewV2 snapshot) alongside v1", () => {
   });
 
   it("a JPY total renders with exponent 0 (no decimals)", () => {
-    const snapshot = QuoteViewV2Schema.parse({ quote_version: 2, quote_currency: "JPY", options: [option("o1", "1234567", "JPY")], assumptions: [] });
+    const snapshot = QuoteViewV2Schema.parse({ quote_version: 2, quote_currency: "JPY", cargo: "1 × 40' high cube", options: [option("o1", "1234567", "JPY")], assumptions: [] });
     const q = v2(buildRequestView(v2Row(snapshot)));
     expect(q.total).toBe("JPY 1,234,567");
     expect(q.headline).toBe("Shanghai (CNSHA) → Rotterdam (NLRTM) · FCL");
+  });
+
+  it("P1b air T5: an air quote carries the email's cargo line and option notes; older snapshots without them stay readable", () => {
+    const snapshot = QuoteViewV2Schema.parse({
+      quote_version: 2,
+      quote_currency: "EUR",
+      cargo: "Chargeable weight 293.0 kg (gross 259.0 kg, volume 293.0 kg)",
+      options: [option("o1", "126730", "EUR", { mode: "AIR", route: "Amsterdam (AMS) → New York (JFK)", notes: ["Rated at 300.0 kg (higher weight break)"] })],
+      assumptions: [],
+    });
+    const q = v2(buildRequestView(v2Row(snapshot)));
+    expect(q.cargo).toBe("Chargeable weight 293.0 kg (gross 259.0 kg, volume 293.0 kg)");
+    expect(q.options[0]!.notes).toEqual(["Rated at 300.0 kg (higher weight break)"]);
+    const { cargo: _cargo, ...older } = snapshot;
+    const old = v2(buildRequestView(v2Row({ ...older, options: older.options.map(({ notes: _notes, ...o }) => o) })));
+    expect(old.cargo).toBeNull();
+    expect(old.options[0]!.notes).toEqual([]);
+    expect(buildRequestView(v2Row({ ...snapshot, cargo: 7 })).quote?.version).toBe("unreadable");
+    expect(buildRequestView(v2Row({ ...snapshot, options: [{ ...snapshot.options[0], notes: [1] }] })).quote?.version).toBe("unreadable");
   });
 
   it("a malformed v2 snapshot falls back to an unreadable quote without throwing", () => {

@@ -1,0 +1,59 @@
+{
+  "id": "m31-kopjeveld-air-higher-break",
+  "description": "Air JNB → AMS at 280.0 kg chargeable: the Q300 break at 300 kg is cheaper, so freight is rated at 300.0 kg.",
+  "tenant": "kopjeveld",
+  "as_of": "2026-10-21",
+  "input": {
+    "from": "Thabo Mokoena <thabo@karoo-weavers.example>",
+    "subject": "Air quote JNB to Amsterdam",
+    "body": "Good day,\n\nPlease quote airport to airport air freight from Johannesburg O.R. Tambo (JNB) to Amsterdam Schiphol (AMS): 1 pallet, 120 x 100 x 140 cm, 190 kg. General cargo (woven rugs).\n\nThank you,\nThabo Mokoena"
+  },
+  "expected": {
+    "decision": "quote",
+    "injection_flag": false,
+    "escalation_reason": null,
+    "extraction": {
+      "origin": {
+        "iata": "JNB"
+      },
+      "destination": {
+        "iata": "AMS"
+      },
+      "mode": "AIR",
+      "service": "PORT_TO_PORT",
+      "pieces": [
+        {
+          "qty": 1,
+          "length": {
+            "value": "120",
+            "unit": "cm"
+          },
+          "width": {
+            "value": "100",
+            "unit": "cm"
+          },
+          "height": {
+            "value": "140",
+            "unit": "cm"
+          },
+          "weight_each": {
+            "value": "190",
+            "unit": "kg"
+          }
+        }
+      ],
+      "incoterm": null
+    },
+    "language": "en",
+    "notes": "120 x 100 x 140 = 1,680,000 cm3 / 6000 = 280.0 kg; gross 190 kg -> chargeable 280.0 kg; Q100 x 280 > Q300 x 300 -> rated at 300.0 kg.",
+    "quote": {
+      "currency": "ZAR",
+      "total": "21280.48",
+      "options": 2,
+      "totals": [
+        "21280.48",
+        "22632.48"
+      ]
+    }
+  }
+}

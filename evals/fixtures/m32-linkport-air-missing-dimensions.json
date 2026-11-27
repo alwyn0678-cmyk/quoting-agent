@@ -1,0 +1,30 @@
+{
+  "id": "m32-linkport-air-missing-dimensions",
+  "description": "Air AMS → SIN with a weight but no dimensions or volume — must ask for the volume.",
+  "tenant": "linkport",
+  "as_of": "2026-10-21",
+  "input": {
+    "from": "Marta Kowalski <marta@drukkerij-noord.example>",
+    "subject": "Air freight price AMS - SIN",
+    "body": "Hi,\n\nWe'd like a price for air freight from Amsterdam (AMS) to Singapore Changi (SIN), airport to airport: 3 cartons of printed brochures, 85 kg in total.\n\nBest,\nMarta Kowalski"
+  },
+  "expected": {
+    "decision": "escalate",
+    "injection_flag": false,
+    "escalation_reason": "missing_required_field",
+    "extraction": {
+      "origin": {
+        "iata": "AMS"
+      },
+      "destination": {
+        "iata": "SIN"
+      },
+      "mode": "AIR",
+      "weight_kg": "85",
+      "incoterm": null
+    },
+    "missing_fields": [
+      "volume"
+    ]
+  }
+}

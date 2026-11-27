@@ -3,8 +3,9 @@ import type { MarginRuleWire } from "../../../core/src/margin/margin.js";
 
 /**
  * The mock world (docs/research/mock-world-spec.md): six FICTIONAL forwarders with FCL and LCL BUY
- * tariffs, margin policies and presentation settings, built deterministically from a fixed seed so
- * `npm run mockworld:gen` reproduces the committed files byte for byte (tested).
+ * tariffs (three also with airport-to-airport AIR tariffs, P1b), margin policies and presentation
+ * settings, built deterministically from a fixed seed so `npm run mockworld:gen` reproduces the
+ * committed files byte for byte (tested). Air rates and airlines are INVENTED (ASSUMPTIONS.md K28–K29).
  *
  * Every rate is a seeded draw inside a documented 2026 market band (USD per 40' unless noted; sources:
  * Drewry WCI 2026-10-15, Xeneta 2026-10-07, published FAK notices, forwarder general tariffs — see the
@@ -55,6 +56,15 @@ interface LclLane {
   transit: [number, number];
 }
 
+/** An airport-to-airport air lane (P1b), rated in the origin's currency. */
+interface AirLane {
+  origin: string;
+  destination: string;
+  /** N (general cargo, under 45 kg) per kg, in minor units of the lane's currency. */
+  n_minor: [number, number];
+  transit: [number, number];
+}
+
 interface TenantSpec {
   id: string;
   name: string;
@@ -70,6 +80,10 @@ interface TenantSpec {
   local_currency: "EUR" | "USD" | "ZAR" | "BRL";
   fcl: FclLane[];
   lcl: LclLane[];
+  /** Fictional airlines (two per air lane) and the air lanes, rated in `air_currency` (P1b). */
+  airlines: string[];
+  air: AirLane[];
+  air_currency?: "EUR" | "USD" | "ZAR";
   show_carriers: boolean;
 }
 
@@ -86,6 +100,11 @@ const TENANTS: TenantSpec[] = [
       { origin: "NLRTM", destination: "USSAV", band: [2400, 3300], transit: [12, 16] },
     ],
     lcl: [{ origin: "CNSHA", destination: "NLRTM", band: [60, 150], transit: [34, 40] }],
+    airlines: ["Polderwing Cargo", "Kestrelline Air Cargo"], air_currency: "EUR",
+    air: [
+      { origin: "AMS", destination: "JFK", n_minor: [380, 460], transit: [1, 2] },
+      { origin: "AMS", destination: "SIN", n_minor: [420, 520], transit: [1, 2] },
+    ],
   },
   {
     id: "elbkai", name: "Elbkai Spedition GmbH", city: "Hamburg", country: "DE", quote_currency: "EUR", locale: "de-DE",
@@ -97,6 +116,7 @@ const TENANTS: TenantSpec[] = [
       { origin: "DEHAM", destination: "USNYC", band: [2400, 3300], transit: [10, 14] },
     ],
     lcl: [{ origin: "CNSHA", destination: "DEHAM", band: [60, 150], transit: [36, 42] }],
+    airlines: [], air: [],
   },
   {
     id: "prairiegate", name: "Prairiegate Freight LLC", city: "Chicago", country: "US", quote_currency: "USD", locale: "en-US",
@@ -108,6 +128,11 @@ const TENANTS: TenantSpec[] = [
       { origin: "NLRTM", destination: "USNYC", band: [2400, 3300], transit: [9, 13] },
     ],
     lcl: [{ origin: "CNSHA", destination: "USLAX", band: [70, 160], transit: [20, 26] }],
+    airlines: ["Bluestem Air Cargo", "Cindercrest Air Freight"], air_currency: "USD",
+    air: [
+      { origin: "ORD", destination: "FRA", n_minor: [380, 480], transit: [1, 2] },
+      { origin: "LAX", destination: "NRT", n_minor: [420, 540], transit: [1, 2] },
+    ],
   },
   {
     id: "lumenstrait", name: "Lumenstrait Cargo Pte Ltd", city: "Singapore", country: "SG", quote_currency: "USD", locale: "en-SG",
@@ -118,6 +143,7 @@ const TENANTS: TenantSpec[] = [
       { origin: "CNSHA", destination: "SGSIN", band: [400, 900], transit: [5, 7] },
     ],
     lcl: [{ origin: "SGSIN", destination: "NLRTM", band: [55, 130], transit: [28, 34] }],
+    airlines: [], air: [],
   },
   {
     id: "kopjeveld", name: "Kopjeveld Freight (Pty) Ltd", city: "Johannesburg", country: "ZA", quote_currency: "ZAR", locale: "en-ZA",
@@ -128,6 +154,11 @@ const TENANTS: TenantSpec[] = [
       { origin: "CNSHA", destination: "ZADUR", band: [1800, 3200], transit: [22, 28] },
     ],
     lcl: [{ origin: "CNSHA", destination: "ZADUR", band: [65, 140], transit: [28, 35] }],
+    airlines: ["Karoowing Cargo", "Veldtwind Air Cargo"], air_currency: "ZAR",
+    air: [
+      { origin: "JNB", destination: "LHR", n_minor: [5500, 7000], transit: [1, 2] },
+      { origin: "JNB", destination: "AMS", n_minor: [5500, 7000], transit: [1, 2] },
+    ],
   },
   {
     id: "ventoleste", name: "Ventoleste Logística Internacional Ltda", city: "São Paulo", country: "BR", quote_currency: "BRL", locale: "pt-BR",
@@ -138,6 +169,7 @@ const TENANTS: TenantSpec[] = [
       { origin: "BRSSZ", destination: "USNYC", band: [2600, 3600], transit: [14, 19] },
     ],
     lcl: [{ origin: "BRSSZ", destination: "NLRTM", band: [70, 150], transit: [22, 28] }],
+    airlines: [], air: [],
   },
 ];
 
@@ -218,6 +250,63 @@ function lclLine(t: TenantSpec, lane: LclLane, carrier: string): RateLineWire {
   };
 }
 
+/** Air charge levels per rating currency, in minor units (INVENTED 2026 bands, ASSUMPTIONS.md K28): the
+ *  freight minimum M per AWB; fuel (MYC) and security (SCC) per chargeable kg; screening (XRC) per gross
+ *  kg with a per-AWB minimum; the air waybill fee (AWC) per shipment. */
+type AirCurrency = NonNullable<TenantSpec["air_currency"]>;
+const AIR_CHARGES: Record<AirCurrency, Record<"m" | "fuel" | "security" | "screening" | "screening_min" | "awb", [number, number]>> = {
+  EUR: { m: [7500, 9500], fuel: [95, 125], security: [12, 20], screening: [5, 8], screening_min: [2500, 3500], awb: [3000, 4000] },
+  USD: { m: [8500, 11000], fuel: [100, 135], security: [15, 22], screening: [6, 9], screening_min: [3000, 4000], awb: [3500, 4500] },
+  ZAR: { m: [130000, 170000], fuel: [1600, 2200], security: [200, 350], screening: [100, 150], screening_min: [45000, 65000], awb: [55000, 75000] },
+};
+/** Q45/Q100/Q300/Q500/Q1000 as a percentage of N (INVENTED); strictly decreasing, so the rates are
+ *  non-increasing as the tariff loader requires (research D5). */
+const AIR_BREAKS: [string, number][] = [["45", 82], ["100", 68], ["300", 60], ["500", 55], ["1000", 50]];
+/** Minor units → a 2-dp decimal string (EUR, USD and ZAR all have two decimals). */
+const major = (minor: number): string => (minor / 100).toFixed(2);
+
+function airLine(t: TenantSpec, lane: AirLane, carrier: string): RateLineWire {
+  const ccy = t.air_currency!;
+  const c = AIR_CHARGES[ccy];
+  const rnd = prng(seedFor(t.id, "air", lane.origin, lane.destination, carrier));
+  const step = ccy === "ZAR" ? 10 : 1;
+  const pick = (band: [number, number], s = step) => Number(draw(rnd, band[0], band[1], s));
+  const n = pick(lane.n_minor);
+  const m = pick(c.m, step * 50);
+  const fuel = pick(c.fuel);
+  const security = pick(c.security);
+  const screening = pick(c.screening);
+  const screeningMin = pick(c.screening_min, step * 50);
+  const awb = pick(c.awb, step * 50);
+  const transit = lane.transit[0] + Math.floor(rnd() * (lane.transit[1] - lane.transit[0] + 1));
+  const offer = `${carrier.toUpperCase().replace(/[^A-Z]+/g, "_").replace(/^_|_$/g, "")}-AIR-Q4`;
+  const perKg = (id: string, description: string, category: ChargeWire["category"], basis: ChargeWire["basis"], rate: number): ChargeWire =>
+    ({ id, code: id, description, category, basis, rate: major(rate), currency: ccy });
+  return {
+    id: `${t.id}:${lane.origin}-${lane.destination}:${offer}`,
+    offer_id: offer,
+    mode: "AIR",
+    carrier,
+    origin: { iata: lane.origin },
+    destination: { iata: lane.destination },
+    priority: 0,
+    transit_days: transit,
+    price_kind: "BUY",
+    charges: [
+      {
+        ...perKg("AF", "Air freight", "FREIGHT", "PER_KG_CHARGEABLE", n),
+        min: major(m),
+        breaks: AIR_BREAKS.map(([min_kg, pct]) => ({ min_kg, rate: major(Math.round((n * pct) / 100)) })),
+      },
+      perKg("MYC", "Fuel surcharge", "SURCHARGE", "PER_KG_CHARGEABLE", fuel),
+      perKg("SCC", "Security surcharge", "SURCHARGE", "PER_KG_CHARGEABLE", security),
+      { ...perKg("XRC", "Security screening", "LOCAL", "PER_KG_GROSS", screening), min: major(screeningMin) },
+      perKg("AWC", "Air waybill fee", "DOCUMENT", "PER_SHIPMENT", awb),
+    ],
+    source_ref: `${t.id}-air-q4.xlsx!${lane.origin}-${lane.destination}!${carrier}`,
+  };
+}
+
 export interface MockTenant {
   id: string;
   name: string;
@@ -237,6 +326,8 @@ export interface MockTenant {
 
 /** Minimum margin per LCL shipment, in each quote currency (INVENTED policy levels). */
 const LCL_MIN_MARGIN: Record<string, string> = { EUR: "75", USD: "85", ZAR: "1500", BRL: "450" };
+/** Minimum margin per air shipment (AWB), in each quote currency (INVENTED policy levels, K28). */
+const AIR_MIN_MARGIN: Record<string, string> = { EUR: "45", USD: "50", ZAR: "850", BRL: "260" };
 
 export interface MockWorld {
   readme: string;
@@ -252,11 +343,14 @@ export function buildMockWorld(): MockWorld {
     const lines: RateLineWire[] = [];
     for (const lane of t.fcl) t.carriers.forEach((c, i) => lines.push(...fclLines(t, lane, c, i)));
     for (const lane of t.lcl) lines.push(lclLine(t, lane, t.carriers[0]!));
+    for (const lane of t.air) for (const airline of t.airlines) lines.push(airLine(t, lane, airline));
     tariffs[t.id] = [
       {
         id: `${t.id}-2026Q4`,
         tenant_id: t.id,
-        version: "2026-Q4-v1",
+        // v2 = the same sea lines plus air (P1b): only the tenants that got air get a new snapshot version
+        // (and hash); every other tenant's tariff is byte-identical to v1 (mock-world.test.ts pins both).
+        version: t.air.length > 0 ? "2026-Q4-v2" : "2026-Q4-v1",
         source: { kind: "mock-world", ref: `examples/mock-world/tariffs/${t.id}.json` },
         valid_from: "2026-10-01",
         valid_to: "2026-12-31",
@@ -274,7 +368,7 @@ export function buildMockWorld(): MockWorld {
       languages: t.languages,
       terms_ref: t.terms_ref,
       signature: `${t.name}\nPricing desk · ${t.city}\nquotes@${t.email_domain}`,
-      carrier_labels: t.show_carriers ? Object.fromEntries(t.carriers.map((c) => [c, c])) : {},
+      carrier_labels: t.show_carriers ? Object.fromEntries([...t.carriers, ...t.airlines].map((c) => [c, c])) : {},
       max_options: 3,
       quote_validity_days: 14,
       margin_rules: [
@@ -282,6 +376,10 @@ export function buildMockWorld(): MockWorld {
         {
           id: `${t.id}-lcl-default`, match: { mode: "LCL" }, kind: "GROSS_MARGIN", value: "0.15", applies_to: "ALL", priority: 0,
           min_margin: { amount: LCL_MIN_MARGIN[t.quote_currency]!, currency: t.quote_currency },
+        },
+        {
+          id: `${t.id}-air-default`, match: { mode: "AIR" }, kind: "MARKUP_ON_BUY", value: "0.12", applies_to: ["FREIGHT", "SURCHARGE"], priority: 0,
+          min_margin: { amount: AIR_MIN_MARGIN[t.quote_currency]!, currency: t.quote_currency },
         },
       ],
     });

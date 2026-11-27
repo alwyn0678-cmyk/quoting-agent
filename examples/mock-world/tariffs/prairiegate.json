@@ -2,7 +2,7 @@
   {
     "id": "prairiegate-2026Q4",
     "tenant_id": "prairiegate",
-    "version": "2026-Q4-v1",
+    "version": "2026-Q4-v2",
     "source": {
       "kind": "mock-world",
       "ref": "examples/mock-world/tariffs/prairiegate.json"
@@ -1788,6 +1788,354 @@
           }
         ],
         "source_ref": "prairiegate-lcl-q4.xlsx!CNSHA-USLAX!Pacific Crest Lines"
+      },
+      {
+        "id": "prairiegate:ORD-FRA:BLUESTEM_AIR_CARGO-AIR-Q4",
+        "offer_id": "BLUESTEM_AIR_CARGO-AIR-Q4",
+        "mode": "AIR",
+        "carrier": "Bluestem Air Cargo",
+        "origin": {
+          "iata": "ORD"
+        },
+        "destination": {
+          "iata": "FRA"
+        },
+        "priority": 0,
+        "transit_days": 2,
+        "price_kind": "BUY",
+        "charges": [
+          {
+            "id": "AF",
+            "code": "AF",
+            "description": "Air freight",
+            "category": "FREIGHT",
+            "basis": "PER_KG_CHARGEABLE",
+            "rate": "4.67",
+            "currency": "USD",
+            "min": "93.00",
+            "breaks": [
+              {
+                "min_kg": "45",
+                "rate": "3.83"
+              },
+              {
+                "min_kg": "100",
+                "rate": "3.18"
+              },
+              {
+                "min_kg": "300",
+                "rate": "2.80"
+              },
+              {
+                "min_kg": "500",
+                "rate": "2.57"
+              },
+              {
+                "min_kg": "1000",
+                "rate": "2.34"
+              }
+            ]
+          },
+          {
+            "id": "MYC",
+            "code": "MYC",
+            "description": "Fuel surcharge",
+            "category": "SURCHARGE",
+            "basis": "PER_KG_CHARGEABLE",
+            "rate": "1.21",
+            "currency": "USD"
+          },
+          {
+            "id": "SCC",
+            "code": "SCC",
+            "description": "Security surcharge",
+            "category": "SURCHARGE",
+            "basis": "PER_KG_CHARGEABLE",
+            "rate": "0.21",
+            "currency": "USD"
+          },
+          {
+            "id": "XRC",
+            "code": "XRC",
+            "description": "Security screening",
+            "category": "LOCAL",
+            "basis": "PER_KG_GROSS",
+            "rate": "0.08",
+            "currency": "USD",
+            "min": "34.00"
+          },
+          {
+            "id": "AWC",
+            "code": "AWC",
+            "description": "Air waybill fee",
+            "category": "DOCUMENT",
+            "basis": "PER_SHIPMENT",
+            "rate": "36.50",
+            "currency": "USD"
+          }
+        ],
+        "source_ref": "prairiegate-air-q4.xlsx!ORD-FRA!Bluestem Air Cargo"
+      },
+      {
+        "id": "prairiegate:ORD-FRA:CINDERCREST_AIR_FREIGHT-AIR-Q4",
+        "offer_id": "CINDERCREST_AIR_FREIGHT-AIR-Q4",
+        "mode": "AIR",
+        "carrier": "Cindercrest Air Freight",
+        "origin": {
+          "iata": "ORD"
+        },
+        "destination": {
+          "iata": "FRA"
+        },
+        "priority": 0,
+        "transit_days": 2,
+        "price_kind": "BUY",
+        "charges": [
+          {
+            "id": "AF",
+            "code": "AF",
+            "description": "Air freight",
+            "category": "FREIGHT",
+            "basis": "PER_KG_CHARGEABLE",
+            "rate": "4.45",
+            "currency": "USD",
+            "min": "105.50",
+            "breaks": [
+              {
+                "min_kg": "45",
+                "rate": "3.65"
+              },
+              {
+                "min_kg": "100",
+                "rate": "3.03"
+              },
+              {
+                "min_kg": "300",
+                "rate": "2.67"
+              },
+              {
+                "min_kg": "500",
+                "rate": "2.45"
+              },
+              {
+                "min_kg": "1000",
+                "rate": "2.23"
+              }
+            ]
+          },
+          {
+            "id": "MYC",
+            "code": "MYC",
+            "description": "Fuel surcharge",
+            "category": "SURCHARGE",
+            "basis": "PER_KG_CHARGEABLE",
+            "rate": "1.01",
+            "currency": "USD"
+          },
+          {
+            "id": "SCC",
+            "code": "SCC",
+            "description": "Security surcharge",
+            "category": "SURCHARGE",
+            "basis": "PER_KG_CHARGEABLE",
+            "rate": "0.21",
+            "currency": "USD"
+          },
+          {
+            "id": "XRC",
+            "code": "XRC",
+            "description": "Security screening",
+            "category": "LOCAL",
+            "basis": "PER_KG_GROSS",
+            "rate": "0.08",
+            "currency": "USD",
+            "min": "40.00"
+          },
+          {
+            "id": "AWC",
+            "code": "AWC",
+            "description": "Air waybill fee",
+            "category": "DOCUMENT",
+            "basis": "PER_SHIPMENT",
+            "rate": "36.00",
+            "currency": "USD"
+          }
+        ],
+        "source_ref": "prairiegate-air-q4.xlsx!ORD-FRA!Cindercrest Air Freight"
+      },
+      {
+        "id": "prairiegate:LAX-NRT:BLUESTEM_AIR_CARGO-AIR-Q4",
+        "offer_id": "BLUESTEM_AIR_CARGO-AIR-Q4",
+        "mode": "AIR",
+        "carrier": "Bluestem Air Cargo",
+        "origin": {
+          "iata": "LAX"
+        },
+        "destination": {
+          "iata": "NRT"
+        },
+        "priority": 0,
+        "transit_days": 1,
+        "price_kind": "BUY",
+        "charges": [
+          {
+            "id": "AF",
+            "code": "AF",
+            "description": "Air freight",
+            "category": "FREIGHT",
+            "basis": "PER_KG_CHARGEABLE",
+            "rate": "4.98",
+            "currency": "USD",
+            "min": "88.50",
+            "breaks": [
+              {
+                "min_kg": "45",
+                "rate": "4.08"
+              },
+              {
+                "min_kg": "100",
+                "rate": "3.39"
+              },
+              {
+                "min_kg": "300",
+                "rate": "2.99"
+              },
+              {
+                "min_kg": "500",
+                "rate": "2.74"
+              },
+              {
+                "min_kg": "1000",
+                "rate": "2.49"
+              }
+            ]
+          },
+          {
+            "id": "MYC",
+            "code": "MYC",
+            "description": "Fuel surcharge",
+            "category": "SURCHARGE",
+            "basis": "PER_KG_CHARGEABLE",
+            "rate": "1.34",
+            "currency": "USD"
+          },
+          {
+            "id": "SCC",
+            "code": "SCC",
+            "description": "Security surcharge",
+            "category": "SURCHARGE",
+            "basis": "PER_KG_CHARGEABLE",
+            "rate": "0.18",
+            "currency": "USD"
+          },
+          {
+            "id": "XRC",
+            "code": "XRC",
+            "description": "Security screening",
+            "category": "LOCAL",
+            "basis": "PER_KG_GROSS",
+            "rate": "0.06",
+            "currency": "USD",
+            "min": "36.50"
+          },
+          {
+            "id": "AWC",
+            "code": "AWC",
+            "description": "Air waybill fee",
+            "category": "DOCUMENT",
+            "basis": "PER_SHIPMENT",
+            "rate": "43.50",
+            "currency": "USD"
+          }
+        ],
+        "source_ref": "prairiegate-air-q4.xlsx!LAX-NRT!Bluestem Air Cargo"
+      },
+      {
+        "id": "prairiegate:LAX-NRT:CINDERCREST_AIR_FREIGHT-AIR-Q4",
+        "offer_id": "CINDERCREST_AIR_FREIGHT-AIR-Q4",
+        "mode": "AIR",
+        "carrier": "Cindercrest Air Freight",
+        "origin": {
+          "iata": "LAX"
+        },
+        "destination": {
+          "iata": "NRT"
+        },
+        "priority": 0,
+        "transit_days": 2,
+        "price_kind": "BUY",
+        "charges": [
+          {
+            "id": "AF",
+            "code": "AF",
+            "description": "Air freight",
+            "category": "FREIGHT",
+            "basis": "PER_KG_CHARGEABLE",
+            "rate": "4.44",
+            "currency": "USD",
+            "min": "85.50",
+            "breaks": [
+              {
+                "min_kg": "45",
+                "rate": "3.64"
+              },
+              {
+                "min_kg": "100",
+                "rate": "3.02"
+              },
+              {
+                "min_kg": "300",
+                "rate": "2.66"
+              },
+              {
+                "min_kg": "500",
+                "rate": "2.44"
+              },
+              {
+                "min_kg": "1000",
+                "rate": "2.22"
+              }
+            ]
+          },
+          {
+            "id": "MYC",
+            "code": "MYC",
+            "description": "Fuel surcharge",
+            "category": "SURCHARGE",
+            "basis": "PER_KG_CHARGEABLE",
+            "rate": "1.03",
+            "currency": "USD"
+          },
+          {
+            "id": "SCC",
+            "code": "SCC",
+            "description": "Security surcharge",
+            "category": "SURCHARGE",
+            "basis": "PER_KG_CHARGEABLE",
+            "rate": "0.20",
+            "currency": "USD"
+          },
+          {
+            "id": "XRC",
+            "code": "XRC",
+            "description": "Security screening",
+            "category": "LOCAL",
+            "basis": "PER_KG_GROSS",
+            "rate": "0.06",
+            "currency": "USD",
+            "min": "38.50"
+          },
+          {
+            "id": "AWC",
+            "code": "AWC",
+            "description": "Air waybill fee",
+            "category": "DOCUMENT",
+            "basis": "PER_SHIPMENT",
+            "rate": "37.50",
+            "currency": "USD"
+          }
+        ],
+        "source_ref": "prairiegate-air-q4.xlsx!LAX-NRT!Cindercrest Air Freight"
       }
     ]
   }

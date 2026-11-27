@@ -49,13 +49,19 @@ function BreakdownV2({ q }: { q: QuoteV2View }) {
       <h2 className="dsubj">
         {q.option_count > 1 ? `${q.option_count} options — from` : "All-in quote —"} {q.total}
       </h2>
+      {q.cargo ? <div className="dhdr">Cargo: {q.cargo}</div> : null}
       {q.options.map((o, i) => (
         <div key={o.option_id}>
           <div className="sectlabel">
             Option {i + 1}
             {o.carrier_label ? ` · ${o.carrier_label}` : ""} · {o.mode} · {o.route}
-            {o.transit_days !== null ? ` · ${o.transit_days} days transit` : ""} · valid until {o.valid_until}
+            {o.transit_days !== null ? ` · ${o.transit_days} ${o.transit_days === 1 ? "day" : "days"} transit` : ""} · valid until {o.valid_until}
           </div>
+          {o.notes.map((n) => (
+            <div className="dhdr" key={n}>
+              {n}
+            </div>
+          ))}
           <div className="brk">
             {o.lines.length === 0 && o.included.length > 0 ? (
               <div className="ln">

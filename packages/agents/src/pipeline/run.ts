@@ -22,10 +22,13 @@ export const CONFIDENCE_THRESHOLD = 0.75;
 /** Per-field floor for the fields that drive THIS request's price (ASSUMPTIONS.md E4). */
 export const FIELD_CONFIDENCE_FLOOR = 0.5;
 
-/** The fields whose misreading would change the price of a request in this mode. */
+/** The fields whose misreading would change the price of a request in this mode. Air is priced on
+ *  weight and volume like LCL, and its volume weight on the piece dimensions (P1b). */
 function priceRelevantFields(mode: string): RequestField[] {
   const base: RequestField[] = ["origin", "destination", "mode", "service"];
-  return mode === "LCL" ? [...base, "weight", "volume"] : [...base, "containers"];
+  if (mode === "LCL") return [...base, "weight", "volume"];
+  if (mode === "AIR") return [...base, "weight", "volume", "pieces"];
+  return [...base, "containers"];
 }
 
 export interface AgentDeps {

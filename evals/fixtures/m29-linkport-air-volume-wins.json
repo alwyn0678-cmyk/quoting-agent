@@ -1,0 +1,78 @@
+{
+  "id": "m29-linkport-air-volume-wins",
+  "description": "Air AMS → JFK, multi-piece: the shipment's summed volume weight (388.0 kg) beats its gross (215 kg).",
+  "tenant": "linkport",
+  "as_of": "2026-10-21",
+  "input": {
+    "from": "Joris Bakker <joris@lichtwerk-design.example>",
+    "subject": "Air freight quote Amsterdam - New York JFK",
+    "body": "Hello,\n\nCould you quote air freight, airport to airport, from Amsterdam Schiphol (AMS) to New York JFK? 3 cartons of 80 x 60 x 70 cm at 25 kg each, plus 1 pallet of 120 x 100 x 110 cm at 140 kg. General cargo (lamp shades).\n\nKind regards,\nJoris Bakker"
+  },
+  "expected": {
+    "decision": "quote",
+    "injection_flag": false,
+    "escalation_reason": null,
+    "extraction": {
+      "origin": {
+        "iata": "AMS"
+      },
+      "destination": {
+        "iata": "JFK"
+      },
+      "mode": "AIR",
+      "service": "PORT_TO_PORT",
+      "pieces": [
+        {
+          "qty": 3,
+          "length": {
+            "value": "80",
+            "unit": "cm"
+          },
+          "width": {
+            "value": "60",
+            "unit": "cm"
+          },
+          "height": {
+            "value": "70",
+            "unit": "cm"
+          },
+          "weight_each": {
+            "value": "25",
+            "unit": "kg"
+          }
+        },
+        {
+          "qty": 1,
+          "length": {
+            "value": "120",
+            "unit": "cm"
+          },
+          "width": {
+            "value": "100",
+            "unit": "cm"
+          },
+          "height": {
+            "value": "110",
+            "unit": "cm"
+          },
+          "weight_each": {
+            "value": "140",
+            "unit": "kg"
+          }
+        }
+      ],
+      "incoterm": null
+    },
+    "language": "en",
+    "notes": "3 x 80 x 60 x 70 = 1,008,000 + 120 x 100 x 110 = 1,320,000 -> 2,328,000 cm3 / 6000 = 388.0 kg; gross 3 x 25 + 140 = 215 kg -> chargeable 388.0 kg.",
+    "quote": {
+      "currency": "EUR",
+      "total": "1685.75",
+      "options": 2,
+      "totals": [
+        "1685.75",
+        "1704.95"
+      ]
+    }
+  }
+}

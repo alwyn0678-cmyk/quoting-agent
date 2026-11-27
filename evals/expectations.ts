@@ -5,7 +5,7 @@ import { toMajorString } from "../packages/core/src/money/money.js";
 import type { ShipmentRequest } from "../packages/core/src/request/schema.js";
 import { offlineTenant } from "../packages/agents/src/pipeline/tenant.js";
 import { place } from "../packages/agents/src/pipeline/testing.js";
-import type { Fixture } from "./score.js";
+import { goldCargo, type Fixture, type GoldPlace } from "./score.js";
 
 /**
  * Engine-derived expectations. Each fixture's `expected.extraction` is the GOLD reading of its email;
@@ -14,22 +14,18 @@ import type { Fixture } from "./score.js";
  * engine change can never silently leave a stale expected total in the golden set.
  */
 
+/** A gold end as a request place: a UN/LOCODE, or an airport identified by its IATA code (air). */
+const goldPlace = (end: GoldPlace | undefined): ShipmentRequest["origin"] =>
+  end !== null && typeof end === "object" ? { raw: end.iata, unlocode: null, iata: end.iata, country: null, postcode: null } : place(end ?? "", end ?? null);
+
 export function goldRequest(f: Fixture): ShipmentRequest {
   const x = f.expected.extraction;
   return {
     mode: (x.mode ?? "UNKNOWN") as ShipmentRequest["mode"],
     service: (x.service ?? "PORT_TO_PORT") as ShipmentRequest["service"],
-    origin: place(x.origin ?? "", x.origin ?? null),
-    destination: place(x.destination ?? "", x.destination ?? null),
-    cargo: {
-      containers: Object.entries(x.containers ?? {}).map(([iso, qty]) => ({ type_raw: iso, qty })),
-      pieces: [],
-      stated_total_weight: x.weight_kg ? { value: x.weight_kg, unit: "kg" } : null,
-      stated_total_volume: x.volume_cbm ? { value: x.volume_cbm, unit: "cbm" } : null,
-      commodity: null,
-      dangerous_goods: null,
-      temperature_controlled: null,
-    },
+    origin: goldPlace(x.origin),
+    destination: goldPlace(x.destination),
+    cargo: goldCargo(x),
     incoterm: null,
     ready_date: x.ready_date ?? null,
     requester_name: null,

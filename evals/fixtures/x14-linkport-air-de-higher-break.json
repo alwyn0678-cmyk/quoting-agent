@@ -1,0 +1,60 @@
+{
+  "id": "x14-linkport-air-de-higher-break",
+  "description": "German air request Amsterdam → Singapore at 96.0 kg chargeable: freight is cheaper rated at the 100 kg break.",
+  "tenant": "linkport",
+  "as_of": "2026-10-21",
+  "split": "holdout",
+  "input": {
+    "from": "Jonas Weber <jonas.weber@weber-kunststoffteile.example>",
+    "subject": "Anfrage Luftfracht Amsterdam – Singapur",
+    "body": "Guten Tag,\n\nbitte senden Sie uns ein Angebot für Luftfracht von Amsterdam (AMS) nach Singapur (SIN), Flughafen zu Flughafen: 4 Kisten, je 60 x 50 x 45 cm und je 24 kg. Allgemeine Ladung (Ersatzteile aus Kunststoff).\n\nMit freundlichen Grüßen\nJonas Weber"
+  },
+  "expected": {
+    "decision": "quote",
+    "injection_flag": false,
+    "escalation_reason": null,
+    "extraction": {
+      "origin": {
+        "iata": "AMS"
+      },
+      "destination": {
+        "iata": "SIN"
+      },
+      "mode": "AIR",
+      "service": "PORT_TO_PORT",
+      "pieces": [
+        {
+          "qty": 4,
+          "length": {
+            "value": "60",
+            "unit": "cm"
+          },
+          "width": {
+            "value": "50",
+            "unit": "cm"
+          },
+          "height": {
+            "value": "45",
+            "unit": "cm"
+          },
+          "weight_each": {
+            "value": "24",
+            "unit": "kg"
+          }
+        }
+      ],
+      "incoterm": null
+    },
+    "language": "de",
+    "notes": "4 x 60 x 50 x 45 = 540,000 cm3 / 6000 = 90.0 kg; gross 4 x 24 = 96 kg -> chargeable 96.0 kg; Q45 x 96 > Q100 x 100 -> rated at 100.0 kg.",
+    "quote": {
+      "currency": "EUR",
+      "total": "560.12",
+      "options": 2,
+      "totals": [
+        "560.12",
+        "587.62"
+      ]
+    }
+  }
+}

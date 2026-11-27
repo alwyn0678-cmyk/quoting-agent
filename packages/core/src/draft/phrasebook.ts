@@ -23,6 +23,9 @@ const en: Phrases = {
   subject: "Quotation {route}",
   route: "Route", mode: "Mode", cargo: "Cargo", incoterm: "Incoterm", ready: "Cargo ready",
   option: "Option", transit: "approx. {days} days transit", valid_until: "valid until {date}", total: "Total", includes: "Includes",
+  transit_one: "approx. 1 day transit",
+  air_cargo: "Chargeable weight {chargeable} kg (gross {gross} kg, volume {volume} kg)",
+  air_rated_at: "Rated at {kg} kg (higher weight break)",
   fx_note: "{from} amounts converted to {to} at {source} of {date}",
   per_shipment: "per shipment", per_bl: "per B/L",
   assume_general: "Quoted as non-hazardous, non-temperature-controlled general cargo.",
@@ -38,6 +41,7 @@ const en: Phrases = {
   ch_ISPS: "Port security (ISPS)", ch_DOC: "Documentation", ch_CFS: "CFS handling", ch_PSS: "Peak season surcharge",
   ch_ETS: "EU ETS surcharge", ch_CAF: "Currency adjustment", ch_GRI: "General rate increase", ch_CUSTOMS: "Customs clearance",
   ch_OTHER: "Other surcharge", ch_MARGIN_FLAT: "Service fee", ch_MARGIN_ADJ: "Minimum service charge",
+  ch_AF: "Air freight", ch_MYC: "Fuel surcharge", ch_SCC: "Security surcharge", ch_XRC: "Security screening", ch_AWC: "Air waybill fee",
   fx_source_ecb: "ECB reference rates", fx_source_other: "reference rates",
 };
 
@@ -55,6 +59,9 @@ const nl: Phrases = {
   subject: "Offerte {route}",
   route: "Route", mode: "Modaliteit", cargo: "Lading", incoterm: "Incoterm", ready: "Lading gereed",
   option: "Optie", transit: "ca. {days} dagen transit", valid_until: "geldig tot {date}", total: "Totaal", includes: "Inclusief",
+  transit_one: "ca. 1 dag transit",
+  air_cargo: "Belastbaar gewicht {chargeable} kg (bruto {gross} kg, volumegewicht {volume} kg)",
+  air_rated_at: "Berekend tegen {kg} kg (hogere gewichtsklasse)",
   fx_note: "Bedragen in {from} omgerekend naar {to} tegen {source} van {date}",
   per_shipment: "per zending", per_bl: "per B/L",
   assume_general: "Geoffreerd als niet-gevaarlijke, niet-temperatuurgevoelige stukgoederen.",
@@ -70,6 +77,7 @@ const nl: Phrases = {
   ch_ISPS: "Havenbeveiliging (ISPS)", ch_DOC: "Documentatie", ch_CFS: "CFS-handling", ch_PSS: "Piekseizoentoeslag",
   ch_ETS: "EU ETS-toeslag", ch_CAF: "Valutatoeslag", ch_GRI: "Algemene tariefverhoging", ch_CUSTOMS: "Douane-inklaring",
   ch_OTHER: "Overige toeslag", ch_MARGIN_FLAT: "Servicekosten", ch_MARGIN_ADJ: "Minimale servicekosten",
+  ch_AF: "Luchtvracht", ch_MYC: "Brandstoftoeslag", ch_SCC: "Beveiligingstoeslag", ch_XRC: "Veiligheidsscreening", ch_AWC: "Luchtvrachtbriefkosten",
   fx_source_ecb: "ECB-referentiekoersen", fx_source_other: "referentiekoersen",
 };
 
@@ -87,6 +95,9 @@ const de: Phrases = {
   subject: "Angebot {route}",
   route: "Route", mode: "Verkehrsträger", cargo: "Ladung", incoterm: "Incoterm", ready: "Ladebereit",
   option: "Option", transit: "ca. {days} Tage Transitzeit", valid_until: "gültig bis {date}", total: "Gesamt", includes: "Enthält",
+  transit_one: "ca. 1 Tag Transitzeit",
+  air_cargo: "Frachtpflichtiges Gewicht {chargeable} kg (brutto {gross} kg, Volumengewicht {volume} kg)",
+  air_rated_at: "Berechnet mit {kg} kg (höhere Gewichtsstufe)",
   fx_note: "Beträge in {from} umgerechnet in {to} zu {source} vom {date}",
   per_shipment: "pro Sendung", per_bl: "pro B/L",
   assume_general: "Angeboten als nicht gefährliches, nicht temperaturgeführtes Stückgut.",
@@ -102,6 +113,7 @@ const de: Phrases = {
   ch_ISPS: "Hafensicherheit (ISPS)", ch_DOC: "Dokumentation", ch_CFS: "CFS-Handling", ch_PSS: "Hochsaisonzuschlag",
   ch_ETS: "EU-ETS-Zuschlag", ch_CAF: "Währungszuschlag", ch_GRI: "Allgemeine Ratenerhöhung", ch_CUSTOMS: "Verzollung",
   ch_OTHER: "Sonstiger Zuschlag", ch_MARGIN_FLAT: "Servicegebühr", ch_MARGIN_ADJ: "Mindest-Servicegebühr",
+  ch_AF: "Luftfracht", ch_MYC: "Treibstoffzuschlag", ch_SCC: "Sicherheitszuschlag", ch_XRC: "Sicherheitskontrolle", ch_AWC: "Luftfrachtbriefgebühr",
   fx_source_ecb: "EZB-Referenzkursen", fx_source_other: "Referenzkursen",
 };
 
@@ -119,6 +131,9 @@ const es: Phrases = {
   subject: "Cotización {route}",
   route: "Ruta", mode: "Modalidad", cargo: "Carga", incoterm: "Incoterm", ready: "Carga lista",
   option: "Opción", transit: "aprox. {days} días de tránsito", valid_until: "válida hasta {date}", total: "Total", includes: "Incluye",
+  transit_one: "aprox. 1 día de tránsito",
+  air_cargo: "Peso tasable {chargeable} kg (bruto {gross} kg, peso volumétrico {volume} kg)",
+  air_rated_at: "Tarificado a {kg} kg (tramo de peso superior)",
   fx_note: "Importes en {from} convertidos a {to} según {source} del {date}",
   per_shipment: "por envío", per_bl: "por B/L",
   assume_general: "Cotizado como carga general no peligrosa y sin control de temperatura.",
@@ -134,6 +149,7 @@ const es: Phrases = {
   ch_ISPS: "Seguridad portuaria (ISPS)", ch_DOC: "Documentación", ch_CFS: "Manipulación CFS", ch_PSS: "Recargo de temporada alta",
   ch_ETS: "Recargo EU ETS", ch_CAF: "Ajuste por divisa", ch_GRI: "Incremento general de tarifas", ch_CUSTOMS: "Despacho aduanero",
   ch_OTHER: "Otro recargo", ch_MARGIN_FLAT: "Cargo por servicio", ch_MARGIN_ADJ: "Cargo mínimo por servicio",
+  ch_AF: "Flete aéreo", ch_MYC: "Recargo por combustible", ch_SCC: "Recargo de seguridad", ch_XRC: "Inspección de seguridad", ch_AWC: "Cargo por guía aérea",
   fx_source_ecb: "los tipos de referencia del BCE", fx_source_other: "tipos de referencia",
 };
 
@@ -151,6 +167,9 @@ const pt: Phrases = {
   subject: "Cotação {route}",
   route: "Rota", mode: "Modal", cargo: "Carga", incoterm: "Incoterm", ready: "Carga pronta",
   option: "Opção", transit: "aprox. {days} dias de trânsito", valid_until: "válida até {date}", total: "Total", includes: "Inclui",
+  transit_one: "aprox. 1 dia de trânsito",
+  air_cargo: "Peso taxável {chargeable} kg (bruto {gross} kg, peso volumétrico {volume} kg)",
+  air_rated_at: "Tarifado a {kg} kg (faixa de peso superior)",
   fx_note: "Valores em {from} convertidos para {to} pelas {source} de {date}",
   per_shipment: "por embarque", per_bl: "por B/L",
   assume_general: "Cotado como carga geral não perigosa e sem controle de temperatura.",
@@ -166,6 +185,7 @@ const pt: Phrases = {
   ch_ISPS: "Segurança portuária (ISPS)", ch_DOC: "Documentação", ch_CFS: "Manuseio CFS", ch_PSS: "Sobretaxa de alta temporada",
   ch_ETS: "Sobretaxa EU ETS", ch_CAF: "Ajuste cambial", ch_GRI: "Aumento geral de tarifas", ch_CUSTOMS: "Desembaraço aduaneiro",
   ch_OTHER: "Outra sobretaxa", ch_MARGIN_FLAT: "Taxa de serviço", ch_MARGIN_ADJ: "Taxa mínima de serviço",
+  ch_AF: "Frete aéreo", ch_MYC: "Sobretaxa de combustível", ch_SCC: "Sobretaxa de segurança", ch_XRC: "Inspeção de segurança", ch_AWC: "Taxa de conhecimento aéreo",
   fx_source_ecb: "taxas de referência do BCE", fx_source_other: "taxas de referência",
 };
 
@@ -183,6 +203,9 @@ const zh: Phrases = {
   subject: "报价 {route}",
   route: "航线", mode: "运输方式", cargo: "货物", incoterm: "贸易术语", ready: "货好时间",
   option: "方案", transit: "运输时间约 {days} 天", valid_until: "有效期至 {date}", total: "合计", includes: "包含",
+  transit_one: "运输时间约 1 天",
+  air_cargo: "计费重量 {chargeable} kg（毛重 {gross} kg，体积重 {volume} kg）",
+  air_rated_at: "按 {kg} kg 计费（更高重量等级）",
   fx_note: "{from} 金额按 {source}（{date}）折算为 {to}",
   per_shipment: "每票", per_bl: "每份提单",
   assume_general: "按非危险品、非温控普通货物报价。",
@@ -198,12 +221,15 @@ const zh: Phrases = {
   ch_ISPS: "港口安保费 (ISPS)", ch_DOC: "文件费", ch_CFS: "拼箱站操作费", ch_PSS: "旺季附加费",
   ch_ETS: "欧盟碳排放附加费", ch_CAF: "货币调整费", ch_GRI: "综合运价上调", ch_CUSTOMS: "报关费",
   ch_OTHER: "其他附加费", ch_MARGIN_FLAT: "服务费", ch_MARGIN_ADJ: "最低服务费",
+  ch_AF: "空运费", ch_MYC: "燃油附加费", ch_SCC: "安全附加费", ch_XRC: "安检费", ch_AWC: "航空运单费",
   fx_source_ecb: "欧洲央行参考汇率", fx_source_other: "参考汇率",
 };
 
 export const PHRASES: Readonly<Record<Language, Phrases>> = { en, nl, de, es, pt, zh };
 
-const KNOWN_CHARGES = new Set(["OF", "BAF", "LSS", "EBS", "THC_O", "THC_D", "ISPS", "DOC", "CFS", "PSS", "ETS", "CAF", "GRI", "CUSTOMS", "MARGIN_FLAT", "MARGIN_ADJ"]);
+/** Air codes (P1b): AF air freight; IATA Res. 600a other-charge codes with the "due carrier" suffix —
+ *  MYC fuel, SCC security, AWC air waybill fee — and XRC screening (Lufthansa's XR code; ASSUMPTIONS.md K25). */
+const KNOWN_CHARGES = new Set(["OF", "BAF", "LSS", "EBS", "THC_O", "THC_D", "ISPS", "DOC", "CFS", "PSS", "ETS", "CAF", "GRI", "CUSTOMS", "MARGIN_FLAT", "MARGIN_ADJ", "AF", "MYC", "SCC", "XRC", "AWC"]);
 
 /**
  * Phrase key for a tariff charge code — the customer never sees tariff free text. A legacy THC code

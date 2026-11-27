@@ -1,0 +1,47 @@
+{
+  "id": "x16-kopjeveld-air-es-missing-weight",
+  "description": "Spanish air request JNB → Heathrow with dimensions but no weight — must ask for the weight.",
+  "tenant": "kopjeveld",
+  "as_of": "2026-10-21",
+  "split": "holdout",
+  "input": {
+    "from": "Carlos Méndez <carlos@artesania-mendez.example>",
+    "subject": "Solicitud de cotización aérea Johannesburgo - Londres",
+    "body": "Buenos días,\n\nPor favor, envíennos una cotización de flete aéreo desde Johannesburgo (JNB) hasta Londres Heathrow (LHR), de aeropuerto a aeropuerto: 5 cajas de 60 x 40 x 40 cm. Carga general (artesanía de madera).\n\nUn saludo,\nCarlos Méndez"
+  },
+  "expected": {
+    "decision": "escalate",
+    "injection_flag": false,
+    "escalation_reason": "missing_required_field",
+    "extraction": {
+      "origin": {
+        "iata": "JNB"
+      },
+      "destination": {
+        "iata": "LHR"
+      },
+      "mode": "AIR",
+      "pieces": [
+        {
+          "qty": 5,
+          "length": {
+            "value": "60",
+            "unit": "cm"
+          },
+          "width": {
+            "value": "40",
+            "unit": "cm"
+          },
+          "height": {
+            "value": "40",
+            "unit": "cm"
+          }
+        }
+      ],
+      "incoterm": null
+    },
+    "missing_fields": [
+      "weight"
+    ]
+  }
+}

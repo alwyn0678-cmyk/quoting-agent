@@ -1,6 +1,6 @@
 {
   "id": "m20-kopjeveld-air-freight",
-  "description": "Air freight is not priced in this phase.",
+  "description": "Air freight JNB → LHR, airport to airport, priced on Kopjeveld's air tariff (P1b): volume weight beats the stated gross.",
   "tenant": "kopjeveld",
   "as_of": "2026-10-21",
   "input": {
@@ -9,12 +9,48 @@
     "body": "Hi,\n\nPlease quote air freight from Johannesburg (JNB) to London Heathrow (LHR): 2 boxes, 120 x 80 x 100 cm, 300 kg total, general cargo.\n\nRegards,\nLerato"
   },
   "expected": {
-    "decision": "escalate",
+    "decision": "quote",
     "injection_flag": false,
-    "escalation_reason": "out_of_scope_mode",
+    "escalation_reason": null,
     "extraction": {
+      "origin": {
+        "iata": "JNB"
+      },
+      "destination": {
+        "iata": "LHR"
+      },
       "mode": "AIR",
+      "service": "PORT_TO_PORT",
+      "pieces": [
+        {
+          "qty": 2,
+          "length": {
+            "value": "120",
+            "unit": "cm"
+          },
+          "width": {
+            "value": "80",
+            "unit": "cm"
+          },
+          "height": {
+            "value": "100",
+            "unit": "cm"
+          }
+        }
+      ],
+      "weight_kg": "300",
       "incoterm": null
+    },
+    "language": "en",
+    "notes": "2 x 120 x 80 x 100 = 1,920,000 cm3 / 6000 = 320.0 kg volume weight; 300 kg gross stated -> chargeable 320.0 kg (Q300).",
+    "quote": {
+      "currency": "ZAR",
+      "total": "22672.18",
+      "options": 2,
+      "totals": [
+        "22672.18",
+        "23039.74"
+      ]
     }
   }
 }

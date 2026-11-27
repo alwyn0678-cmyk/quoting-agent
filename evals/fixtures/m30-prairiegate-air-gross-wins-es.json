@@ -1,0 +1,59 @@
+{
+  "id": "m30-prairiegate-air-gross-wins-es",
+  "description": "Spanish air request ORD → FRA, dense cargo: gross weight (240 kg) beats volume weight (40.0 kg).",
+  "tenant": "prairiegate",
+  "as_of": "2026-10-21",
+  "input": {
+    "from": "Lucía Fernández <lucia@herrajes-norte.example>",
+    "subject": "Cotización carga aérea Chicago - Frankfurt",
+    "body": "Hola,\n\nNecesitamos una cotización de carga aérea, de aeropuerto a aeropuerto, de Chicago O'Hare (ORD) a Fráncfort (FRA): 4 cajas de 50 x 40 x 30 cm, de 60 kg cada una. Carga general (herrajes de acero).\n\nSaludos,\nLucía Fernández"
+  },
+  "expected": {
+    "decision": "quote",
+    "injection_flag": false,
+    "escalation_reason": null,
+    "extraction": {
+      "origin": {
+        "iata": "ORD"
+      },
+      "destination": {
+        "iata": "FRA"
+      },
+      "mode": "AIR",
+      "service": "PORT_TO_PORT",
+      "pieces": [
+        {
+          "qty": 4,
+          "length": {
+            "value": "50",
+            "unit": "cm"
+          },
+          "width": {
+            "value": "40",
+            "unit": "cm"
+          },
+          "height": {
+            "value": "30",
+            "unit": "cm"
+          },
+          "weight_each": {
+            "value": "60",
+            "unit": "kg"
+          }
+        }
+      ],
+      "incoterm": null
+    },
+    "language": "es",
+    "notes": "4 x 50 x 40 x 30 = 240,000 cm3 / 6000 = 40.0 kg; gross 4 x 60 = 240 kg -> chargeable 240.0 kg.",
+    "quote": {
+      "currency": "USD",
+      "total": "1218.40",
+      "options": 2,
+      "totals": [
+        "1218.40",
+        "1306.98"
+      ]
+    }
+  }
+}

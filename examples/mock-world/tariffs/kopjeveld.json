@@ -2,7 +2,7 @@
   {
     "id": "kopjeveld-2026Q4",
     "tenant_id": "kopjeveld",
-    "version": "2026-Q4-v1",
+    "version": "2026-Q4-v2",
     "source": {
       "kind": "mock-world",
       "ref": "examples/mock-world/tariffs/kopjeveld.json"
@@ -828,6 +828,354 @@
           }
         ],
         "source_ref": "kopjeveld-lcl-q4.xlsx!CNSHA-ZADUR!Cape Meridian Shipping"
+      },
+      {
+        "id": "kopjeveld:JNB-LHR:KAROOWING_CARGO-AIR-Q4",
+        "offer_id": "KAROOWING_CARGO-AIR-Q4",
+        "mode": "AIR",
+        "carrier": "Karoowing Cargo",
+        "origin": {
+          "iata": "JNB"
+        },
+        "destination": {
+          "iata": "LHR"
+        },
+        "priority": 0,
+        "transit_days": 2,
+        "price_kind": "BUY",
+        "charges": [
+          {
+            "id": "AF",
+            "code": "AF",
+            "description": "Air freight",
+            "category": "FREIGHT",
+            "basis": "PER_KG_CHARGEABLE",
+            "rate": "62.10",
+            "currency": "ZAR",
+            "min": "1590.00",
+            "breaks": [
+              {
+                "min_kg": "45",
+                "rate": "50.92"
+              },
+              {
+                "min_kg": "100",
+                "rate": "42.23"
+              },
+              {
+                "min_kg": "300",
+                "rate": "37.26"
+              },
+              {
+                "min_kg": "500",
+                "rate": "34.16"
+              },
+              {
+                "min_kg": "1000",
+                "rate": "31.05"
+              }
+            ]
+          },
+          {
+            "id": "MYC",
+            "code": "MYC",
+            "description": "Fuel surcharge",
+            "category": "SURCHARGE",
+            "basis": "PER_KG_CHARGEABLE",
+            "rate": "21.20",
+            "currency": "ZAR"
+          },
+          {
+            "id": "SCC",
+            "code": "SCC",
+            "description": "Security surcharge",
+            "category": "SURCHARGE",
+            "basis": "PER_KG_CHARGEABLE",
+            "rate": "2.70",
+            "currency": "ZAR"
+          },
+          {
+            "id": "XRC",
+            "code": "XRC",
+            "description": "Security screening",
+            "category": "LOCAL",
+            "basis": "PER_KG_GROSS",
+            "rate": "1.40",
+            "currency": "ZAR",
+            "min": "530.00"
+          },
+          {
+            "id": "AWC",
+            "code": "AWC",
+            "description": "Air waybill fee",
+            "category": "DOCUMENT",
+            "basis": "PER_SHIPMENT",
+            "rate": "590.00",
+            "currency": "ZAR"
+          }
+        ],
+        "source_ref": "kopjeveld-air-q4.xlsx!JNB-LHR!Karoowing Cargo"
+      },
+      {
+        "id": "kopjeveld:JNB-LHR:VELDTWIND_AIR_CARGO-AIR-Q4",
+        "offer_id": "VELDTWIND_AIR_CARGO-AIR-Q4",
+        "mode": "AIR",
+        "carrier": "Veldtwind Air Cargo",
+        "origin": {
+          "iata": "JNB"
+        },
+        "destination": {
+          "iata": "LHR"
+        },
+        "priority": 0,
+        "transit_days": 2,
+        "price_kind": "BUY",
+        "charges": [
+          {
+            "id": "AF",
+            "code": "AF",
+            "description": "Air freight",
+            "category": "FREIGHT",
+            "basis": "PER_KG_CHARGEABLE",
+            "rate": "61.10",
+            "currency": "ZAR",
+            "min": "1395.00",
+            "breaks": [
+              {
+                "min_kg": "45",
+                "rate": "50.10"
+              },
+              {
+                "min_kg": "100",
+                "rate": "41.55"
+              },
+              {
+                "min_kg": "300",
+                "rate": "36.66"
+              },
+              {
+                "min_kg": "500",
+                "rate": "33.61"
+              },
+              {
+                "min_kg": "1000",
+                "rate": "30.55"
+              }
+            ]
+          },
+          {
+            "id": "MYC",
+            "code": "MYC",
+            "description": "Fuel surcharge",
+            "category": "SURCHARGE",
+            "basis": "PER_KG_CHARGEABLE",
+            "rate": "20.20",
+            "currency": "ZAR"
+          },
+          {
+            "id": "SCC",
+            "code": "SCC",
+            "description": "Security surcharge",
+            "category": "SURCHARGE",
+            "basis": "PER_KG_CHARGEABLE",
+            "rate": "3.40",
+            "currency": "ZAR"
+          },
+          {
+            "id": "XRC",
+            "code": "XRC",
+            "description": "Security screening",
+            "category": "LOCAL",
+            "basis": "PER_KG_GROSS",
+            "rate": "1.30",
+            "currency": "ZAR",
+            "min": "505.00"
+          },
+          {
+            "id": "AWC",
+            "code": "AWC",
+            "description": "Air waybill fee",
+            "category": "DOCUMENT",
+            "basis": "PER_SHIPMENT",
+            "rate": "570.00",
+            "currency": "ZAR"
+          }
+        ],
+        "source_ref": "kopjeveld-air-q4.xlsx!JNB-LHR!Veldtwind Air Cargo"
+      },
+      {
+        "id": "kopjeveld:JNB-AMS:KAROOWING_CARGO-AIR-Q4",
+        "offer_id": "KAROOWING_CARGO-AIR-Q4",
+        "mode": "AIR",
+        "carrier": "Karoowing Cargo",
+        "origin": {
+          "iata": "JNB"
+        },
+        "destination": {
+          "iata": "AMS"
+        },
+        "priority": 0,
+        "transit_days": 1,
+        "price_kind": "BUY",
+        "charges": [
+          {
+            "id": "AF",
+            "code": "AF",
+            "description": "Air freight",
+            "category": "FREIGHT",
+            "basis": "PER_KG_CHARGEABLE",
+            "rate": "62.20",
+            "currency": "ZAR",
+            "min": "1625.00",
+            "breaks": [
+              {
+                "min_kg": "45",
+                "rate": "51.00"
+              },
+              {
+                "min_kg": "100",
+                "rate": "42.30"
+              },
+              {
+                "min_kg": "300",
+                "rate": "37.32"
+              },
+              {
+                "min_kg": "500",
+                "rate": "34.21"
+              },
+              {
+                "min_kg": "1000",
+                "rate": "31.10"
+              }
+            ]
+          },
+          {
+            "id": "MYC",
+            "code": "MYC",
+            "description": "Fuel surcharge",
+            "category": "SURCHARGE",
+            "basis": "PER_KG_CHARGEABLE",
+            "rate": "21.30",
+            "currency": "ZAR"
+          },
+          {
+            "id": "SCC",
+            "code": "SCC",
+            "description": "Security surcharge",
+            "category": "SURCHARGE",
+            "basis": "PER_KG_CHARGEABLE",
+            "rate": "2.30",
+            "currency": "ZAR"
+          },
+          {
+            "id": "XRC",
+            "code": "XRC",
+            "description": "Security screening",
+            "category": "LOCAL",
+            "basis": "PER_KG_GROSS",
+            "rate": "1.50",
+            "currency": "ZAR",
+            "min": "605.00"
+          },
+          {
+            "id": "AWC",
+            "code": "AWC",
+            "description": "Air waybill fee",
+            "category": "DOCUMENT",
+            "basis": "PER_SHIPMENT",
+            "rate": "735.00",
+            "currency": "ZAR"
+          }
+        ],
+        "source_ref": "kopjeveld-air-q4.xlsx!JNB-AMS!Karoowing Cargo"
+      },
+      {
+        "id": "kopjeveld:JNB-AMS:VELDTWIND_AIR_CARGO-AIR-Q4",
+        "offer_id": "VELDTWIND_AIR_CARGO-AIR-Q4",
+        "mode": "AIR",
+        "carrier": "Veldtwind Air Cargo",
+        "origin": {
+          "iata": "JNB"
+        },
+        "destination": {
+          "iata": "AMS"
+        },
+        "priority": 0,
+        "transit_days": 2,
+        "price_kind": "BUY",
+        "charges": [
+          {
+            "id": "AF",
+            "code": "AF",
+            "description": "Air freight",
+            "category": "FREIGHT",
+            "basis": "PER_KG_CHARGEABLE",
+            "rate": "68.30",
+            "currency": "ZAR",
+            "min": "1435.00",
+            "breaks": [
+              {
+                "min_kg": "45",
+                "rate": "56.01"
+              },
+              {
+                "min_kg": "100",
+                "rate": "46.44"
+              },
+              {
+                "min_kg": "300",
+                "rate": "40.98"
+              },
+              {
+                "min_kg": "500",
+                "rate": "37.57"
+              },
+              {
+                "min_kg": "1000",
+                "rate": "34.15"
+              }
+            ]
+          },
+          {
+            "id": "MYC",
+            "code": "MYC",
+            "description": "Fuel surcharge",
+            "category": "SURCHARGE",
+            "basis": "PER_KG_CHARGEABLE",
+            "rate": "21.10",
+            "currency": "ZAR"
+          },
+          {
+            "id": "SCC",
+            "code": "SCC",
+            "description": "Security surcharge",
+            "category": "SURCHARGE",
+            "basis": "PER_KG_CHARGEABLE",
+            "rate": "3.40",
+            "currency": "ZAR"
+          },
+          {
+            "id": "XRC",
+            "code": "XRC",
+            "description": "Security screening",
+            "category": "LOCAL",
+            "basis": "PER_KG_GROSS",
+            "rate": "1.10",
+            "currency": "ZAR",
+            "min": "605.00"
+          },
+          {
+            "id": "AWC",
+            "code": "AWC",
+            "description": "Air waybill fee",
+            "category": "DOCUMENT",
+            "basis": "PER_SHIPMENT",
+            "rate": "575.00",
+            "currency": "ZAR"
+          }
+        ],
+        "source_ref": "kopjeveld-air-q4.xlsx!JNB-AMS!Veldtwind Air Cargo"
       }
     ]
   }
