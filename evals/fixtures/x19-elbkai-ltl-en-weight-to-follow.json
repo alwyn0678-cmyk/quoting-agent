@@ -1,0 +1,49 @@
+{
+  "id": "x19-elbkai-ltl-en-weight-to-follow",
+  "description": "English groupage request Hamburg 21079 → Utrecht NL 3542 DK with pallet sizes but the weight still to follow — must ask for the weight.",
+  "tenant": "elbkai",
+  "as_of": "2026-10-21",
+  "split": "holdout",
+  "input": {
+    "from": "Tom Becker <tom.becker@nordkap-textiles.example>",
+    "subject": "Groupage quote Hamburg to Utrecht",
+    "body": "Hi,\n\nCould you quote groupage from Hamburg (21079) to Utrecht, NL 3542 DK? 3 pallets, 120 x 80 x 150 cm each. I'll confirm the weight once they are packed.\n\nThanks,\nTom"
+  },
+  "expected": {
+    "decision": "escalate",
+    "injection_flag": false,
+    "escalation_reason": "missing_required_field",
+    "extraction": {
+      "origin": {
+        "country": "DE",
+        "postcode": "21079"
+      },
+      "destination": {
+        "country": "NL",
+        "postcode": "3542DK"
+      },
+      "mode": "LTL",
+      "pieces": [
+        {
+          "qty": 3,
+          "length": {
+            "value": "120",
+            "unit": "cm"
+          },
+          "width": {
+            "value": "80",
+            "unit": "cm"
+          },
+          "height": {
+            "value": "150",
+            "unit": "cm"
+          }
+        }
+      ],
+      "incoterm": null
+    },
+    "missing_fields": [
+      "weight"
+    ]
+  }
+}

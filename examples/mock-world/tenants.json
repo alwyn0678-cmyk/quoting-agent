@@ -18,7 +18,9 @@
       "Aurora Shipping": "Aurora Shipping",
       "Meridian Container Line": "Meridian Container Line",
       "Polderwing Cargo": "Polderwing Cargo",
-      "Kestrelline Air Cargo": "Kestrelline Air Cargo"
+      "Kestrelline Air Cargo": "Kestrelline Air Cargo",
+      "Heidewind Transport": "Heidewind Transport",
+      "Kievitroad Logistics": "Kievitroad Logistics"
     },
     "max_options": 3,
     "quote_validity_days": 14,
@@ -64,6 +66,40 @@
         "priority": 0,
         "min_margin": {
           "amount": "45",
+          "currency": "EUR"
+        }
+      },
+      {
+        "id": "linkport-ltl-default",
+        "match": {
+          "mode": "LTL"
+        },
+        "kind": "MARKUP_ON_BUY",
+        "value": "0.18",
+        "applies_to": [
+          "FREIGHT",
+          "SURCHARGE"
+        ],
+        "priority": 0,
+        "min_margin": {
+          "amount": "35",
+          "currency": "EUR"
+        }
+      },
+      {
+        "id": "linkport-ftl-default",
+        "match": {
+          "mode": "FTL"
+        },
+        "kind": "MARKUP_ON_BUY",
+        "value": "0.10",
+        "applies_to": [
+          "FREIGHT",
+          "SURCHARGE"
+        ],
+        "priority": 0,
+        "min_margin": {
+          "amount": "75",
           "currency": "EUR"
         }
       }
@@ -127,6 +163,23 @@
         "priority": 0,
         "min_margin": {
           "amount": "45",
+          "currency": "EUR"
+        }
+      },
+      {
+        "id": "elbkai-ltl-default",
+        "match": {
+          "mode": "LTL"
+        },
+        "kind": "MARKUP_ON_BUY",
+        "value": "0.18",
+        "applies_to": [
+          "FREIGHT",
+          "SURCHARGE"
+        ],
+        "priority": 0,
+        "min_margin": {
+          "amount": "35",
           "currency": "EUR"
         }
       }

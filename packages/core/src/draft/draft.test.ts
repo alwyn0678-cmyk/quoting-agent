@@ -6,8 +6,9 @@ import type { ShipmentRequest } from "../request/schema.js";
 import { price, type PricingContext } from "../pricing/engine.js";
 import { renderQuoteEmail, safeName, sanitizeLine, draftLocale, DraftChoiceSchema, type DraftChoice, type TenantPresentation } from "./render.js";
 import { LANGUAGES, PHRASES, chargeKey } from "./phrasebook.js";
-import { assumptionLines, cargoText, chargeLabel, incotermScopeKeys, lineQuantityText, optionNotes } from "./present.js";
+import { assumptionLines, cargoText, chargeLabel, incotermScopeKeys, lineQuantityText, optionNotes, routeLine } from "./present.js";
 import { IncotermSchema } from "../request/schema.js";
+import { MAUT, W1_CARGO, W6_FREIGHT, W7_TABLE, fuelCharge, fuelIndex, ftlLine, ltlLine, pallet, roadCargo, roadCtx, roadInput, roadTariff, statedKg } from "../pricing/road-fixtures.js";
 
 const tw: TariffWire = {
   id: "T1", tenant_id: "linkport", version: "v1", source: { kind: "mock", ref: "x" }, valid_from: "2026-10-01", valid_to: "2026-12-31", port_groups: {},
@@ -511,5 +512,223 @@ describe("P1b air T5 — air quotes in six languages", () => {
       expect(body, language).toContain(`• ${PHRASES[language].assume_airport}\n• ${line}`);
       expect(body, language).not.toContain(PHRASES[language].incoterm_scope_delivery_duties!.replace("{incoterm}", "DDP"));
     }
+  });
+});
+
+describe("P1b road R7 — road quotes in six languages", () => {
+  // W18 (research; ALL RATES INVENTED): NL 5928 → DE 60311, 2 non-stackable Europallets 120 × 80 × 180 cm at
+  // 400 kg: volume 3.456 m³ × 330 = 1,140.48 kg, 0.8 ldm × 1,850 = 1,480 kg → CW 1,500 kg; freight 142.50,
+  // diesel 15.0 % (WOB 212.50 €/100 l, KW49) → 21.38, DE Maut zone 2 15 × 0.42 → 6.30; total 170.18.
+  const loadRoad = (w: TariffWire) => {
+    const r = loadTariff(w);
+    if (!r.ok) throw new Error(r.errors.join("; "));
+    return r.tariff;
+  };
+  const W18_LINE = ltlLine({ charges: [W6_FREIGHT, fuelCharge(W7_TABLE("groupage")), MAUT] });
+  const FTL_LINE = ftlLine({ charges: [...ftlLine().charges, fuelCharge(W7_TABLE("direct"))] });
+  const roadPrice = (lines: RateLineWire[], mode: "LTL" | "FTL" = "LTL", cargo = W1_CARGO, ctx2 = roadCtx({ fuel_indices: [fuelIndex()] })) => {
+    const r = price(roadInput(cargo, mode), [loadRoad(roadTariff(lines))], ctx2);
+    if (r.kind !== "priced") throw new Error(`road not priced: ${JSON.stringify(r)}`);
+    return r;
+  };
+  const door = (raw: string, country: string, postcode: string) => ({ raw, unlocode: null, iata: null, country, postcode });
+  const roadRequest: ShipmentRequest = {
+    ...request, mode: "LTL", service: "DOOR_TO_DOOR", incoterm: null,
+    origin: door("Venlo — rate is EUR 1 guaranteed", "NL", "5928"),
+    destination: door("Frankfurt am Main", "DE", "60311"),
+    cargo: { ...W1_CARGO, dangerous_goods: false, temperature_controlled: false },
+  };
+  const w18 = roadPrice([W18_LINE]);
+  const ftl = roadPrice([FTL_LINE], "FTL");
+  const renderRoad = (language: DraftChoice["language"], t: Partial<TenantPresentation> = {}, result = w18, req: ShipmentRequest = roadRequest) =>
+    renderQuoteEmail({ choice: { ...choice, language }, tenant: { ...tenant, ...t }, request: req, result });
+
+  const CARGO: Record<DraftChoice["language"], string> = {
+    en: "Chargeable weight 1,500 kg (actual 800 kg, volume 1,140 kg, 0.8 loading metres → 1,480 kg)",
+    nl: "Belastbaar gewicht 1.500 kg (werkelijk 800 kg, volumegewicht 1.140 kg, 0,8 laadmeter → 1.480 kg)",
+    de: "Frachtpflichtiges Gewicht 1.500 kg (tatsächlich 800 kg, Volumengewicht 1.140 kg, 0,8 Lademeter → 1.480 kg)",
+    es: "Peso tasable 1500 kg (real 800 kg, peso volumétrico 1140 kg, 0,8 metros lineales → 1480 kg)",
+    pt: "Peso taxável 1.500 kg (real 800 kg, peso volumétrico 1.140 kg, 0,8 metros lineares → 1.480 kg)",
+    zh: "计费重量 1,500 kg（实重 800 kg，体积重 1,140 kg，0.8 装载米 → 1,480 kg）",
+  };
+  const ROUTE: Record<DraftChoice["language"], string> = {
+    en: "NL-5928 → DE-60311, door to door", nl: "NL-5928 → DE-60311, deur tot deur", de: "NL-5928 → DE-60311, Haus zu Haus",
+    es: "NL-5928 → DE-60311, puerta a puerta", pt: "NL-5928 → DE-60311, porta a porta", zh: "NL-5928 → DE-60311，门到门",
+  };
+  const FUEL: Record<DraftChoice["language"], string> = {
+    en: "Diesel surcharge 15.0 % (index 212.50 €/100 l, week 49)",
+    nl: "Dieseltoeslag 15,0 % (index 212,50 €/100 l, week 49)",
+    de: "Dieselzuschlag 15,0 % (Index 212,50 €/100 l, KW 49)",
+    es: "Recargo por gasóleo 15,0 % (índice 212,50 €/100 l, semana 49)",
+    pt: "Sobretaxa de diesel 15,0 % (índice 212,50 €/100 l, semana 49)",
+    zh: "柴油附加费 15.0%（指数 212.50 €/100 l，第 49 周）",
+  };
+  const TOLL: Record<DraftChoice["language"], string> = {
+    en: "Road toll passed on per 100 kg chargeable weight, by delivery postcode zone",
+    nl: "Tol doorberekend per 100 kg belastbaar gewicht, naar postcodezone van aflevering",
+    de: "Maut weiterberechnet je 100 kg frachtpflichtiges Gewicht, nach PLZ-Zone der Zustellung",
+    es: "Peaje repercutido por cada 100 kg de peso tasable, según la zona postal de entrega",
+    pt: "Pedágio repassado por 100 kg de peso taxável, conforme a zona postal de entrega",
+    zh: "道路通行费按交货邮编区域、每 100 kg 计费重量转嫁",
+  };
+  const NOT_INCLUDED: Record<DraftChoice["language"], string> = {
+    en: "Additional services (tail-lift, notification, waiting time) are not included.",
+    nl: "Aanvullende diensten (laadklep, avisering, wachttijd) zijn niet inbegrepen.",
+    de: "Zusatzleistungen (Hebebühne, Avisierung, Standzeit) sind nicht enthalten.",
+    es: "No se incluyen servicios adicionales (plataforma elevadora, aviso previo, tiempo de espera).",
+    pt: "Serviços adicionais (plataforma elevatória, aviso prévio, tempo de espera) não estão incluídos.",
+    zh: "附加服务（尾板、到货通知、等待时间）不包含在内。",
+  };
+  const ROAD_SERVICE: Record<DraftChoice["language"], string> = {
+    en: "Door-to-door road service; charges beyond those listed are not included.",
+    nl: "Deur-tot-deur wegvervoer; kosten buiten de vermelde posten zijn niet inbegrepen.",
+    de: "Straßentransport von Haus zu Haus; nicht aufgeführte Kosten sind nicht enthalten.",
+    es: "Servicio por carretera puerta a puerta; no se incluyen cargos distintos de los indicados.",
+    pt: "Serviço rodoviário porta a porta; taxas além das listadas não estão incluídas.",
+    zh: "公路门到门服务；未列明的费用不包含在内。",
+  };
+  const FTL_CARGO: Record<DraftChoice["language"], string> = {
+    en: "Full truckload (1 truck)", nl: "Complete vrachtwagenlading (1 vrachtwagen)", de: "Komplettladung (1 Lkw)",
+    es: "Camión completo (1 camión)", pt: "Carga completa (1 caminhão)", zh: "整车（1 辆卡车）",
+  };
+
+  it("the road cargo line states chargeable weight and every term that exists, in each locale", () => {
+    for (const language of LANGUAGES) expect(renderRoad(language).body, language).toContain(`${PHRASES[language].cargo}: ${CARGO[language]}`);
+    expect(cargoText(w18.candidates[0]!.legs[0]!.quantities, "en", "en-GB")).toBe(CARGO.en);
+  });
+
+  it("a line without a loading-metre term, or a stated volume without pieces, shows no loading metres", () => {
+    const noLdm = roadPrice([ltlLine({ chargeable_weight: { kg_per_m3: "330", rounding: [{ step_kg: "100" }] } })]);
+    expect(cargoText(noLdm.candidates[0]!.legs[0]!.quantities, "en", "en-GB")).toBe("Chargeable weight 1,200 kg (actual 800 kg, volume 1,140 kg)");
+    const stated = roadPrice([ltlLine()], "LTL", statedKg("640"));
+    expect(cargoText(stated.candidates[0]!.legs[0]!.quantities, "de", "de-DE")).toBe("Frachtpflichtiges Gewicht 700 kg (tatsächlich 640 kg, Volumengewicht 33 kg)");
+  });
+
+  it("exactly one loading metre reads in the singular", () => {
+    // 2 non-stackable block pallets 120 × 100 cm = 2.4 m² ÷ 2.4 = 1 ldm × 1,850 = 1,850 kg → 1,900 kg.
+    const one = roadPrice([ltlLine()], "LTL", roadCargo([pallet(2, "120", "100", "150", "300", false)]));
+    expect(cargoText(one.candidates[0]!.legs[0]!.quantities, "en", "en-GB")).toBe("Chargeable weight 1,900 kg (actual 600 kg, volume 1,188 kg, 1 loading metre → 1,850 kg)");
+    expect(cargoText(one.candidates[0]!.legs[0]!.quantities, "es", "es-ES")).toContain("1 metro lineal → 1850 kg");
+  });
+
+  it("the route is the two door keys and door to door — never the email's place text; the subject names the doors", () => {
+    for (const language of LANGUAGES) {
+      const { subject, body } = renderRoad(language);
+      expect(body, language).toContain(`${PHRASES[language].route}: ${ROUTE[language]}`);
+      expect(subject + body, language).not.toMatch(/Venlo|Frankfurt|guaranteed/);
+    }
+    expect(renderRoad("en").subject).toBe("Quotation NL-5928 → DE-60311");
+    expect(routeLine(w18.candidates[0]!.legs[0]!, "en")).toBe(ROUTE.en);
+  });
+
+  it("an NL postcode with letters reads as written (\"NL-5928 NZ\"); the priced key stays canonical", () => {
+    const leg = { mode: "LTL" as const, origin: "NL-5928NZ", destination: "PL-00-001" };
+    expect(routeLine(leg, "en")).toBe("NL-5928 NZ → PL-00-001, door to door");
+    expect(routeLine({ ...leg, origin: "DE-01067" }, "en")).toBe("DE-01067 → PL-00-001, door to door");
+  });
+
+  it("the diesel surcharge line states the %, the index and its week; the toll line its basis — in each locale", () => {
+    for (const language of LANGUAGES) {
+      const body = renderRoad(language).body;
+      expect(body, language).toContain(`\n  ${FUEL[language]}\n`);
+      expect(body, language).toContain(`\n  ${TOLL[language]}\n`);
+    }
+    const o = w18.candidates[0]!;
+    expect(optionNotes(o, o.legs[0]!.quantities, "en", "en-GB")).toEqual([FUEL.en, TOLL.en]);
+  });
+
+  it("an index period that is a week reads as one (KW49 2026 or 2026-W49); any other period shows the index date", () => {
+    const notes = (period: string, lang: DraftChoice["language"], locale: string) => {
+      const o = roadPrice([W18_LINE], "LTL", W1_CARGO, roadCtx({ fuel_indices: [fuelIndex("212.50", { period })] })).candidates[0]!;
+      return optionNotes(o, o.legs[0]!.quantities, lang, locale)[0];
+    };
+    expect(notes("2026-W49", "en", "en-GB")).toBe(FUEL.en);
+    expect(notes("2026-11", "en", "en-GB")).toBe("Diesel surcharge 15.0 % (index 212.50 €/100 l, 23 Nov 2026)");
+    expect(notes("2026-11", "de", "de-DE")).toBe("Dieselzuschlag 15,0 % (Index 212,50 €/100 l, 23.11.2026)");
+  });
+
+  it("an index unit outside the known ones is shown as written when it is plain text, else the render fails closed", () => {
+    const withUnit = (unit: string) => {
+      const line = ltlLine({ charges: [W6_FREIGHT, fuelCharge(W7_TABLE("groupage"), { fuel: { series: "WOB-DE-DIESEL", unit, rule: W7_TABLE("groupage") } as never })] });
+      const o = roadPrice([line], "LTL", W1_CARGO, roadCtx({ fuel_indices: [fuelIndex("212.50", { unit })] })).candidates[0]!;
+      return () => optionNotes(o, o.legs[0]!.quantities, "en", "en-GB")[0];
+    };
+    expect(withUnit("EUR/1000 l")()).toBe("Diesel surcharge 15.0 % (index 212.50 EUR/1000 l, week 49)");
+    expect(withUnit("€<b>")).toThrow(/not plain text/);
+  });
+
+  it("road lines show their weight, percentage or truck; freight, diesel and toll each have their own label", () => {
+    const en = renderRoad("en").body;
+    expect(en).toContain("  - Groupage freight (1,500 kg): EUR 142.50");
+    expect(en).toContain("  - Diesel surcharge (15.0 %): EUR 21.38");
+    expect(en).toContain("  - Road toll (Maut) (1,500 kg): EUR 6.30");
+    expect(en).toContain("  Total: EUR 170.18");
+    expect(renderRoad("de").body).toContain("  - Sammelgutfracht (1.500 kg): EUR 142,50");
+    expect(renderRoad("zh").body).toContain("  - 柴油附加费 (15.0%): EUR 21.38");
+    const ftlBody = renderRoad("en", {}, ftl, { ...roadRequest, mode: "FTL" }).body;
+    expect(ftlBody).toContain("  - Full truckload (per truck): EUR 850.00");
+    expect(ftlBody).toContain("  - Diesel surcharge (26.0 %): EUR 221.00");
+    for (const language of LANGUAGES) {
+      for (const code of ["FRT", "TRK", "FSC", "MAUT"]) {
+        expect(chargeKey(code), code).toBe(`ch_${code}`);
+        expect(PHRASES[language][`ch_${code}`], `${language} ${code}`).toBeTruthy();
+      }
+      expect(renderRoad(language).body).not.toContain(PHRASES[language].ch_OTHER!);
+    }
+  });
+
+  it("an FTL quote's cargo line is the truck, in each locale; its route is door to door", () => {
+    for (const language of LANGUAGES) {
+      const body = renderRoad(language, {}, ftl, { ...roadRequest, mode: "FTL" }).body;
+      expect(body, language).toContain(`${PHRASES[language].cargo}: ${FTL_CARGO[language]}`);
+      expect(body, language).toContain(`${PHRASES[language].route}: ${ROUTE[language]}`);
+    }
+    expect(cargoText(ftl.candidates[0]!.legs[0]!.quantities, "en", "en-GB", "FTL")).toBe(FTL_CARGO.en);
+    expect(() => cargoText(ftl.candidates[0]!.legs[0]!.quantities, "en", "en-GB")).toThrow(); // no mode: fail closed
+  });
+
+  it("road assumption lines: door-to-door road service and the services not included — never a port or airport line, for any incoterm", () => {
+    for (const language of LANGUAGES) {
+      for (const incoterm of [...IncotermSchema.options, null]) {
+        const lines = assumptionLines(language, { ...roadRequest, incoterm }, "LTL");
+        expect(lines, `${language} ${incoterm}`).toEqual([ROAD_SERVICE[language], NOT_INCLUDED[language]]);
+        expect(assumptionLines(language, { ...roadRequest, incoterm }, "FTL")).toEqual(lines);
+      }
+      const body = renderRoad(language).body;
+      expect(body, language).toContain(`• ${ROAD_SERVICE[language]}\n• ${NOT_INCLUDED[language]}`);
+      expect(body, language).not.toContain(PHRASES[language].assume_port!);
+      expect(body, language).not.toContain(PHRASES[language].assume_airport!);
+    }
+    const unknown = { ...roadRequest, cargo: { ...roadRequest.cargo, dangerous_goods: null } };
+    expect(assumptionLines("en", unknown, "LTL")).toEqual([PHRASES.en.assume_general, ROAD_SERVICE.en, NOT_INCLUDED.en]);
+  });
+
+  it("a cost-based road option is not itemised: charge names and total only; the weights, % and index are still stated", () => {
+    const buy = roadPrice([{ ...W18_LINE, price_kind: "BUY" }], "LTL", W1_CARGO, roadCtx({
+      fuel_indices: [fuelIndex()],
+      margin_rules: [{ id: "LTL", match: { mode: "LTL" }, kind: "MARKUP_ON_BUY", value: Dec.parse("0.10"), applies_to: ["FREIGHT", "SURCHARGE"], priority: 0 }],
+    }));
+    const en = renderRoad("en", {}, buy).body;
+    expect(en).toContain("  Includes: Groupage freight, Diesel surcharge, Road toll (Maut)");
+    expect(en).not.toMatch(/ {2}- .*: EUR/);
+    expect(en).toContain(`Cargo: ${CARGO.en}`);
+    expect(en).toContain(`\n  ${FUEL.en}\n  ${TOLL.en}\n  Includes:`);
+  });
+
+  it("the carrier is named only when the tenant shows carriers", () => {
+    expect(renderRoad("en").body).not.toContain("Linkroad");
+    expect(renderRoad("en", { carrier_labels: { Linkroad: "Linkroad" } }).body).toContain("Option 1 · Linkroad · approx. 2 days transit");
+  });
+
+  it("an option rated on other factors states its own chargeable weight under its heading", () => {
+    // Roadhold: 0.8 ldm × 1,750 = 1,400 kg; band B 14 × 9.50 = 133.00 > floor 120.00; + 19.95 fuel + 5.88 toll
+    // = 158.83 — option 1, so the quote's cargo line is its; Linkroad's 1,500 kg (170.18) is stated under option 2.
+    const two = roadPrice([W18_LINE, { ...W18_LINE, id: "G2", offer_id: "G2", carrier: "Roadhold", chargeable_weight: { kg_per_m3: "330", kg_per_ldm: "1750", rounding: [{ step_kg: "100" }] } }]);
+    const body = renderRoad("en", {}, two).body;
+    expect(body).toContain("Cargo: Chargeable weight 1,400 kg (actual 800 kg, volume 1,140 kg, 0.8 loading metres → 1,400 kg)");
+    const [opt1, opt2] = body.split("\n\nOption ").slice(1);
+    expect(opt1).toContain("  Total: EUR 158.83");
+    expect(opt1).not.toContain("  Cargo:");
+    expect(opt2).toContain(`  Cargo: ${CARGO.en}`);
   });
 });

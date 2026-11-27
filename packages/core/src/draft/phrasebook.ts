@@ -48,6 +48,16 @@ const en: Phrases = {
   ch_OTHER: "Other surcharge", ch_MARGIN_FLAT: "Service fee", ch_MARGIN_ADJ: "Minimum service charge",
   ch_AF: "Air freight", ch_MYC: "Fuel surcharge", ch_SCC: "Security surcharge", ch_XRC: "Security screening", ch_AWC: "Air waybill fee",
   fx_source_ecb: "ECB reference rates", fx_source_other: "reference rates",
+  route_door_to_door: "{route}, door to door",
+  road_cargo: "Chargeable weight {chargeable} kg ({terms})", road_terms_sep: ", ",
+  road_actual: "actual {kg} kg", road_volume: "volume {kg} kg",
+  road_ldm: "{ldm} loading metres → {kg} kg", road_ldm_one: "1 loading metre → {kg} kg",
+  ftl_cargo: "Full truckload (1 truck)", per_truck: "per truck", percent: "{pct} %",
+  road_fuel: "Diesel surcharge {pct} % (index {index}, {period})", fuel_week: "week {week}",
+  road_toll: "Road toll passed on per 100 kg chargeable weight, by delivery postcode zone",
+  assume_road: "Door-to-door road service; charges beyond those listed are not included.",
+  road_services_excluded: "Additional services (tail-lift, notification, waiting time) are not included.",
+  ch_FRT: "Groupage freight", ch_TRK: "Full truckload", ch_FSC: "Diesel surcharge", ch_MAUT: "Road toll (Maut)",
 };
 
 const nl: Phrases = {
@@ -89,6 +99,16 @@ const nl: Phrases = {
   ch_OTHER: "Overige toeslag", ch_MARGIN_FLAT: "Servicekosten", ch_MARGIN_ADJ: "Minimale servicekosten",
   ch_AF: "Luchtvracht", ch_MYC: "Brandstoftoeslag", ch_SCC: "Beveiligingstoeslag", ch_XRC: "Veiligheidsscreening", ch_AWC: "Luchtvrachtbriefkosten",
   fx_source_ecb: "ECB-referentiekoersen", fx_source_other: "referentiekoersen",
+  route_door_to_door: "{route}, deur tot deur",
+  road_cargo: "Belastbaar gewicht {chargeable} kg ({terms})", road_terms_sep: ", ",
+  road_actual: "werkelijk {kg} kg", road_volume: "volumegewicht {kg} kg",
+  road_ldm: "{ldm} laadmeter → {kg} kg", road_ldm_one: "1 laadmeter → {kg} kg",
+  ftl_cargo: "Complete vrachtwagenlading (1 vrachtwagen)", per_truck: "per vrachtwagen", percent: "{pct} %",
+  road_fuel: "Dieseltoeslag {pct} % (index {index}, {period})", fuel_week: "week {week}",
+  road_toll: "Tol doorberekend per 100 kg belastbaar gewicht, naar postcodezone van aflevering",
+  assume_road: "Deur-tot-deur wegvervoer; kosten buiten de vermelde posten zijn niet inbegrepen.",
+  road_services_excluded: "Aanvullende diensten (laadklep, avisering, wachttijd) zijn niet inbegrepen.",
+  ch_FRT: "Groupagevracht", ch_TRK: "Complete vrachtwagenlading", ch_FSC: "Dieseltoeslag", ch_MAUT: "Tol (Maut)",
 };
 
 const de: Phrases = {
@@ -130,6 +150,16 @@ const de: Phrases = {
   ch_OTHER: "Sonstiger Zuschlag", ch_MARGIN_FLAT: "Servicegebühr", ch_MARGIN_ADJ: "Mindest-Servicegebühr",
   ch_AF: "Luftfracht", ch_MYC: "Treibstoffzuschlag", ch_SCC: "Sicherheitszuschlag", ch_XRC: "Sicherheitskontrolle", ch_AWC: "Luftfrachtbriefgebühr",
   fx_source_ecb: "EZB-Referenzkursen", fx_source_other: "Referenzkursen",
+  route_door_to_door: "{route}, Haus zu Haus",
+  road_cargo: "Frachtpflichtiges Gewicht {chargeable} kg ({terms})", road_terms_sep: ", ",
+  road_actual: "tatsächlich {kg} kg", road_volume: "Volumengewicht {kg} kg",
+  road_ldm: "{ldm} Lademeter → {kg} kg", road_ldm_one: "1 Lademeter → {kg} kg",
+  ftl_cargo: "Komplettladung (1 Lkw)", per_truck: "pro Lkw", percent: "{pct} %",
+  road_fuel: "Dieselzuschlag {pct} % (Index {index}, {period})", fuel_week: "KW {week}",
+  road_toll: "Maut weiterberechnet je 100 kg frachtpflichtiges Gewicht, nach PLZ-Zone der Zustellung",
+  assume_road: "Straßentransport von Haus zu Haus; nicht aufgeführte Kosten sind nicht enthalten.",
+  road_services_excluded: "Zusatzleistungen (Hebebühne, Avisierung, Standzeit) sind nicht enthalten.",
+  ch_FRT: "Sammelgutfracht", ch_TRK: "Komplettladung", ch_FSC: "Dieselzuschlag", ch_MAUT: "Lkw-Maut",
 };
 
 const es: Phrases = {
@@ -171,6 +201,16 @@ const es: Phrases = {
   ch_OTHER: "Otro recargo", ch_MARGIN_FLAT: "Cargo por servicio", ch_MARGIN_ADJ: "Cargo mínimo por servicio",
   ch_AF: "Flete aéreo", ch_MYC: "Recargo por combustible", ch_SCC: "Recargo de seguridad", ch_XRC: "Inspección de seguridad", ch_AWC: "Cargo por guía aérea",
   fx_source_ecb: "los tipos de referencia del BCE", fx_source_other: "tipos de referencia",
+  route_door_to_door: "{route}, puerta a puerta",
+  road_cargo: "Peso tasable {chargeable} kg ({terms})", road_terms_sep: ", ",
+  road_actual: "real {kg} kg", road_volume: "peso volumétrico {kg} kg",
+  road_ldm: "{ldm} metros lineales → {kg} kg", road_ldm_one: "1 metro lineal → {kg} kg",
+  ftl_cargo: "Camión completo (1 camión)", per_truck: "por camión", percent: "{pct} %",
+  road_fuel: "Recargo por gasóleo {pct} % (índice {index}, {period})", fuel_week: "semana {week}",
+  road_toll: "Peaje repercutido por cada 100 kg de peso tasable, según la zona postal de entrega",
+  assume_road: "Servicio por carretera puerta a puerta; no se incluyen cargos distintos de los indicados.",
+  road_services_excluded: "No se incluyen servicios adicionales (plataforma elevadora, aviso previo, tiempo de espera).",
+  ch_FRT: "Flete de grupaje", ch_TRK: "Camión completo", ch_FSC: "Recargo por gasóleo", ch_MAUT: "Peaje (Maut)",
 };
 
 const pt: Phrases = {
@@ -212,6 +252,16 @@ const pt: Phrases = {
   ch_OTHER: "Outra sobretaxa", ch_MARGIN_FLAT: "Taxa de serviço", ch_MARGIN_ADJ: "Taxa mínima de serviço",
   ch_AF: "Frete aéreo", ch_MYC: "Sobretaxa de combustível", ch_SCC: "Sobretaxa de segurança", ch_XRC: "Inspeção de segurança", ch_AWC: "Taxa de conhecimento aéreo",
   fx_source_ecb: "taxas de referência do BCE", fx_source_other: "taxas de referência",
+  route_door_to_door: "{route}, porta a porta",
+  road_cargo: "Peso taxável {chargeable} kg ({terms})", road_terms_sep: ", ",
+  road_actual: "real {kg} kg", road_volume: "peso volumétrico {kg} kg",
+  road_ldm: "{ldm} metros lineares → {kg} kg", road_ldm_one: "1 metro linear → {kg} kg",
+  ftl_cargo: "Carga completa (1 caminhão)", per_truck: "por caminhão", percent: "{pct} %",
+  road_fuel: "Sobretaxa de diesel {pct} % (índice {index}, {period})", fuel_week: "semana {week}",
+  road_toll: "Pedágio repassado por 100 kg de peso taxável, conforme a zona postal de entrega",
+  assume_road: "Serviço rodoviário porta a porta; taxas além das listadas não estão incluídas.",
+  road_services_excluded: "Serviços adicionais (plataforma elevatória, aviso prévio, tempo de espera) não estão incluídos.",
+  ch_FRT: "Frete fracionado", ch_TRK: "Carga completa", ch_FSC: "Sobretaxa de diesel", ch_MAUT: "Pedágio (Maut)",
 };
 
 const zh: Phrases = {
@@ -253,13 +303,28 @@ const zh: Phrases = {
   ch_OTHER: "其他附加费", ch_MARGIN_FLAT: "服务费", ch_MARGIN_ADJ: "最低服务费",
   ch_AF: "空运费", ch_MYC: "燃油附加费", ch_SCC: "安全附加费", ch_XRC: "安检费", ch_AWC: "航空运单费",
   fx_source_ecb: "欧洲央行参考汇率", fx_source_other: "参考汇率",
+  route_door_to_door: "{route}，门到门",
+  road_cargo: "计费重量 {chargeable} kg（{terms}）", road_terms_sep: "，",
+  road_actual: "实重 {kg} kg", road_volume: "体积重 {kg} kg",
+  road_ldm: "{ldm} 装载米 → {kg} kg", road_ldm_one: "1 装载米 → {kg} kg",
+  ftl_cargo: "整车（1 辆卡车）", per_truck: "每车", percent: "{pct}%",
+  road_fuel: "柴油附加费 {pct}%（指数 {index}，{period}）", fuel_week: "第 {week} 周",
+  road_toll: "道路通行费按交货邮编区域、每 100 kg 计费重量转嫁",
+  assume_road: "公路门到门服务；未列明的费用不包含在内。",
+  road_services_excluded: "附加服务（尾板、到货通知、等待时间）不包含在内。",
+  ch_FRT: "零担运费", ch_TRK: "整车运费", ch_FSC: "柴油附加费", ch_MAUT: "道路通行费（Maut）",
 };
 
 export const PHRASES: Readonly<Record<Language, Phrases>> = { en, nl, de, es, pt, zh };
 
 /** Air codes (P1b): AF air freight; IATA Res. 600a other-charge codes with the "due carrier" suffix —
- *  MYC fuel, SCC security, AWC air waybill fee — and XRC screening (Lufthansa's XR code; ASSUMPTIONS.md K25). */
-const KNOWN_CHARGES = new Set(["OF", "BAF", "LSS", "EBS", "THC_O", "THC_D", "ISPS", "DOC", "CFS", "PSS", "ETS", "CAF", "GRI", "CUSTOMS", "MARGIN_FLAT", "MARGIN_ADJ", "AF", "MYC", "SCC", "XRC", "AWC"]);
+ *  MYC fuel, SCC security, AWC air waybill fee — and XRC screening (Lufthansa's XR code; ASSUMPTIONS.md K25).
+ *  Road codes (P1b road): FRT groupage freight, TRK full truckload, FSC diesel floater, MAUT road toll
+ *  (our codes; ASSUMPTIONS.md L61). */
+const KNOWN_CHARGES = new Set([
+  "OF", "BAF", "LSS", "EBS", "THC_O", "THC_D", "ISPS", "DOC", "CFS", "PSS", "ETS", "CAF", "GRI", "CUSTOMS", "MARGIN_FLAT", "MARGIN_ADJ",
+  "AF", "MYC", "SCC", "XRC", "AWC", "FRT", "TRK", "FSC", "MAUT",
+]);
 
 /**
  * Phrase key for a tariff charge code — the customer never sees tariff free text. A legacy THC code

@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { toMajorString, type Money } from "../../../core/src/money/money.js";
 import type { Quantities } from "../../../core/src/modes/modes.js";
-import { assumptionLines, cargoText, chargeLabel, lineQuantityText, optionNotes, routeText } from "../../../core/src/draft/present.js";
+import { assumptionLines, cargoText, chargeLabel, lineQuantityText, optionNotes, routeLine } from "../../../core/src/draft/present.js";
 import { DraftChoiceSchema, draftLocale, isItemized, type TenantPresentation } from "../../../core/src/draft/render.js";
 import { ESCALATION_REASONS, type EscalationReason } from "../../../core/src/reasons.js";
 import { ShipmentRequestSchema, RequestFieldSchema, type ShipmentRequest } from "../../../core/src/request/schema.js";
@@ -94,7 +94,8 @@ function optionView(o: RouteOption, tenant: TenantPresentation, locale: string, 
     option_id: o.id,
     carrier_label: Object.hasOwn(tenant.carrier_labels, o.carrier) ? tenant.carrier_labels[o.carrier]! : null,
     mode: leg.mode,
-    route: routeText(leg),
+    // The email's route line (road adds "door to door"; sea and air read as before).
+    route: routeLine(leg, VIEW_LANGUAGE),
     transit_days: o.transit_days,
     valid_until: o.valid_until,
     notes: optionNotes(o, summary, VIEW_LANGUAGE, locale),
@@ -113,11 +114,12 @@ function optionView(o: RouteOption, tenant: TenantPresentation, locale: string, 
 export function buildQuoteView(result: Extract<PricingResult, { kind: "priced" }>, tenant: TenantPresentation, request: ShipmentRequest): QuoteViewV2 {
   const presented = result.presented.map((id) => result.candidates.find((c) => c.id === id)!);
   const locale = draftLocale(tenant.locale, VIEW_LANGUAGE);
-  const summary = presented[0]!.legs[0]!.quantities;
+  const leg0 = presented[0]!.legs[0]!;
+  const summary = leg0.quantities;
   return QuoteViewV2Schema.parse({
     quote_version: 2,
     quote_currency: result.quote_currency,
-    cargo: cargoText(summary, VIEW_LANGUAGE, locale),
+    cargo: cargoText(summary, VIEW_LANGUAGE, locale, leg0.mode),
     options: presented.map((o) => optionView(o, tenant, locale, summary)),
     assumptions: assumptionLines(VIEW_LANGUAGE, request, presented[0]!.legs[0]!.mode),
   });

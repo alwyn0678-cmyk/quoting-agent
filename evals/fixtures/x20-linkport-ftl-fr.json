@@ -1,0 +1,39 @@
+{
+  "id": "x20-linkport-ftl-fr",
+  "description": "French full-truckload request Venlo 5928 NZ → Stuttgart 70173: 33 Europallets, 21,000 kg — a French email gets an English reply.",
+  "tenant": "linkport",
+  "as_of": "2026-10-21",
+  "split": "holdout",
+  "input": {
+    "from": "Claire Martin <claire.martin@verrerie-martin.example>",
+    "subject": "Demande de cotation camion complet Venlo - Stuttgart",
+    "body": "Bonjour,\n\nPourriez-vous nous faire une offre pour un camion complet de Venlo (Pays-Bas, 5928 NZ) à Stuttgart (Allemagne, 70173) ? Chargement : 33 palettes Europe, poids total 21 000 kg. Marchandise générale (bouteilles vides).\n\nCordialement,\nClaire Martin"
+  },
+  "expected": {
+    "decision": "quote",
+    "injection_flag": false,
+    "escalation_reason": null,
+    "extraction": {
+      "origin": {
+        "country": "NL",
+        "postcode": "5928NZ"
+      },
+      "destination": {
+        "country": "DE",
+        "postcode": "70173"
+      },
+      "mode": "FTL",
+      "weight_kg": "21000",
+      "incoterm": null
+    },
+    "language": "en",
+    "quote": {
+      "currency": "EUR",
+      "total": "1614.69",
+      "options": 1,
+      "totals": [
+        "1614.69"
+      ]
+    }
+  }
+}

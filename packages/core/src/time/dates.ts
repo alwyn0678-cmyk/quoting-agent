@@ -23,5 +23,15 @@ export function addDays(iso: string, days: number): string {
   return new Date((dayNumber(iso) + days) * 86_400_000).toISOString().slice(0, 10);
 }
 
+/** The ISO 8601 week of a date ("2026-W43"): weeks start on Monday, and a week belongs to the year of
+ *  its Thursday (week 1 holds the year's first Thursday). Day 0 (1970-01-01) was a Thursday. */
+export function isoWeek(iso: string): string {
+  const day = dayNumber(iso);
+  const thursday = day - (((day + 3) % 7) + 7) % 7 + 3;
+  const year = new Date(thursday * 86_400_000).getUTCFullYear();
+  const week = Math.floor((thursday - dayNumber(`${year}-01-01`)) / 7) + 1;
+  return `${year}-W${String(week).padStart(2, "0")}`;
+}
+
 export const maxDate = (a: string, b: string): string => (a >= b ? a : b);
 export const minDate = (a: string, b: string): string => (a <= b ? a : b);

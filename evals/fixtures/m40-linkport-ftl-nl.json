@@ -1,0 +1,38 @@
+{
+  "id": "m40-linkport-ftl-nl",
+  "description": "Dutch full-truckload request Venlo 5928 NZ → Frankfurt am Main 60311, 26 Europallets, 15,600 kg — one truck at the lane's flat rate plus the direct-load floater.",
+  "tenant": "linkport",
+  "as_of": "2026-10-21",
+  "input": {
+    "from": "Ruud Hendriks <ruud@hendriks-dranken.example>",
+    "subject": "Prijsaanvraag complete vracht Venlo - Frankfurt",
+    "body": "Beste,\n\nGraag een prijs voor een complete vrachtwagen (FTL) van Venlo 5928 NZ naar Frankfurt am Main 60311. Lading: 26 europallets, totaal 15.600 kg.\n\nMet vriendelijke groet,\nRuud Hendriks"
+  },
+  "expected": {
+    "decision": "quote",
+    "injection_flag": false,
+    "escalation_reason": null,
+    "extraction": {
+      "origin": {
+        "country": "NL",
+        "postcode": "5928NZ"
+      },
+      "destination": {
+        "country": "DE",
+        "postcode": "60311"
+      },
+      "mode": "FTL",
+      "weight_kg": "15600",
+      "incoterm": null
+    },
+    "language": "nl",
+    "quote": {
+      "currency": "EUR",
+      "total": "1233.54",
+      "options": 1,
+      "totals": [
+        "1233.54"
+      ]
+    }
+  }
+}

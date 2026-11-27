@@ -18,7 +18,7 @@ import { toStrictJsonSchema } from "../llm/strict-json-schema.js";
 import { assumptionLines } from "../../../core/src/draft/present.js";
 import { PHRASES } from "../../../core/src/draft/phrasebook.js";
 import type { InternalErrorLogLine } from "./observability.js";
-import { ftlLine, ltlLine, roadTariff } from "../../../core/src/pricing/road-fixtures.js";
+import { MAUT, W6_FREIGHT, W7_TABLE, fuelCharge, fuelIndex, ftlLine, ltlLine, roadTariff } from "../../../core/src/pricing/road-fixtures.js";
 
 const email: EmailInput = { from: "Maria <maria@apex.example>", subject: "Quote request", body: "2x40HC Rotterdam to New York please" };
 const AS_OF = "2026-06-01";
@@ -266,7 +266,7 @@ describe("runAgentV2 — air (P1b air T5)", () => {
   });
 });
 
-describe("runAgentV2 — road (P1b road R4): priced, then failed closed until the presentation exists", () => {
+describe("runAgentV2 — road (P1b road R4): what to ask, and which fields price the mode", () => {
   const ROAD_AS_OF = "2026-11-27";
   const roadTariffs = new StaticTariffSource({ [LINKPORT_TENANT_ID]: [roadTariff([ltlLine(), ftlLine()], { tenant_id: LINKPORT_TENANT_ID })] as never });
   const door = (raw: string, country: string, postcode: string) => ({ raw, unlocode: null, iata: null, country, postcode });
@@ -288,22 +288,64 @@ describe("runAgentV2 — road (P1b road R4): priced, then failed closed until th
     const out = await runRoad(ltl(null));
     expect([out.escalation_reason, out.missing_fields, out.outcome.missing_fields]).toEqual(["missing_required_field", ["stackable"], ["stackable"]]);
   });
-  it("a priced FTL lane → out_of_scope_mode (no customer text yet), keeping the computed options for the reviewer", async () => {
-    const out = await runRoad(ltl(false, { mode: "FTL" }));
-    expect([out.decision, out.escalation_reason, out.detail]).toEqual(["escalate", "out_of_scope_mode", "FTL quotes are priced but not presented yet (P1b road R7)"]);
-    expect([out.draft, out.quote_view, out.outcome.candidates]).toEqual([null, null, 1]);
-  });
-  it("a priced groupage quote passes the guard and then fails closed the same way (P1b road R6)", async () => {
-    const out = await runRoad(ltl(false));
-    expect([out.escalation_reason, out.detail]).toEqual(["out_of_scope_mode", "LTL quotes are priced but not presented yet (P1b road R7)"]);
-  });
   it("price-relevant fields follow the road mode: an unsure piece list on LTL is low_confidence; an unsure container line on FTL is not", async () => {
     const unsure = await runRoad(ltl(false, { field_confidence: [{ field: "pieces", confidence: 0.3 }] }));
     expect([unsure.escalation_reason, unsure.missing_fields]).toEqual(["low_confidence", ["pieces"]]);
     const ftl = await runRoad(ltl(false, { mode: "FTL", field_confidence: [{ field: "containers", confidence: 0.1 }] }));
-    expect(ftl.escalation_reason).toBe("out_of_scope_mode");
+    expect(ftl.decision).toBe("quote");
     const unsureWeight = await runRoad(ltl(false, { mode: "FTL", field_confidence: [{ field: "weight", confidence: 0.3 }] }));
     expect([unsureWeight.escalation_reason, unsureWeight.missing_fields]).toEqual(["low_confidence", ["weight"]]); // one truck must take it
+  });
+});
+
+describe("runAgentV2 — road quotes end to end (P1b road R7): the email and the dashboard view say the same", () => {
+  // W18 (research; ALL RATES INVENTED): CW 1,500 kg → freight 142.50 + diesel 15.0 % 21.38 + DE Maut 6.30 = 170.18.
+  const W18 = ltlLine({ charges: [W6_FREIGHT, fuelCharge(W7_TABLE("groupage")), MAUT] });
+  const FTL = ftlLine({ charges: [...ftlLine().charges, fuelCharge(W7_TABLE("direct"))] });
+  const tariffs = new StaticTariffSource({ [LINKPORT_TENANT_ID]: [roadTariff([W18, FTL], { tenant_id: LINKPORT_TENANT_ID })] as never });
+  const legacy0 = legacyTenantConfig();
+  const tenant = { ...legacy0, pricing: (asOf: string) => ({ ...legacy0.pricing(asOf), fuel_indices: [fuelIndex()] }) };
+  const door = (raw: string, country: string, postcode: string) => ({ raw, unlocode: null, iata: null, country, postcode });
+  const cm = (value: string) => ({ value, unit: "cm" });
+  const road = (mode: "LTL" | "FTL") => ({
+    ...fcl, mode, service: "DOOR_TO_DOOR", incoterm: null, origin: door("Venlo", "NL", "5928"), destination: door("Frankfurt am Main", "DE", "60311"),
+    cargo: { ...fcl.cargo, containers: [], pieces: [{ qty: 2, length: cm("120"), width: cm("80"), height: cm("180"), weight_each: { value: "400", unit: "kg" }, stackable: false }] },
+  });
+  // Road postcodes must be written in the email (gate: postcode provenance, P1b road review A M6).
+  const mail: EmailInput = { from: "Jan <jan@venlo.example>", subject: "Venlo → Frankfurt", body: "2 pallets 120x80x180 cm, 400 kg each, from 5928 Venlo to 60311 Frankfurt am Main." };
+  const runRoad = (mode: "LTL" | "FTL") => runAgentV2(mail, { llm: llm(road(mode)), tariffs, tenant }, { asOf: "2026-11-27" });
+
+  for (const mode of ["LTL", "FTL"] as const) {
+    it(`${mode}: quotes (the R4 stopgap is gone), and the view states the email's route, cargo line, notes, lines and assumptions`, async () => {
+      const out = await runRoad(mode);
+      expect([out.decision, out.escalation_reason]).toEqual(["quote", null]);
+      const view = out.quote_view!;
+      const body = out.draft!.body;
+      expect(body).toContain(`Cargo: ${view.cargo}`);
+      expect(body).toContain(view.assumptions.map((a) => `• ${a}`).join("\n"));
+      for (const o of view.options) {
+        expect(body).toContain(`Route: ${o.route}`);
+        for (const n of o.notes) expect(body).toContain(`\n  ${n}\n`);
+        for (const l of o.lines) expect(body).toContain(`  - ${l.label}${l.quantity ? ` (${l.quantity})` : ""}: `);
+      }
+      expect(view.options[0]!.route).toBe("NL-5928 → DE-60311, door to door");
+      expect(out.draft!.subject).toBe("Quotation NL-5928 → DE-60311");
+      expect(view.assumptions).toEqual(assumptionLines("en", out.extraction!, mode));
+    });
+  }
+
+  it("LTL: the W18 figures — chargeable weight with its terms, the diesel and toll notes, total 170.18", async () => {
+    const view = (await runRoad("LTL")).quote_view!;
+    expect(view.cargo).toBe("Chargeable weight 1,500 kg (actual 800 kg, volume 1,140 kg, 0.8 loading metres → 1,480 kg)");
+    expect(view.options[0]!.notes).toEqual(["Diesel surcharge 15.0 % (index 212.50 €/100 l, week 49)", "Road toll passed on per 100 kg chargeable weight, by delivery postcode zone"]);
+    expect(view.options[0]!.lines.map((l) => `${l.label} (${l.quantity})`)).toEqual(["Groupage freight (1,500 kg)", "Diesel surcharge (15.0 %)", "Road toll (Maut) (1,500 kg)"]);
+    expect(majorTotal(view)).toBe("170.18");
+  });
+
+  it("FTL: one truck at 850.00 + diesel 26.0 % = 1,071.00", async () => {
+    const view = (await runRoad("FTL")).quote_view!;
+    expect([view.cargo, view.options[0]!.notes]).toEqual(["Full truckload (1 truck)", ["Diesel surcharge 26.0 % (index 212.50 €/100 l, week 49)"]]);
+    expect(majorTotal(view)).toBe("1071.00");
   });
 });
 

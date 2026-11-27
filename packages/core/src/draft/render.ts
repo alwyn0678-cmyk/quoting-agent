@@ -4,7 +4,7 @@ import type { Quantities } from "../modes/modes.js";
 import type { ShipmentRequest } from "../request/schema.js";
 import type { PricingResult, RouteOption } from "../pricing/types.js";
 import { LANGUAGES, phrase, type Language } from "./phrasebook.js";
-import { assumptionLines, cargoText, chargeLabel, intlLocale, lineQuantityText, optionNotes, routeText, transitText } from "./present.js";
+import { assumptionLines, cargoText, chargeLabel, formatDate, intlLocale, lineQuantityText, optionNotes, routeLine, routeText, transitText } from "./present.js";
 
 export { SUPPORTED_LOCALES } from "./present.js";
 
@@ -85,10 +85,6 @@ export function formatMoney(m: Money, locale: string): string {
   return `${m.currency} ${nf.format(toMajorString(m) as unknown as number)}`;
 }
 
-function formatDate(iso: string, locale: string): string {
-  return new Intl.DateTimeFormat(intlLocale(locale), { dateStyle: "medium", timeZone: "UTC" }).format(new Date(`${iso}T00:00:00Z`));
-}
-
 function optionBlock(o: RouteOption, n: number, lang: Language, tenant: TenantPresentation, locale: string, quoteCurrency: string, summary: Quantities): string {
   const label = Object.hasOwn(tenant.carrier_labels, o.carrier) ? tenant.carrier_labels[o.carrier] : undefined; // own labels only
   const carrier = label ? sanitizeLine(label, 40) : null;
@@ -140,15 +136,16 @@ export function renderQuoteEmail(args: {
     throw new Error("render: presented options are missing or malformed");
   }
   const options0 = presented as RouteOption[];
-  // The priced ends (the gate's codes: UN/LOCODEs, or IATA codes for air), never the email's text.
-  const route = routeText(options0[0]!.legs[0]!);
-  const summaryQ = options0[0]!.legs[0]!.quantities;
-  const cargo = cargoText(summaryQ, lang, locale);
+  // The priced ends (the gate's codes: UN/LOCODEs, IATA codes for air, door keys for road), never the email's text.
+  const leg0 = options0[0]!.legs[0]!;
+  const route = routeText(leg0);
+  const summaryQ = leg0.quantities;
+  const cargo = cargoText(summaryQ, lang, locale, leg0.mode);
 
   const name = safeName(args.trusted_name ?? null);
   const greeting = phrase(lang, `greeting_${choice.formality}${name ? "_named" : ""}`, { name: name ?? "" });
   const summary = [
-    `${phrase(lang, "route")}: ${route}`,
+    `${phrase(lang, "route")}: ${routeLine(leg0, lang)}`,
     `${phrase(lang, "mode")}: ${request.mode} · ${phrase(lang, "cargo")}: ${cargo}`,
     [
       request.incoterm ? `${phrase(lang, "incoterm")}: ${request.incoterm}` : null,

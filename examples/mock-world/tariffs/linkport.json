@@ -2,7 +2,7 @@
   {
     "id": "linkport-2026Q4",
     "tenant_id": "linkport",
-    "version": "2026-Q4-v2",
+    "version": "2026-Q4-v3",
     "source": {
       "kind": "mock-world",
       "ref": "examples/mock-world/tariffs/linkport.json"
@@ -10,6 +10,135 @@
     "valid_from": "2026-10-01",
     "valid_to": "2026-12-31",
     "port_groups": {},
+    "zone_tables": {
+      "LP-NL": [
+        {
+          "id": "LP-NL",
+          "country": "NL",
+          "prefix_len": 1,
+          "ranges": [
+            {
+              "from": "1",
+              "to": "9"
+            }
+          ]
+        }
+      ],
+      "LP-DE": [
+        {
+          "id": "LP-DE-1",
+          "country": "DE",
+          "prefix_len": 2,
+          "ranges": [
+            {
+              "from": "40",
+              "to": "59"
+            }
+          ]
+        },
+        {
+          "id": "LP-DE-2",
+          "country": "DE",
+          "prefix_len": 2,
+          "ranges": [
+            {
+              "from": "20",
+              "to": "39"
+            },
+            {
+              "from": "60",
+              "to": "69"
+            }
+          ]
+        },
+        {
+          "id": "LP-DE-3",
+          "country": "DE",
+          "prefix_len": 2,
+          "ranges": [
+            {
+              "from": "70",
+              "to": "99"
+            }
+          ]
+        }
+      ],
+      "DE-MAUT": [
+        {
+          "id": "MAUT-1",
+          "country": "DE",
+          "prefix_len": 2,
+          "prefixes": [
+            "32",
+            "33",
+            "35",
+            "39"
+          ],
+          "ranges": [
+            {
+              "from": "40",
+              "to": "59"
+            }
+          ]
+        },
+        {
+          "id": "MAUT-2",
+          "country": "DE",
+          "prefix_len": 2,
+          "prefixes": [
+            "34",
+            "60",
+            "61",
+            "63",
+            "64",
+            "97"
+          ],
+          "ranges": [
+            {
+              "from": "26",
+              "to": "31"
+            },
+            {
+              "from": "36",
+              "to": "38"
+            },
+            {
+              "from": "66",
+              "to": "69"
+            },
+            {
+              "from": "74",
+              "to": "77"
+            }
+          ]
+        },
+        {
+          "id": "MAUT-3",
+          "country": "DE",
+          "prefix_len": 2,
+          "prefixes": [
+            "62",
+            "65",
+            "98",
+            "99"
+          ],
+          "ranges": [
+            {
+              "from": "20",
+              "to": "25"
+            },
+            {
+              "from": "70",
+              "to": "73"
+            },
+            {
+              "from": "78",
+              "to": "96"
+            }
+          ]
+        }
+      ]
+    },
     "lines": [
       {
         "id": "linkport:CNSHA-NLRTM:NORTHWIND_LINES-FAK-Q4:22G1",
@@ -3288,6 +3417,2163 @@
           }
         ],
         "source_ref": "linkport-air-q4.xlsx!AMS-SIN!Kestrelline Air Cargo"
+      },
+      {
+        "id": "linkport:LP-NL-LP-DE-1:HEIDEWIND_TRANSPORT-LTL-Q4",
+        "offer_id": "HEIDEWIND_TRANSPORT-LTL-Q4",
+        "mode": "LTL",
+        "carrier": "Heidewind Transport",
+        "origin": {
+          "zone": "LP-NL"
+        },
+        "destination": {
+          "zone": "LP-DE-1"
+        },
+        "priority": 0,
+        "transit_days": 2,
+        "chargeable_weight": {
+          "kg_per_m3": "330",
+          "kg_per_ldm": "1850",
+          "rounding": [
+            {
+              "step_kg": "100"
+            }
+          ]
+        },
+        "groupage_limits": {
+          "max_cw_kg": "2500"
+        },
+        "price_kind": "BUY",
+        "charges": [
+          {
+            "id": "FRT",
+            "code": "FRT",
+            "description": "Groupage freight",
+            "category": "FREIGHT",
+            "basis": "WEIGHT_BAND",
+            "currency": "EUR",
+            "min": "50.00",
+            "bands": [
+              {
+                "from_kg": "0",
+                "to_kg": "500",
+                "basis": "PER_100KG",
+                "rate": "13.60"
+              },
+              {
+                "from_kg": "501",
+                "to_kg": "1000",
+                "basis": "PER_100KG",
+                "rate": "11.42"
+              },
+              {
+                "from_kg": "1001",
+                "to_kg": "2500",
+                "basis": "PER_100KG",
+                "rate": "9.52"
+              }
+            ]
+          },
+          {
+            "id": "FSC",
+            "code": "FSC",
+            "description": "Diesel floater (groupage)",
+            "category": "SURCHARGE",
+            "basis": "FUEL_INDEX",
+            "currency": "EUR",
+            "fuel": {
+              "series": "WOB-DE-DIESEL",
+              "unit": "EUR/100l",
+              "rule": {
+                "kind": "TABLE",
+                "resolution": "0.01",
+                "rows": [
+                  {
+                    "from": "100.00",
+                    "to": "116.18",
+                    "pct": "4.0"
+                  },
+                  {
+                    "from": "116.19",
+                    "to": "120.65",
+                    "pct": "4.5"
+                  },
+                  {
+                    "from": "120.66",
+                    "to": "125.12",
+                    "pct": "5.0"
+                  },
+                  {
+                    "from": "125.13",
+                    "to": "129.59",
+                    "pct": "5.5"
+                  },
+                  {
+                    "from": "129.60",
+                    "to": "134.06",
+                    "pct": "6.0"
+                  },
+                  {
+                    "from": "134.07",
+                    "to": "138.53",
+                    "pct": "6.5"
+                  },
+                  {
+                    "from": "138.54",
+                    "to": "142.99",
+                    "pct": "7.0"
+                  },
+                  {
+                    "from": "143.00",
+                    "to": "147.46",
+                    "pct": "7.5"
+                  },
+                  {
+                    "from": "147.47",
+                    "to": "151.93",
+                    "pct": "8.0"
+                  },
+                  {
+                    "from": "151.94",
+                    "to": "156.40",
+                    "pct": "8.5"
+                  },
+                  {
+                    "from": "156.41",
+                    "to": "160.87",
+                    "pct": "9.0"
+                  },
+                  {
+                    "from": "160.88",
+                    "to": "165.34",
+                    "pct": "9.5"
+                  },
+                  {
+                    "from": "165.35",
+                    "to": "169.81",
+                    "pct": "10.0"
+                  },
+                  {
+                    "from": "169.82",
+                    "to": "174.28",
+                    "pct": "10.5"
+                  },
+                  {
+                    "from": "174.29",
+                    "to": "178.75",
+                    "pct": "11.0"
+                  },
+                  {
+                    "from": "178.76",
+                    "to": "183.22",
+                    "pct": "11.5"
+                  },
+                  {
+                    "from": "183.23",
+                    "to": "187.68",
+                    "pct": "12.0"
+                  },
+                  {
+                    "from": "187.69",
+                    "to": "192.15",
+                    "pct": "12.5"
+                  },
+                  {
+                    "from": "192.16",
+                    "to": "196.62",
+                    "pct": "13.0"
+                  },
+                  {
+                    "from": "196.63",
+                    "to": "201.09",
+                    "pct": "13.5"
+                  },
+                  {
+                    "from": "201.10",
+                    "to": "205.56",
+                    "pct": "14.0"
+                  },
+                  {
+                    "from": "205.57",
+                    "to": "210.03",
+                    "pct": "14.5"
+                  },
+                  {
+                    "from": "210.04",
+                    "to": "214.50",
+                    "pct": "15.0"
+                  },
+                  {
+                    "from": "214.51",
+                    "to": "218.97",
+                    "pct": "15.5"
+                  },
+                  {
+                    "from": "218.98",
+                    "to": "223.44",
+                    "pct": "16.0"
+                  },
+                  {
+                    "from": "223.45",
+                    "to": "227.91",
+                    "pct": "16.5"
+                  },
+                  {
+                    "from": "227.92",
+                    "to": "232.38",
+                    "pct": "17.0"
+                  },
+                  {
+                    "from": "232.39",
+                    "to": "236.84",
+                    "pct": "17.5"
+                  },
+                  {
+                    "from": "236.85",
+                    "to": "241.31",
+                    "pct": "18.0"
+                  },
+                  {
+                    "from": "241.32",
+                    "to": "245.78",
+                    "pct": "18.5"
+                  },
+                  {
+                    "from": "245.79",
+                    "to": "250.25",
+                    "pct": "19.0"
+                  },
+                  {
+                    "from": "250.26",
+                    "to": "254.72",
+                    "pct": "19.5"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "MAUT",
+            "code": "MAUT",
+            "description": "DE toll (Maut) pass-on",
+            "category": "SURCHARGE",
+            "basis": "PER_100KG_ZONE",
+            "currency": "EUR",
+            "zone_table": "DE-MAUT",
+            "zone_rates": {
+              "MAUT-1": "0.30",
+              "MAUT-2": "0.42",
+              "MAUT-3": "0.58"
+            },
+            "max": "79.00"
+          }
+        ],
+        "source_ref": "linkport-road-q4.xlsx!LP-NL-LP-DE-1!Heidewind Transport"
+      },
+      {
+        "id": "linkport:LP-NL-LP-DE-2:HEIDEWIND_TRANSPORT-LTL-Q4",
+        "offer_id": "HEIDEWIND_TRANSPORT-LTL-Q4",
+        "mode": "LTL",
+        "carrier": "Heidewind Transport",
+        "origin": {
+          "zone": "LP-NL"
+        },
+        "destination": {
+          "zone": "LP-DE-2"
+        },
+        "priority": 0,
+        "transit_days": 3,
+        "chargeable_weight": {
+          "kg_per_m3": "330",
+          "kg_per_ldm": "1850",
+          "rounding": [
+            {
+              "step_kg": "100"
+            }
+          ]
+        },
+        "groupage_limits": {
+          "max_cw_kg": "2500"
+        },
+        "price_kind": "BUY",
+        "charges": [
+          {
+            "id": "FRT",
+            "code": "FRT",
+            "description": "Groupage freight",
+            "category": "FREIGHT",
+            "basis": "WEIGHT_BAND",
+            "currency": "EUR",
+            "min": "60.00",
+            "bands": [
+              {
+                "from_kg": "0",
+                "to_kg": "500",
+                "basis": "PER_100KG",
+                "rate": "18.95"
+              },
+              {
+                "from_kg": "501",
+                "to_kg": "1000",
+                "basis": "PER_100KG",
+                "rate": "15.92"
+              },
+              {
+                "from_kg": "1001",
+                "to_kg": "2500",
+                "basis": "PER_100KG",
+                "rate": "13.27"
+              }
+            ]
+          },
+          {
+            "id": "FSC",
+            "code": "FSC",
+            "description": "Diesel floater (groupage)",
+            "category": "SURCHARGE",
+            "basis": "FUEL_INDEX",
+            "currency": "EUR",
+            "fuel": {
+              "series": "WOB-DE-DIESEL",
+              "unit": "EUR/100l",
+              "rule": {
+                "kind": "TABLE",
+                "resolution": "0.01",
+                "rows": [
+                  {
+                    "from": "100.00",
+                    "to": "116.18",
+                    "pct": "4.0"
+                  },
+                  {
+                    "from": "116.19",
+                    "to": "120.65",
+                    "pct": "4.5"
+                  },
+                  {
+                    "from": "120.66",
+                    "to": "125.12",
+                    "pct": "5.0"
+                  },
+                  {
+                    "from": "125.13",
+                    "to": "129.59",
+                    "pct": "5.5"
+                  },
+                  {
+                    "from": "129.60",
+                    "to": "134.06",
+                    "pct": "6.0"
+                  },
+                  {
+                    "from": "134.07",
+                    "to": "138.53",
+                    "pct": "6.5"
+                  },
+                  {
+                    "from": "138.54",
+                    "to": "142.99",
+                    "pct": "7.0"
+                  },
+                  {
+                    "from": "143.00",
+                    "to": "147.46",
+                    "pct": "7.5"
+                  },
+                  {
+                    "from": "147.47",
+                    "to": "151.93",
+                    "pct": "8.0"
+                  },
+                  {
+                    "from": "151.94",
+                    "to": "156.40",
+                    "pct": "8.5"
+                  },
+                  {
+                    "from": "156.41",
+                    "to": "160.87",
+                    "pct": "9.0"
+                  },
+                  {
+                    "from": "160.88",
+                    "to": "165.34",
+                    "pct": "9.5"
+                  },
+                  {
+                    "from": "165.35",
+                    "to": "169.81",
+                    "pct": "10.0"
+                  },
+                  {
+                    "from": "169.82",
+                    "to": "174.28",
+                    "pct": "10.5"
+                  },
+                  {
+                    "from": "174.29",
+                    "to": "178.75",
+                    "pct": "11.0"
+                  },
+                  {
+                    "from": "178.76",
+                    "to": "183.22",
+                    "pct": "11.5"
+                  },
+                  {
+                    "from": "183.23",
+                    "to": "187.68",
+                    "pct": "12.0"
+                  },
+                  {
+                    "from": "187.69",
+                    "to": "192.15",
+                    "pct": "12.5"
+                  },
+                  {
+                    "from": "192.16",
+                    "to": "196.62",
+                    "pct": "13.0"
+                  },
+                  {
+                    "from": "196.63",
+                    "to": "201.09",
+                    "pct": "13.5"
+                  },
+                  {
+                    "from": "201.10",
+                    "to": "205.56",
+                    "pct": "14.0"
+                  },
+                  {
+                    "from": "205.57",
+                    "to": "210.03",
+                    "pct": "14.5"
+                  },
+                  {
+                    "from": "210.04",
+                    "to": "214.50",
+                    "pct": "15.0"
+                  },
+                  {
+                    "from": "214.51",
+                    "to": "218.97",
+                    "pct": "15.5"
+                  },
+                  {
+                    "from": "218.98",
+                    "to": "223.44",
+                    "pct": "16.0"
+                  },
+                  {
+                    "from": "223.45",
+                    "to": "227.91",
+                    "pct": "16.5"
+                  },
+                  {
+                    "from": "227.92",
+                    "to": "232.38",
+                    "pct": "17.0"
+                  },
+                  {
+                    "from": "232.39",
+                    "to": "236.84",
+                    "pct": "17.5"
+                  },
+                  {
+                    "from": "236.85",
+                    "to": "241.31",
+                    "pct": "18.0"
+                  },
+                  {
+                    "from": "241.32",
+                    "to": "245.78",
+                    "pct": "18.5"
+                  },
+                  {
+                    "from": "245.79",
+                    "to": "250.25",
+                    "pct": "19.0"
+                  },
+                  {
+                    "from": "250.26",
+                    "to": "254.72",
+                    "pct": "19.5"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "MAUT",
+            "code": "MAUT",
+            "description": "DE toll (Maut) pass-on",
+            "category": "SURCHARGE",
+            "basis": "PER_100KG_ZONE",
+            "currency": "EUR",
+            "zone_table": "DE-MAUT",
+            "zone_rates": {
+              "MAUT-1": "0.30",
+              "MAUT-2": "0.42",
+              "MAUT-3": "0.58"
+            },
+            "max": "79.00"
+          }
+        ],
+        "source_ref": "linkport-road-q4.xlsx!LP-NL-LP-DE-2!Heidewind Transport"
+      },
+      {
+        "id": "linkport:LP-NL-LP-DE-3:HEIDEWIND_TRANSPORT-LTL-Q4",
+        "offer_id": "HEIDEWIND_TRANSPORT-LTL-Q4",
+        "mode": "LTL",
+        "carrier": "Heidewind Transport",
+        "origin": {
+          "zone": "LP-NL"
+        },
+        "destination": {
+          "zone": "LP-DE-3"
+        },
+        "priority": 0,
+        "transit_days": 2,
+        "chargeable_weight": {
+          "kg_per_m3": "330",
+          "kg_per_ldm": "1850",
+          "rounding": [
+            {
+              "step_kg": "100"
+            }
+          ]
+        },
+        "groupage_limits": {
+          "max_cw_kg": "2500"
+        },
+        "price_kind": "BUY",
+        "charges": [
+          {
+            "id": "FRT",
+            "code": "FRT",
+            "description": "Groupage freight",
+            "category": "FREIGHT",
+            "basis": "WEIGHT_BAND",
+            "currency": "EUR",
+            "min": "60.00",
+            "bands": [
+              {
+                "from_kg": "0",
+                "to_kg": "500",
+                "basis": "PER_100KG",
+                "rate": "22.00"
+              },
+              {
+                "from_kg": "501",
+                "to_kg": "1000",
+                "basis": "PER_100KG",
+                "rate": "18.48"
+              },
+              {
+                "from_kg": "1001",
+                "to_kg": "2500",
+                "basis": "PER_100KG",
+                "rate": "15.40"
+              }
+            ]
+          },
+          {
+            "id": "FSC",
+            "code": "FSC",
+            "description": "Diesel floater (groupage)",
+            "category": "SURCHARGE",
+            "basis": "FUEL_INDEX",
+            "currency": "EUR",
+            "fuel": {
+              "series": "WOB-DE-DIESEL",
+              "unit": "EUR/100l",
+              "rule": {
+                "kind": "TABLE",
+                "resolution": "0.01",
+                "rows": [
+                  {
+                    "from": "100.00",
+                    "to": "116.18",
+                    "pct": "4.0"
+                  },
+                  {
+                    "from": "116.19",
+                    "to": "120.65",
+                    "pct": "4.5"
+                  },
+                  {
+                    "from": "120.66",
+                    "to": "125.12",
+                    "pct": "5.0"
+                  },
+                  {
+                    "from": "125.13",
+                    "to": "129.59",
+                    "pct": "5.5"
+                  },
+                  {
+                    "from": "129.60",
+                    "to": "134.06",
+                    "pct": "6.0"
+                  },
+                  {
+                    "from": "134.07",
+                    "to": "138.53",
+                    "pct": "6.5"
+                  },
+                  {
+                    "from": "138.54",
+                    "to": "142.99",
+                    "pct": "7.0"
+                  },
+                  {
+                    "from": "143.00",
+                    "to": "147.46",
+                    "pct": "7.5"
+                  },
+                  {
+                    "from": "147.47",
+                    "to": "151.93",
+                    "pct": "8.0"
+                  },
+                  {
+                    "from": "151.94",
+                    "to": "156.40",
+                    "pct": "8.5"
+                  },
+                  {
+                    "from": "156.41",
+                    "to": "160.87",
+                    "pct": "9.0"
+                  },
+                  {
+                    "from": "160.88",
+                    "to": "165.34",
+                    "pct": "9.5"
+                  },
+                  {
+                    "from": "165.35",
+                    "to": "169.81",
+                    "pct": "10.0"
+                  },
+                  {
+                    "from": "169.82",
+                    "to": "174.28",
+                    "pct": "10.5"
+                  },
+                  {
+                    "from": "174.29",
+                    "to": "178.75",
+                    "pct": "11.0"
+                  },
+                  {
+                    "from": "178.76",
+                    "to": "183.22",
+                    "pct": "11.5"
+                  },
+                  {
+                    "from": "183.23",
+                    "to": "187.68",
+                    "pct": "12.0"
+                  },
+                  {
+                    "from": "187.69",
+                    "to": "192.15",
+                    "pct": "12.5"
+                  },
+                  {
+                    "from": "192.16",
+                    "to": "196.62",
+                    "pct": "13.0"
+                  },
+                  {
+                    "from": "196.63",
+                    "to": "201.09",
+                    "pct": "13.5"
+                  },
+                  {
+                    "from": "201.10",
+                    "to": "205.56",
+                    "pct": "14.0"
+                  },
+                  {
+                    "from": "205.57",
+                    "to": "210.03",
+                    "pct": "14.5"
+                  },
+                  {
+                    "from": "210.04",
+                    "to": "214.50",
+                    "pct": "15.0"
+                  },
+                  {
+                    "from": "214.51",
+                    "to": "218.97",
+                    "pct": "15.5"
+                  },
+                  {
+                    "from": "218.98",
+                    "to": "223.44",
+                    "pct": "16.0"
+                  },
+                  {
+                    "from": "223.45",
+                    "to": "227.91",
+                    "pct": "16.5"
+                  },
+                  {
+                    "from": "227.92",
+                    "to": "232.38",
+                    "pct": "17.0"
+                  },
+                  {
+                    "from": "232.39",
+                    "to": "236.84",
+                    "pct": "17.5"
+                  },
+                  {
+                    "from": "236.85",
+                    "to": "241.31",
+                    "pct": "18.0"
+                  },
+                  {
+                    "from": "241.32",
+                    "to": "245.78",
+                    "pct": "18.5"
+                  },
+                  {
+                    "from": "245.79",
+                    "to": "250.25",
+                    "pct": "19.0"
+                  },
+                  {
+                    "from": "250.26",
+                    "to": "254.72",
+                    "pct": "19.5"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "MAUT",
+            "code": "MAUT",
+            "description": "DE toll (Maut) pass-on",
+            "category": "SURCHARGE",
+            "basis": "PER_100KG_ZONE",
+            "currency": "EUR",
+            "zone_table": "DE-MAUT",
+            "zone_rates": {
+              "MAUT-1": "0.30",
+              "MAUT-2": "0.42",
+              "MAUT-3": "0.58"
+            },
+            "max": "79.00"
+          }
+        ],
+        "source_ref": "linkport-road-q4.xlsx!LP-NL-LP-DE-3!Heidewind Transport"
+      },
+      {
+        "id": "linkport:LP-NL-LP-DE-1:KIEVITROAD_LOGISTICS-LTL-Q4",
+        "offer_id": "KIEVITROAD_LOGISTICS-LTL-Q4",
+        "mode": "LTL",
+        "carrier": "Kievitroad Logistics",
+        "origin": {
+          "zone": "LP-NL"
+        },
+        "destination": {
+          "zone": "LP-DE-1"
+        },
+        "priority": 0,
+        "transit_days": 2,
+        "chargeable_weight": {
+          "kg_per_m3": "330",
+          "kg_per_ldm": "1750",
+          "rounding": [
+            {
+              "up_to_kg": "1000",
+              "step_kg": "10"
+            },
+            {
+              "step_kg": "100"
+            }
+          ]
+        },
+        "groupage_limits": {
+          "max_cw_kg": "4000"
+        },
+        "price_kind": "BUY",
+        "charges": [
+          {
+            "id": "FRT",
+            "code": "FRT",
+            "description": "Groupage freight",
+            "category": "FREIGHT",
+            "basis": "WEIGHT_BAND",
+            "currency": "EUR",
+            "min": "65.00",
+            "bands": [
+              {
+                "from_kg": "0",
+                "to_kg": "500",
+                "basis": "PER_100KG",
+                "rate": "12.60"
+              },
+              {
+                "from_kg": "501",
+                "to_kg": "1000",
+                "basis": "PER_100KG",
+                "rate": "10.58"
+              },
+              {
+                "from_kg": "1001",
+                "to_kg": "2500",
+                "basis": "PER_100KG",
+                "rate": "8.82"
+              },
+              {
+                "from_kg": "2501",
+                "to_kg": "4000",
+                "basis": "PER_100KG",
+                "rate": "7.81"
+              }
+            ]
+          },
+          {
+            "id": "FSC",
+            "code": "FSC",
+            "description": "Diesel floater (groupage)",
+            "category": "SURCHARGE",
+            "basis": "FUEL_INDEX",
+            "currency": "EUR",
+            "fuel": {
+              "series": "WOB-DE-DIESEL",
+              "unit": "EUR/100l",
+              "rule": {
+                "kind": "TABLE",
+                "resolution": "0.01",
+                "rows": [
+                  {
+                    "from": "100.00",
+                    "to": "116.18",
+                    "pct": "4.0"
+                  },
+                  {
+                    "from": "116.19",
+                    "to": "120.65",
+                    "pct": "4.5"
+                  },
+                  {
+                    "from": "120.66",
+                    "to": "125.12",
+                    "pct": "5.0"
+                  },
+                  {
+                    "from": "125.13",
+                    "to": "129.59",
+                    "pct": "5.5"
+                  },
+                  {
+                    "from": "129.60",
+                    "to": "134.06",
+                    "pct": "6.0"
+                  },
+                  {
+                    "from": "134.07",
+                    "to": "138.53",
+                    "pct": "6.5"
+                  },
+                  {
+                    "from": "138.54",
+                    "to": "142.99",
+                    "pct": "7.0"
+                  },
+                  {
+                    "from": "143.00",
+                    "to": "147.46",
+                    "pct": "7.5"
+                  },
+                  {
+                    "from": "147.47",
+                    "to": "151.93",
+                    "pct": "8.0"
+                  },
+                  {
+                    "from": "151.94",
+                    "to": "156.40",
+                    "pct": "8.5"
+                  },
+                  {
+                    "from": "156.41",
+                    "to": "160.87",
+                    "pct": "9.0"
+                  },
+                  {
+                    "from": "160.88",
+                    "to": "165.34",
+                    "pct": "9.5"
+                  },
+                  {
+                    "from": "165.35",
+                    "to": "169.81",
+                    "pct": "10.0"
+                  },
+                  {
+                    "from": "169.82",
+                    "to": "174.28",
+                    "pct": "10.5"
+                  },
+                  {
+                    "from": "174.29",
+                    "to": "178.75",
+                    "pct": "11.0"
+                  },
+                  {
+                    "from": "178.76",
+                    "to": "183.22",
+                    "pct": "11.5"
+                  },
+                  {
+                    "from": "183.23",
+                    "to": "187.68",
+                    "pct": "12.0"
+                  },
+                  {
+                    "from": "187.69",
+                    "to": "192.15",
+                    "pct": "12.5"
+                  },
+                  {
+                    "from": "192.16",
+                    "to": "196.62",
+                    "pct": "13.0"
+                  },
+                  {
+                    "from": "196.63",
+                    "to": "201.09",
+                    "pct": "13.5"
+                  },
+                  {
+                    "from": "201.10",
+                    "to": "205.56",
+                    "pct": "14.0"
+                  },
+                  {
+                    "from": "205.57",
+                    "to": "210.03",
+                    "pct": "14.5"
+                  },
+                  {
+                    "from": "210.04",
+                    "to": "214.50",
+                    "pct": "15.0"
+                  },
+                  {
+                    "from": "214.51",
+                    "to": "218.97",
+                    "pct": "15.5"
+                  },
+                  {
+                    "from": "218.98",
+                    "to": "223.44",
+                    "pct": "16.0"
+                  },
+                  {
+                    "from": "223.45",
+                    "to": "227.91",
+                    "pct": "16.5"
+                  },
+                  {
+                    "from": "227.92",
+                    "to": "232.38",
+                    "pct": "17.0"
+                  },
+                  {
+                    "from": "232.39",
+                    "to": "236.84",
+                    "pct": "17.5"
+                  },
+                  {
+                    "from": "236.85",
+                    "to": "241.31",
+                    "pct": "18.0"
+                  },
+                  {
+                    "from": "241.32",
+                    "to": "245.78",
+                    "pct": "18.5"
+                  },
+                  {
+                    "from": "245.79",
+                    "to": "250.25",
+                    "pct": "19.0"
+                  },
+                  {
+                    "from": "250.26",
+                    "to": "254.72",
+                    "pct": "19.5"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "MAUT",
+            "code": "MAUT",
+            "description": "DE toll (Maut) pass-on",
+            "category": "SURCHARGE",
+            "basis": "PER_100KG_ZONE",
+            "currency": "EUR",
+            "zone_table": "DE-MAUT",
+            "zone_rates": {
+              "MAUT-1": "0.30",
+              "MAUT-2": "0.42",
+              "MAUT-3": "0.58"
+            },
+            "max": "79.00"
+          }
+        ],
+        "source_ref": "linkport-road-q4.xlsx!LP-NL-LP-DE-1!Kievitroad Logistics"
+      },
+      {
+        "id": "linkport:LP-NL-LP-DE-2:KIEVITROAD_LOGISTICS-LTL-Q4",
+        "offer_id": "KIEVITROAD_LOGISTICS-LTL-Q4",
+        "mode": "LTL",
+        "carrier": "Kievitroad Logistics",
+        "origin": {
+          "zone": "LP-NL"
+        },
+        "destination": {
+          "zone": "LP-DE-2"
+        },
+        "priority": 0,
+        "transit_days": 2,
+        "chargeable_weight": {
+          "kg_per_m3": "330",
+          "kg_per_ldm": "1750",
+          "rounding": [
+            {
+              "up_to_kg": "1000",
+              "step_kg": "10"
+            },
+            {
+              "step_kg": "100"
+            }
+          ]
+        },
+        "groupage_limits": {
+          "max_cw_kg": "4000"
+        },
+        "price_kind": "BUY",
+        "charges": [
+          {
+            "id": "FRT",
+            "code": "FRT",
+            "description": "Groupage freight",
+            "category": "FREIGHT",
+            "basis": "WEIGHT_BAND",
+            "currency": "EUR",
+            "min": "50.00",
+            "bands": [
+              {
+                "from_kg": "0",
+                "to_kg": "500",
+                "basis": "PER_100KG",
+                "rate": "15.25"
+              },
+              {
+                "from_kg": "501",
+                "to_kg": "1000",
+                "basis": "PER_100KG",
+                "rate": "12.81"
+              },
+              {
+                "from_kg": "1001",
+                "to_kg": "2500",
+                "basis": "PER_100KG",
+                "rate": "10.68"
+              },
+              {
+                "from_kg": "2501",
+                "to_kg": "4000",
+                "basis": "PER_100KG",
+                "rate": "9.46"
+              }
+            ]
+          },
+          {
+            "id": "FSC",
+            "code": "FSC",
+            "description": "Diesel floater (groupage)",
+            "category": "SURCHARGE",
+            "basis": "FUEL_INDEX",
+            "currency": "EUR",
+            "fuel": {
+              "series": "WOB-DE-DIESEL",
+              "unit": "EUR/100l",
+              "rule": {
+                "kind": "TABLE",
+                "resolution": "0.01",
+                "rows": [
+                  {
+                    "from": "100.00",
+                    "to": "116.18",
+                    "pct": "4.0"
+                  },
+                  {
+                    "from": "116.19",
+                    "to": "120.65",
+                    "pct": "4.5"
+                  },
+                  {
+                    "from": "120.66",
+                    "to": "125.12",
+                    "pct": "5.0"
+                  },
+                  {
+                    "from": "125.13",
+                    "to": "129.59",
+                    "pct": "5.5"
+                  },
+                  {
+                    "from": "129.60",
+                    "to": "134.06",
+                    "pct": "6.0"
+                  },
+                  {
+                    "from": "134.07",
+                    "to": "138.53",
+                    "pct": "6.5"
+                  },
+                  {
+                    "from": "138.54",
+                    "to": "142.99",
+                    "pct": "7.0"
+                  },
+                  {
+                    "from": "143.00",
+                    "to": "147.46",
+                    "pct": "7.5"
+                  },
+                  {
+                    "from": "147.47",
+                    "to": "151.93",
+                    "pct": "8.0"
+                  },
+                  {
+                    "from": "151.94",
+                    "to": "156.40",
+                    "pct": "8.5"
+                  },
+                  {
+                    "from": "156.41",
+                    "to": "160.87",
+                    "pct": "9.0"
+                  },
+                  {
+                    "from": "160.88",
+                    "to": "165.34",
+                    "pct": "9.5"
+                  },
+                  {
+                    "from": "165.35",
+                    "to": "169.81",
+                    "pct": "10.0"
+                  },
+                  {
+                    "from": "169.82",
+                    "to": "174.28",
+                    "pct": "10.5"
+                  },
+                  {
+                    "from": "174.29",
+                    "to": "178.75",
+                    "pct": "11.0"
+                  },
+                  {
+                    "from": "178.76",
+                    "to": "183.22",
+                    "pct": "11.5"
+                  },
+                  {
+                    "from": "183.23",
+                    "to": "187.68",
+                    "pct": "12.0"
+                  },
+                  {
+                    "from": "187.69",
+                    "to": "192.15",
+                    "pct": "12.5"
+                  },
+                  {
+                    "from": "192.16",
+                    "to": "196.62",
+                    "pct": "13.0"
+                  },
+                  {
+                    "from": "196.63",
+                    "to": "201.09",
+                    "pct": "13.5"
+                  },
+                  {
+                    "from": "201.10",
+                    "to": "205.56",
+                    "pct": "14.0"
+                  },
+                  {
+                    "from": "205.57",
+                    "to": "210.03",
+                    "pct": "14.5"
+                  },
+                  {
+                    "from": "210.04",
+                    "to": "214.50",
+                    "pct": "15.0"
+                  },
+                  {
+                    "from": "214.51",
+                    "to": "218.97",
+                    "pct": "15.5"
+                  },
+                  {
+                    "from": "218.98",
+                    "to": "223.44",
+                    "pct": "16.0"
+                  },
+                  {
+                    "from": "223.45",
+                    "to": "227.91",
+                    "pct": "16.5"
+                  },
+                  {
+                    "from": "227.92",
+                    "to": "232.38",
+                    "pct": "17.0"
+                  },
+                  {
+                    "from": "232.39",
+                    "to": "236.84",
+                    "pct": "17.5"
+                  },
+                  {
+                    "from": "236.85",
+                    "to": "241.31",
+                    "pct": "18.0"
+                  },
+                  {
+                    "from": "241.32",
+                    "to": "245.78",
+                    "pct": "18.5"
+                  },
+                  {
+                    "from": "245.79",
+                    "to": "250.25",
+                    "pct": "19.0"
+                  },
+                  {
+                    "from": "250.26",
+                    "to": "254.72",
+                    "pct": "19.5"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "MAUT",
+            "code": "MAUT",
+            "description": "DE toll (Maut) pass-on",
+            "category": "SURCHARGE",
+            "basis": "PER_100KG_ZONE",
+            "currency": "EUR",
+            "zone_table": "DE-MAUT",
+            "zone_rates": {
+              "MAUT-1": "0.30",
+              "MAUT-2": "0.42",
+              "MAUT-3": "0.58"
+            },
+            "max": "79.00"
+          }
+        ],
+        "source_ref": "linkport-road-q4.xlsx!LP-NL-LP-DE-2!Kievitroad Logistics"
+      },
+      {
+        "id": "linkport:LP-NL-LP-DE-3:KIEVITROAD_LOGISTICS-LTL-Q4",
+        "offer_id": "KIEVITROAD_LOGISTICS-LTL-Q4",
+        "mode": "LTL",
+        "carrier": "Kievitroad Logistics",
+        "origin": {
+          "zone": "LP-NL"
+        },
+        "destination": {
+          "zone": "LP-DE-3"
+        },
+        "priority": 0,
+        "transit_days": 3,
+        "chargeable_weight": {
+          "kg_per_m3": "330",
+          "kg_per_ldm": "1750",
+          "rounding": [
+            {
+              "up_to_kg": "1000",
+              "step_kg": "10"
+            },
+            {
+              "step_kg": "100"
+            }
+          ]
+        },
+        "groupage_limits": {
+          "max_cw_kg": "4000"
+        },
+        "price_kind": "BUY",
+        "charges": [
+          {
+            "id": "FRT",
+            "code": "FRT",
+            "description": "Groupage freight",
+            "category": "FREIGHT",
+            "basis": "WEIGHT_BAND",
+            "currency": "EUR",
+            "min": "45.00",
+            "bands": [
+              {
+                "from_kg": "0",
+                "to_kg": "500",
+                "basis": "PER_100KG",
+                "rate": "21.95"
+              },
+              {
+                "from_kg": "501",
+                "to_kg": "1000",
+                "basis": "PER_100KG",
+                "rate": "18.44"
+              },
+              {
+                "from_kg": "1001",
+                "to_kg": "2500",
+                "basis": "PER_100KG",
+                "rate": "15.37"
+              },
+              {
+                "from_kg": "2501",
+                "to_kg": "4000",
+                "basis": "PER_100KG",
+                "rate": "13.61"
+              }
+            ]
+          },
+          {
+            "id": "FSC",
+            "code": "FSC",
+            "description": "Diesel floater (groupage)",
+            "category": "SURCHARGE",
+            "basis": "FUEL_INDEX",
+            "currency": "EUR",
+            "fuel": {
+              "series": "WOB-DE-DIESEL",
+              "unit": "EUR/100l",
+              "rule": {
+                "kind": "TABLE",
+                "resolution": "0.01",
+                "rows": [
+                  {
+                    "from": "100.00",
+                    "to": "116.18",
+                    "pct": "4.0"
+                  },
+                  {
+                    "from": "116.19",
+                    "to": "120.65",
+                    "pct": "4.5"
+                  },
+                  {
+                    "from": "120.66",
+                    "to": "125.12",
+                    "pct": "5.0"
+                  },
+                  {
+                    "from": "125.13",
+                    "to": "129.59",
+                    "pct": "5.5"
+                  },
+                  {
+                    "from": "129.60",
+                    "to": "134.06",
+                    "pct": "6.0"
+                  },
+                  {
+                    "from": "134.07",
+                    "to": "138.53",
+                    "pct": "6.5"
+                  },
+                  {
+                    "from": "138.54",
+                    "to": "142.99",
+                    "pct": "7.0"
+                  },
+                  {
+                    "from": "143.00",
+                    "to": "147.46",
+                    "pct": "7.5"
+                  },
+                  {
+                    "from": "147.47",
+                    "to": "151.93",
+                    "pct": "8.0"
+                  },
+                  {
+                    "from": "151.94",
+                    "to": "156.40",
+                    "pct": "8.5"
+                  },
+                  {
+                    "from": "156.41",
+                    "to": "160.87",
+                    "pct": "9.0"
+                  },
+                  {
+                    "from": "160.88",
+                    "to": "165.34",
+                    "pct": "9.5"
+                  },
+                  {
+                    "from": "165.35",
+                    "to": "169.81",
+                    "pct": "10.0"
+                  },
+                  {
+                    "from": "169.82",
+                    "to": "174.28",
+                    "pct": "10.5"
+                  },
+                  {
+                    "from": "174.29",
+                    "to": "178.75",
+                    "pct": "11.0"
+                  },
+                  {
+                    "from": "178.76",
+                    "to": "183.22",
+                    "pct": "11.5"
+                  },
+                  {
+                    "from": "183.23",
+                    "to": "187.68",
+                    "pct": "12.0"
+                  },
+                  {
+                    "from": "187.69",
+                    "to": "192.15",
+                    "pct": "12.5"
+                  },
+                  {
+                    "from": "192.16",
+                    "to": "196.62",
+                    "pct": "13.0"
+                  },
+                  {
+                    "from": "196.63",
+                    "to": "201.09",
+                    "pct": "13.5"
+                  },
+                  {
+                    "from": "201.10",
+                    "to": "205.56",
+                    "pct": "14.0"
+                  },
+                  {
+                    "from": "205.57",
+                    "to": "210.03",
+                    "pct": "14.5"
+                  },
+                  {
+                    "from": "210.04",
+                    "to": "214.50",
+                    "pct": "15.0"
+                  },
+                  {
+                    "from": "214.51",
+                    "to": "218.97",
+                    "pct": "15.5"
+                  },
+                  {
+                    "from": "218.98",
+                    "to": "223.44",
+                    "pct": "16.0"
+                  },
+                  {
+                    "from": "223.45",
+                    "to": "227.91",
+                    "pct": "16.5"
+                  },
+                  {
+                    "from": "227.92",
+                    "to": "232.38",
+                    "pct": "17.0"
+                  },
+                  {
+                    "from": "232.39",
+                    "to": "236.84",
+                    "pct": "17.5"
+                  },
+                  {
+                    "from": "236.85",
+                    "to": "241.31",
+                    "pct": "18.0"
+                  },
+                  {
+                    "from": "241.32",
+                    "to": "245.78",
+                    "pct": "18.5"
+                  },
+                  {
+                    "from": "245.79",
+                    "to": "250.25",
+                    "pct": "19.0"
+                  },
+                  {
+                    "from": "250.26",
+                    "to": "254.72",
+                    "pct": "19.5"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "MAUT",
+            "code": "MAUT",
+            "description": "DE toll (Maut) pass-on",
+            "category": "SURCHARGE",
+            "basis": "PER_100KG_ZONE",
+            "currency": "EUR",
+            "zone_table": "DE-MAUT",
+            "zone_rates": {
+              "MAUT-1": "0.30",
+              "MAUT-2": "0.42",
+              "MAUT-3": "0.58"
+            },
+            "max": "79.00"
+          }
+        ],
+        "source_ref": "linkport-road-q4.xlsx!LP-NL-LP-DE-3!Kievitroad Logistics"
+      },
+      {
+        "id": "linkport:LP-NL-LP-DE-1:HEIDEWIND_TRANSPORT-FTL-Q4",
+        "offer_id": "HEIDEWIND_TRANSPORT-FTL-Q4",
+        "mode": "FTL",
+        "carrier": "Heidewind Transport",
+        "origin": {
+          "zone": "LP-NL"
+        },
+        "destination": {
+          "zone": "LP-DE-1"
+        },
+        "priority": 0,
+        "transit_days": 1,
+        "price_kind": "BUY",
+        "charges": [
+          {
+            "id": "TRK",
+            "code": "TRK",
+            "description": "Full truckload, zone to zone",
+            "category": "FREIGHT",
+            "basis": "PER_TRUCK",
+            "rate": "715.00",
+            "currency": "EUR"
+          },
+          {
+            "id": "FSC",
+            "code": "FSC",
+            "description": "Diesel floater (direct)",
+            "category": "SURCHARGE",
+            "basis": "FUEL_INDEX",
+            "currency": "EUR",
+            "fuel": {
+              "series": "WOB-DE-DIESEL",
+              "unit": "EUR/100l",
+              "rule": {
+                "kind": "TABLE",
+                "resolution": "0.01",
+                "rows": [
+                  {
+                    "from": "100.00",
+                    "to": "116.18",
+                    "pct": "4.0"
+                  },
+                  {
+                    "from": "116.19",
+                    "to": "120.65",
+                    "pct": "5.0"
+                  },
+                  {
+                    "from": "120.66",
+                    "to": "125.12",
+                    "pct": "6.0"
+                  },
+                  {
+                    "from": "125.13",
+                    "to": "129.59",
+                    "pct": "7.0"
+                  },
+                  {
+                    "from": "129.60",
+                    "to": "134.06",
+                    "pct": "8.0"
+                  },
+                  {
+                    "from": "134.07",
+                    "to": "138.53",
+                    "pct": "9.0"
+                  },
+                  {
+                    "from": "138.54",
+                    "to": "142.99",
+                    "pct": "10.0"
+                  },
+                  {
+                    "from": "143.00",
+                    "to": "147.46",
+                    "pct": "11.0"
+                  },
+                  {
+                    "from": "147.47",
+                    "to": "151.93",
+                    "pct": "12.0"
+                  },
+                  {
+                    "from": "151.94",
+                    "to": "156.40",
+                    "pct": "13.0"
+                  },
+                  {
+                    "from": "156.41",
+                    "to": "160.87",
+                    "pct": "14.0"
+                  },
+                  {
+                    "from": "160.88",
+                    "to": "165.34",
+                    "pct": "15.0"
+                  },
+                  {
+                    "from": "165.35",
+                    "to": "169.81",
+                    "pct": "16.0"
+                  },
+                  {
+                    "from": "169.82",
+                    "to": "174.28",
+                    "pct": "17.0"
+                  },
+                  {
+                    "from": "174.29",
+                    "to": "178.75",
+                    "pct": "18.0"
+                  },
+                  {
+                    "from": "178.76",
+                    "to": "183.22",
+                    "pct": "19.0"
+                  },
+                  {
+                    "from": "183.23",
+                    "to": "187.68",
+                    "pct": "20.0"
+                  },
+                  {
+                    "from": "187.69",
+                    "to": "192.15",
+                    "pct": "21.0"
+                  },
+                  {
+                    "from": "192.16",
+                    "to": "196.62",
+                    "pct": "22.0"
+                  },
+                  {
+                    "from": "196.63",
+                    "to": "201.09",
+                    "pct": "23.0"
+                  },
+                  {
+                    "from": "201.10",
+                    "to": "205.56",
+                    "pct": "24.0"
+                  },
+                  {
+                    "from": "205.57",
+                    "to": "210.03",
+                    "pct": "25.0"
+                  },
+                  {
+                    "from": "210.04",
+                    "to": "214.50",
+                    "pct": "26.0"
+                  },
+                  {
+                    "from": "214.51",
+                    "to": "218.97",
+                    "pct": "27.0"
+                  },
+                  {
+                    "from": "218.98",
+                    "to": "223.44",
+                    "pct": "28.0"
+                  },
+                  {
+                    "from": "223.45",
+                    "to": "227.91",
+                    "pct": "29.0"
+                  },
+                  {
+                    "from": "227.92",
+                    "to": "232.38",
+                    "pct": "30.0"
+                  },
+                  {
+                    "from": "232.39",
+                    "to": "236.84",
+                    "pct": "31.0"
+                  },
+                  {
+                    "from": "236.85",
+                    "to": "241.31",
+                    "pct": "32.0"
+                  },
+                  {
+                    "from": "241.32",
+                    "to": "245.78",
+                    "pct": "33.0"
+                  },
+                  {
+                    "from": "245.79",
+                    "to": "250.25",
+                    "pct": "34.0"
+                  },
+                  {
+                    "from": "250.26",
+                    "to": "254.72",
+                    "pct": "35.0"
+                  }
+                ]
+              }
+            }
+          }
+        ],
+        "source_ref": "linkport-road-q4.xlsx!FTL!LP-NL-LP-DE-1!Heidewind Transport"
+      },
+      {
+        "id": "linkport:LP-NL-LP-DE-2:HEIDEWIND_TRANSPORT-FTL-Q4",
+        "offer_id": "HEIDEWIND_TRANSPORT-FTL-Q4",
+        "mode": "FTL",
+        "carrier": "Heidewind Transport",
+        "origin": {
+          "zone": "LP-NL"
+        },
+        "destination": {
+          "zone": "LP-DE-2"
+        },
+        "priority": 0,
+        "transit_days": 1,
+        "price_kind": "BUY",
+        "charges": [
+          {
+            "id": "TRK",
+            "code": "TRK",
+            "description": "Full truckload, zone to zone",
+            "category": "FREIGHT",
+            "basis": "PER_TRUCK",
+            "rate": "890.00",
+            "currency": "EUR"
+          },
+          {
+            "id": "FSC",
+            "code": "FSC",
+            "description": "Diesel floater (direct)",
+            "category": "SURCHARGE",
+            "basis": "FUEL_INDEX",
+            "currency": "EUR",
+            "fuel": {
+              "series": "WOB-DE-DIESEL",
+              "unit": "EUR/100l",
+              "rule": {
+                "kind": "TABLE",
+                "resolution": "0.01",
+                "rows": [
+                  {
+                    "from": "100.00",
+                    "to": "116.18",
+                    "pct": "4.0"
+                  },
+                  {
+                    "from": "116.19",
+                    "to": "120.65",
+                    "pct": "5.0"
+                  },
+                  {
+                    "from": "120.66",
+                    "to": "125.12",
+                    "pct": "6.0"
+                  },
+                  {
+                    "from": "125.13",
+                    "to": "129.59",
+                    "pct": "7.0"
+                  },
+                  {
+                    "from": "129.60",
+                    "to": "134.06",
+                    "pct": "8.0"
+                  },
+                  {
+                    "from": "134.07",
+                    "to": "138.53",
+                    "pct": "9.0"
+                  },
+                  {
+                    "from": "138.54",
+                    "to": "142.99",
+                    "pct": "10.0"
+                  },
+                  {
+                    "from": "143.00",
+                    "to": "147.46",
+                    "pct": "11.0"
+                  },
+                  {
+                    "from": "147.47",
+                    "to": "151.93",
+                    "pct": "12.0"
+                  },
+                  {
+                    "from": "151.94",
+                    "to": "156.40",
+                    "pct": "13.0"
+                  },
+                  {
+                    "from": "156.41",
+                    "to": "160.87",
+                    "pct": "14.0"
+                  },
+                  {
+                    "from": "160.88",
+                    "to": "165.34",
+                    "pct": "15.0"
+                  },
+                  {
+                    "from": "165.35",
+                    "to": "169.81",
+                    "pct": "16.0"
+                  },
+                  {
+                    "from": "169.82",
+                    "to": "174.28",
+                    "pct": "17.0"
+                  },
+                  {
+                    "from": "174.29",
+                    "to": "178.75",
+                    "pct": "18.0"
+                  },
+                  {
+                    "from": "178.76",
+                    "to": "183.22",
+                    "pct": "19.0"
+                  },
+                  {
+                    "from": "183.23",
+                    "to": "187.68",
+                    "pct": "20.0"
+                  },
+                  {
+                    "from": "187.69",
+                    "to": "192.15",
+                    "pct": "21.0"
+                  },
+                  {
+                    "from": "192.16",
+                    "to": "196.62",
+                    "pct": "22.0"
+                  },
+                  {
+                    "from": "196.63",
+                    "to": "201.09",
+                    "pct": "23.0"
+                  },
+                  {
+                    "from": "201.10",
+                    "to": "205.56",
+                    "pct": "24.0"
+                  },
+                  {
+                    "from": "205.57",
+                    "to": "210.03",
+                    "pct": "25.0"
+                  },
+                  {
+                    "from": "210.04",
+                    "to": "214.50",
+                    "pct": "26.0"
+                  },
+                  {
+                    "from": "214.51",
+                    "to": "218.97",
+                    "pct": "27.0"
+                  },
+                  {
+                    "from": "218.98",
+                    "to": "223.44",
+                    "pct": "28.0"
+                  },
+                  {
+                    "from": "223.45",
+                    "to": "227.91",
+                    "pct": "29.0"
+                  },
+                  {
+                    "from": "227.92",
+                    "to": "232.38",
+                    "pct": "30.0"
+                  },
+                  {
+                    "from": "232.39",
+                    "to": "236.84",
+                    "pct": "31.0"
+                  },
+                  {
+                    "from": "236.85",
+                    "to": "241.31",
+                    "pct": "32.0"
+                  },
+                  {
+                    "from": "241.32",
+                    "to": "245.78",
+                    "pct": "33.0"
+                  },
+                  {
+                    "from": "245.79",
+                    "to": "250.25",
+                    "pct": "34.0"
+                  },
+                  {
+                    "from": "250.26",
+                    "to": "254.72",
+                    "pct": "35.0"
+                  }
+                ]
+              }
+            }
+          }
+        ],
+        "source_ref": "linkport-road-q4.xlsx!FTL!LP-NL-LP-DE-2!Heidewind Transport"
+      },
+      {
+        "id": "linkport:LP-NL-LP-DE-3:HEIDEWIND_TRANSPORT-FTL-Q4",
+        "offer_id": "HEIDEWIND_TRANSPORT-FTL-Q4",
+        "mode": "FTL",
+        "carrier": "Heidewind Transport",
+        "origin": {
+          "zone": "LP-NL"
+        },
+        "destination": {
+          "zone": "LP-DE-3"
+        },
+        "priority": 0,
+        "transit_days": 2,
+        "price_kind": "BUY",
+        "charges": [
+          {
+            "id": "TRK",
+            "code": "TRK",
+            "description": "Full truckload, zone to zone",
+            "category": "FREIGHT",
+            "basis": "PER_TRUCK",
+            "rate": "1165.00",
+            "currency": "EUR"
+          },
+          {
+            "id": "FSC",
+            "code": "FSC",
+            "description": "Diesel floater (direct)",
+            "category": "SURCHARGE",
+            "basis": "FUEL_INDEX",
+            "currency": "EUR",
+            "fuel": {
+              "series": "WOB-DE-DIESEL",
+              "unit": "EUR/100l",
+              "rule": {
+                "kind": "TABLE",
+                "resolution": "0.01",
+                "rows": [
+                  {
+                    "from": "100.00",
+                    "to": "116.18",
+                    "pct": "4.0"
+                  },
+                  {
+                    "from": "116.19",
+                    "to": "120.65",
+                    "pct": "5.0"
+                  },
+                  {
+                    "from": "120.66",
+                    "to": "125.12",
+                    "pct": "6.0"
+                  },
+                  {
+                    "from": "125.13",
+                    "to": "129.59",
+                    "pct": "7.0"
+                  },
+                  {
+                    "from": "129.60",
+                    "to": "134.06",
+                    "pct": "8.0"
+                  },
+                  {
+                    "from": "134.07",
+                    "to": "138.53",
+                    "pct": "9.0"
+                  },
+                  {
+                    "from": "138.54",
+                    "to": "142.99",
+                    "pct": "10.0"
+                  },
+                  {
+                    "from": "143.00",
+                    "to": "147.46",
+                    "pct": "11.0"
+                  },
+                  {
+                    "from": "147.47",
+                    "to": "151.93",
+                    "pct": "12.0"
+                  },
+                  {
+                    "from": "151.94",
+                    "to": "156.40",
+                    "pct": "13.0"
+                  },
+                  {
+                    "from": "156.41",
+                    "to": "160.87",
+                    "pct": "14.0"
+                  },
+                  {
+                    "from": "160.88",
+                    "to": "165.34",
+                    "pct": "15.0"
+                  },
+                  {
+                    "from": "165.35",
+                    "to": "169.81",
+                    "pct": "16.0"
+                  },
+                  {
+                    "from": "169.82",
+                    "to": "174.28",
+                    "pct": "17.0"
+                  },
+                  {
+                    "from": "174.29",
+                    "to": "178.75",
+                    "pct": "18.0"
+                  },
+                  {
+                    "from": "178.76",
+                    "to": "183.22",
+                    "pct": "19.0"
+                  },
+                  {
+                    "from": "183.23",
+                    "to": "187.68",
+                    "pct": "20.0"
+                  },
+                  {
+                    "from": "187.69",
+                    "to": "192.15",
+                    "pct": "21.0"
+                  },
+                  {
+                    "from": "192.16",
+                    "to": "196.62",
+                    "pct": "22.0"
+                  },
+                  {
+                    "from": "196.63",
+                    "to": "201.09",
+                    "pct": "23.0"
+                  },
+                  {
+                    "from": "201.10",
+                    "to": "205.56",
+                    "pct": "24.0"
+                  },
+                  {
+                    "from": "205.57",
+                    "to": "210.03",
+                    "pct": "25.0"
+                  },
+                  {
+                    "from": "210.04",
+                    "to": "214.50",
+                    "pct": "26.0"
+                  },
+                  {
+                    "from": "214.51",
+                    "to": "218.97",
+                    "pct": "27.0"
+                  },
+                  {
+                    "from": "218.98",
+                    "to": "223.44",
+                    "pct": "28.0"
+                  },
+                  {
+                    "from": "223.45",
+                    "to": "227.91",
+                    "pct": "29.0"
+                  },
+                  {
+                    "from": "227.92",
+                    "to": "232.38",
+                    "pct": "30.0"
+                  },
+                  {
+                    "from": "232.39",
+                    "to": "236.84",
+                    "pct": "31.0"
+                  },
+                  {
+                    "from": "236.85",
+                    "to": "241.31",
+                    "pct": "32.0"
+                  },
+                  {
+                    "from": "241.32",
+                    "to": "245.78",
+                    "pct": "33.0"
+                  },
+                  {
+                    "from": "245.79",
+                    "to": "250.25",
+                    "pct": "34.0"
+                  },
+                  {
+                    "from": "250.26",
+                    "to": "254.72",
+                    "pct": "35.0"
+                  }
+                ]
+              }
+            }
+          }
+        ],
+        "source_ref": "linkport-road-q4.xlsx!FTL!LP-NL-LP-DE-3!Heidewind Transport"
       }
     ]
   }

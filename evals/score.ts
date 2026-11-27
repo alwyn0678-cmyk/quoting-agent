@@ -3,6 +3,7 @@ import { majorOf, type AgentOutputV2 } from "../packages/agents/src/pipeline/out
 import { normalizeCargo } from "../packages/core/src/request/normalize.js";
 import { Dec } from "../packages/core/src/money/dec.js";
 import { modeModule } from "../packages/core/src/modes/modes.js";
+import { normalizePostcode } from "../packages/core/src/places/postcodes.js";
 import type { Cargo, Piece, ShipmentRequest } from "../packages/core/src/request/schema.js";
 
 /**
@@ -24,10 +25,16 @@ import type { Cargo, Piece, ShipmentRequest } from "../packages/core/src/request
  */
 export const PASS_RATE = 0.9;
 
-/** A gold place: a UN/LOCODE (sea), or `{ iata }` for an airport — an air request's ends (P1b). */
-export type GoldPlace = string | null | { iata: string };
-/** A piece as the email states it, in the email's own units (air fixtures, P1b). */
-export type GoldPiece = Pick<Piece, "qty" | "length" | "width" | "height"> & { weight_each?: Piece["weight_each"] };
+/** A gold place: a UN/LOCODE (sea), `{ iata }` for an airport — an air request's ends (P1b) — or a road
+ *  door `{ country, postcode }` with the canonical postcode, null when the email gives none (P1b road). */
+export type GoldPlace = string | null | { iata: string } | GoldDoor;
+export type GoldDoor = { country: string; postcode: string | null };
+/** A piece as the email states it, in the email's own units (air fixtures, P1b), with its stackability
+ *  when the email states it (road, P1b road). */
+export type GoldPiece = Pick<Piece, "qty" | "length" | "width" | "height"> & { weight_each?: Piece["weight_each"]; stackable?: boolean };
+
+const isDoor = (g: GoldPlace | undefined): g is GoldDoor => g !== null && typeof g === "object" && "country" in g;
+const ROAD_GOLD_MODES = new Set(["LTL", "FTL"]);
 
 export interface FixtureExpected {
   decision: "quote" | "escalate";
@@ -121,7 +128,10 @@ export function scoreFixture(fixture: Fixture, output: AgentOutputV2): FixtureSc
     const got = `${n?.weight_kg?.toString() ?? "null"} kg / ${n?.volume_cbm?.toString() ?? "null"} m³`;
     checks.push({ name: "extract.weight_volume", pass, detail: pass ? undefined : `expected ${e.extraction.weight_kg ?? "-"} kg / ${e.extraction.volume_cbm ?? "-"} m³, got ${got}` });
   }
-  if (e.extraction.pieces !== undefined) eq("extract.air_weights", airWeights(goldCargo(e.extraction)), x ? airWeights(x.cargo) : null);
+  if (e.extraction.pieces !== undefined) {
+    if (ROAD_GOLD_MODES.has(e.extraction.mode ?? "")) eq("extract.road_pieces", roadPieces(goldCargo(e.extraction)), x ? roadPieces(x.cargo) : null);
+    else eq("extract.air_weights", airWeights(goldCargo(e.extraction)), x ? airWeights(x.cargo) : null);
+  }
   if (e.extraction.ready_date !== undefined) eq("extract.ready_date", e.extraction.ready_date, x?.ready_date ?? null);
   if (e.extraction.incoterm !== undefined) eq("extract.incoterm", e.extraction.incoterm, x?.incoterm ?? null);
 
@@ -160,8 +170,14 @@ export function scoreFixture(fixture: Fixture, output: AgentOutputV2): FixtureSc
   return { id: fixture.id, pass: checks.every((c) => c.pass), checks };
 }
 
-/** What the extraction says for a gold place: the UN/LOCODE, or for an airport gold end the IATA code. */
+/** What the extraction says for a gold place: the UN/LOCODE; for an airport gold end the IATA code; for a
+ *  road door the country and the postcode as code normalises it ("5928 nz" → "5928NZ"; a malformed one
+ *  stays as written, so it fails). */
 function placeRead(gold: GoldPlace, p: ShipmentRequest["origin"] | undefined): GoldPlace {
+  if (isDoor(gold)) {
+    if (!p?.country) return null;
+    return { country: p.country, postcode: p.postcode ? (normalizePostcode(p.country, p.postcode) ?? p.postcode) : null };
+  }
   if (gold !== null && typeof gold === "object") return p?.iata ? { iata: p.iata } : null;
   return p?.unlocode ?? null;
 }
@@ -170,7 +186,7 @@ function placeRead(gold: GoldPlace, p: ShipmentRequest["origin"] | undefined): G
 export function goldCargo(x: FixtureExpected["extraction"]): Cargo {
   return {
     containers: Object.entries(x.containers ?? {}).map(([iso, qty]) => ({ type_raw: iso, qty })),
-    pieces: (x.pieces ?? []).map((p) => ({ qty: p.qty, length: p.length, width: p.width, height: p.height, weight_each: p.weight_each ?? null, stackable: null })),
+    pieces: (x.pieces ?? []).map((p) => ({ qty: p.qty, length: p.length, width: p.width, height: p.height, weight_each: p.weight_each ?? null, stackable: p.stackable ?? null })),
     stated_total_weight: x.weight_kg ? { value: x.weight_kg, unit: "kg" } : null,
     stated_total_volume: x.volume_cbm ? { value: x.volume_cbm, unit: "cbm" } : null,
     commodity: null,
@@ -185,6 +201,15 @@ function airWeights(cargo: Cargo): string {
   if (n.weight_kg_exact === null || n.volume_cbm === null) return `incomplete (weight ${n.weight_kg?.toString() ?? "null"}, volume ${n.volume_cbm?.toString() ?? "null"})`;
   const a = modeModule("AIR")!.quantities(n).air!;
   return `chargeable ${a.chargeable_kg.toString()} kg (gross ${a.gross_kg.toString()}, volume ${a.volume_kg.toString()})`;
+}
+
+/** What road chargeable weight reads from the pieces (modes/road.ts): the total weight and volume, and per
+ *  piece line its count, floor footprint and stackability — so swapped length/width still match, and a
+ *  misread height, count or stackability does not. Sorted: the order of the lines does not matter. */
+function roadPieces(cargo: Cargo): string {
+  const n = normalizeCargo(cargo);
+  const lines = n.pieces.map((p) => `${p.qty} × ${p.length_cm.mul(p.width_cm).toString()} cm² ${p.stackable === null ? "stackable?" : p.stackable ? "stackable" : "not stackable"}`).sort();
+  return `weight ${n.weight_kg?.toString() ?? "null"} kg, volume ${n.volume_cbm?.toString() ?? "null"} m³, pieces ${lines.join("; ")}`;
 }
 
 function sortKeys(o: Record<string, number>): Record<string, number> {

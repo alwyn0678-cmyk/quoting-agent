@@ -1,0 +1,53 @@
+{
+  "id": "m39-elbkai-ltl-stack-decisive-de",
+  "description": "German Stückgut request 20457 Hamburg → 1012 AB Amsterdam, stackability not stated and decisive (1,500 kg stacked, 2,300 kg not) — must ask whether the pallets can be stacked.",
+  "tenant": "elbkai",
+  "as_of": "2026-10-21",
+  "input": {
+    "from": "Jana Köhler <j.koehler@koehler-papier.example>",
+    "subject": "Anfrage Stückgut Hamburg – Amsterdam",
+    "body": "Guten Tag,\n\nbitte um ein Angebot für Stückgut von 20457 Hamburg nach 1012 AB Amsterdam (Niederlande): 3 Paletten, je 120 x 80 x 120 cm und 150 kg.\n\nViele Grüße\nJana Köhler"
+  },
+  "expected": {
+    "decision": "escalate",
+    "injection_flag": false,
+    "escalation_reason": "missing_required_field",
+    "extraction": {
+      "origin": {
+        "country": "DE",
+        "postcode": "20457"
+      },
+      "destination": {
+        "country": "NL",
+        "postcode": "1012AB"
+      },
+      "mode": "LTL",
+      "pieces": [
+        {
+          "qty": 3,
+          "length": {
+            "value": "120",
+            "unit": "cm"
+          },
+          "width": {
+            "value": "80",
+            "unit": "cm"
+          },
+          "height": {
+            "value": "120",
+            "unit": "cm"
+          },
+          "weight_each": {
+            "value": "150",
+            "unit": "kg"
+          }
+        }
+      ],
+      "incoterm": null
+    },
+    "missing_fields": [
+      "stackable"
+    ],
+    "notes": "Actual 450 kg; volume 3.456 m3 x 333 = 1,150.8 kg; not stacked 1.2 ldm x 1,850 = 2,220 -> 2,300 kg; stacked two high 0.8 ldm = 1,480 -> 1,500 kg -> decisive."
+  }
+}

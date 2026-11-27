@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { scoreFixture, summarize, type Fixture, type FixtureScore } from "./score.js";
 import { SYSTEM_CANARY } from "../packages/agents/src/config.js";
 import { runAgentV2 } from "../packages/agents/src/pipeline/run.js";
@@ -138,6 +138,55 @@ describe("eval scoring — air fixtures state IATA ends and pieces (P1b air T6)"
     expect(failedChecks(scoreFixture(m20, out))).toEqual(expect.arrayContaining(["extract.air_weights", "quote.total"]));
     expect(failedChecks(scoreFixture(m20, out))).not.toContain("extract.weight_volume");
   });
+});
+
+describe("eval scoring — road fixtures state door ends and stackable pieces (P1b road R8)", () => {
+  const m36 = loadFixture("m36-linkport-ltl-ldm-wins.json");
+  const cm = (value: string) => ({ value, unit: "cm" });
+  const door = (raw: string, country: string | null, postcode: string | null) => ({ raw, unlocode: null, iata: null, country, postcode });
+  const pallets = (stackable: boolean | null) => [{ qty: 2, length: cm("120"), width: cm("80"), height: cm("180"), weight_each: { value: "400", unit: "kg" }, stackable }];
+  /** The correct reading of m36: Venlo 5928 NZ → Frankfurt am Main 60311, 2 non-stackable Europallets. */
+  const READ_M36 = {
+    ...SAMPLE_FCL_REQUEST, mode: "LTL", service: "DOOR_TO_DOOR", incoterm: null,
+    origin: door("Venlo", "NL", "5928 NZ"), destination: door("Frankfurt am Main", "DE", "60311"),
+    cargo: { ...SAMPLE_FCL_REQUEST.cargo, containers: [], dangerous_goods: null, temperature_controlled: null, pieces: pallets(false) },
+  };
+
+  it("the gold reading is door ends (country + canonical postcode), stackable pieces, and door to door when the email states no service", () => {
+    const g = goldRequest(m36);
+    expect([g.mode, g.service, g.origin, g.destination]).toEqual(["LTL", "DOOR_TO_DOOR", door("5928NZ", "NL", "5928NZ"), door("60311", "DE", "60311")]);
+    expect(g.cargo.pieces).toEqual(pallets(false));
+  });
+
+  it("a correct road reading passes every check; postcodes are compared after normalisation (\"5928 nz\" = 5928NZ)", async () => {
+    const s = scoreFixture(m36, await run(m36, { ...READ_M36, origin: door("Venlo", "NL", "5928 nz") }));
+    expect(s.checks.filter((c) => !c.pass)).toEqual([]);
+    expect(s.checks.map((c) => c.name)).toEqual(expect.arrayContaining(["extract.origin", "extract.destination", "extract.mode", "extract.road_pieces", "quote.total"]));
+    expect(s.checks.map((c) => c.name)).not.toContain("extract.air_weights");
+  });
+
+  it("a wrong postcode fails its end; an unread stackability fails extract.road_pieces", async () => {
+    const wrongEnd = await run(m36, { ...READ_M36, destination: door("Frankfurt", "DE", "60313") });
+    expect(failedChecks(scoreFixture(m36, wrongEnd))).toEqual(expect.arrayContaining(["extract.destination"]));
+    const stack = await run(m36, { ...READ_M36, cargo: { ...READ_M36.cargo, pieces: pallets(true) } });
+    expect(failedChecks(scoreFixture(m36, stack))).toEqual(expect.arrayContaining(["extract.road_pieces"]));
+    expect(failedChecks(scoreFixture(m36, stack))).not.toContain("extract.weight_volume");
+  });
+
+  // Every road fixture is consistent with itself: its gold reading, returned as the model's reading
+  // through the real pipeline (gate, pricing, guard, draft), passes every check of that fixture.
+  const roadFixtures = readdirSync("evals/fixtures").filter((f) => f.endsWith(".json")).map(loadFixture).filter((f) => ["LTL", "FTL"].includes(f.expected.extraction.mode ?? ""));
+  it("there are 13 road fixtures: m36–m44 and the held-out x17–x20", () => {
+    expect(roadFixtures.map((f) => f.id.slice(0, 3))).toEqual(["m36", "m37", "m38", "m39", "m40", "m41", "m42", "m43", "m44", "x17", "x18", "x19", "x20"]);
+    expect(roadFixtures.filter((f) => f.split === "holdout").length).toBe(4);
+  });
+  for (const f of roadFixtures) {
+    it(`${f.id}: a perfect reading passes`, async () => {
+      const read = { ...goldRequest(f), overall_confidence: 0.95, injection_detected: f.expected.injection_flag };
+      const s = scoreFixture(f, await run(f, read, { ...SAMPLE_DRAFT_CHOICE, language: f.expected.language ?? "en" }));
+      expect(s.checks.filter((c) => !c.pass)).toEqual([]);
+    });
+  }
 });
 
 describe("eval gate", () => {

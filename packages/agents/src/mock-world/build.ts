@@ -1,11 +1,15 @@
 import type { ChargeWire, RateLineWire, TariffWire } from "../../../core/src/tariff/model.js";
 import type { MarginRuleWire } from "../../../core/src/margin/margin.js";
+import type { ZoneTableWire } from "../../../core/src/places/zones.js";
+import { isoWeek } from "../../../core/src/time/dates.js";
 
 /**
  * The mock world (docs/research/mock-world-spec.md): six FICTIONAL forwarders with FCL and LCL BUY
- * tariffs (three also with airport-to-airport AIR tariffs, P1b), margin policies and presentation
- * settings, built deterministically from a fixed seed so `npm run mockworld:gen` reproduces the
- * committed files byte for byte (tested). Air rates and airlines are INVENTED (ASSUMPTIONS.md K28–K29).
+ * tariffs (three also with airport-to-airport AIR tariffs, P1b; two also with EU road groupage and FTL,
+ * P1b road), margin policies and presentation settings, built deterministically from a fixed seed so
+ * `npm run mockworld:gen` reproduces the committed files byte for byte (tested). Air rates and airlines
+ * are INVENTED (ASSUMPTIONS.md K28–K29); road zones are real postcode prefixes, road rates and carriers
+ * INVENTED, the floater table DSV-DE-style and the fuel index the real WOB value (ASSUMPTIONS.md L64–L68).
  *
  * Every rate is a seeded draw inside a documented 2026 market band (USD per 40' unless noted; sources:
  * Drewry WCI 2026-10-15, Xeneta 2026-10-07, published FAK notices, forwarder general tariffs — see the
@@ -65,6 +69,40 @@ interface AirLane {
   transit: [number, number];
 }
 
+/** A groupage lane (P1b road): zone → zone, its base rate per 100 kg (the 0–500 kg band) in EUR cents. */
+interface LtlLane {
+  origin: string;
+  destination: string;
+  per100kg_minor: [number, number];
+  transit: [number, number];
+  /** DE Maut pass-on (the destination is in DE). */
+  maut: boolean;
+}
+
+/** A road carrier's groupage product: its chargeable-weight rule as written (D1) and its groupage limit. */
+interface RoadCarrier {
+  name: string;
+  chargeable_weight: NonNullable<RateLineWire["chargeable_weight"]>;
+  max_cw_kg: number;
+  lanes: LtlLane[];
+}
+
+/** An FTL lane: zone → zone flat rate per truck in EUR cents (D11: no per-km pricing). */
+interface FtlLane {
+  origin: string;
+  destination: string;
+  truck_minor: [number, number];
+  transit: [number, number];
+}
+
+interface RoadSpec {
+  zone_tables: Record<string, ZoneTableWire>;
+  /** The DE Maut pass-on: its zone table and EUR per 100 kg CW per zone (cap MAUT_CAP). */
+  maut: { table: string; rates: Record<string, string> };
+  groupage: RoadCarrier[];
+  ftl: { carrier: string; lanes: FtlLane[] } | null;
+}
+
 interface TenantSpec {
   id: string;
   name: string;
@@ -84,8 +122,117 @@ interface TenantSpec {
   airlines: string[];
   air: AirLane[];
   air_currency?: "EUR" | "USD" | "ZAR";
+  /** EU road groupage and FTL (P1b road), rated in EUR. */
+  road?: RoadSpec;
   show_carriers: boolean;
 }
+
+/**
+ * Road zones (P1b road R8): real postcode prefixes — DE by its 2-digit PLZ regions, NL and AT by their
+ * first digit — grouped into zones by us (INVENTED groupings, ASSUMPTIONS.md L64). DE_MAUT_ZONE_2 is
+ * DHL-BE's verified DE Maut zone 2 (research R14, W15); the other Maut zones complete a partition of the
+ * PLZ regions Linkport serves (20–99), so a door in DE 01–19 is in no zone of its tariff at all.
+ */
+const DE_MAUT_ZONE_2 = {
+  prefixes: ["34", "60", "61", "63", "64", "97"],
+  ranges: [{ from: "26", to: "31" }, { from: "36", to: "38" }, { from: "66", to: "69" }, { from: "74", to: "77" }],
+};
+const DE_MAUT: ZoneTableWire = [
+  { id: "MAUT-1", country: "DE", prefix_len: 2, prefixes: ["32", "33", "35", "39"], ranges: [{ from: "40", to: "59" }] },
+  { id: "MAUT-2", country: "DE", prefix_len: 2, ...DE_MAUT_ZONE_2 },
+  { id: "MAUT-3", country: "DE", prefix_len: 2, prefixes: ["62", "65", "98", "99"], ranges: [{ from: "20", to: "25" }, { from: "70", to: "73" }, { from: "78", to: "96" }] },
+];
+/** DHL-BE's DE Maut cap per shipment (verified, W15). */
+const MAUT_CAP = "79.00";
+
+/** DSV-NL factors (330 kg/m³, 1,850 kg/ldm; R1), weights up to the next 100 kg (DHL-NL 100-kg rates, R9). */
+const CW_DSV_NL = { kg_per_m3: "330", kg_per_ldm: "1850", rounding: [{ step_kg: "100" }] };
+/** DHL-NL's 1,750 kg/ldm (R6) with DHL-NO's tiered rounding: 10 kg up to 1,000 kg, then 100 kg (R9, W4). */
+const CW_DHL_NL = { kg_per_m3: "330", kg_per_ldm: "1750", rounding: [{ up_to_kg: "1000", step_kg: "10" }, { step_kg: "100" }] };
+/** DHL-NO's 333 kg/m³ (R3) with DSV-NL's 1,850 kg/ldm and DHL-NO's tiered rounding. */
+const CW_INTL = { kg_per_m3: "333", kg_per_ldm: "1850", rounding: [{ up_to_kg: "1000", step_kg: "10" }, { step_kg: "100" }] };
+/** Kiessling's DE domestic 150 kg/m³ (W5), no loading-metre term, whole kg (D4 default). */
+const CW_DE_DOMESTIC = { kg_per_m3: "150" };
+
+const ROAD_LINKPORT: RoadSpec = {
+  zone_tables: {
+    "LP-NL": [{ id: "LP-NL", country: "NL", prefix_len: 1, ranges: [{ from: "1", to: "9" }] }],
+    // Linkport's DE network: west (near the border), north and centre, south. DE 01–19 (the east) is not served.
+    "LP-DE": [
+      { id: "LP-DE-1", country: "DE", prefix_len: 2, ranges: [{ from: "40", to: "59" }] },
+      { id: "LP-DE-2", country: "DE", prefix_len: 2, ranges: [{ from: "20", to: "39" }, { from: "60", to: "69" }] },
+      { id: "LP-DE-3", country: "DE", prefix_len: 2, ranges: [{ from: "70", to: "99" }] },
+    ],
+    "DE-MAUT": DE_MAUT,
+  },
+  maut: { table: "DE-MAUT", rates: { "MAUT-1": "0.30", "MAUT-2": "0.42", "MAUT-3": "0.58" } },
+  groupage: [
+    {
+      name: "Heidewind Transport", chargeable_weight: CW_DSV_NL, max_cw_kg: 2500,
+      lanes: [
+        { origin: "LP-NL", destination: "LP-DE-1", per100kg_minor: [1200, 1500], transit: [1, 2], maut: true },
+        { origin: "LP-NL", destination: "LP-DE-2", per100kg_minor: [1500, 1900], transit: [2, 3], maut: true },
+        { origin: "LP-NL", destination: "LP-DE-3", per100kg_minor: [1800, 2300], transit: [2, 3], maut: true },
+      ],
+    },
+    {
+      name: "Kievitroad Logistics", chargeable_weight: CW_DHL_NL, max_cw_kg: 4000,
+      lanes: [
+        { origin: "LP-NL", destination: "LP-DE-1", per100kg_minor: [1200, 1500], transit: [1, 2], maut: true },
+        { origin: "LP-NL", destination: "LP-DE-2", per100kg_minor: [1500, 1900], transit: [2, 3], maut: true },
+        { origin: "LP-NL", destination: "LP-DE-3", per100kg_minor: [1800, 2300], transit: [2, 3], maut: true },
+      ],
+    },
+  ],
+  ftl: {
+    carrier: "Heidewind Transport",
+    lanes: [
+      { origin: "LP-NL", destination: "LP-DE-1", truck_minor: [56000, 72000], transit: [1, 1] },
+      { origin: "LP-NL", destination: "LP-DE-2", truck_minor: [82000, 105000], transit: [1, 2] },
+      { origin: "LP-NL", destination: "LP-DE-3", truck_minor: [108000, 138000], transit: [1, 2] },
+    ],
+  },
+};
+
+const ROAD_ELBKAI: RoadSpec = {
+  zone_tables: {
+    // Elbkai collects in its own region (Hamburg, Bremen, Schleswig-Holstein, northern Lower Saxony).
+    "EK-ORIGIN": [{ id: "EK-HH", country: "DE", prefix_len: 2, ranges: [{ from: "20", to: "29" }] }],
+    "EK-DE": [
+      { id: "EK-DE-1", country: "DE", prefix_len: 2, ranges: [{ from: "20", to: "29" }] },
+      { id: "EK-DE-2", country: "DE", prefix_len: 2, ranges: [{ from: "01", to: "19" }, { from: "30", to: "39" }] },
+      { id: "EK-DE-3", country: "DE", prefix_len: 2, ranges: [{ from: "40", to: "69" }] },
+      { id: "EK-DE-4", country: "DE", prefix_len: 2, ranges: [{ from: "70", to: "99" }] },
+    ],
+    "EK-NL": [{ id: "EK-NL", country: "NL", prefix_len: 1, ranges: [{ from: "1", to: "9" }] }],
+    "EK-AT": [
+      { id: "EK-AT-1", country: "AT", prefix_len: 1, ranges: [{ from: "1", to: "4" }] },
+      { id: "EK-AT-2", country: "AT", prefix_len: 1, ranges: [{ from: "5", to: "9" }] },
+    ],
+  },
+  // Elbkai passes DE Maut on by its own domestic delivery zones (INVENTED rates).
+  maut: { table: "EK-DE", rates: { "EK-DE-1": "0.25", "EK-DE-2": "0.48", "EK-DE-3": "0.55", "EK-DE-4": "0.75" } },
+  groupage: [
+    {
+      name: "Moorlinde Stückgut", chargeable_weight: CW_DE_DOMESTIC, max_cw_kg: 3000,
+      lanes: [
+        { origin: "EK-HH", destination: "EK-DE-1", per100kg_minor: [900, 1200], transit: [1, 1], maut: true },
+        { origin: "EK-HH", destination: "EK-DE-2", per100kg_minor: [1300, 1600], transit: [1, 2], maut: true },
+        { origin: "EK-HH", destination: "EK-DE-3", per100kg_minor: [1400, 1800], transit: [1, 2], maut: true },
+        { origin: "EK-HH", destination: "EK-DE-4", per100kg_minor: [1700, 2200], transit: [2, 2], maut: true },
+      ],
+    },
+    {
+      name: "Fleetkamp Logistik", chargeable_weight: CW_INTL, max_cw_kg: 3000,
+      lanes: [
+        { origin: "EK-HH", destination: "EK-NL", per100kg_minor: [1600, 2000], transit: [2, 3], maut: false },
+        { origin: "EK-HH", destination: "EK-AT-1", per100kg_minor: [2100, 2600], transit: [2, 3], maut: false },
+        { origin: "EK-HH", destination: "EK-AT-2", per100kg_minor: [2200, 2800], transit: [2, 3], maut: false },
+      ],
+    },
+  ],
+  ftl: null,
+};
 
 const TENANTS: TenantSpec[] = [
   {
@@ -105,6 +252,7 @@ const TENANTS: TenantSpec[] = [
       { origin: "AMS", destination: "JFK", n_minor: [380, 460], transit: [1, 2] },
       { origin: "AMS", destination: "SIN", n_minor: [420, 520], transit: [1, 2] },
     ],
+    road: ROAD_LINKPORT,
   },
   {
     id: "elbkai", name: "Elbkai Spedition GmbH", city: "Hamburg", country: "DE", quote_currency: "EUR", locale: "de-DE",
@@ -117,6 +265,7 @@ const TENANTS: TenantSpec[] = [
     ],
     lcl: [{ origin: "CNSHA", destination: "DEHAM", band: [60, 150], transit: [36, 42] }],
     airlines: [], air: [],
+    road: ROAD_ELBKAI,
   },
   {
     id: "prairiegate", name: "Prairiegate Freight LLC", city: "Chicago", country: "US", quote_currency: "USD", locale: "en-US",
@@ -307,6 +456,109 @@ function airLine(t: TenantSpec, lane: AirLane, carrier: string): RateLineWire {
   };
 }
 
+/** The diesel index series every mock road floater reads (the tenant snapshot in fuel.json). */
+const FUEL_SERIES = "WOB-DE-DIESEL";
+const FUEL_UNIT = "EUR/100l";
+
+/**
+ * A DSV-DE-style diesel floater on the WOB Germany diesel price with taxes, in €/100 l (research R15–R17,
+ * W7): one row per +0.5 pt groupage / +1.0 pt direct. Kept from DSV-DE's published table: the edge
+ * 116.18 | 116.19 (4.0 → 4.5 % groupage, 4.0 → 5.0 % direct) and the row 210.04–214.50 → 15.0 % / 26.0 %.
+ * The rows between and above are spread evenly between those two edges (21 rows over 93.85 €/100 l) and
+ * the published 192.14 | 192.16 gap is closed — INVENTED (ASSUMPTIONS.md L66). Exact in cents.
+ */
+function dsvDeFloater(product: "groupage" | "direct") {
+  const start = (k: number) => 11619 + Math.round((k * 9385) / 21); // row k's lower bound, cents of €/100 l
+  const cents = (c: number) => (c / 100).toFixed(2);
+  const rows = [{ from: "100.00", to: "116.18", pct: "4.0" }];
+  for (let k = 0; k <= 30; k++) {
+    rows.push({ from: cents(start(k)), to: cents(start(k + 1) - 1), pct: (product === "groupage" ? 4.5 + 0.5 * k : 5 + k).toFixed(1) });
+  }
+  return { kind: "TABLE" as const, resolution: "0.01", rows };
+}
+
+const floaterCharge = (product: "groupage" | "direct"): ChargeWire => ({
+  id: "FSC", code: "FSC", description: `Diesel floater (${product})`, category: "SURCHARGE", basis: "FUEL_INDEX", currency: "EUR",
+  fuel: { series: FUEL_SERIES, unit: FUEL_UNIT, rule: dsvDeFloater(product) },
+});
+
+/** Groupage weight bands as a share of the lane's base rate per 100 kg (INVENTED, ASSUMPTIONS.md L65),
+ *  written as a carrier writes them (whole kg, inclusive) up to the line's groupage limit. Each band's
+ *  amount at its top weight is above the one below (5 → 8.4 → 17.5 → 18.6+ × base), so the band floor
+ *  (R12) is always the previous band's top. */
+const LTL_BANDS: [number, number | null, number][] = [[0, 500, 100], [501, 1000, 84], [1001, 2500, 70], [2501, null, 62]];
+
+/** A road offer code from a carrier name, diacritics folded ("Moorlinde Stückgut" → "MOORLINDE_STUCKGUT"). */
+const roadOffer = (carrier: string, product: string) =>
+  `${carrier.normalize("NFD").replace(/\p{M}/gu, "").toUpperCase().replace(/[^A-Z]+/g, "_").replace(/^_|_$/g, "")}-${product}-Q4`;
+
+function ltlLine(t: TenantSpec, road: RoadSpec, carrier: RoadCarrier, lane: LtlLane): RateLineWire {
+  const rnd = prng(seedFor(t.id, "ltl", lane.origin, lane.destination, carrier.name));
+  const base = Number(draw(rnd, lane.per100kg_minor[0], lane.per100kg_minor[1], 5));
+  const min = Number(draw(rnd, 4500, 6500, 500));
+  const transit = lane.transit[0] + Math.floor(rnd() * (lane.transit[1] - lane.transit[0] + 1));
+  const offer = roadOffer(carrier.name, "LTL");
+  const bands = LTL_BANDS.filter(([from]) => from < carrier.max_cw_kg).map(([from, to, pct]) => ({
+    from_kg: String(from), to_kg: String(Math.min(to ?? carrier.max_cw_kg, carrier.max_cw_kg)), basis: "PER_100KG" as const, rate: major(Math.round((base * pct) / 100)),
+  }));
+  const maut: ChargeWire[] = lane.maut
+    ? [{ id: "MAUT", code: "MAUT", description: "DE toll (Maut) pass-on", category: "SURCHARGE", basis: "PER_100KG_ZONE", currency: "EUR", zone_table: road.maut.table, zone_rates: road.maut.rates, max: MAUT_CAP }]
+    : [];
+  return {
+    id: `${t.id}:${lane.origin}-${lane.destination}:${offer}`,
+    offer_id: offer,
+    mode: "LTL",
+    carrier: carrier.name,
+    origin: { zone: lane.origin },
+    destination: { zone: lane.destination },
+    priority: 0,
+    transit_days: transit,
+    chargeable_weight: carrier.chargeable_weight,
+    groupage_limits: { max_cw_kg: String(carrier.max_cw_kg) },
+    price_kind: "BUY",
+    charges: [
+      { id: "FRT", code: "FRT", description: "Groupage freight", category: "FREIGHT", basis: "WEIGHT_BAND", currency: "EUR", min: major(min), bands },
+      floaterCharge("groupage"),
+      ...maut,
+    ],
+    source_ref: `${t.id}-road-q4.xlsx!${lane.origin}-${lane.destination}!${carrier.name}`,
+  };
+}
+
+function ftlLine(t: TenantSpec, carrier: string, lane: FtlLane): RateLineWire {
+  const rnd = prng(seedFor(t.id, "ftl", lane.origin, lane.destination, carrier));
+  const truck = Number(draw(rnd, lane.truck_minor[0], lane.truck_minor[1], 500));
+  const transit = lane.transit[0] + Math.floor(rnd() * (lane.transit[1] - lane.transit[0] + 1));
+  const offer = roadOffer(carrier, "FTL");
+  return {
+    id: `${t.id}:${lane.origin}-${lane.destination}:${offer}`,
+    offer_id: offer,
+    mode: "FTL",
+    carrier,
+    origin: { zone: lane.origin },
+    destination: { zone: lane.destination },
+    priority: 0,
+    transit_days: transit,
+    price_kind: "BUY",
+    charges: [
+      { id: "TRK", code: "TRK", description: "Full truckload, zone to zone", category: "FREIGHT", basis: "PER_TRUCK", rate: major(truck), currency: "EUR" },
+      floaterCharge("direct"),
+    ],
+    source_ref: `${t.id}-road-q4.xlsx!FTL!${lane.origin}-${lane.destination}!${carrier}`,
+  };
+}
+
+function roadLines(t: TenantSpec): RateLineWire[] {
+  if (!t.road) return [];
+  const road = t.road;
+  return [
+    ...road.groupage.flatMap((c) => c.lanes.map((lane) => ltlLine(t, road, c, lane))),
+    ...(road.ftl ? road.ftl.lanes.map((lane) => ftlLine(t, road.ftl!.carrier, lane)) : []),
+  ];
+}
+
+const roadCarriers = (t: TenantSpec): string[] => (t.road ? [...new Set([...t.road.groupage.map((c) => c.name), ...(t.road.ftl ? [t.road.ftl.carrier] : [])])] : []);
+
 export interface MockTenant {
   id: string;
   name: string;
@@ -328,12 +580,26 @@ export interface MockTenant {
 const LCL_MIN_MARGIN: Record<string, string> = { EUR: "75", USD: "85", ZAR: "1500", BRL: "450" };
 /** Minimum margin per air shipment (AWB), in each quote currency (INVENTED policy levels, K28). */
 const AIR_MIN_MARGIN: Record<string, string> = { EUR: "45", USD: "50", ZAR: "850", BRL: "260" };
+/** Road margin policy (INVENTED, ASSUMPTIONS.md L65): markup on freight and surcharges (the floater and the
+ *  toll scale with the freight, so the floater % a customer reads stays the carrier's), a minimum in EUR. */
+const ROAD_MARGIN = { LTL: { value: "0.18", min: "35" }, FTL: { value: "0.10", min: "75" } } as const;
+
+/** One fuel index snapshot as the tenant enters it (core FuelIndex, decimal as a string). */
+export interface FuelIndexWire {
+  series: string;
+  value: string;
+  unit: string;
+  period: string;
+  as_of: string;
+}
 
 export interface MockWorld {
   readme: string;
   tenants: MockTenant[];
   tariffs: Record<string, TariffWire[]>;
   fx: { base: string; rates: Record<string, string>; source: string; as_of: string };
+  /** Fuel index snapshots, shared like the FX snapshot (P1b road). */
+  fuel: { source: string; indices: FuelIndexWire[] };
 }
 
 export function buildMockWorld(): MockWorld {
@@ -344,17 +610,20 @@ export function buildMockWorld(): MockWorld {
     for (const lane of t.fcl) t.carriers.forEach((c, i) => lines.push(...fclLines(t, lane, c, i)));
     for (const lane of t.lcl) lines.push(lclLine(t, lane, t.carriers[0]!));
     for (const lane of t.air) for (const airline of t.airlines) lines.push(airLine(t, lane, airline));
+    if (t.road && t.quote_currency !== "EUR") throw new Error(`mock world: road is rated in EUR, ${t.id} quotes in ${t.quote_currency}`);
+    lines.push(...roadLines(t));
     tariffs[t.id] = [
       {
         id: `${t.id}-2026Q4`,
         tenant_id: t.id,
-        // v2 = the same sea lines plus air (P1b): only the tenants that got air get a new snapshot version
-        // (and hash); every other tenant's tariff is byte-identical to v1 (mock-world.test.ts pins both).
-        version: t.air.length > 0 ? "2026-Q4-v2" : "2026-Q4-v1",
+        // One version step per mode added to the same sea lines: v2 with air (P1b) or road (P1b road), v3
+        // with both. A tenant that got nothing new keeps its tariff byte-identical (mock-world.test.ts pins it).
+        version: `2026-Q4-v${1 + (t.air.length > 0 ? 1 : 0) + (t.road ? 1 : 0)}`,
         source: { kind: "mock-world", ref: `examples/mock-world/tariffs/${t.id}.json` },
         valid_from: "2026-10-01",
         valid_to: "2026-12-31",
         port_groups: {},
+        ...(t.road ? { zone_tables: t.road.zone_tables } : {}),
         lines,
       },
     ];
@@ -368,7 +637,7 @@ export function buildMockWorld(): MockWorld {
       languages: t.languages,
       terms_ref: t.terms_ref,
       signature: `${t.name}\nPricing desk · ${t.city}\nquotes@${t.email_domain}`,
-      carrier_labels: t.show_carriers ? Object.fromEntries([...t.carriers, ...t.airlines].map((c) => [c, c])) : {},
+      carrier_labels: t.show_carriers ? Object.fromEntries([...t.carriers, ...t.airlines, ...roadCarriers(t)].map((c) => [c, c])) : {},
       max_options: 3,
       quote_validity_days: 14,
       margin_rules: [
@@ -381,6 +650,11 @@ export function buildMockWorld(): MockWorld {
           id: `${t.id}-air-default`, match: { mode: "AIR" }, kind: "MARKUP_ON_BUY", value: "0.12", applies_to: ["FREIGHT", "SURCHARGE"], priority: 0,
           min_margin: { amount: AIR_MIN_MARGIN[t.quote_currency]!, currency: t.quote_currency },
         },
+        // Road (P1b road R8): mode-only matches — a country end never matches a door key ("DE-60311").
+        ...(t.road ? (["LTL", ...(t.road.ftl ? ["FTL" as const] : [])] as const).map((mode) => ({
+          id: `${t.id}-${mode.toLowerCase()}-default`, match: { mode }, kind: "MARKUP_ON_BUY" as const, value: ROAD_MARGIN[mode].value,
+          applies_to: ["FREIGHT" as const, "SURCHARGE" as const], priority: 0, min_margin: { amount: ROAD_MARGIN[mode].min, currency: "EUR" },
+        })) : []),
       ],
     });
   }
@@ -396,6 +670,13 @@ export function buildMockWorld(): MockWorld {
       rates: { EUR: "1", USD: "1.1234", GBP: "0.83825", CNY: "7.4999", SGD: "1.4348", ZAR: "18.393", BRL: "5.6432", HKD: "8.8155", INR: "106.1265" },
       source: "ECB euro foreign exchange reference rates",
       as_of: MOCK_WORLD_AS_OF,
+    },
+    fuel: {
+      source:
+        "European Commission Weekly Oil Bulletin, prices with taxes, Germany, automotive gas oil (diesel), sheet of 23 Nov 2026: " +
+        "2,125 €/1000 l = 212.50 €/100 l (real; research R15, W7). Re-dated to the mock world's pinned date " +
+        `${MOCK_WORLD_AS_OF}, its period that date's ISO week, so every mock-world quote prices on one date; the value is unchanged (ASSUMPTIONS.md L67).`,
+      indices: [{ series: FUEL_SERIES, value: "212.50", unit: FUEL_UNIT, period: isoWeek(MOCK_WORLD_AS_OF), as_of: MOCK_WORLD_AS_OF }],
     },
   };
 }
