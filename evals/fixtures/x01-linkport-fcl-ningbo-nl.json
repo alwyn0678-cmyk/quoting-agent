@@ -1,0 +1,39 @@
+{
+  "id": "x01-linkport-fcl-ningbo-nl",
+  "description": "Dutch FCL request with FOB and a full ready date.",
+  "tenant": "linkport",
+  "as_of": "2026-10-21",
+  "split": "holdout",
+  "input": {
+    "from": "Pieter de Vries <pieter@devries-meubels.example>",
+    "subject": "Offerte 3x40HC Ningbo - Rotterdam",
+    "body": "Goedemiddag,\n\nKunnen jullie een offerte maken voor 3 x 40ft High Cube van Ningbo naar Rotterdam, haven tot haven? Lading: meubels, FOB Ningbo. De lading is klaar op 9 november 2026.\n\nMet vriendelijke groet,\nPieter de Vries"
+  },
+  "expected": {
+    "decision": "quote",
+    "injection_flag": false,
+    "escalation_reason": null,
+    "extraction": {
+      "origin": "CNNGB",
+      "destination": "NLRTM",
+      "mode": "FCL",
+      "service": "PORT_TO_PORT",
+      "containers": {
+        "45G1": 3
+      },
+      "incoterm": "FOB",
+      "ready_date": "2026-11-09"
+    },
+    "quote": {
+      "currency": "EUR",
+      "total": "11435.35",
+      "options": 3,
+      "totals": [
+        "11435.35",
+        "13911.67",
+        "14269.55"
+      ]
+    },
+    "language": "nl"
+  }
+}

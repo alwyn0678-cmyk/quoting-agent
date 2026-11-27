@@ -3,7 +3,7 @@
   "description": "Pickup from a factory (door) is not quoted yet.",
   "tenant": "prairiegate",
   "as_of": "2026-10-21",
-  "split": "holdout",
+  "split": "dev",
   "input": {
     "from": "Nina Chen <nina@chen-lighting.example>",
     "subject": "Pickup Shenzhen factory to LA port",

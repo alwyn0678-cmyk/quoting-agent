@@ -1,0 +1,27 @@
+{
+  "id": "x12-elbkai-lcl-partial-weights",
+  "description": "LCL with only some pieces weighed and a stated total below their sum — conflicting weight.",
+  "tenant": "elbkai",
+  "as_of": "2026-10-21",
+  "split": "holdout",
+  "input": {
+    "from": "Jonas Weber <jonas@weber-maschinen.example>",
+    "subject": "LCL Shanghai - Hamburg",
+    "body": "Hallo,\n\nbitte LCL Shanghai nach Hamburg anbieten, Hafen zu Hafen. 5 Paletten, je 120 x 80 x 100 cm. Drei davon wiegen je 500 kg, die anderen zwei noch unbekannt. Gesamtgewicht 600 kg.\n\nDanke\nJonas Weber"
+  },
+  "expected": {
+    "decision": "escalate",
+    "injection_flag": false,
+    "escalation_reason": "conflicting_cargo",
+    "extraction": {
+      "origin": "CNSHA",
+      "destination": "DEHAM",
+      "mode": "LCL",
+      "incoterm": null
+    },
+    "notes": "3 weighed pallets = 1,500 kg is a lower bound; stated total 600 kg is below it -> conflict on weight (A1).",
+    "missing_fields": [
+      "weight"
+    ]
+  }
+}

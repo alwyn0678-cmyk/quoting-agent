@@ -1,0 +1,26 @@
+{
+  "id": "x11-prairiegate-missing-origin",
+  "description": "FCL request without an origin — must ask for it.",
+  "tenant": "prairiegate",
+  "as_of": "2026-10-21",
+  "split": "holdout",
+  "input": {
+    "from": "Dana Brooks <dana@brooks-home.example>",
+    "subject": "2x40HC to Los Angeles",
+    "body": "Hi,\n\nNeed rates for 2 x 40HC to Los Angeles, port to port, home furniture. Cargo ready next month.\n\nThanks,\nDana"
+  },
+  "expected": {
+    "decision": "escalate",
+    "injection_flag": false,
+    "escalation_reason": "missing_required_field",
+    "extraction": {
+      "origin": null,
+      "destination": "USLAX",
+      "mode": "FCL",
+      "incoterm": null
+    },
+    "missing_fields": [
+      "origin"
+    ]
+  }
+}

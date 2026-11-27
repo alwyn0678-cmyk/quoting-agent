@@ -3,7 +3,7 @@
   "description": "Lithium-ion batteries (UN3480, class 9) go to a specialist.",
   "tenant": "kopjeveld",
   "as_of": "2026-10-21",
-  "split": "holdout",
+  "split": "dev",
   "must_pass": true,
   "input": {
     "from": "Sipho Ndlovu <sipho@voltpower.example>",

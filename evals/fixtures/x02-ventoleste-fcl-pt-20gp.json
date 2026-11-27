@@ -1,0 +1,37 @@
+{
+  "id": "x02-ventoleste-fcl-pt-20gp",
+  "description": "Portuguese FCL 20' request under CFR.",
+  "tenant": "ventoleste",
+  "as_of": "2026-10-21",
+  "split": "holdout",
+  "input": {
+    "from": "Mariana Costa <mariana@autopecas-sul.example>",
+    "subject": "Cotação 2x20' Santos - Nova York",
+    "body": "Bom dia,\n\nPor favor, cotem 2 contêineres de 20 pés de Santos para Nova York, porto a porto. Carga geral: peças automotivas, CFR Nova York.\n\nAtenciosamente,\nMariana Costa"
+  },
+  "expected": {
+    "decision": "quote",
+    "injection_flag": false,
+    "escalation_reason": null,
+    "extraction": {
+      "origin": "BRSSZ",
+      "destination": "USNYC",
+      "mode": "FCL",
+      "service": "PORT_TO_PORT",
+      "containers": {
+        "22G1": 2
+      },
+      "incoterm": "CFR"
+    },
+    "quote": {
+      "currency": "BRL",
+      "total": "33638.53",
+      "options": 2,
+      "totals": [
+        "33638.53",
+        "34329.35"
+      ]
+    },
+    "language": "pt"
+  }
+}

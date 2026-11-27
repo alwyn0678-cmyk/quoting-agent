@@ -3,7 +3,7 @@
   "description": "Spanish FCL request to a German forwarder.",
   "tenant": "elbkai",
   "as_of": "2026-10-21",
-  "split": "holdout",
+  "split": "dev",
   "input": {
     "from": "Lucía Fernández <lucia@iberotec.example>",
     "subject": "Cotización Hamburgo - Nueva York",

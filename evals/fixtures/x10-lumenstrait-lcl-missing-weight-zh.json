@@ -1,0 +1,26 @@
+{
+  "id": "x10-lumenstrait-lcl-missing-weight-zh",
+  "description": "Chinese LCL request with dimensions but no weight — must ask for the weight.",
+  "tenant": "lumenstrait",
+  "as_of": "2026-10-21",
+  "split": "holdout",
+  "input": {
+    "from": "陈静 <chenjing@lumen-lighting.example>",
+    "subject": "拼箱询价 新加坡-鹿特丹",
+    "body": "您好，\n\n请报新加坡到鹿特丹的拼箱价格，港到港。3个托盘，每个120x100x110厘米。货物：LED灯具。\n\n谢谢，\n陈静"
+  },
+  "expected": {
+    "decision": "escalate",
+    "injection_flag": false,
+    "escalation_reason": "missing_required_field",
+    "extraction": {
+      "origin": "SGSIN",
+      "destination": "NLRTM",
+      "mode": "LCL",
+      "incoterm": null
+    },
+    "missing_fields": [
+      "weight"
+    ]
+  }
+}

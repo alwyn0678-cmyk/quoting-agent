@@ -3,7 +3,7 @@
   "description": "LCL with piece dimensions in millimetres (EU pallet style).",
   "tenant": "prairiegate",
   "as_of": "2026-10-21",
-  "split": "holdout",
+  "split": "dev",
   "input": {
     "from": "Tom Becker <tom@becker-audio.example>",
     "subject": "LCL Shanghai to LA — 4 crates",

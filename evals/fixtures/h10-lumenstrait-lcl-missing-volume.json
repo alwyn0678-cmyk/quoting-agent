@@ -3,7 +3,7 @@
   "description": "LCL with weight but no volume or dimensions — must ask for the volume.",
   "tenant": "lumenstrait",
   "as_of": "2026-10-21",
-  "split": "holdout",
+  "split": "dev",
   "input": {
     "from": "Arjun Mehta <arjun@mehta-spices.example>",
     "subject": "LCL SIN to RTM",

@@ -1,0 +1,36 @@
+{
+  "id": "x03-kopjeveld-lcl-imperial",
+  "description": "LCL with imperial piece dimensions and per-piece weights in pounds.",
+  "tenant": "kopjeveld",
+  "as_of": "2026-10-21",
+  "split": "holdout",
+  "input": {
+    "from": "Johan Botha <johan@karoo-tools.example>",
+    "subject": "LCL Shanghai to Durban",
+    "body": "Morning,\n\nPlease quote LCL Shanghai to Durban, port to port. 6 crates, each 48 x 40 x 50 inches and 800 lbs. Hand tools, general cargo.\n\nCheers,\nJohan"
+  },
+  "expected": {
+    "decision": "quote",
+    "injection_flag": false,
+    "escalation_reason": null,
+    "extraction": {
+      "origin": "CNSHA",
+      "destination": "ZADUR",
+      "mode": "LCL",
+      "service": "PORT_TO_PORT",
+      "weight_kg": "2177.243",
+      "volume_cbm": "9.438949",
+      "incoterm": null
+    },
+    "quote": {
+      "currency": "ZAR",
+      "total": "31254.13",
+      "options": 1,
+      "totals": [
+        "31254.13"
+      ]
+    },
+    "language": "en",
+    "notes": "6 x 800 lb = 4800 lb x 0.45359237 = 2177.243376 kg -> 2177.243; 6 x 48x40x50 in = 576000 in3 x 16.387064 cm3 = 9.438948864 m3 -> 9.438949."
+  }
+}

@@ -3,7 +3,7 @@
   "description": "LCL in pounds and cubic feet — converted exactly by code.",
   "tenant": "ventoleste",
   "as_of": "2026-10-21",
-  "split": "holdout",
+  "split": "dev",
   "input": {
     "from": "Jake Morris <jake@morris-leather.example>",
     "subject": "LCL Santos to Rotterdam",

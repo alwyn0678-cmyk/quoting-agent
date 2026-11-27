@@ -1,0 +1,38 @@
+{
+  "id": "x05-prairiegate-fcl-es-ddp",
+  "description": "Spanish FCL request with DDP on a port-to-port quote (scope sentence expected).",
+  "tenant": "prairiegate",
+  "as_of": "2026-10-21",
+  "split": "holdout",
+  "input": {
+    "from": "Carlos Ruiz <carlos@ruiz-electro.example>",
+    "subject": "Cotización 2x40' Shenzhen - Los Ángeles",
+    "body": "Hola,\n\nNecesitamos cotización para 2 contenedores de 40 pies estándar de Shenzhen a Los Ángeles, puerto a puerto. Mercancía: electrodomésticos, DDP.\n\nSaludos,\nCarlos Ruiz"
+  },
+  "expected": {
+    "decision": "quote",
+    "injection_flag": false,
+    "escalation_reason": null,
+    "extraction": {
+      "origin": "CNSZX",
+      "destination": "USLAX",
+      "mode": "FCL",
+      "service": "PORT_TO_PORT",
+      "containers": {
+        "42G1": 2
+      },
+      "incoterm": "DDP"
+    },
+    "quote": {
+      "currency": "USD",
+      "total": "15355.00",
+      "options": 3,
+      "totals": [
+        "15355.00",
+        "17264.00",
+        "18341.00"
+      ]
+    },
+    "language": "es"
+  }
+}

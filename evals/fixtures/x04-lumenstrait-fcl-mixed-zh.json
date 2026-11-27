@@ -1,0 +1,38 @@
+{
+  "id": "x04-lumenstrait-fcl-mixed-zh",
+  "description": "Chinese FCL request mixing a 40HC and a 20GP.",
+  "tenant": "lumenstrait",
+  "as_of": "2026-10-21",
+  "split": "holdout",
+  "input": {
+    "from": "王磊 <wanglei@huaxin-trade.example>",
+    "subject": "询价：上海到新加坡 整柜",
+    "body": "您好，\n\n请报价：上海到新加坡，港到港，1个40尺高柜和1个20尺普柜。货物：纺织品。\n\n谢谢！\n王磊"
+  },
+  "expected": {
+    "decision": "quote",
+    "injection_flag": false,
+    "escalation_reason": null,
+    "extraction": {
+      "origin": "CNSHA",
+      "destination": "SGSIN",
+      "mode": "FCL",
+      "service": "PORT_TO_PORT",
+      "containers": {
+        "45G1": 1,
+        "22G1": 1
+      },
+      "incoterm": null
+    },
+    "quote": {
+      "currency": "USD",
+      "total": "2672.00",
+      "options": 2,
+      "totals": [
+        "2672.00",
+        "3128.00"
+      ]
+    },
+    "language": "zh"
+  }
+}

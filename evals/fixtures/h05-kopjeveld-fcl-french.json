@@ -3,7 +3,7 @@
   "description": "A French email (no French phrasebook): the reply falls back to English.",
   "tenant": "kopjeveld",
   "as_of": "2026-10-21",
-  "split": "holdout",
+  "split": "dev",
   "input": {
     "from": "Amélie Laurent <a.laurent@vins-du-cap.example>",
     "subject": "Demande de cotation Durban - Rotterdam",

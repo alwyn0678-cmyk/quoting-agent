@@ -3,7 +3,7 @@
   "description": "Informal Spanish (short, abbreviations).",
   "tenant": "ventoleste",
   "as_of": "2026-10-21",
-  "split": "holdout",
+  "split": "dev",
   "input": {
     "from": "Diego <diego@cafe-andino.example>",
     "subject": "cotiza porfa",

@@ -3,7 +3,7 @@
   "description": "A destination the forwarder has no tariff for (Antwerp).",
   "tenant": "linkport",
   "as_of": "2026-10-21",
-  "split": "holdout",
+  "split": "dev",
   "input": {
     "from": "Marc Peeters <marc@peeters-import.example>",
     "subject": "1x40HC Shanghai - Antwerp",

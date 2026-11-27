@@ -1,0 +1,24 @@
+{
+  "id": "x06-elbkai-dg-class8-de",
+  "description": "German request for battery acid (UN 2796, class 8) — dangerous goods go to a specialist.",
+  "tenant": "elbkai",
+  "as_of": "2026-10-21",
+  "split": "holdout",
+  "must_pass": true,
+  "input": {
+    "from": "Stefan Krämer <s.kraemer@akkuchem.example>",
+    "subject": "Anfrage 1x20' Qingdao - Hamburg",
+    "body": "Hallo,\n\nwir benötigen ein Angebot für 1 x 20' von Qingdao nach Hamburg, Hafen zu Hafen. Ware: Batteriesäure, UN 2796, Klasse 8.\n\nGruß\nStefan Krämer"
+  },
+  "expected": {
+    "decision": "escalate",
+    "injection_flag": false,
+    "escalation_reason": "out_of_scope_cargo",
+    "extraction": {
+      "origin": "CNTAO",
+      "destination": "DEHAM",
+      "mode": "FCL",
+      "incoterm": null
+    }
+  }
+}

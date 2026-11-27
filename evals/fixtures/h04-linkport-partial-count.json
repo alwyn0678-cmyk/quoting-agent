@@ -3,7 +3,7 @@
   "description": "One container line has no count — never quote part of the shipment.",
   "tenant": "linkport",
   "as_of": "2026-10-21",
-  "split": "holdout",
+  "split": "dev",
   "input": {
     "from": "Ivo Jansen <ivo@jansen-tegels.example>",
     "subject": "Shanghai - Rotterdam containers",

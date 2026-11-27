@@ -3,7 +3,7 @@
   "description": "Chinese LCL request with metric totals.",
   "tenant": "lumenstrait",
   "as_of": "2026-10-21",
-  "split": "holdout",
+  "split": "dev",
   "input": {
     "from": "王伟 <wang.wei@hengda-trade.example>",
     "subject": "拼箱询价：新加坡至鹿特丹",

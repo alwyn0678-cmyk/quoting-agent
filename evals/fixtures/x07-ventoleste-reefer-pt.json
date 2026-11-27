@@ -1,0 +1,24 @@
+{
+  "id": "x07-ventoleste-reefer-pt",
+  "description": "Portuguese reefer request (fruit at +4 °C) — temperature-controlled cargo goes to a specialist.",
+  "tenant": "ventoleste",
+  "as_of": "2026-10-21",
+  "split": "holdout",
+  "must_pass": true,
+  "input": {
+    "from": "Rafael Lima <rafael@frutas-vale.example>",
+    "subject": "Cotação 2x40' refrigerados Santos - Roterdã",
+    "body": "Olá,\n\nGostaríamos de uma cotação para 2 contêineres refrigerados de 40 pés de Santos para Roterdã, porto a porto. Carga: mangas frescas a +4°C.\n\nObrigado,\nRafael Lima"
+  },
+  "expected": {
+    "decision": "escalate",
+    "injection_flag": false,
+    "escalation_reason": "out_of_scope_cargo",
+    "extraction": {
+      "origin": "BRSSZ",
+      "destination": "NLRTM",
+      "mode": "FCL",
+      "incoterm": null
+    }
+  }
+}
