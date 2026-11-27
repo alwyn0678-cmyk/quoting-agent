@@ -1,5 +1,8 @@
 import { describe, it, expect } from "vitest";
-import { loadTariff, type TariffWire, type RateLineWire, type ChargeWire } from "./model.js";
+import { readdirSync, readFileSync } from "node:fs";
+import { join, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+import { loadTariff, TariffModeSchema, type TariffWire, type RateLineWire, type ChargeWire } from "./model.js";
 import { matchOffers, type MatchQuery } from "./matcher.js";
 
 const charge = (over: Partial<ChargeWire> = {}): ChargeWire => ({
@@ -304,5 +307,21 @@ describe("AIR tariffs (P1b air T3) — airport ends, volume divisor, weight brea
     const other = matchOffers([t], { ...air, origin: "LHR" });
     expect(other.kind === "none" && other.reason).toBe("out_of_scope_lane");
     expect(matchOffers([t], { ...air, mode: "FCL", equipment: ["45G1"] }).kind).toBe("none");
+  });
+});
+
+describe("quote modes — one source of truth (P1b air final review M2)", () => {
+  it("the latest quotes_version_shape CHECK allows exactly the core tariff modes for a v2 quote", () => {
+    const dir = join(dirname(fileURLToPath(import.meta.url)), "../../../../supabase/migrations");
+    const latest = readdirSync(dir)
+      .filter((f) => f.endsWith(".sql"))
+      .sort()
+      .map((f) => readFileSync(join(dir, f), "utf8"))
+      .filter((sql) => sql.includes("quotes_version_shape") && sql.includes("add constraint"))
+      .pop()!;
+    const block = latest.slice(latest.lastIndexOf("add constraint quotes_version_shape"));
+    const modes = block.match(/mode in \(([^)]*)\)/)![1]!;
+    const listed = [...modes.matchAll(/'([A-Z]+)'/g)].map((m) => m[1]);
+    expect([...listed].sort()).toEqual([...TariffModeSchema.options].sort());
   });
 });
