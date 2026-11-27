@@ -9,7 +9,7 @@ import { addDays, dayNumber, maxDate, minDate } from "../time/dates.js";
 import { ROAD_MODES, SHIPMENT_LEVEL, type ChargeDef, type RateLine, type Tariff, type TariffMode } from "../tariff/model.js";
 import { toWire } from "./wire.js";
 import { matchOffers, type MatchedLine, type Offer } from "../tariff/matcher.js";
-import { modeModule, type Quantities } from "../modes/modes.js";
+import { modeModule, type ModeModule, type Quantities } from "../modes/modes.js";
 import { appliesTo, lineSell, selectMarginRule, type MarginRule } from "../margin/margin.js";
 import { airFreight } from "./air-breaks.js";
 import { bandFreight } from "./road-bands.js";
@@ -23,20 +23,27 @@ import type { AirLineReceipt, ChargeLine, FuelReceipt, PricingResult, PricingTra
 /**
  * The pricing engine: request + tariff snapshot + context → every priceable option with line-level
  * receipts, or a named reason why not. Pure and deterministic: same inputs ⇒ byte-identical wire
- * output (the guard depends on this). Sequence per offer (spec §1, §5, §16):
- *   quantities → charges (one rounding each, then min/max clamp) → shipment-level charges once (must be
- *   identical across composed lines) → margin (per line, on own buy) → per-currency subtotals →
- *   FX once per subtotal → minimum margin (separate MARGIN_ADJ line) → validity, transit → ordering.
- * Air (P1b): quantities are computed per offer with its rate line's volume divisor; a weight-break
- * freight charge is rated by air-breaks.ts; per-kg charges use the physical chargeable weight or the
- * half-kg gross, never the bumped rated weight (ASSUMPTIONS.md K17–K19).
- * Road (P1b road): an LTL offer's chargeable weight is its rate line's (modes/road.ts); an offer whose
- * CW depends on unknown stackability makes the request ask for it, one above its groupage limits is
- * excluded (all excluded → request_too_large); banded freight is rated by road-bands.ts. FTL is a flat
- * rate per truck. A road lane with no rate names the door that has no zone ("no zone for DE 99999").
- * The diesel floater (FUEL_INDEX) is the tenant's fuel index through the line's fuel rule (fuel.ts), as
- * a % of the line's fuel-bearing charges; a zone toll (PER_100KG_ZONE) is the destination door's zone
- * rate per 100 kg chargeable weight. A missing, stale or mismatched index is tariff_config_error.
+ * output (the guard depends on this).
+ *
+ * Per offer (spec §1, §5, §16): quantities → charges (one rounding each, then min/max clamp) →
+ * shipment-level charges once (identical across composed lines) → margin (per line, on its own buy) →
+ * per-currency subtotals → FX once per subtotal → minimum margin (a MARGIN_ADJ line) → validity and
+ * transit → ordering.
+ *
+ * By mode:
+ *  - Sea and barge: per container, TEU, W/M, m³, tonne or B/L, on the request's quantities.
+ *  - Air (P1b): quantities per offer, with its rate line's volume divisor. Weight-break freight is rated
+ *    by air-breaks.ts; per-kg charges use the physical chargeable weight or the half-kg gross, never the
+ *    bumped rated weight (ASSUMPTIONS.md K17–K19).
+ *  - Road groupage (LTL, P1b road): the chargeable weight is the rate line's (modes/road.ts) and banded
+ *    freight is rated by road-bands.ts. Unknown stackability that changes an offer's weight makes the
+ *    request ask for it; an offer over its line's limits is excluded (all of them → request_too_large).
+ *  - Road full load (FTL): one truck at the lane's flat rate.
+ *  - Road lanes: with no rate, the escalation names the door that has no zone ("no zone for DE 99999").
+ *  - Diesel floater (FUEL_INDEX, road): the tenant's fuel index through the line's fuel rule (fuel.ts),
+ *    a % of the line's fuel-bearing charges — sold at that % of their sells. A missing, stale or
+ *    mismatched index is tariff_config_error.
+ *  - Zone toll (PER_100KG_ZONE, road): the destination door's zone rate per 100 kg chargeable weight.
  */
 
 export interface PricingContext {
@@ -450,162 +457,35 @@ function priceOrThrow(input: PriceInput, tariffs: readonly Tariff[], ctx: Pricin
   if (match.kind === "ambiguous") return fail("ambiguous_request", match.groups.map((g) => `${g.key}: ${g.line_ids.join("|")}`).join("; "));
   if (match.kind === "capacity") return fail("pricing_capacity_exceeded", "too many candidate offers");
 
-  // FX is validated lazily: only when some option actually needs a conversion.
-  let fxChecked = false;
-  const fxOrFail = (): FxSnapshot => {
-    if (!ctx.fx) throw new Unpriceable("fx_missing_rate", "a currency conversion is needed but no FX snapshot is configured");
-    if (!fxChecked) {
-      const errors = validateFx(ctx.fx);
-      if (errors.length > 0) throw new Unpriceable("fx_invalid", errors.join("; "));
-      const fresh = fxFreshness(ctx.fx, ctx.as_of);
-      if (fresh !== "ok") throw new Unpriceable("fx_invalid", `FX snapshot of ${ctx.fx.as_of} is ${fresh} relative to ${ctx.as_of}`);
-      trace.fx_age_days = dayNumber(ctx.as_of) - dayNumber(ctx.fx.as_of);
-      fxChecked = true;
-    }
-    return ctx.fx;
-  };
-  const convertSubtotal = (minor: bigint, from: Currency, kind: "BUY" | "SELL", receipts: FxReceipt[]): bigint => {
-    if (from === ctx.quote_currency) return minor;
-    try {
-      const r = convert(money(minor, from), ctx.quote_currency, fxOrFail(), kind);
-      if (r.receipt) receipts.push(r.receipt);
-      return r.money.minor;
-    } catch (e) {
-      // Only a genuinely absent rate is fx_missing_rate; bound overflows surface as AmountBoundError.
-      if (e instanceof FxMissingRateError) throw new Unpriceable("fx_missing_rate", e.message);
-      throw e;
-    }
-  };
-  const sumConverted = (lines: readonly ChargeLine[], pick: (l: ChargeLine) => Money | null, kind: "BUY" | "SELL", receipts: FxReceipt[]) =>
-    [...subtotals(lines, pick)].reduce((acc, [ccy, minor]) => acc + convertSubtotal(minor, ccy, kind, receipts), 0n);
-
+  const env: OfferEnv = { input, ctx, mod, quantities, inQuote: quoteConverter(ctx, trace) };
   const candidates: RouteOption[] = [];
   const marginRuleIds = new Set<string>();
   /** Road offers refused before rating (gauge, groupage limits, truck capacity, a stackability question). */
   const refusals: RoadRefusal[] = [];
   /** Offers refused while rating, with a detail (a fuel index the table has no row for). */
   const rejections: { reason: string; detail: string }[] = [];
-  try {
-    for (const offer of match.offers) {
-      try {
-      // The volume divisor is rate-line data (AIR): an air offer's quantities use its own line's; so is an
-      // LTL line's chargeable-weight rule.
-      const line0 = offer.lines[0]!.line;
-      const divisor = line0.volume_divisor;
-      const road = ROAD_MODES.has(line0.mode) ? roadOffer(input.cargo, quantities, line0) : null;
-      if (road?.kind === "refused") {
-        refusals.push(road.refusal);
-        trace.excluded.push({ key: offer.key, reason: road.refusal.reason });
-        continue;
-      }
-      const q = road ? road.quantities : divisor ? mod.quantities(input.cargo, { volume_divisor: divisor }) : quantities;
-      let raw: RawLine[];
-      try {
-        raw = evaluateOffer(offer, q, { as_of: ctx.as_of, fuel_indices: ctx.fuel_indices ?? [], destination: input.destination });
-      } catch (e) {
-        if (e instanceof OfferRejected) {
-          trace.excluded.push({ key: offer.key, reason: e.message });
-          if (e.detail) rejections.push({ reason: e.message, detail: e.detail });
-          continue;
-        }
-        throw e;
-      }
-      const priceKind = offer.lines[0]!.line.price_kind;
-      let rule: MarginRule | null = null;
-      if (priceKind === "BUY") {
-        const sel = selectMarginRule(ctx.margin_rules, {
-          mode: input.mode,
-          origin: input.origin,
-          destination: input.destination,
-          groups: ctx.port_groups,
-        });
-        if (sel.kind === "none") {
-          trace.excluded.push({ key: offer.key, reason: "no_margin_rule" });
-          continue;
-        }
-        if (sel.kind !== "rule") {
-          const reason = sel.kind === "ambiguous" ? `ambiguous_margin_rule:${sel.rule_ids.join("|")}` : "invalid_margin_rule";
-          trace.excluded.push({ key: offer.key, reason });
-          continue;
-        }
-        rule = sel.rule;
-        marginRuleIds.add(rule.id);
-        trace.margin_rule_ids = [...marginRuleIds].sort(cmpStr);
-      }
-
-      const lines = chargeLines(offer.tariff, raw, rule, priceKind, q);
-
-      const adjustments: ChargeLine[] = [];
-      const marginLine = (code: "MARGIN_FLAT" | "MARGIN_ADJ", description: string, sell: Money): ChargeLine => ({
-        id: `${offer.key}:${code}`,
-        code,
-        description,
-        category: "MARGIN",
-        basis: "MARGIN",
-        equipment: null,
-        qty: Dec.ONE,
-        rate: toDec(sell),
-        buy: null,
-        sell,
-        clamped: null,
-        receipt: receiptFor(offer.tariff, null, code, rule ? rule.id : null),
-      });
-      if (rule && rule.kind === "FLAT" && rule.currency) {
-        adjustments.push(marginLine("MARGIN_FLAT", "Service fee", fromMajor(rule.value.toString(), rule.currency)));
-      }
-
-      const fx_conversions: FxReceipt[] = [];
-      const all = () => [...lines, ...adjustments];
-      // ONE conversion per currency subtotal (spec §6): a FLAT fee joins its currency's subtotal before
-      // it is converted. A FLAT rule cannot carry a minimum margin (validateMarginRule), so whenever one
-      // applies below, the subtotals hold the BUY-derived lines only (spec §16.2).
-      let quoteMinor = sumConverted(all(), (l) => l.sell, "SELL", fx_conversions);
-
-      if (rule?.min_margin) {
-        if (rule.min_margin.currency !== ctx.quote_currency) {
-          trace.excluded.push({ key: offer.key, reason: "min_margin_currency_mismatch" });
-          continue;
-        }
-        const buyQuote = sumConverted(lines, (l) => l.buy, "BUY", fx_conversions);
-        const shortfall = rule.min_margin.minor - (quoteMinor - buyQuote);
-        if (shortfall > 0n) {
-          adjustments.push(marginLine("MARGIN_ADJ", "Minimum service charge", money(shortfall, ctx.quote_currency)));
-          quoteMinor += shortfall;
-        }
-      }
-
-      const by_currency = [...subtotals(all(), (l) => l.sell).entries()].map(([ccy, minor]) => money(minor, ccy));
-      const ends = offer.lines.flatMap((ml) => [ml.line.valid_to, ml.tariff.valid_to]);
-      const valid_until = ends.reduce(minDate, addDays(ctx.as_of, ctx.quote_validity_days));
-      const transits = offer.lines.map((ml) => ml.line.transit_days);
-      const transit_days = transits.every((t) => t !== null) ? Math.max(...(transits as number[])) : null;
-      const option: Omit<RouteOption, "id"> = {
-        offer_key: offer.key,
-        carrier: offer.carrier,
-        tariff_id: offer.tariff.id,
-        price_kind: priceKind,
-        legs: [{ mode: input.mode, origin: input.origin, destination: input.destination, quantities: q, lines }],
-        adjustments,
-        totals: { by_currency, quote: money(quoteMinor, ctx.quote_currency) },
-        fx_conversions,
-        transit_days,
-        valid_until,
-      };
-      // The id hashes the whole commercial option (tariff hash, quantities, lines, totals, FX, validity).
-      const id = createHash("sha256").update(JSON.stringify(toWire({ tariff_hash: offer.tariff.content_hash, option }))).digest("hex");
-      candidates.push({ id, ...option });
-      } catch (e) {
-        if (e instanceof AmountBoundError) {
-          trace.excluded.push({ key: offer.key, reason: "amount_out_of_bound" });
-          continue;
-        }
-        if (e instanceof Unpriceable) trace.excluded.push({ key: offer.key, reason: e.reason });
-        throw e;
-      }
+  for (const offer of match.offers) {
+    const out = priceOffer(offer, env);
+    if (out.kind !== "refused" && out.rule) {
+      marginRuleIds.add(out.rule.id);
+      trace.margin_rule_ids = [...marginRuleIds].sort(cmpStr);
     }
-  } catch (e) {
-    if (e instanceof Unpriceable) return fail(e.reason, e.message);
-    throw e;
+    switch (out.kind) {
+      case "priced":
+        candidates.push(out.option);
+        break;
+      case "refused":
+        refusals.push(out.refusal);
+        trace.excluded.push({ key: offer.key, reason: out.refusal.reason });
+        break;
+      case "excluded":
+        trace.excluded.push({ key: offer.key, reason: out.reason });
+        if (out.detail) rejections.push({ reason: out.reason, detail: out.detail });
+        break;
+      case "unpriceable":
+        trace.excluded.push({ key: offer.key, reason: out.reason });
+        return fail(out.reason, out.detail);
+    }
   }
 
   trace.margin_rule_ids = [...marginRuleIds].sort(cmpStr);
@@ -615,20 +495,11 @@ function priceOrThrow(input: PriceInput, tariffs: readonly Tariff[], ctx: Pricin
     const missing_fields: RequestField[] = ["stackable"];
     return { kind: "unpriceable", reason: "missing_required_field", missing_fields, detail: question.detail, trace };
   }
-  const offerFailures = trace.excluded.filter((x) => match.offers.some((o) => o.key === x.key));
-  const tooLarge = new Set(["gauge", "groupage_limit", "truck_capacity"]);
-  if (candidates.length === 0 && refusals.length > 0 && offerFailures.every((x) => tooLarge.has(x.reason))) {
-    return fail("request_too_large", tooLargeDetail(refusals));
-  }
-  if (candidates.length === 0 && offerFailures.length > 0 && offerFailures.every((x) => x.reason === "amount_out_of_bound")) {
-    return fail("pricing_capacity_exceeded", "an amount exceeds the supported maximum");
-  }
-  if (candidates.length === 0 && rejections.length > 0 && offerFailures.every((x) => rejections.some((r) => r.reason === x.reason))) {
-    return fail("tariff_config_error", [...new Set(rejections.map((r) => r.detail))].join("; "));
-  }
   if (candidates.length === 0) {
-    const invalid = trace.excluded.map((x) => `${x.key}=${x.reason}`).join(", ");
-    return fail("tariff_config_error", `rates matched but every offer was invalid: ${invalid}`);
+    const failures = trace.excluded.filter((x) => match.offers.some((o) => o.key === x.key));
+    const none: NoOption = { refusals, rejections, failures, excluded: trace.excluded };
+    const why = NO_OPTION_PRECEDENCE.find((rule) => rule.holds(none))!.escalate(none);
+    return fail(why.reason, why.detail);
   }
   candidates.sort(
     (a, b) =>
@@ -644,3 +515,223 @@ function priceOrThrow(input: PriceInput, tariffs: readonly Tariff[], ctx: Pricin
     trace,
   };
 }
+
+// ── One offer ─────────────────────────────────────────────────────────────────────────────────
+
+/** Sums lines per currency and converts each subtotal into the quote currency (with its receipt). */
+type InQuote = (lines: readonly ChargeLine[], pick: (l: ChargeLine) => Money | null, kind: "BUY" | "SELL", receipts: FxReceipt[]) => bigint;
+
+/** What every offer of the request is priced against. */
+interface OfferEnv {
+  input: PriceInput;
+  ctx: PricingContext;
+  mod: ModeModule;
+  /** The mode's quantities for the request (an offer's rate line may refine them). */
+  quantities: Quantities;
+  inQuote: InQuote;
+}
+
+/**
+ * ONE conversion per currency subtotal (spec §6). The FX snapshot is validated lazily — only when some
+ * option needs a conversion — and its age goes on the trace. No snapshot, an invalid or stale one, or a
+ * missing rate is Unpriceable; a bound overflow stays an AmountBoundError.
+ */
+function quoteConverter(ctx: PricingContext, trace: PricingTrace): InQuote {
+  let checked = false;
+  const snapshot = (): FxSnapshot => {
+    if (!ctx.fx) throw new Unpriceable("fx_missing_rate", "a currency conversion is needed but no FX snapshot is configured");
+    if (!checked) {
+      const errors = validateFx(ctx.fx);
+      if (errors.length > 0) throw new Unpriceable("fx_invalid", errors.join("; "));
+      const fresh = fxFreshness(ctx.fx, ctx.as_of);
+      if (fresh !== "ok") throw new Unpriceable("fx_invalid", `FX snapshot of ${ctx.fx.as_of} is ${fresh} relative to ${ctx.as_of}`);
+      trace.fx_age_days = dayNumber(ctx.as_of) - dayNumber(ctx.fx.as_of);
+      checked = true;
+    }
+    return ctx.fx;
+  };
+  const convertSubtotal = (minor: bigint, from: Currency, kind: "BUY" | "SELL", receipts: FxReceipt[]): bigint => {
+    if (from === ctx.quote_currency) return minor;
+    try {
+      const r = convert(money(minor, from), ctx.quote_currency, snapshot(), kind);
+      if (r.receipt) receipts.push(r.receipt);
+      return r.money.minor;
+    } catch (e) {
+      if (e instanceof FxMissingRateError) throw new Unpriceable("fx_missing_rate", e.message);
+      throw e;
+    }
+  };
+  return (lines, pick, kind, receipts) =>
+    [...subtotals(lines, pick)].reduce((acc, [ccy, minor]) => acc + convertSubtotal(minor, ccy, kind, receipts), 0n);
+}
+
+/** What became of one offer. `rule` is the margin rule it was given, when it got that far: the trace
+ *  names every rule selected, also for an offer that failed afterwards. */
+type OfferOutcome =
+  | { kind: "priced"; option: RouteOption; rule: MarginRule | null }
+  /** Refused before rating: too large for the road line, or a stackability question. */
+  | { kind: "refused"; refusal: RoadRefusal }
+  /** Not priceable; other offers still may be. A `detail` is a rejection the escalation states. */
+  | { kind: "excluded"; reason: string; detail: string | null; rule: MarginRule | null }
+  /** Stops the whole request: the tenant's tariff, fuel or FX data is unusable. */
+  | { kind: "unpriceable"; reason: UnpriceableReason; detail: string; rule: MarginRule | null };
+
+/** One offer, end to end: what its line can carry, its charges, its margin rule, then the sold option. */
+function priceOffer(offer: Offer, env: OfferEnv): OfferOutcome {
+  const { input, ctx } = env;
+  let rule: MarginRule | null = null;
+  try {
+    // Rate-line data shapes the quantities: an air line's volume divisor, an LTL line's chargeable weight.
+    const line0 = offer.lines[0]!.line;
+    const road = ROAD_MODES.has(line0.mode) ? roadOffer(input.cargo, env.quantities, line0) : null;
+    if (road?.kind === "refused") return { kind: "refused", refusal: road.refusal };
+    const divisor = line0.volume_divisor;
+    const q = road ? road.quantities : divisor ? env.mod.quantities(input.cargo, { volume_divisor: divisor }) : env.quantities;
+    const raw = evaluateOffer(offer, q, { as_of: ctx.as_of, fuel_indices: ctx.fuel_indices ?? [], destination: input.destination });
+    if (line0.price_kind === "BUY") {
+      const found = marginRuleFor(input, ctx);
+      if (found.kind === "none") return { kind: "excluded", reason: found.reason, detail: null, rule: null };
+      rule = found.rule;
+    }
+    const sold = sellOffer(offer, q, raw, rule, env);
+    return sold.kind === "option" ? { kind: "priced", option: sold.option, rule } : { kind: "excluded", reason: sold.reason, detail: null, rule };
+  } catch (e) {
+    if (e instanceof OfferRejected) return { kind: "excluded", reason: e.message, detail: e.detail, rule };
+    if (e instanceof AmountBoundError) return { kind: "excluded", reason: "amount_out_of_bound", detail: null, rule };
+    if (e instanceof Unpriceable) return { kind: "unpriceable", reason: e.reason, detail: e.message, rule };
+    throw e;
+  }
+}
+
+/** The tenant's margin rule for a BUY offer — matched on the tenant's port groups only — or why it has none. */
+function marginRuleFor(input: PriceInput, ctx: PricingContext): { kind: "rule"; rule: MarginRule } | { kind: "none"; reason: string } {
+  const sel = selectMarginRule(ctx.margin_rules, { mode: input.mode, origin: input.origin, destination: input.destination, groups: ctx.port_groups });
+  switch (sel.kind) {
+    case "rule":
+      return { kind: "rule", rule: sel.rule };
+    case "none":
+      return { kind: "none", reason: "no_margin_rule" };
+    case "ambiguous":
+      return { kind: "none", reason: `ambiguous_margin_rule:${sel.rule_ids.join("|")}` };
+    case "invalid":
+      return { kind: "none", reason: "invalid_margin_rule" };
+  }
+}
+
+/** An engine-generated margin line (a FLAT service fee, or the minimum-margin top-up). */
+function marginLine(offer: Offer, rule: MarginRule | null, code: "MARGIN_FLAT" | "MARGIN_ADJ", description: string, sell: Money): ChargeLine {
+  return {
+    id: `${offer.key}:${code}`,
+    code,
+    description,
+    category: "MARGIN",
+    basis: "MARGIN",
+    equipment: null,
+    qty: Dec.ONE,
+    rate: toDec(sell),
+    buy: null,
+    sell,
+    clamped: null,
+    receipt: receiptFor(offer.tariff, null, code, rule ? rule.id : null),
+  };
+}
+
+/**
+ * A rated offer sold: its charge lines, a FLAT fee or minimum-margin line, totals (one FX conversion per
+ * currency subtotal), validity, transit and the id that hashes it all — or why it cannot be sold.
+ */
+function sellOffer(
+  offer: Offer,
+  q: Quantities,
+  raw: readonly RawLine[],
+  rule: MarginRule | null,
+  env: OfferEnv,
+): { kind: "option"; option: RouteOption } | { kind: "excluded"; reason: "min_margin_currency_mismatch" } {
+  const { input, ctx } = env;
+  const priceKind = offer.lines[0]!.line.price_kind;
+  const lines = chargeLines(offer.tariff, raw, rule, priceKind, q);
+  const adjustments: ChargeLine[] = [];
+  if (rule && rule.kind === "FLAT" && rule.currency) {
+    adjustments.push(marginLine(offer, rule, "MARGIN_FLAT", "Service fee", fromMajor(rule.value.toString(), rule.currency)));
+  }
+
+  const fx_conversions: FxReceipt[] = [];
+  const all = () => [...lines, ...adjustments];
+  // A FLAT fee joins its currency's subtotal before it is converted. A FLAT rule cannot carry a minimum
+  // margin (validateMarginRule), so whenever one applies below, the subtotals hold the BUY-derived lines
+  // only (spec §16.2).
+  let quoteMinor = env.inQuote(all(), (l) => l.sell, "SELL", fx_conversions);
+  if (rule?.min_margin) {
+    if (rule.min_margin.currency !== ctx.quote_currency) return { kind: "excluded", reason: "min_margin_currency_mismatch" };
+    const buyQuote = env.inQuote(lines, (l) => l.buy, "BUY", fx_conversions);
+    const shortfall = rule.min_margin.minor - (quoteMinor - buyQuote);
+    if (shortfall > 0n) {
+      adjustments.push(marginLine(offer, rule, "MARGIN_ADJ", "Minimum service charge", money(shortfall, ctx.quote_currency)));
+      quoteMinor += shortfall;
+    }
+  }
+
+  const by_currency = [...subtotals(all(), (l) => l.sell).entries()].map(([ccy, minor]) => money(minor, ccy));
+  const ends = offer.lines.flatMap((ml) => [ml.line.valid_to, ml.tariff.valid_to]);
+  const valid_until = ends.reduce(minDate, addDays(ctx.as_of, ctx.quote_validity_days));
+  const transits = offer.lines.map((ml) => ml.line.transit_days);
+  const transit_days = transits.every((t) => t !== null) ? Math.max(...(transits as number[])) : null;
+  const option: Omit<RouteOption, "id"> = {
+    offer_key: offer.key,
+    carrier: offer.carrier,
+    tariff_id: offer.tariff.id,
+    price_kind: priceKind,
+    legs: [{ mode: input.mode, origin: input.origin, destination: input.destination, quantities: q, lines }],
+    adjustments,
+    totals: { by_currency, quote: money(quoteMinor, ctx.quote_currency) },
+    fx_conversions,
+    transit_days,
+    valid_until,
+  };
+  // The id hashes the whole commercial option (tariff hash, quantities, lines, totals, FX, validity).
+  const id = createHash("sha256").update(JSON.stringify(toWire({ tariff_hash: offer.tariff.content_hash, option }))).digest("hex");
+  return { kind: "option", option: { id, ...option } };
+}
+
+// ── When no offer prices ──────────────────────────────────────────────────────────────────────
+
+/** What the offers came to when none priced. */
+interface NoOption {
+  refusals: readonly RoadRefusal[];
+  rejections: readonly { reason: string; detail: string }[];
+  /** The trace exclusions of the matched offers (the matcher's own exclusions left out). */
+  failures: readonly { key: string; reason: string }[];
+  /** Every trace exclusion, for the last resort's detail. */
+  excluded: readonly { key: string; reason: string }[];
+}
+
+const TOO_LARGE = new Set<string>(["gauge", "groupage_limit", "truck_capacity"]);
+
+/**
+ * Why no offer priced, most specific first — the first rule that holds names the escalation:
+ *  1. every offer was refused as too large for its road line → request_too_large, stating the shipment
+ *     and every rate's limits (asking would not help);
+ *  2. every offer has an amount beyond the money bound → pricing_capacity_exceeded (a limit, not bad data);
+ *  3. every offer was rejected with a named cause (a fuel index the table has no row for) →
+ *     tariff_config_error stating those causes;
+ *  4. anything else → tariff_config_error listing each offer's reason.
+ * (A stackability question is decided before this list, whether or not other offers priced.)
+ */
+const NO_OPTION_PRECEDENCE: readonly { holds: (n: NoOption) => boolean; escalate: (n: NoOption) => { reason: UnpriceableReason; detail: string } }[] = [
+  {
+    holds: (n) => n.refusals.length > 0 && n.failures.every((x) => TOO_LARGE.has(x.reason)),
+    escalate: (n) => ({ reason: "request_too_large", detail: tooLargeDetail(n.refusals) }),
+  },
+  {
+    holds: (n) => n.failures.length > 0 && n.failures.every((x) => x.reason === "amount_out_of_bound"),
+    escalate: () => ({ reason: "pricing_capacity_exceeded", detail: "an amount exceeds the supported maximum" }),
+  },
+  {
+    holds: (n) => n.rejections.length > 0 && n.failures.every((x) => n.rejections.some((r) => r.reason === x.reason)),
+    escalate: (n) => ({ reason: "tariff_config_error", detail: [...new Set(n.rejections.map((r) => r.detail))].join("; ") }),
+  },
+  {
+    holds: () => true,
+    escalate: (n) => ({ reason: "tariff_config_error", detail: `rates matched but every offer was invalid: ${n.excluded.map((x) => `${x.key}=${x.reason}`).join(", ")}` }),
+  },
+];

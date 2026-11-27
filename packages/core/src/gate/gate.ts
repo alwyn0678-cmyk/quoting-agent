@@ -45,7 +45,10 @@ export type GateOutcome =
   | { pass: true; input: PriceInput; cargo: NormalizedCargo }
   | { pass: false; reason: EscalationReason; missing_fields: RequestField[]; detail: string };
 
-const stop = (reason: EscalationReason, missing_fields: RequestField[], detail: string): GateOutcome => ({
+/** A failed check: the escalation reason, the fields involved and a detail for the reviewer. */
+type Stop = Extract<GateOutcome, { pass: false }>;
+
+const stop = (reason: EscalationReason, missing_fields: RequestField[], detail: string): Stop => ({
   pass: false,
   reason,
   missing_fields,
@@ -85,7 +88,7 @@ export function gateRequest(req: ShipmentRequest, evidence: EmailEvidence): Gate
   // "port" would be the wrong question (live gate m20). An UNKNOWN mode is still asked after the places.
   if (req.mode !== "UNKNOWN" && !road && !modeModule(req.mode)) return stop("out_of_scope_mode", [], `${req.mode} is not priced yet`);
   const ends = road ? doorEnds(req, evidence.text) : codedEnds(req);
-  if ("pass" in ends) return ends;
+  if (!ends.pass) return ends;
   const { origin, destination } = ends;
 
   if (req.mode === "UNKNOWN") return stop("missing_required_field", ["mode"], "transport mode not stated");
@@ -121,7 +124,8 @@ export function gateRequest(req: ShipmentRequest, evidence: EmailEvidence): Gate
   };
 }
 
-type Ends = { origin: string; destination: string } | Extract<GateOutcome, { pass: false }>;
+/** Both ends identified, as the codes pricing uses — or the check that failed. */
+type Ends = { pass: true; origin: string; destination: string } | Stop;
 
 /** Port (UN/LOCODE) or, for air, listed-airport (IATA) ends, cross-checked against the place text. */
 function codedEnds(req: ShipmentRequest): Ends {
@@ -133,18 +137,18 @@ function codedEnds(req: ShipmentRequest): Ends {
   const missingPlaces: RequestField[] = [];
   if (!origin) missingPlaces.push("origin");
   if (!destination) missingPlaces.push("destination");
-  if (!origin || !destination) return stop("missing_required_field", missingPlaces, `origin/destination ${end} not identified`) as Ends;
+  if (!origin || !destination) return stop("missing_required_field", missingPlaces, `origin/destination ${end} not identified`);
   if (origin === destination) {
-    return stop("ambiguous_request", ["origin", "destination"], "origin and destination are the same place") as Ends;
+    return stop("ambiguous_request", ["origin", "destination"], "origin and destination are the same place");
   }
   // The model's codes must agree with the place text wherever code can check it (places/resolve.ts).
   const contradicted: RequestField[] = [];
   if (checkPlace(req.origin.raw, origin) === "contradicts") contradicted.push("origin");
   if (checkPlace(req.destination.raw, destination) === "contradicts") contradicted.push("destination");
   if (contradicted.length > 0) {
-    return stop("ambiguous_request", contradicted, `${end} code does not match the named place (${contradicted.join(", ")})`) as Ends;
+    return stop("ambiguous_request", contradicted, `${end} code does not match the named place (${contradicted.join(", ")})`);
   }
-  return { origin, destination };
+  return { pass: true, origin, destination };
 }
 
 /**
@@ -159,7 +163,7 @@ function doorEnds(req: ShipmentRequest, text: string): Ends {
   const foreign = sides.filter(([, p]) => p.country !== null && !isRoadCountry(p.country));
   if (foreign.length > 0) {
     const named = foreign.map(([side, p]) => `${side} ${p.country}`).join(", ");
-    return stop("out_of_scope_lane", [], `road freight is quoted between ${ROAD_COUNTRIES.join(", ")} only (${named})`) as Ends;
+    return stop("out_of_scope_lane", [], `road freight is quoted between ${ROAD_COUNTRIES.join(", ")} only (${named})`);
   }
   const doors: Partial<Record<"origin" | "destination", DoorEnd>> = {};
   for (const [side, p] of sides) {
@@ -169,11 +173,11 @@ function doorEnds(req: ShipmentRequest, text: string): Ends {
   const { origin, destination } = doors;
   if (!origin || !destination) {
     const missing = sides.filter(([side]) => !doors[side]).map(([side]) => side);
-    return stop("missing_required_field", missing, "origin/destination address (country and postcode) not identified") as Ends;
+    return stop("missing_required_field", missing, "origin/destination address (country and postcode) not identified");
   }
   const unwritten = sides.filter(([side]) => !postcodeInText(doors[side]!, text)).map(([side]) => side);
   if (unwritten.length > 0) {
-    return stop("ambiguous_request", unwritten, `postcode not found in the email (${unwritten.join(", ")})`) as Ends;
+    return stop("ambiguous_request", unwritten, `postcode not found in the email (${unwritten.join(", ")})`);
   }
   // The door must agree with the country and town its place text writes (places/resolve.ts).
   const contradicted = sides.flatMap(([side, p]) => {
@@ -182,10 +186,10 @@ function doorEnds(req: ShipmentRequest, text: string): Ends {
   });
   if (contradicted.length > 0) {
     const named = contradicted.map((c) => `${c.side} ${doorKey(doors[c.side]!)}: place text ${c.why}`).join("; ");
-    return stop("ambiguous_request", contradicted.map((c) => c.side), `postcode does not match the named place (${named})`) as Ends;
+    return stop("ambiguous_request", contradicted.map((c) => c.side), `postcode does not match the named place (${named})`);
   }
   if (doorKey(origin) === doorKey(destination)) {
-    return stop("ambiguous_request", ["origin", "destination"], "origin and destination are the same address") as Ends;
+    return stop("ambiguous_request", ["origin", "destination"], "origin and destination are the same address");
   }
-  return { origin: doorKey(origin), destination: doorKey(destination) };
+  return { pass: true, origin: doorKey(origin), destination: doorKey(destination) };
 }
