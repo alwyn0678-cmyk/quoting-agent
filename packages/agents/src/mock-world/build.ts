@@ -1,4 +1,5 @@
 import type { ChargeWire, RateLineWire, TariffWire } from "../../../core/src/tariff/model.js";
+import type { MarginRuleWire } from "../../../core/src/margin/margin.js";
 
 /**
  * The mock world (docs/research/mock-world-spec.md): six FICTIONAL forwarders with FCL and LCL BUY
@@ -230,16 +231,8 @@ export interface MockTenant {
   carrier_labels: Record<string, string>;
   max_options: number;
   quote_validity_days: number;
-  margin_rules: {
-    id: string;
-    match: { mode?: string };
-    kind: "MARKUP_ON_BUY" | "GROSS_MARGIN" | "FLAT";
-    value: string;
-    currency?: string;
-    min_margin?: { amount: string; currency: string };
-    applies_to: string[] | "ALL";
-    priority: number;
-  }[];
+  /** Wire form, validated by core `loadMarginRules`. */
+  margin_rules: MarginRuleWire[];
 }
 
 /** Minimum margin per LCL shipment, in each quote currency (INVENTED policy levels). */

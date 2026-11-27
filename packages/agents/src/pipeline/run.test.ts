@@ -5,9 +5,10 @@ import { RoutingMockLlmClient } from "../mock-llm.js";
 import { LlmOutputError, LlmRefusalError, type LlmClient, type StructuredCall } from "../llm.js";
 import { SYSTEM_CANARY, LINKPORT_TENANT_ID } from "../config.js";
 import { legacyStaticSource, TariffConfigError, type TariffSource } from "../sources/tariff-source.js";
-import { readMockWorld, mockWorldSource } from "../mock-world/load.js";
+import { readMockWorld, mockWorldSource, tenantRuntime } from "../mock-world/load.js";
+import type { MockTenant } from "../mock-world/build.js";
 import { runAgentV2, CONFIDENCE_THRESHOLD } from "./run.js";
-import { legacyTenantConfig, mockTenantConfig } from "./tenant.js";
+import { fromMockRuntime, legacyTenantConfig, mockTenantConfig } from "./tenant.js";
 import { MAX_EMAIL_CHARS, type EmailInput } from "./extract.js";
 import { SENSITIVE_KEYS, majorTotal } from "./output.js";
 import { asWire } from "./testing.js";
@@ -253,6 +254,15 @@ describe("runAgentV2 — escalations (one named reason each)", () => {
     const broken: TariffSource = { snapshot: async () => { throw new TariffConfigError(["line x: bad rate"]); } };
     const out = await runAgentV2(email, { llm: llm(fcl), tariffs: broken, tenant: legacyTenantConfig() }, { asOf: AS_OF });
     expect(out.escalation_reason).toBe("tariff_config_error");
+  });
+
+  it("an invalid tenant margin rule → tariff_config_error (P1a close-out A3; was: sold at cost)", async () => {
+    const world = readMockWorld();
+    const bad = { ...world, tenants: world.tenants.map((t) => (t.id === "prairiegate" ? { ...t, margin_rules: t.margin_rules.map((r) => ({ ...r, applies_to: ["FRIEGHT"] })) as unknown as MockTenant["margin_rules"] } : t)) };
+    const req = { ...fcl, origin: place("Shanghai", "CNSHA"), destination: place("Los Angeles", "USLAX") };
+    const out = await runAgentV2(email, { llm: llm(req), tariffs: mockWorldSource(world), tenant: fromMockRuntime(tenantRuntime(bad, "prairiegate")) }, { asOf: "2026-10-21" });
+    expect(out.escalation_reason).toBe("tariff_config_error");
+    expect(out.draft).toBeNull();
   });
 
   it("infrastructure faults propagate (the durable job retries)", async () => {

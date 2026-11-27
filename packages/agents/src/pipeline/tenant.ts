@@ -12,6 +12,7 @@ import { LINKPORT_TENANT_ID } from "../config.js";
 export interface TenantConfig {
   id: string;
   presentation: TenantPresentation;
+  /** Throws TariffConfigError when the tenant's pricing configuration (e.g. margin rules) is invalid. */
   pricing(asOf: string): PricingContext;
 }
 
@@ -37,6 +38,7 @@ export function legacyTenantConfig(tenantId: string = LINKPORT_TENANT_ID): Tenan
       quote_validity_days: 14,
       fx: null,
       margin_rules: [],
+      port_groups: {},
     }),
   };
 }

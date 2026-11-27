@@ -2,13 +2,13 @@ import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Dec } from "../../../core/src/money/dec.js";
-import { fromMajor, isCurrency, type Currency } from "../../../core/src/money/money.js";
+import { isCurrency, type Currency } from "../../../core/src/money/money.js";
 import type { FxSnapshot } from "../../../core/src/money/fx.js";
-import type { MarginRule } from "../../../core/src/margin/margin.js";
+import { loadMarginRules, type MarginRulesLoadResult } from "../../../core/src/margin/margin.js";
 import type { PricingContext } from "../../../core/src/pricing/engine.js";
 import type { TenantPresentation } from "../../../core/src/draft/render.js";
-import type { ChargeCategory, TariffMode, TariffWire } from "../../../core/src/tariff/model.js";
-import { StaticTariffSource } from "../sources/tariff-source.js";
+import type { TariffWire } from "../../../core/src/tariff/model.js";
+import { StaticTariffSource, TariffConfigError } from "../sources/tariff-source.js";
 import type { MockTenant, MockWorld } from "./build.js";
 
 /** Loads the committed mock world (examples/mock-world) into a tariff source + per-tenant context. */
@@ -30,17 +30,9 @@ export function fxSnapshot(world: MockWorld): FxSnapshot {
   return { base: world.fx.base, rates, source: world.fx.source, as_of: world.fx.as_of };
 }
 
-export function marginRules(t: MockTenant): MarginRule[] {
-  return t.margin_rules.map((r) => ({
-    id: r.id,
-    match: r.match.mode ? { mode: r.match.mode as TariffMode } : {},
-    kind: r.kind,
-    value: Dec.parse(r.value),
-    ...(r.currency && isCurrency(r.currency) ? { currency: r.currency } : {}),
-    ...(r.min_margin && isCurrency(r.min_margin.currency) ? { min_margin: fromMajor(r.min_margin.amount, r.min_margin.currency) } : {}),
-    applies_to: r.applies_to === "ALL" ? "ALL" : (r.applies_to as ChargeCategory[]),
-    priority: r.priority,
-  }));
+/** The tenant's margin rules through the strict core loader — nothing cast, nothing dropped. */
+export function marginRules(t: MockTenant): MarginRulesLoadResult {
+  return loadMarginRules(t.margin_rules);
 }
 
 export interface TenantRuntime {
@@ -65,14 +57,19 @@ export function tenantRuntime(world: MockWorld, tenantId: string): TenantRuntime
       terms_ref: tenant.terms_ref,
       carrier_labels: tenant.carrier_labels,
     },
-    context: (as_of) => ({
-      as_of,
-      quote_currency,
-      max_options: tenant.max_options,
-      quote_validity_days: tenant.quote_validity_days,
-      fx,
-      margin_rules: rules,
-    }),
+    // Invalid rules surface where pricing is configured, so the pipeline escalates tariff_config_error.
+    context: (as_of) => {
+      if (!rules.ok) throw new TariffConfigError(rules.errors, `margin rules for '${tenant.id}'`);
+      return {
+        as_of,
+        quote_currency,
+        max_options: tenant.max_options,
+        quote_validity_days: tenant.quote_validity_days,
+        fx,
+        margin_rules: rules.rules,
+        port_groups: {},
+      };
+    },
   };
 }
 

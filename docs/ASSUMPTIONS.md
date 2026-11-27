@@ -167,6 +167,7 @@ Incoterms 2020 reference; the lane/port operational notes (routing/transit) are 
 | H10 | A 45' container counts as 2 TEU (some carriers count 2.25) | STRUCTURAL | Carrier tariff TEU rules for PER_TEU charges |
 | H11 | Phrasebook translations (NL, DE, ES, PT, ZH) are correct, natural and commercially appropriate | INVENTED (written without native review) | Native-speaker review per language before customer use |
 | H12 | Legacy rate cards have no start date; they are treated as valid from 2000-01-01 through their validity_through | STRUCTURAL | Confirm forwarders' cards have no meaningful start date, or add valid_from to the legacy schema |
+| H13 | Margin rules match lane ends on the forwarder's OWN port groups (tenant config), never on a carrier tariff's groups; a rule naming a group the tenant does not define is a configuration error (P1a close-out A5) | STRUCTURAL | Forwarder pricing desk: confirm margin policy is set on the forwarder's own regions, not per carrier sheet |
 
 ## I. Mock world (P1a) — INVENTED, informed by public 2026 market bands
 

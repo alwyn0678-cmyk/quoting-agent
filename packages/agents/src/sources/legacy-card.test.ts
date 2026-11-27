@@ -24,7 +24,7 @@ function assertParity(card: RateCard, containerType: string, qty: number) {
     { mode: card.mode as "FCL", origin: o, destination: d, ready_date: null,
       cargo: normalizeCargo({ containers: [{ type_raw: containerType, qty }], pieces: [], stated_total_weight: null, stated_total_volume: null, commodity: null, dangerous_goods: null, temperature_controlled: null }) },
     [loaded.tariff],
-    { as_of: "2026-10-21", quote_currency: "EUR", max_options: 3, quote_validity_days: 14, fx: null, margin_rules: [] },
+    { as_of: "2026-10-21", quote_currency: "EUR", max_options: 3, quote_validity_days: 14, fx: null, margin_rules: [], port_groups: {} },
   );
   if (r.kind !== "priced") throw new Error(`${card.supported_lane} ${containerType}: ${JSON.stringify(r)}`);
   const opt = r.candidates[0]!;

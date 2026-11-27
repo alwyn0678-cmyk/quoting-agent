@@ -1,7 +1,16 @@
+import { z } from "zod";
 import { Dec } from "../money/dec.js";
-import { exponentOf, fromMajor, money, toDec, type Currency, type Money } from "../money/money.js";
+import { exponentOf, fromMajor, isCurrency, money, toDec, type Currency, type Money } from "../money/money.js";
 import { laneEndScore, type LaneEnd, type PortGroups } from "../places/places.js";
-import type { ChargeCategory, TariffMode } from "../tariff/model.js";
+import {
+  ChargeCategorySchema,
+  IdSchema,
+  LaneEndSchema,
+  NonNegDecimalSchema,
+  TariffModeSchema,
+  type ChargeCategory,
+  type TariffMode,
+} from "../tariff/model.js";
 
 /**
  * Margin rules turn BUY rates into SELL prices. Formulas (spec §16.2), each with ONE rounding (half
@@ -11,8 +20,9 @@ import type { ChargeCategory, TariffMode } from "../tariff/model.js";
  *   GROSS_MARGIN   sell = buy / (1 − m)          m ∈ [0, 0.95]   (m is the margin share of the sell)
  *   FLAT           one shipment-level MARGIN_FLAT line of `value` in `currency`; lines sell at buy
  * A minimum margin (quote currency) is enforced by the engine after FX, as a separate line.
- * Selection uses the same dominance partial order as tariffs; an unresolved tie is a configuration
- * error, never a silent pick.
+ * Selection uses the same dominance partial order as tariffs, over the TENANT's port groups; an
+ * unresolved tie or a group the tenant does not define is a configuration error, never a silent pick.
+ * Wire form (tenant config): `loadMarginRules` validates it completely, like `loadTariff`.
  */
 
 export interface MarginRule {
@@ -47,6 +57,67 @@ export function validateMarginRule(r: MarginRule): string[] {
   return errors;
 }
 
+export const MarginRuleWireSchema = z.object({
+  id: IdSchema,
+  match: z.object({ mode: TariffModeSchema.optional(), origin: LaneEndSchema.optional(), destination: LaneEndSchema.optional() }).strict(),
+  kind: z.enum(["MARKUP_ON_BUY", "GROSS_MARGIN", "FLAT"]),
+  value: NonNegDecimalSchema,
+  currency: z.string().length(3).optional(),
+  min_margin: z.object({ amount: NonNegDecimalSchema, currency: z.string().length(3) }).strict().optional(),
+  // A non-empty list of known categories, or ALL: an empty or misspelt list would sell at cost.
+  applies_to: z.union([z.literal("ALL"), z.array(ChargeCategorySchema).min(1).max(ChargeCategorySchema.options.length)]),
+  priority: z.number().int().min(-1000).max(1000),
+}).strict();
+export const MarginRulesWireSchema = z.array(MarginRuleWireSchema).max(500);
+export type MarginRuleWire = z.infer<typeof MarginRuleWireSchema>;
+
+export type MarginRulesLoadResult = { ok: true; rules: MarginRule[] } | { ok: false; errors: string[] };
+
+/** Validate a tenant's margin rules completely (fail closed, every error named) → in-memory rules. */
+export function loadMarginRules(input: unknown): MarginRulesLoadResult {
+  const parsed = MarginRulesWireSchema.safeParse(input);
+  if (!parsed.success) {
+    return { ok: false, errors: parsed.error.issues.map((i) => `margin_rules.${i.path.join(".")}: ${i.message}`) };
+  }
+  const errors: string[] = [];
+  const ids = new Set<string>();
+  const rules: MarginRule[] = [];
+  for (const w of parsed.data) {
+    if (ids.has(w.id)) errors.push(`duplicate margin rule id '${w.id}'`);
+    ids.add(w.id);
+    let currency: Currency | undefined;
+    if (w.currency !== undefined) {
+      if (w.kind !== "FLAT") errors.push(`margin rule '${w.id}': currency only allowed with FLAT`);
+      else if (!isCurrency(w.currency)) errors.push(`margin rule '${w.id}': unsupported currency '${w.currency}'`);
+      else currency = w.currency;
+    }
+    let min_margin: Money | undefined;
+    if (w.min_margin) {
+      if (!isCurrency(w.min_margin.currency)) errors.push(`margin rule '${w.id}': unsupported min_margin currency '${w.min_margin.currency}'`);
+      else {
+        try {
+          min_margin = fromMajor(w.min_margin.amount, w.min_margin.currency);
+        } catch {
+          errors.push(`margin rule '${w.id}': min_margin '${w.min_margin.amount}' exceeds ${w.min_margin.currency} precision`);
+        }
+      }
+    }
+    const rule: MarginRule = {
+      id: w.id,
+      match: w.match,
+      kind: w.kind,
+      value: Dec.parse(w.value),
+      ...(currency ? { currency } : {}),
+      ...(min_margin ? { min_margin } : {}),
+      applies_to: w.applies_to,
+      priority: w.priority,
+    };
+    errors.push(...validateMarginRule(rule)); // value ranges, FLAT currency and representability
+    rules.push(rule);
+  }
+  return errors.length > 0 ? { ok: false, errors } : { ok: true, rules };
+}
+
 type Scored = { rule: MarginRule; s: [number, number, number] };
 
 export type MarginSelection =
@@ -60,6 +131,12 @@ export function selectMarginRule(
   q: { mode: TariffMode; origin: string; destination: string; groups: PortGroups },
 ): MarginSelection {
   const errors = rules.flatMap(validateMarginRule);
+  // A group the tenant does not define would make its rule silently never match (close-out A5).
+  for (const r of rules) {
+    for (const end of [r.match.origin, r.match.destination]) {
+      if (end && "group" in end && !Object.hasOwn(q.groups, end.group)) errors.push(`margin rule '${r.id}': unknown port group '${end.group}'`);
+    }
+  }
   if (errors.length > 0) return { kind: "invalid", errors };
   const scored: Scored[] = [];
   for (const rule of rules) {

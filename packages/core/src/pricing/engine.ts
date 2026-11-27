@@ -3,6 +3,7 @@ import { Dec } from "../money/dec.js";
 import { AmountBoundError, chargeAmount, exponentOf, fromMajor, money, toDec, type Currency, type Money } from "../money/money.js";
 import { convert, fxFreshness, FxMissingRateError, validateFx, type FxReceipt, type FxSnapshot } from "../money/fx.js";
 import { teuOf, type IsoType } from "../places/equipment.js";
+import type { PortGroups } from "../places/places.js";
 import type { NormalizedCargo } from "../request/normalize.js";
 import { addDays, dayNumber, maxDate, minDate } from "../time/dates.js";
 import { SHIPMENT_LEVEL, type ChargeDef, type Tariff, type TariffMode } from "../tariff/model.js";
@@ -28,6 +29,9 @@ export interface PricingContext {
   quote_validity_days: number;
   fx: FxSnapshot | null;
   margin_rules: readonly MarginRule[];
+  /** The tenant's port groups — margin rules match on these only (tariff groups are for tariff
+   *  matching), so the rule an offer gets never depends on which tariff it came from. */
+  port_groups: PortGroups;
 }
 
 export interface PriceInput {
@@ -228,7 +232,7 @@ export function price(input: PriceInput, tariffs: readonly Tariff[], ctx: Pricin
           mode: input.mode,
           origin: input.origin,
           destination: input.destination,
-          groups: offer.tariff.port_groups,
+          groups: ctx.port_groups,
         });
         if (sel.kind === "none") {
           trace.excluded.push({ key: offer.key, reason: "no_margin_rule" });
@@ -282,10 +286,10 @@ export function price(input: PriceInput, tariffs: readonly Tariff[], ctx: Pricin
 
       const fx_conversions: FxReceipt[] = [];
       const all = () => [...lines, ...adjustments];
-      // Charge lines and FLAT are converted separately so the minimum margin can be measured on the
-      // BUY-derived lines only (spec §16.2) — a FLAT fee never counts towards it.
-      const linesSellQuote = sumConverted(lines, (l) => l.sell, "SELL", fx_conversions);
-      let quoteMinor = linesSellQuote + sumConverted(adjustments, (l) => l.sell, "SELL", fx_conversions);
+      // ONE conversion per currency subtotal (spec §6): a FLAT fee joins its currency's subtotal before
+      // it is converted. A FLAT rule cannot carry a minimum margin (validateMarginRule), so whenever one
+      // applies below, the subtotals hold the BUY-derived lines only (spec §16.2).
+      let quoteMinor = sumConverted(all(), (l) => l.sell, "SELL", fx_conversions);
 
       if (rule?.min_margin) {
         if (rule.min_margin.currency !== ctx.quote_currency) {
@@ -293,7 +297,7 @@ export function price(input: PriceInput, tariffs: readonly Tariff[], ctx: Pricin
           continue;
         }
         const buyQuote = sumConverted(lines, (l) => l.buy, "BUY", fx_conversions);
-        const shortfall = rule.min_margin.minor - (linesSellQuote - buyQuote);
+        const shortfall = rule.min_margin.minor - (quoteMinor - buyQuote);
         if (shortfall > 0n) {
           adjustments.push(marginLine("MARGIN_ADJ", "Minimum service charge", money(shortfall, ctx.quote_currency)));
           quoteMinor += shortfall;

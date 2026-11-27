@@ -28,7 +28,7 @@ const request: ShipmentRequest = {
   injection_detected: false, model_notes: { missing: [], conflicting: [] },
 };
 const ctx: PricingContext = { as_of: "2026-10-21", quote_currency: "USD", max_options: 3, quote_validity_days: 14, fx: null,
-  margin_rules: [{ id: "M", match: {}, kind: "MARKUP_ON_BUY", value: Dec.parse("0.25"), applies_to: "ALL", priority: 0 }] };
+  margin_rules: [{ id: "M", match: {}, kind: "MARKUP_ON_BUY", value: Dec.parse("0.25"), applies_to: "ALL", priority: 0 }], port_groups: {} };
 const result = price({ mode: "FCL", origin: "CNSHA", destination: "NLRTM", cargo: normalizeCargo(request.cargo), ready_date: null }, [tariff], ctx);
 const tenant: TenantPresentation = { name: "Linkport Forwarders BV", locale: "en-GB", signature: "Linkport‏ Forwarders BV\nquotes@linkport.example", terms_ref: "Dutch Forwarding Conditions", carrier_labels: {} };
 const choice: DraftChoice = { language: "en", formality: "formal", intro: "thanks_for_request", closing: "questions_welcome" };

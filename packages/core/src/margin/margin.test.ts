@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import { Dec } from "../money/dec.js";
 import { fromMajor } from "../money/money.js";
 import { money } from "../money/money.js";
-import { selectMarginRule, validateMarginRule, lineSell, type MarginRule } from "./margin.js";
+import { loadMarginRules, selectMarginRule, validateMarginRule, lineSell, type MarginRule } from "./margin.js";
 
 const rule = (over: Partial<MarginRule>): MarginRule => ({
   id: "R", match: {}, kind: "MARKUP_ON_BUY", value: Dec.parse("0.1"), applies_to: "ALL", priority: 0, ...over,
@@ -45,5 +45,48 @@ describe("margin formulas — one rounding, on the line's own buy", () => {
   it("categories outside applies_to and FLAT rules sell at buy", () => {
     expect(lineSell(money(5000n, "USD"), "DOCUMENT", rule({ applies_to: ["FREIGHT"] }))).toEqual(money(5000n, "USD"));
     expect(lineSell(money(5000n, "USD"), "FREIGHT", rule({ kind: "FLAT", value: Dec.parse("75"), currency: "USD" }))).toEqual(money(5000n, "USD"));
+  });
+});
+
+describe("loadMarginRules — strict, every error named (P1a close-out A3)", () => {
+  const wire = (over: Record<string, unknown> = {}) => ({ id: "R", match: { mode: "FCL" }, kind: "MARKUP_ON_BUY", value: "0.10", applies_to: "ALL", priority: 0, ...over });
+  it("accepts ALL and known categories, keeping lane matches and the minimum margin", () => {
+    const r = loadMarginRules([
+      wire(),
+      wire({
+        id: "R2", match: { mode: "LCL", origin: { country: "CN" }, destination: { group: "EU_MAIN" } }, kind: "GROSS_MARGIN", value: "0.15",
+        applies_to: ["FREIGHT", "SURCHARGE"], min_margin: { amount: "75", currency: "EUR" },
+      }),
+      wire({ id: "R3", kind: "FLAT", value: "50", currency: "USD" }),
+    ]);
+    if (!r.ok) throw new Error(r.errors.join("; "));
+    expect(r.rules[0]).toEqual({ id: "R", match: { mode: "FCL" }, kind: "MARKUP_ON_BUY", value: Dec.parse("0.10"), applies_to: "ALL", priority: 0 });
+    expect(r.rules[1]).toMatchObject({ match: { mode: "LCL", origin: { country: "CN" }, destination: { group: "EU_MAIN" } }, applies_to: ["FREIGHT", "SURCHARGE"], min_margin: money(7500n, "EUR") });
+    expect(r.rules[2]).toMatchObject({ kind: "FLAT", currency: "USD" });
+  });
+  it.each([
+    ["an empty applies_to (would sell everything at cost)", { applies_to: [] }],
+    ["a misspelt category", { applies_to: ["FRIEGHT"] }],
+    ["a min_margin in an unknown currency (was: silently dropped)", { min_margin: { amount: "75", currency: "XYZ" } }],
+    ["an unknown match key", { match: { mode: "FCL", lane: "CNSHA-NLRTM" } }],
+    ["a FLAT rule in an unknown currency", { kind: "FLAT", value: "50", currency: "XYZ" }],
+    ["a currency on a non-FLAT rule", { currency: "USD" }],
+    ["a value out of range", { kind: "GROSS_MARGIN", value: "0.99" }],
+  ])("rejects %s", (_label, over) => {
+    const r = loadMarginRules([wire(over)]);
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.errors.length).toBeGreaterThan(0);
+  });
+  it("rejects duplicate rule ids (receipts name the rule) and a non-array input", () => {
+    expect(loadMarginRules([wire(), wire()]).ok).toBe(false);
+    expect(loadMarginRules({ rules: [] }).ok).toBe(false);
+  });
+});
+
+describe("margin selection — rules match on the tenant's port groups (P1a close-out A5)", () => {
+  it("a rule naming a group the tenant does not define is a configuration error, never silently skipped", () => {
+    const asia = rule({ id: "asia", match: { origin: { group: "ASIA" } } });
+    expect(selectMarginRule([asia, rule({ id: "default" })], q).kind).toBe("invalid");
+    expect(selectMarginRule([asia, rule({ id: "default" })], { ...q, groups: { ASIA: ["CNSHA"] } })).toMatchObject({ kind: "rule", rule: { id: "asia" } });
   });
 });

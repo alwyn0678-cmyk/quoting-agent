@@ -1,13 +1,14 @@
 import { describe, it, expect } from "vitest";
 import { Dec } from "../money/dec.js";
 import { money } from "../money/money.js";
-import type { FxSnapshot } from "../money/fx.js";
+import { convert, type FxSnapshot } from "../money/fx.js";
 import { loadTariff, type TariffWire, type RateLineWire, type ChargeWire } from "../tariff/model.js";
 import { normalizeCargo } from "../request/normalize.js";
 import type { Cargo } from "../request/schema.js";
 import { price, type PricingContext, type PriceInput } from "./engine.js";
 import { toWire } from "./wire.js";
 import type { MarginRule } from "../margin/margin.js";
+import { guardPricing } from "../guard/guard.js";
 
 const c = (over: Partial<ChargeWire>): ChargeWire => ({
   id: "OF", code: "OF", description: "Ocean freight", category: "FREIGHT", basis: "PER_CONTAINER", rate: "0", currency: "USD", ...over,
@@ -47,7 +48,7 @@ const grossAll = (min?: string): MarginRule => ({
   ...(min ? { min_margin: money(BigInt(Math.round(Number(min) * 100)), "EUR") } : {}),
 });
 const ctx = (rules: MarginRule[], over: Partial<PricingContext> = {}): PricingContext => ({
-  as_of: "2026-10-21", quote_currency: "EUR", max_options: 3, quote_validity_days: 14, fx, margin_rules: rules, ...over,
+  as_of: "2026-10-21", quote_currency: "EUR", max_options: 3, quote_validity_days: 14, fx, margin_rules: rules, port_groups: {}, ...over,
 });
 const cargo = (over: Partial<Cargo>): Cargo => ({
   containers: [], pieces: [], stated_total_weight: null, stated_total_volume: null, commodity: null,
@@ -237,6 +238,44 @@ describe("Codex review (task 7) #7 — capacity only when every offer failure is
     const bad = fclLine("BAD", "45G1", "100", "0", { carrier: "Bad Carrier", offer_id: "OX", price_kind: "BUY", charges: [c({ rate: "100", currency: "EUR" })] });
     const r = price(input("FCL", cargo({ containers: [{ type_raw: "40HC", qty: 999 }] })), [load(tariff([big, bad]))],
       ctx([{ ...markupFreight, min_margin: money(100n, "USD") }], { quote_currency: "EUR" }));
+    expect(r.kind === "unpriceable" && r.reason).toBe("tariff_config_error");
+  });
+});
+
+describe("P1a close-out A4 — a FLAT fee joins its currency subtotal before the one FX conversion (spec §6)", () => {
+  it("USD lines + USD 75 FLAT quoted in EUR → priced, one USD→EUR receipt, guard clean", () => {
+    const t = load(tariff([fclLine("N45", "45G1", "2950", "400")]));
+    const flat: MarginRule = { id: "F", match: {}, kind: "FLAT", value: Dec.parse("75"), currency: "USD", applies_to: "ALL", priority: 0 };
+    const req = input("FCL", cargo({ containers: [{ type_raw: "40HC", qty: 1 }] }));
+    const r = price(req, [t], ctx([flat]));
+    if (r.kind !== "priced") throw new Error(JSON.stringify(r));
+    const o = r.candidates[0]!;
+    expect(o.legs[0]!.lines.every((l) => l.sell.minor === l.buy!.minor)).toBe(true); // FLAT: lines sell at buy
+    expect(o.adjustments.map((l) => `${l.code}:${l.sell.currency}:${l.sell.minor}`)).toEqual(["MARGIN_FLAT:USD:7500"]);
+    expect(o.totals.by_currency).toEqual([money(347500n, "USD")]); // 2,950 + 400 + 50 + 75
+    expect(o.fx_conversions.map((x) => `${x.kind}:${x.from}->${x.to}:${x.input_minor}->${x.output_minor}`)).toEqual(["SELL:USD->EUR:347500->309329"]);
+    expect(o.totals.quote).toEqual(convert(money(347500n, "USD"), "EUR", fx, "SELL").money);
+    expect(o.totals.quote).toEqual(money(309329n, "EUR")); // USD 3,475.00 / 1.1234 = EUR 3,093.29 (Python Decimal)
+    expect(guardPricing(req, [t], ctx([flat]), r)).toEqual([]);
+  });
+});
+
+describe("P1a close-out A5 — margin rules use the TENANT's port groups, not the offer's tariff", () => {
+  const rules: MarginRule[] = [
+    { id: "asia-25", match: { origin: { group: "ASIA" } }, kind: "MARKUP_ON_BUY", value: Dec.parse("0.25"), applies_to: "ALL", priority: 0 },
+    { id: "default-5", match: {}, kind: "MARKUP_ON_BUY", value: Dec.parse("0.05"), applies_to: "ALL", priority: 0 },
+  ];
+  const tA = load({ ...tariff([fclLine("A1", "45G1", "1000", "0", { carrier: "Carrier A", offer_id: "OA" })]), id: "TA", port_groups: { ASIA: ["CNSHA"] } });
+  const tB = load({ ...tariff([fclLine("B1", "45G1", "1000", "0", { carrier: "Carrier B", offer_id: "OB" })]), id: "TB" });
+  const req = input("FCL", cargo({ containers: [{ type_raw: "40HC", qty: 1 }] }));
+  it("same lane and buy, only one tariff defining ASIA → both offers get the tenant's ASIA rule", () => {
+    const r = price(req, [tA, tB], ctx(rules, { quote_currency: "USD", fx: null, port_groups: { ASIA: ["CNSHA"] } }));
+    if (r.kind !== "priced") throw new Error(JSON.stringify(r));
+    expect(r.candidates.map((o) => `${o.carrier}:${o.legs[0]!.lines[0]!.receipt.margin_rule_id}`)).toEqual(["Carrier A:asia-25", "Carrier B:asia-25"]);
+    expect(r.candidates[0]!.totals.quote).toEqual(r.candidates[1]!.totals.quote);
+  });
+  it("a tariff's own groups never select a margin rule: tenant without ASIA → configuration error", () => {
+    const r = price(req, [tA], ctx(rules, { quote_currency: "USD", fx: null }));
     expect(r.kind === "unpriceable" && r.reason).toBe("tariff_config_error");
   });
 });

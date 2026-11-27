@@ -35,6 +35,8 @@ const LaneEndSchema = z.union([
   z.object({ country: z.string().regex(/^[A-Z]{2}$/) }).strict(),
   z.object({ any: z.literal(true) }).strict(),
 ]);
+/** Shared with the other strict loader (margin rules). */
+export { id as IdSchema, nonNegDecimal as NonNegDecimalSchema, LaneEndSchema };
 
 export const ChargeWireSchema = z.object({
   id,

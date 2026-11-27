@@ -20,8 +20,11 @@ export interface TariffSource {
 }
 
 export class TariffConfigError extends Error {
-  constructor(readonly errors: string[]) {
-    super(`invalid tariff snapshot: ${errors.slice(0, 5).join("; ")}`);
+  constructor(
+    readonly errors: string[],
+    what = "tariff snapshot",
+  ) {
+    super(`invalid ${what}: ${errors.slice(0, 5).join("; ")}`);
     this.name = "TariffConfigError";
   }
 }

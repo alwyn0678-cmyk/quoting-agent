@@ -1,12 +1,14 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { buildMockWorld } from "./build.js";
+import { buildMockWorld, type MockTenant, type MockWorld } from "./build.js";
 import { MOCK_WORLD_DIR, readMockWorld, tenantRuntime, mockWorldSource } from "./load.js";
 import { price } from "../../../core/src/pricing/engine.js";
 import { checkInvariants } from "../../../core/src/guard/guard.js";
 import { normalizeCargo } from "../../../core/src/request/normalize.js";
 import type { Cargo } from "../../../core/src/request/schema.js";
+import { money } from "../../../core/src/money/money.js";
+import { TariffConfigError } from "../sources/tariff-source.js";
 
 const cargo = (over: Partial<Cargo>): Cargo => ({
   containers: [], pieces: [], stated_total_weight: null, stated_total_volume: null, commodity: null,
@@ -96,5 +98,25 @@ describe("guard invariants catch a deterministic-but-wrong result (architecture 
   it("a presented option that is not a candidate, or validity before as-of", async () => {
     expect(await mutate((r) => { r.presented = ["nope"]; })).toContain("presented_not_candidate");
     expect(await mutate((r) => { r.candidates[0]!.valid_until = "2026-01-01"; })).toContain("expired_validity");
+  });
+});
+
+describe("tenant margin rules load strictly (P1a close-out A3)", () => {
+  const world = readMockWorld();
+  const withRules = (rules: unknown[]): MockWorld => ({
+    ...world,
+    tenants: world.tenants.map((t) => (t.id === "prairiegate" ? { ...t, margin_rules: rules as MockTenant["margin_rules"] } : t)),
+  });
+  const lane = { id: "lane", match: { mode: "FCL", origin: { country: "CN" } }, kind: "MARKUP_ON_BUY", value: "0.1", applies_to: ["FREIGHT"], priority: 0, min_margin: { amount: "50", currency: "USD" } };
+  it("keeps lane matches and the minimum margin (was: cast, lane ends and min_margin dropped)", () => {
+    const ctx = tenantRuntime(withRules([lane]), "prairiegate").context("2026-10-21");
+    expect(ctx.margin_rules[0]).toMatchObject({ match: { mode: "FCL", origin: { country: "CN" } }, applies_to: ["FREIGHT"], min_margin: money(5000n, "USD") });
+    expect(ctx.port_groups).toEqual({});
+  });
+  it("an invalid rule surfaces as a TariffConfigError when pricing is configured, never a silent cast", () => {
+    for (const bad of [{ ...lane, applies_to: ["FRIEGHT"] }, { ...lane, min_margin: { amount: "50", currency: "XYZ" } }]) {
+      const rt = tenantRuntime(withRules([bad]), "prairiegate");
+      expect(() => rt.context("2026-10-21")).toThrow(TariffConfigError);
+    }
   });
 });

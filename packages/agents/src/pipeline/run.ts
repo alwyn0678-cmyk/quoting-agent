@@ -115,7 +115,16 @@ export async function runAgentV2(email: EmailInput, deps: AgentDeps, options: Ru
     }
 
     // 4. Price.
-    const ctx = deps.tenant.pricing(asOf);
+    let ctx;
+    try {
+      ctx = deps.tenant.pricing(asOf);
+    } catch (err) {
+      if (err instanceof TariffConfigError) {
+        escalate("tariff_config_error", err.message);
+        break outcome;
+      }
+      throw err;
+    }
     pricing = price(gate.input, tariffs, ctx);
     if (pricing.kind === "unpriceable") {
       escalate(pricing.reason, pricing.detail);
