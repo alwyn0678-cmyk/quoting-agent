@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import YAML from "yaml";
 import { z } from "zod";
 import {
-  ChargeBasisSchema, ChargeCategorySchema, ChargeableWeightWireSchema, GaugeWireSchema, GroupageLimitsWireSchema, NonNegDecimalSchema,
+  CONTAINER_MODES, ChargeBasisSchema, ChargeCategorySchema, ChargeableWeightWireSchema, GaugeWireSchema, GroupageLimitsWireSchema, NonNegDecimalSchema,
   TariffModeSchema, TruckWireSchema, canonicalJson,
 } from "../../core/src/tariff/model.js";
 import { isIsoType } from "../../core/src/places/equipment.js";
@@ -70,11 +70,15 @@ export const ColumnSchema = z.object({
 }).strict().refine(hasOneLocator, ONE_LOCATOR);
 export type ColumnSpec = z.infer<typeof ColumnSchema>;
 
+/** What a declared column means. Columns that only inform (Via, Remarks) are ignored with a reason. */
+export const ColumnRoleSchema = z.enum(["origin", "destination", "carrier", "valid_from", "valid_to", "currency", "transit_days", "equipment"]);
+export type ColumnRole = z.infer<typeof ColumnRoleSchema>;
+
 /** A tariff-level value: a constant, a cell (optionally one capture group of a pattern), or a column. */
 const SourceSchema = z.union([
   z.object({ const: z.string().min(1).max(120) }).strict(),
   z.object({ cell: CellAddr, pattern: regex.optional(), date: dateOrders.optional() }).strict(),
-  z.object({ column: z.string().min(1).max(40) }).strict(),
+  z.object({ column: ColumnRoleSchema }).strict(),
 ]);
 export type Source = z.infer<typeof SourceSchema>;
 
@@ -143,7 +147,7 @@ const TableSchema = z.object({
   }).strict(),
   skip_rows: z.array(SkipRowSchema).max(200).default([]),
   ignore_columns: z.array(z.object({ ...locator, reason }).strict().refine(hasOneLocator, ONE_LOCATOR)).max(100).default([]),
-  columns: z.record(z.string().min(1).max(40), ColumnSchema).default({}),
+  columns: z.partialRecord(ColumnRoleSchema, ColumnSchema).default({}),
   /** Wide container columns → one line each (research D2). */
   unpivot: z.object({ columns: z.record(z.string().min(1).max(120), Iso), charge: ChargeTemplateSchema }).strict().optional(),
   /** One freight column → one line per row (LCL, FTL). */
@@ -160,7 +164,6 @@ const TableSchema = z.object({
     lines: z.record(z.string().min(1).max(120), z.string().min(1).max(80)),
     end: z.enum(["origin", "destination"]),
     basis: z.enum(["PER_100KG", "PER_SHIPMENT"]),
-    min: z.string().min(1).max(120).optional(),
     charge: ChargeTemplateSchema,
   }).strict().optional(),
   charges: z.array(ChargeColumnSchema).max(40).default([]),
@@ -252,11 +255,20 @@ export const MappingSchema = z.object({
     for (const key of ["id", "mode", "price_kind", "carrier"] as const) {
       if (merged[key] === undefined) ctx.addIssue({ code: "custom", path: ["tables", i, "tariff", key], message: `${key} is required (mapping tariff or table tariff)` });
     }
-    for (const [field, src] of [["carrier", merged.carrier], ["origin", merged.origin], ["destination", merged.destination], ["currency", merged.currency]] as const) {
+    for (const [field, src] of [["carrier", merged.carrier], ["origin", merged.origin], ["destination", merged.destination], ["currency", merged.currency], ["valid_from", merged.validity?.from], ["valid_to", merged.validity?.to]] as const) {
       if (src && "column" in src && !Object.hasOwn(t.columns, src.column)) {
         ctx.addIssue({ code: "custom", path: ["tables", i, "columns"], message: `${field} names column '${src.column}', which the table does not declare` });
       }
     }
+    // The freight shape fits the mode: container columns, air breaks, the road band matrix.
+    const mode = merged.mode;
+    const shape = t.unpivot ? "unpivot" : t.breaks ? "breaks" : t.bands ? "bands" : "freight";
+    const fits = mode === undefined ? true
+      : shape === "unpivot" ? CONTAINER_MODES.has(mode)
+      : shape === "breaks" ? mode === "AIR"
+      : shape === "bands" ? mode === "LTL"
+      : mode !== "AIR" && mode !== "LTL" && (!CONTAINER_MODES.has(mode) || t.columns.equipment !== undefined);
+    if (!fits) ctx.addIssue({ code: "custom", path: ["tables", i], message: `${shape === "unpivot" ? "an" : "a"} ${shape} table does not fit mode ${mode}${shape === "freight" && mode && CONTAINER_MODES.has(mode) ? " without an equipment column" : ""}` });
   });
 });
 

@@ -91,7 +91,9 @@ describe("a mapping that does not validate is INGEST_MAPPING_INVALID, naming the
     expect(errors(parseMappingYaml(D2_YAML.replace("carrier:     { header: Carrier }", "carrier:     { header: Carrier, col: A }")))).toMatch(/exactly one of header and col/);
   });
   it("a tariff field naming an undeclared column, a table with no freight shape, and a missing tariff id", () => {
-    expect(errors(parseMappingYaml(D2_YAML.replace("carrier: { column: carrier }", "carrier: { column: carrier_name }")))).toMatch(/names column 'carrier_name'/);
+    expect(errors(parseMappingYaml(D2_YAML.replace("carrier: { column: carrier }", "carrier: { column: transit_days }")))).toMatch(/names column 'transit_days'/);
+    expect(errors(parseMappingYaml(D2_YAML.replace("carrier:     { header: Carrier }", "carrier_name: { header: Carrier }")))).toMatch(/tables\.0\.columns/);
+    expect(errors(parseMappingYaml(D2_YAML.replace("mode: FCL", "mode: AIR")))).toMatch(/an unpivot table does not fit mode AIR/);
     const noFreight = D2_YAML.replace(/    unpivot:\n.*\n.*\n/, "");
     expect(errors(parseMappingYaml(noFreight))).toMatch(/exactly one of unpivot, freight, breaks and bands/);
     expect(errors(parseMappingYaml(D2_YAML.replace("  id: elbkai-fcl\n", "")))).toMatch(/id is required/);
