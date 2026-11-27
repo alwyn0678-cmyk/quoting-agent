@@ -21,13 +21,13 @@ insert into expected_tbl values
   ('rate_card_lines',  '', 'r', 'rawdD'),
   ('quote_requests',   '', 'r', 'raw'),     -- status/recipient/delete guarded by triggers (0015, 0024, 0027)
   ('quotes',           '', 'r', 'raw'),     -- frozen once sending/sent by trigger (0025); no delete (0027)
-  ('drafts',           '', 'r', 'raw'),     -- content frozen once sending/sent by trigger (0024); no delete (0027)
+  ('drafts',           '', 'r', 'raw'),     -- frozen once sending/sent by trigger (0024, 0033); no delete (0027)
   -- evidence: written only by SECURITY DEFINER paths (0024, 0027); the browser reads its usage rows.
   ('audit_log',        '', 'r', 'r'),
   -- worker-only tables (0015 §1); quote_internals is cost-confidential and append-only (0021/0022/0024).
   ('poll_state',       '', '',  'rawdD'),
   ('knowledge_chunks', '', '',  'rawdD'),
-  ('quote_internals',  '', '',  'ra');
+  ('quote_internals',  '', '',  'ra');      -- no insert for a sending/sent request, by trigger (0033)
 
 create temp table priv_failures (msg text) on commit drop;
 grant insert, select on priv_failures to service_role;

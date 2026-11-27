@@ -19,6 +19,7 @@ begin
     ('clear_extraction_on_requeue', false, false, false),
     ('freeze_approved_draft',    false, false, false),
     ('freeze_approved_quote',    false, false, false),
+    ('freeze_approved_internals', false, false, false),
     ('guard_request_delete',     false, false, false),
     ('audit_log_append_only',    false, false, false),
     -- human reviewer actions: authenticated users only (a worker must never approve or requeue).
