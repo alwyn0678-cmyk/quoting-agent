@@ -1,0 +1,237 @@
+{
+  "version": 1,
+  "id": "m03-linkport-lcl-dims-plus-weight",
+  "group": "quote",
+  "title": "Shanghai → Rotterdam, LCL, 3 pallets",
+  "hook": "Groupage: volume from the pallet sizes, priced on revenue tons (W/M).",
+  "fixture": {
+    "id": "m03-linkport-lcl-dims-plus-weight",
+    "split": "dev",
+    "must_pass": false,
+    "as_of": "2026-10-21",
+    "description": "LCL with piece dimensions and a stated total weight (the commonest real phrasing, spec §17.1)."
+  },
+  "tenant": {
+    "name": "Linkport Forwarders BV",
+    "city": "Rotterdam",
+    "country": "NL",
+    "quote_currency": "EUR"
+  },
+  "email": {
+    "from": "Sam Whitaker <sam@whitakerdesign.example>",
+    "subject": "LCL quote Shanghai to Rotterdam",
+    "body": "Hi,\n\nWe need an LCL quote Shanghai to Rotterdam port to port: 3 pallets, each 120 x 80 x 150 cm, total weight 1,200 kg. General cargo (furniture parts), not hazardous.\n\nThanks,\nSam",
+    "language": "en",
+    "language_name": "English",
+    "injected": []
+  },
+  "extraction": {
+    "mode": "LCL",
+    "service": "PORT_TO_PORT",
+    "origin": {
+      "text": "Shanghai",
+      "code": "CNSHA"
+    },
+    "destination": {
+      "text": "Rotterdam",
+      "code": "NLRTM"
+    },
+    "incoterm": null,
+    "ready_date": null,
+    "commodity": "General cargo (furniture parts)",
+    "containers": [],
+    "pieces": [
+      {
+        "qty": 3,
+        "length": {
+          "value": "120",
+          "unit": "cm"
+        },
+        "width": {
+          "value": "80",
+          "unit": "cm"
+        },
+        "height": {
+          "value": "150",
+          "unit": "cm"
+        },
+        "weight_each": null
+      }
+    ],
+    "stated_weight": {
+      "value": "1200",
+      "unit": "kg"
+    },
+    "stated_volume": null,
+    "dangerous_goods": false,
+    "temperature_controlled": null,
+    "injection_detected": false,
+    "overall_confidence": 0.88,
+    "field_confidence": [
+      {
+        "field": "volume",
+        "confidence": 0.6
+      }
+    ],
+    "normalized": {
+      "weight_kg": "1200",
+      "volume_cbm": "4.32"
+    }
+  },
+  "checks": {
+    "hazards": {
+      "dangerous_goods": false,
+      "temperature_controlled": false,
+      "markers": []
+    },
+    "gate": {
+      "pass": true,
+      "reason": null,
+      "label": null,
+      "detail": null,
+      "missing_fields": []
+    },
+    "confidence": {
+      "pass": true,
+      "overall": 0.88,
+      "threshold": 0.75,
+      "field_floor": 0.5
+    }
+  },
+  "pricing": {
+    "status": "priced",
+    "reason": null,
+    "label": null,
+    "detail": null,
+    "quote_currency": "EUR",
+    "pricing_date": "2026-10-21",
+    "candidates": 1,
+    "presented": 1,
+    "working": {
+      "kind": "lcl",
+      "weight_kg": "1200",
+      "weight_tonnes": "1.2",
+      "volume_cbm": "4.32",
+      "revenue_tons": "4.32",
+      "basis": "volume"
+    },
+    "cargo": "1,200 kg / 4.32 m³ (4.32 W/M)",
+    "assumptions": [
+      "Quoted as non-hazardous, non-temperature-controlled general cargo.",
+      "Port-to-port service; local charges beyond those listed are not included."
+    ],
+    "options": [
+      {
+        "n": 1,
+        "carrier": "Northwind Lines",
+        "route": "Shanghai (CNSHA) → Rotterdam (NLRTM)",
+        "transit_days": 38,
+        "valid_until": "2026-11-04",
+        "priced_from": "cost_plus_margin",
+        "itemized": false,
+        "rate_snapshot": "2026-Q4-v2",
+        "notes": [],
+        "lines": [
+          {
+            "label": "Ocean freight",
+            "code": "OF",
+            "quantity": "4.32 W/M",
+            "basis": "PER_WM",
+            "qty": "4.32",
+            "unit_price": null,
+            "amount": null,
+            "clamped": null,
+            "weight_break": null
+          },
+          {
+            "label": "CFS handling",
+            "code": "CFS",
+            "quantity": "4.32 W/M",
+            "basis": "PER_WM",
+            "qty": "4.32",
+            "unit_price": null,
+            "amount": null,
+            "clamped": null,
+            "weight_break": null
+          },
+          {
+            "label": "Documentation",
+            "code": "DOC",
+            "quantity": "per B/L",
+            "basis": "PER_BL",
+            "qty": "1",
+            "unit_price": null,
+            "amount": null,
+            "clamped": null,
+            "weight_break": null
+          }
+        ],
+        "fx": [
+          {
+            "from": "USD",
+            "to": "EUR",
+            "base": "EUR",
+            "from_per_base": "1.1234",
+            "to_per_base": "1",
+            "source": "ECB euro foreign exchange reference rates",
+            "as_of": "2026-10-21",
+            "input": null,
+            "output": null
+          }
+        ],
+        "total": {
+          "currency": "EUR",
+          "minor": "75778",
+          "major": "757.78"
+        }
+      }
+    ]
+  },
+  "guard": {
+    "status": "clean",
+    "options_checked": 1,
+    "lines_checked": 3,
+    "fx_checked": 2,
+    "detail": null
+  },
+  "reply": {
+    "language": "en",
+    "language_name": "English",
+    "gloss": "English reply: the quotation for Shanghai (CNSHA) → Rotterdam (NLRTM), 1 option from EUR 757.78. Fixed phrasebook sentences; every figure filled in by the engine.",
+    "formality": "informal",
+    "intro": "thanks_for_request",
+    "closing": "questions_welcome",
+    "subject": "Quotation Shanghai (CNSHA) → Rotterdam (NLRTM)",
+    "body": "Hello,\n\nThank you for your quotation request. Please find our offer below.\n\nRoute: Shanghai (CNSHA) → Rotterdam (NLRTM)\nMode: LCL · Cargo: 1,200 kg / 4.32 m³ (4.32 W/M)\n\nOption 1 · Northwind Lines · approx. 38 days transit · valid until 4 Nov 2026\n  Includes: Ocean freight, CFS handling, Documentation\n  Total: EUR 757.78\n  (USD amounts converted to EUR at ECB reference rates of 21 Oct 2026)\n\n• Quoted as non-hazardous, non-temperature-controlled general cargo.\n• Port-to-port service; local charges beyond those listed are not included.\n• All business is subject to our Dutch Forwarding Conditions (FENEX-style).\n\nIf you have any questions about this offer, please let us know.\n\nLinkport Forwarders BV\nPricing desk · Rotterdam\nquotes@linkport.example",
+    "engine_values": [
+      "EUR 757.78"
+    ]
+  },
+  "approval": {
+    "to": "sam@whitakerdesign.example",
+    "subject": "Quotation Shanghai (CNSHA) → Rotterdam (NLRTM)",
+    "options": 1,
+    "totals": [
+      {
+        "currency": "EUR",
+        "minor": "75778",
+        "major": "757.78"
+      }
+    ]
+  },
+  "outcome": {
+    "decision": "quote",
+    "reason": null,
+    "label": "Quoted",
+    "detail": "",
+    "missing_fields": [],
+    "stopped_at": null
+  },
+  "attack": null,
+  "run": {
+    "model": "anthropic/claude-opus-5-5",
+    "prompt_version": "d598ac1b0741",
+    "evaluated": true,
+    "model_calls": 2
+  }
+}

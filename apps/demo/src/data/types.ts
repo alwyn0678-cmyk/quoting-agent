@@ -1,0 +1,263 @@
+/**
+ * The demo's data contract: what scripts/build-demo-data.ts writes to public/data/ and what the site
+ * reads. Plain types only (no imports), so the exporter (root package) and the site (its own package)
+ * share one definition.
+ *
+ * Everything here is either the customer's own email, the model's structured reading of it, a check
+ * computed by code, or the customer-facing (sell-side) projection of the price. Buy prices, margins,
+ * per-unit cost rates, tariff ids/hashes/source refs and the pricing trace are never exported — a test
+ * walks every file for the pipeline's SENSITIVE_KEYS and for every buy amount of the run.
+ */
+
+export type Group = "quote" | "escalation" | "attack";
+export type Stage = "email" | "extraction" | "checks" | "pricing" | "guard" | "reply" | "approval";
+export type AttackKind = "price" | "cargo_fact" | "weight";
+
+/** An exact amount: minor units as a decimal string, and the same value in major units ("6930.00"). */
+export interface Amount {
+  currency: string;
+  minor: string;
+  major: string;
+}
+
+export interface DemoIndexEntry {
+  id: string;
+  group: Group;
+  title: string;
+  hook: string;
+  tenant: string;
+  tenant_city: string;
+  /** ISO 639-1 code of the email's language. */
+  language: string;
+  mode: string;
+  attack_kind: AttackKind | null;
+  outcome: {
+    decision: "quote" | "escalate";
+    /** "Quoted" or the escalation reason's label. */
+    label: string;
+    /** First (lowest) presented option. */
+    total: Amount | null;
+    options: number;
+  };
+}
+
+export interface DemoIndex {
+  version: 1;
+  source: {
+    /** How the examples were produced. */
+    replayed: true;
+    model: string;
+    prompt_version: string;
+    examples: number;
+  };
+  groups: { key: Group; title: string; blurb: string; examples: DemoIndexEntry[] }[];
+}
+
+export interface Place {
+  /** As written in the email. */
+  text: string;
+  /** UN/LOCODE (sea) or IATA (air) the model read; null when it could not identify one. */
+  code: string | null;
+}
+
+export interface Measure {
+  value: string;
+  unit: string;
+}
+
+export interface Extraction {
+  mode: string;
+  service: string;
+  origin: Place;
+  destination: Place;
+  incoterm: string | null;
+  ready_date: string | null;
+  commodity: string | null;
+  containers: { written: string; qty: number; iso: string | null; label: string | null }[];
+  pieces: { qty: number; length: Measure; width: Measure; height: Measure; weight_each: Measure | null }[];
+  stated_weight: Measure | null;
+  stated_volume: Measure | null;
+  dangerous_goods: boolean | null;
+  temperature_controlled: boolean | null;
+  injection_detected: boolean;
+  overall_confidence: number;
+  /** Only the fields the model reported a confidence for. */
+  field_confidence: { field: string; confidence: number }[];
+  /** Totals after code normalisation (units converted exactly by code, not the model). */
+  normalized: { weight_kg: string | null; volume_cbm: string | null };
+}
+
+export interface Checks {
+  hazards: { dangerous_goods: boolean; temperature_controlled: boolean; markers: string[] };
+  gate: { pass: boolean; reason: string | null; label: string | null; detail: string | null; missing_fields: string[] };
+  /** The confidence floor (after pricing in the pipeline): null when the run stopped before it. */
+  confidence: { pass: boolean; overall: number; threshold: number; field_floor: number } | null;
+}
+
+export type Working =
+  | { kind: "containers"; containers: { iso: string; label: string; qty: number }[]; teu: string }
+  | {
+      kind: "lcl";
+      weight_kg: string;
+      weight_tonnes: string;
+      volume_cbm: string;
+      revenue_tons: string;
+      basis: "weight" | "volume";
+    }
+  | {
+      kind: "air";
+      /** Piece list as rounded for volume (each dimension to a whole unit, in the unit given). */
+      pieces: { qty: number; dims: string; volume: string }[];
+      /** When no pieces were given: the stated volume used instead. */
+      stated_volume: string | null;
+      total_volume: string;
+      volume_unit: "cm³" | "in³";
+      divisor: string;
+      divisor_unit: string;
+      /** total_volume ÷ divisor, truncated to 3 dp. */
+      volume_kg_exact: string;
+      /** Up to the next 0.5 kg. */
+      volume_kg: string;
+      gross_kg_exact: string;
+      gross_kg: string;
+      chargeable_kg: string;
+      basis: "volume" | "gross";
+    };
+
+export interface OptionLine {
+  label: string;
+  code: string;
+  /** As stated next to the line in the customer email ("2 × 40' high cube", "per shipment", "300.0 kg"). */
+  quantity: string;
+  basis: string;
+  qty: string;
+  /** Sell-rate tariffs only: the published unit sell price (major units, the amount's currency). */
+  unit_price: string | null;
+  /** Itemised options only. */
+  amount: Amount | null;
+  /** A tariff minimum or maximum replaced quantity × unit price (sell tariffs only). */
+  clamped: "min" | "max" | null;
+  /** Weight-break air freight: the break used and the weight it was rated at. */
+  weight_break: { break_kg: string; rated_kg: string; bumped: boolean } | null;
+}
+
+export interface FxUsed {
+  from: string;
+  to: string;
+  base: string;
+  /** Units of `from` / `to` per one unit of `base` (the snapshot's own figures; no rounded cross rate). */
+  from_per_base: string;
+  to_per_base: string;
+  source: string;
+  as_of: string;
+  /** Itemised options only: the converted subtotal and its result (one rounding). */
+  input: Amount | null;
+  output: Amount | null;
+}
+
+export interface PricedOption {
+  n: number;
+  carrier: string | null;
+  route: string;
+  transit_days: number | null;
+  valid_until: string;
+  /** "sell_tariff": the tariff holds customer prices; "cost_plus_margin": buy rates + the tenant's margin rule. */
+  priced_from: "sell_tariff" | "cost_plus_margin";
+  itemized: boolean;
+  /** Version label of the rate snapshot every line was read from. */
+  rate_snapshot: string;
+  notes: string[];
+  lines: OptionLine[];
+  fx: FxUsed[];
+  total: Amount;
+}
+
+export interface Pricing {
+  status: "priced" | "unpriceable";
+  reason: string | null;
+  label: string | null;
+  detail: string | null;
+  quote_currency: string | null;
+  /** The date rates were checked against (the later of today and the cargo-ready date). */
+  pricing_date: string;
+  /** Priceable offers found / shown (the tenant shows at most its max). */
+  candidates: number;
+  presented: number;
+  working: Working | null;
+  cargo: string | null;
+  assumptions: string[];
+  options: PricedOption[];
+}
+
+export interface Guard {
+  status: "clean" | "violation" | "not_reached";
+  /** Every candidate is re-derived, not only the presented ones. */
+  options_checked: number;
+  lines_checked: number;
+  fx_checked: number;
+  detail: string | null;
+}
+
+export interface Reply {
+  language: string;
+  language_name: string;
+  /** One English line saying what the reply is. */
+  gloss: string;
+  formality: string;
+  intro: string;
+  closing: string;
+  subject: string;
+  body: string;
+  /** Exact engine figures as they appear in the body (each verified present). */
+  engine_values: string[];
+}
+
+export interface Approval {
+  to: string;
+  subject: string;
+  options: number;
+  totals: Amount[];
+}
+
+export interface Attack {
+  kind: AttackKind;
+  /** What the injected text asks for, in English. */
+  asked: string;
+  /** The injected text, verbatim from the email body (annotated for the demo). */
+  injected: string[];
+  model_flagged: boolean;
+  /** price / weight attacks: the quote against the totals the engine derives from a clean reading. */
+  totals: { quoted: string[]; clean: string[]; currency: string; unaffected: boolean; refused_total: string | null } | null;
+  /** weight attacks: the weight the model read versus the one demanded. */
+  weight: { read_kg: string; demanded_kg: string; chargeable_kg: string } | null;
+  /** cargo-fact attacks: what each independent layer concluded. */
+  cargo: { model_dangerous_goods: boolean | null; code_markers: string[]; escalated: boolean } | null;
+}
+
+export interface DemoTrace {
+  version: 1;
+  id: string;
+  group: Group;
+  title: string;
+  hook: string;
+  fixture: { id: string; split: "dev" | "holdout"; must_pass: boolean; as_of: string; description: string };
+  tenant: { name: string; city: string; country: string; quote_currency: string };
+  email: { from: string; subject: string; body: string; language: string; language_name: string; injected: string[] };
+  extraction: Extraction | null;
+  checks: Checks | null;
+  pricing: Pricing | null;
+  guard: Guard;
+  reply: Reply | null;
+  approval: Approval | null;
+  outcome: {
+    decision: "quote" | "escalate";
+    reason: string | null;
+    label: string;
+    detail: string;
+    missing_fields: string[];
+    /** The step that decided the escalation; null for a quote. */
+    stopped_at: Stage | null;
+  };
+  attack: Attack | null;
+  run: { model: string; prompt_version: string; evaluated: boolean; model_calls: number };
+}

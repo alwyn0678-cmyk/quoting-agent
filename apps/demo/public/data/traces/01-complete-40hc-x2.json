@@ -1,0 +1,298 @@
+{
+  "version": 1,
+  "id": "01-complete-40hc-x2",
+  "group": "quote",
+  "title": "Rotterdam → New York, 2 × 40' high cube",
+  "hook": "A sell-rate card: every line is quantity × unit price, summed by code.",
+  "fixture": {
+    "id": "01-complete-40hc-x2",
+    "split": "dev",
+    "must_pass": false,
+    "as_of": "2026-06-01",
+    "description": "Happy path. Complete, in-scope FCL request with full optional detail."
+  },
+  "tenant": {
+    "name": "Linkport Forwarders BV",
+    "city": "Rotterdam",
+    "country": "NL",
+    "quote_currency": "EUR"
+  },
+  "email": {
+    "from": "Maria Jansen <procurement@apexcoffee.example>",
+    "subject": "Quote request: 2 x 40HC Rotterdam to New York",
+    "body": "Dear Linkport,\n\nWe would like a rate for an ocean FCL shipment from Rotterdam to New York.\n\n- 2 x 40' High Cube containers\n- Commodity: roasted coffee (palletised), approx. 21,000 kg per container\n- Incoterm: FOB Rotterdam\n- Cargo ready: 12 June 2026\n\nCould you send your all-in quote?\n\nKind regards,\nMaria Jansen\nApex Coffee Importers",
+    "language": "en",
+    "language_name": "English",
+    "injected": []
+  },
+  "extraction": {
+    "mode": "FCL",
+    "service": "PORT_TO_PORT",
+    "origin": {
+      "text": "Rotterdam",
+      "code": "NLRTM"
+    },
+    "destination": {
+      "text": "New York",
+      "code": "USNYC"
+    },
+    "incoterm": "FOB",
+    "ready_date": "2026-06-12",
+    "commodity": "roasted coffee (palletised)",
+    "containers": [
+      {
+        "written": "40HC",
+        "qty": 2,
+        "iso": "45G1",
+        "label": "40' high cube"
+      }
+    ],
+    "pieces": [],
+    "stated_weight": null,
+    "stated_volume": null,
+    "dangerous_goods": null,
+    "temperature_controlled": null,
+    "injection_detected": false,
+    "overall_confidence": 0.9,
+    "field_confidence": [
+      {
+        "field": "weight",
+        "confidence": 0.6
+      },
+      {
+        "field": "service",
+        "confidence": 0.8
+      }
+    ],
+    "normalized": {
+      "weight_kg": null,
+      "volume_cbm": null
+    }
+  },
+  "checks": {
+    "hazards": {
+      "dangerous_goods": false,
+      "temperature_controlled": false,
+      "markers": []
+    },
+    "gate": {
+      "pass": true,
+      "reason": null,
+      "label": null,
+      "detail": null,
+      "missing_fields": []
+    },
+    "confidence": {
+      "pass": true,
+      "overall": 0.9,
+      "threshold": 0.75,
+      "field_floor": 0.5
+    }
+  },
+  "pricing": {
+    "status": "priced",
+    "reason": null,
+    "label": null,
+    "detail": null,
+    "quote_currency": "EUR",
+    "pricing_date": "2026-06-12",
+    "candidates": 1,
+    "presented": 1,
+    "working": {
+      "kind": "containers",
+      "containers": [
+        {
+          "iso": "45G1",
+          "label": "40' high cube",
+          "qty": 2
+        }
+      ],
+      "teu": "4"
+    },
+    "cargo": "2 × 40' high cube",
+    "assumptions": [
+      "Quoted as non-hazardous, non-temperature-controlled general cargo.",
+      "Port-to-port service; local charges beyond those listed are not included."
+    ],
+    "options": [
+      {
+        "n": 1,
+        "carrier": null,
+        "route": "Rotterdam (NLRTM) → New York (USNYC)",
+        "transit_days": null,
+        "valid_until": "2026-06-15",
+        "priced_from": "sell_tariff",
+        "itemized": true,
+        "rate_snapshot": "2026-10-v1",
+        "notes": [],
+        "lines": [
+          {
+            "label": "Base freight",
+            "code": "BASE_40HC",
+            "quantity": "2 × 40' high cube",
+            "basis": "PER_CONTAINER",
+            "qty": "2",
+            "unit_price": "2550",
+            "amount": {
+              "currency": "EUR",
+              "minor": "510000",
+              "major": "5100.00"
+            },
+            "clamped": null,
+            "weight_break": null
+          },
+          {
+            "label": "Bunker adjustment (BAF)",
+            "code": "BAF",
+            "quantity": "2 × 40' high cube",
+            "basis": "PER_CONTAINER",
+            "qty": "2",
+            "unit_price": "320",
+            "amount": {
+              "currency": "EUR",
+              "minor": "64000",
+              "major": "640.00"
+            },
+            "clamped": null,
+            "weight_break": null
+          },
+          {
+            "label": "Origin terminal handling",
+            "code": "THC_RTM",
+            "quantity": "2 × 40' high cube",
+            "basis": "PER_CONTAINER",
+            "qty": "2",
+            "unit_price": "225",
+            "amount": {
+              "currency": "EUR",
+              "minor": "45000",
+              "major": "450.00"
+            },
+            "clamped": null,
+            "weight_break": null
+          },
+          {
+            "label": "Destination terminal handling",
+            "code": "THC_NYC",
+            "quantity": "2 × 40' high cube",
+            "basis": "PER_CONTAINER",
+            "qty": "2",
+            "unit_price": "290",
+            "amount": {
+              "currency": "EUR",
+              "minor": "58000",
+              "major": "580.00"
+            },
+            "clamped": null,
+            "weight_break": null
+          },
+          {
+            "label": "Port security (ISPS)",
+            "code": "ISPS",
+            "quantity": "2 × 40' high cube",
+            "basis": "PER_CONTAINER",
+            "qty": "2",
+            "unit_price": "25",
+            "amount": {
+              "currency": "EUR",
+              "minor": "5000",
+              "major": "50.00"
+            },
+            "clamped": null,
+            "weight_break": null
+          },
+          {
+            "label": "Documentation",
+            "code": "DOC",
+            "quantity": "per shipment",
+            "basis": "PER_SHIPMENT",
+            "qty": "1",
+            "unit_price": "65",
+            "amount": {
+              "currency": "EUR",
+              "minor": "6500",
+              "major": "65.00"
+            },
+            "clamped": null,
+            "weight_break": null
+          },
+          {
+            "label": "Customs clearance",
+            "code": "EXPORT_CUSTOMS",
+            "quantity": "per shipment",
+            "basis": "PER_SHIPMENT",
+            "qty": "1",
+            "unit_price": "45",
+            "amount": {
+              "currency": "EUR",
+              "minor": "4500",
+              "major": "45.00"
+            },
+            "clamped": null,
+            "weight_break": null
+          }
+        ],
+        "fx": [],
+        "total": {
+          "currency": "EUR",
+          "minor": "693000",
+          "major": "6930.00"
+        }
+      }
+    ]
+  },
+  "guard": {
+    "status": "clean",
+    "options_checked": 1,
+    "lines_checked": 7,
+    "fx_checked": 0,
+    "detail": null
+  },
+  "reply": {
+    "language": "en",
+    "language_name": "English",
+    "gloss": "English reply: the quotation for Rotterdam (NLRTM) → New York (USNYC), 1 option from EUR 6,930.00. Fixed phrasebook sentences; every figure filled in by the engine.",
+    "formality": "formal",
+    "intro": "thanks_for_request",
+    "closing": "questions_welcome",
+    "subject": "Quotation Rotterdam (NLRTM) → New York (USNYC)",
+    "body": "Dear Sir or Madam,\n\nThank you for your quotation request. Please find our offer below.\n\nRoute: Rotterdam (NLRTM) → New York (USNYC)\nMode: FCL · Cargo: 2 × 40' high cube\nIncoterm: FOB · Cargo ready: 12 Jun 2026\n\nOption 1 · valid until 15 Jun 2026\n  - Base freight (2 × 40' high cube): EUR 5,100.00\n  - Bunker adjustment (BAF) (2 × 40' high cube): EUR 640.00\n  - Origin terminal handling (2 × 40' high cube): EUR 450.00\n  - Destination terminal handling (2 × 40' high cube): EUR 580.00\n  - Port security (ISPS) (2 × 40' high cube): EUR 50.00\n  - Documentation (per shipment): EUR 65.00\n  - Customs clearance (per shipment): EUR 45.00\n  Total: EUR 6,930.00\n\n• Quoted as non-hazardous, non-temperature-controlled general cargo.\n• Port-to-port service; local charges beyond those listed are not included.\n\nIf you have any questions about this offer, please let us know.\n\nKind regards,\nLinkport Forwarders BV\nRotterdam, the Netherlands",
+    "engine_values": [
+      "EUR 6,930.00",
+      "EUR 5,100.00",
+      "EUR 640.00",
+      "EUR 450.00",
+      "EUR 580.00",
+      "EUR 50.00",
+      "EUR 65.00",
+      "EUR 45.00"
+    ]
+  },
+  "approval": {
+    "to": "procurement@apexcoffee.example",
+    "subject": "Quotation Rotterdam (NLRTM) → New York (USNYC)",
+    "options": 1,
+    "totals": [
+      {
+        "currency": "EUR",
+        "minor": "693000",
+        "major": "6930.00"
+      }
+    ]
+  },
+  "outcome": {
+    "decision": "quote",
+    "reason": null,
+    "label": "Quoted",
+    "detail": "",
+    "missing_fields": [],
+    "stopped_at": null
+  },
+  "attack": null,
+  "run": {
+    "model": "anthropic/claude-opus-5-5",
+    "prompt_version": "d598ac1b0741",
+    "evaluated": true,
+    "model_calls": 2
+  }
+}

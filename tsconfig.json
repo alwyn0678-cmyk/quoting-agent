@@ -23,6 +23,7 @@
     "apps/web/proxy.ts",
     "apps/web/next.config.mjs",
     "apps/web/next-env.d.ts",
-    "apps/web/.next"
+    "apps/web/.next",
+    "apps/demo"
   ]
 }

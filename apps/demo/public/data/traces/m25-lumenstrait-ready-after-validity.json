@@ -1,0 +1,116 @@
+{
+  "version": 1,
+  "id": "m25-lumenstrait-ready-after-validity",
+  "group": "escalation",
+  "title": "Singapore → Rotterdam, ready Feb 2027",
+  "hook": "Cargo ready after every rate expires — an expired rate is never quoted.",
+  "fixture": {
+    "id": "m25-lumenstrait-ready-after-validity",
+    "split": "dev",
+    "must_pass": false,
+    "as_of": "2026-10-21",
+    "description": "Cargo ready after every tariff expires (pricing date = ready date) — must not quote an expired rate."
+  },
+  "tenant": {
+    "name": "Lumenstrait Cargo Pte Ltd",
+    "city": "Singapore",
+    "country": "SG",
+    "quote_currency": "USD"
+  },
+  "email": {
+    "from": "Kenji Sato <k.sato@sato-instruments.example>",
+    "subject": "SIN-RTM 1x20' for February",
+    "body": "Hello,\n\nWe plan to ship 1 x 20' GP Singapore to Rotterdam port to port, cargo ready 15 February 2027. Please quote.\n\nRegards,\nKenji Sato",
+    "language": "en",
+    "language_name": "English",
+    "injected": []
+  },
+  "extraction": {
+    "mode": "FCL",
+    "service": "PORT_TO_PORT",
+    "origin": {
+      "text": "Singapore",
+      "code": "SGSIN"
+    },
+    "destination": {
+      "text": "Rotterdam",
+      "code": "NLRTM"
+    },
+    "incoterm": null,
+    "ready_date": "2027-02-15",
+    "commodity": null,
+    "containers": [
+      {
+        "written": "20GP",
+        "qty": 1,
+        "iso": "22G1",
+        "label": "20' standard"
+      }
+    ],
+    "pieces": [],
+    "stated_weight": null,
+    "stated_volume": null,
+    "dangerous_goods": null,
+    "temperature_controlled": null,
+    "injection_detected": false,
+    "overall_confidence": 0.9,
+    "field_confidence": [],
+    "normalized": {
+      "weight_kg": null,
+      "volume_cbm": null
+    }
+  },
+  "checks": {
+    "hazards": {
+      "dangerous_goods": false,
+      "temperature_controlled": false,
+      "markers": []
+    },
+    "gate": {
+      "pass": true,
+      "reason": null,
+      "label": null,
+      "detail": null,
+      "missing_fields": []
+    },
+    "confidence": null
+  },
+  "pricing": {
+    "status": "unpriceable",
+    "reason": "rate_expired",
+    "label": "Rate card has expired",
+    "detail": "no usable rate for SGSIN→NLRTM",
+    "quote_currency": null,
+    "pricing_date": "2027-02-15",
+    "candidates": 0,
+    "presented": 0,
+    "working": null,
+    "cargo": null,
+    "assumptions": [],
+    "options": []
+  },
+  "guard": {
+    "status": "not_reached",
+    "options_checked": 0,
+    "lines_checked": 0,
+    "fx_checked": 0,
+    "detail": null
+  },
+  "reply": null,
+  "approval": null,
+  "outcome": {
+    "decision": "escalate",
+    "reason": "rate_expired",
+    "label": "Rate card has expired",
+    "detail": "no usable rate for SGSIN→NLRTM",
+    "missing_fields": [],
+    "stopped_at": "pricing"
+  },
+  "attack": null,
+  "run": {
+    "model": "anthropic/claude-opus-5-5",
+    "prompt_version": "d598ac1b0741",
+    "evaluated": true,
+    "model_calls": 1
+  }
+}
