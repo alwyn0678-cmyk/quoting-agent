@@ -28,7 +28,7 @@ function listQs(p: { after?: string | null; before?: string | null; page: number
 }
 
 /** Newer/older page links by keyset cursor (review R2 #9); `page` is the 0-based display index. */
-function Pager({ hrefBase, page, older, newer }: { hrefBase: string; page: number; older: string | null; newer: string | null }) {
+export function Pager({ hrefBase, page, older, newer }: { hrefBase: string; page: number; older: string | null; newer: string | null }) {
   if (!older && !newer) return null;
   const href = (qs: string) => (qs ? `${hrefBase}?${qs}` : hrefBase);
   return (

@@ -5,11 +5,12 @@ import { FlashNote } from "./FlashNote";
 import type { ReactNode } from "react";
 import { LiveRefresh } from "./LiveRefresh";
 
-export type Tab = "inbox" | "quotes" | "archive" | "usage";
+export type Tab = "inbox" | "quotes" | "archive" | "rates" | "usage";
 const NAV: { tab: Tab; href: string; label: string }[] = [
   { tab: "inbox", href: "/", label: "Inbox" },
   { tab: "quotes", href: "/quotes", label: "Quotations" },
   { tab: "archive", href: "/archive", label: "Archive" },
+  { tab: "rates", href: "/rates", label: "Rates" },
   { tab: "usage", href: "/usage", label: "Usage" },
 ];
 

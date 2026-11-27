@@ -2,9 +2,10 @@
 
 import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
-import { describeMutationError, FLASH_COOKIE, type ReviewerAction } from "../src/lib/flash";
+import { describeMutationError, describeRateImportError, FLASH_COOKIE, type RateImportAction, type ReviewerAction } from "../src/lib/flash";
 import { createSupabaseServerClient } from "../lib/supabase/server";
 import { approveRequest, archiveRequest, unarchiveRequest, requeueRequest, type RpcCaller } from "../src/lib/approve";
+import { activateRateImport, activationState, getRateImport, rejectRateImport, rejectionReason } from "../src/lib/rates";
 
 /** Re-render every view a mutation can affect. */
 function revalidateAll(): void {
@@ -76,4 +77,68 @@ export async function unarchiveAction(formData: FormData): Promise<void> {
 /** Re-run an escalated/errored request: reset it to 'received' so the autonomous agent re-processes it. */
 export async function requeueAction(formData: FormData): Promise<void> {
   await runMutation("requeue", String(formData.get("requestId") ?? ""), requeueRequest);
+}
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * One reviewer act on a rate import (P2a C3). `mutate` returns a message when the input is refused
+ * before any RPC (shown as the flash), or throws the RPC's error (described in plain English, never
+ * the database text). Success clears any earlier message. The Rates views always revalidate, so the
+ * import's true state renders.
+ */
+async function runRateMutation(
+  action: RateImportAction,
+  importId: string,
+  mutate: (client: Awaited<ReturnType<typeof createSupabaseServerClient>>) => Promise<string | null>,
+): Promise<void> {
+  if (!UUID_RE.test(importId)) {
+    console.error(`${action}_rate_import: missing or malformed importId in form data — ignoring the submission`);
+    return;
+  }
+  let message: string | null;
+  try {
+    message = await mutate(await createSupabaseServerClient());
+  } catch (error) {
+    console.error(`${action}_rate_import: RPC failed for import ${importId}`, error);
+    message = describeRateImportError(action, error);
+  }
+  const jar = await cookies();
+  if (message) jar.set(FLASH_COOKIE, message, { maxAge: 15, httpOnly: true, sameSite: "lax", path: "/" });
+  else jar.delete(FLASH_COOKIE);
+  revalidatePath("/rates");
+  revalidatePath(`/rates/${importId}`);
+  revalidatePath("/rates/snapshots");
+}
+
+/**
+ * Activate a rate import (the reviewer's act). The form posts the import id, the warning codes the
+ * reviewer ticked and — for an open-ended (UFN) validity — their end date. Everything posted is
+ * untrusted: the import is re-read through the session (RLS) and the same activation rule the button
+ * uses is re-run on it, so a refused input never reaches the RPC; activate_rate_import then enforces
+ * every rule again in the database (blocked, unacknowledged, end-date span, stale diff, tenant).
+ */
+export async function activateImportAction(formData: FormData): Promise<void> {
+  const importId = String(formData.get("importId") ?? "");
+  await runRateMutation("activate", importId, async (client) => {
+    const view = await getRateImport(client, importId);
+    if (!view) return "This import is not visible to your account — it may belong to another tenant.";
+    const acknowledged = formData.getAll("ack").map(String);
+    const validTo = String(formData.get("valid_to") ?? "").trim() || null;
+    const state = activationState(view.facts, acknowledged, validTo);
+    if (!state.request) return state.reasons[0] ?? "This import cannot be activated as it stands.";
+    await activateRateImport(client, state.request);
+    return null;
+  });
+}
+
+/** Reject an import that was never activated, with the reviewer's reason (reject_rate_import). */
+export async function rejectImportAction(formData: FormData): Promise<void> {
+  const importId = String(formData.get("importId") ?? "");
+  await runRateMutation("reject", importId, async (client) => {
+    const reason = rejectionReason(String(formData.get("reason") ?? ""));
+    if (!reason.ok) return reason.message;
+    await rejectRateImport(client, importId, reason.reason);
+    return null;
+  });
 }
