@@ -94,9 +94,18 @@ every commit's tests, and independent read-only review agents after each group.
   generalisation. Hosted live evals now leave their tenants and audit trail in place (evidence cannot be deleted).
 - `npm audit` 0 (root and web). Not fixed: `packages/trigger` advisories inherited through `@trigger.dev/*`.
 
-### Sign-off
-Alwyn signed off P1a on 2026-11-27. Not yet done at the time of writing: the full live gate on HEAD,
-merge/push, hosted migrations and the worker deploy.
+### Sign-off and deploy (2026-11-27, owner-approved)
+- Alwyn signed off P1a.
+- Full live release gate on HEAD (`7ef28d9`): **pass^3 60/60** (dev 48/48, held-out 12/12), USD 4.63.
+- Hosted project `jigdazbmymvodclrbmjf` was paused (free tier, idle since 22 Oct) → restored. Pre-checks: 0
+  requests, nothing in `sending`/`sent`. Migrations 0023–0033 applied in order, one transaction each, via
+  `scripts/db.sh`; all **27/27 SQL proofs pass on the hosted project**. No manual backup was possible on the plan;
+  the project held no request data (tenant, seed and reviewer login are reproducible).
+- `main` fast-forwarded to `7ef28d9` and pushed; GitHub CI green.
+- **Not deployed: the Trigger.dev worker.** It has never run in production (no prod deploys or runs); deploying
+  it would switch on a 5-minute mailbox poll with live model spend and needs prod secrets — a separate owner
+  decision, not an update.
+- Still owner-only: turn off "Allow new users to sign up" in the hosted dashboard.
 
 ### Owner actions before merge/deploy
 Follow `docs/setup/p1a-closeout-deploy.md` exactly: pause schedules and back up; run the
