@@ -56,3 +56,6 @@ evals/cache/
 
 # Generated knowledge-graph output (tooling artifact, not source)
 graphify-out/
+
+# Agent worktrees (Claude Code)
+.claude/worktrees/
