@@ -59,5 +59,5 @@ export async function derive(f: Fixture): Promise<Derived> {
 /** Fixtures whose gold reading is complete enough to derive: every quote, plus escalations decided
  *  at the pricing stage (lane, expiry) — those after a gate check are asserted by the gate tests. */
 export function isDerivable(f: Fixture): boolean {
-  return f.expected.decision === "quote" || ["out_of_scope_lane", "rate_expired"].includes(f.expected.escalation_reason ?? "");
+  return f.expected.decision === "quote" || ["out_of_scope_lane", "rate_expired", "rate_not_yet_valid"].includes(f.expected.escalation_reason ?? "");
 }

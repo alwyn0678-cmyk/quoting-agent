@@ -173,3 +173,11 @@ describe("Codex review (core 1–4) — tariff/snapshot hardening", () => {
     expect(r.trace.excluded).toContainEqual({ key: "country", reason: "dominated" });
   });
 });
+
+describe("P1a close-out A7 — equipment codes are own keys of the ISO table", () => {
+  it.each(["toString", "__proto__", "constructor"])("equipment '%s' (an Object.prototype key) is a load error", (equipment) => {
+    const r = loadTariff(tariff([line({ equipment })]));
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.errors.join()).toMatch(/needs a valid ISO 6346 equipment code/);
+  });
+});

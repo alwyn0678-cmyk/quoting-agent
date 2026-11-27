@@ -159,6 +159,9 @@ export function price(input: PriceInput, tariffs: readonly Tariff[], ctx: Pricin
     fx_age_days: null,
   };
   const fail = (reason: UnpriceableReason, detail: string): PricingResult => ({ kind: "unpriceable", reason, detail, trace });
+  // Context validation: an option count below one is a tenant configuration error, never clamped
+  // silently (the guard would then disagree with what is presented — close-out A7).
+  if (!Number.isInteger(ctx.max_options) || ctx.max_options < 1) return fail("tariff_config_error", `max_options must be a whole number ≥ 1 (got ${ctx.max_options})`);
 
   const mod = modeModule(input.mode);
   if (!mod) return fail("out_of_scope_mode", `no pricing module for ${input.mode}`);
@@ -356,7 +359,7 @@ export function price(input: PriceInput, tariffs: readonly Tariff[], ctx: Pricin
     kind: "priced",
     quote_currency: ctx.quote_currency,
     candidates,
-    presented: candidates.slice(0, Math.max(1, ctx.max_options)).map((c) => c.id),
+    presented: candidates.slice(0, ctx.max_options).map((c) => c.id),
     trace,
   };
 }

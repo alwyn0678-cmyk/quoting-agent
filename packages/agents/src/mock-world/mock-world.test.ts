@@ -42,11 +42,12 @@ describe("mock world — deterministic, valid, priceable", () => {
         const cg = mode === "FCL"
           ? cargo({ containers: [{ type_raw: "40HC", qty: 2 }, { type_raw: "20GP", qty: 1 }] })
           : cargo({ stated_total_weight: { value: "1800", unit: "kg" }, stated_total_volume: { value: "6.2", unit: "cbm" } });
-        const r = price({ mode, origin, destination, cargo: normalizeCargo(cg), ready_date: null }, tariffs, rt.context("2026-10-21"));
+        const inp = { mode, origin, destination, cargo: normalizeCargo(cg), ready_date: null };
+        const r = price(inp, tariffs, rt.context("2026-10-21"));
         expect(r.kind, `${t.id} ${lane}: ${r.kind === "unpriceable" ? r.reason + " " + r.detail : ""}`).toBe("priced");
         if (r.kind === "priced") expect(r.candidates[0]!.totals.quote.currency).toBe(t.quote_currency);
         // independent invariants hold on every real result (sums, FX, provenance, margins, validity)
-        expect(checkInvariants(r, tariffs, rt.context("2026-10-21")), `${t.id} ${lane}`).toEqual([]);
+        expect(checkInvariants(inp, tariffs, rt.context("2026-10-21"), r), `${t.id} ${lane}`).toEqual([]);
       }
     }
   });
@@ -65,9 +66,10 @@ describe("guard invariants catch a deterministic-but-wrong result (architecture 
   const world = readMockWorld();
   const rt = tenantRuntime(world, "linkport");
   const ctx = rt.context("2026-10-21");
+  const input = { mode: "FCL" as const, origin: "CNSHA", destination: "NLRTM", cargo: normalizeCargo(cargo({ containers: [{ type_raw: "40HC", qty: 2 }] })), ready_date: null };
   const priced = async () => {
     const tariffs = await mockWorldSource(world).snapshot("linkport");
-    const r = price({ mode: "FCL", origin: "CNSHA", destination: "NLRTM", cargo: normalizeCargo(cargo({ containers: [{ type_raw: "40HC", qty: 2 }] })), ready_date: null }, tariffs, ctx);
+    const r = price(input, tariffs, ctx);
     if (r.kind !== "priced") throw new Error("expected priced");
     return { r, tariffs };
   };
@@ -75,7 +77,7 @@ describe("guard invariants catch a deterministic-but-wrong result (architecture 
     const { r, tariffs } = await priced();
     const copy = structuredClone(r);
     f(copy);
-    return checkInvariants(copy, tariffs, ctx);
+    return checkInvariants(input, tariffs, ctx, copy);
   };
 
   it("a line amount changed without its subtotal", async () => {

@@ -12,6 +12,7 @@ export const ESCALATION_REASONS = [
   "conflicting_cargo",
   "request_too_large",
   "rate_expired",
+  "rate_not_yet_valid",
   "ambiguous_request",
   "tariff_config_error",
   "pricing_capacity_exceeded",

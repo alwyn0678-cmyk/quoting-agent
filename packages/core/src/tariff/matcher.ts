@@ -49,7 +49,7 @@ export interface MatchTrace {
 export type MatchResult =
   | { kind: "matched"; offers: Offer[]; trace: MatchTrace }
   | { kind: "ambiguous"; groups: { key: string; line_ids: string[] }[]; trace: MatchTrace }
-  | { kind: "none"; reason: "out_of_scope_lane" | "out_of_scope_container" | "rate_expired"; trace: MatchTrace }
+  | { kind: "none"; reason: "out_of_scope_lane" | "out_of_scope_container" | "rate_expired" | "rate_not_yet_valid"; trace: MatchTrace }
   | { kind: "capacity"; trace: MatchTrace };
 
 const validOn = (line: RateLine, day: string) => line.valid_from <= day && day <= line.valid_to;
@@ -67,8 +67,9 @@ export function matchOffers(tariffs: readonly Tariff[], q: MatchQuery): MatchRes
   const trace: MatchTrace = { considered: 0, excluded: [] };
   const requested = new Set(q.equipment);
   let laneMatched = 0;
-  /** Per requested equipment ("*" for LCL): lane-matched lines seen, and how many were valid. */
-  const perEquipment = new Map<string, { seen: number; valid: number }>();
+  /** Per requested equipment ("*" for LCL): lane-matched lines seen, how many were valid, and how many
+   *  were invalid only because they start later. */
+  const perEquipment = new Map<string, { seen: number; valid: number; notYetValid: number }>();
   const groups = new Map<string, MatchedLine[]>();
 
   for (const tariff of tariffs) {
@@ -80,12 +81,13 @@ export function matchOffers(tariffs: readonly Tariff[], q: MatchQuery): MatchRes
       laneMatched += 1;
       if (CONTAINER_MODES.has(q.mode) && (!line.equipment || !requested.has(line.equipment))) continue;
       const eqKey = line.equipment ?? "*";
-      const stats = perEquipment.get(eqKey) ?? { seen: 0, valid: 0 };
+      const stats = perEquipment.get(eqKey) ?? { seen: 0, valid: 0, notYetValid: 0 };
       stats.seen += 1;
       perEquipment.set(eqKey, stats);
       trace.considered += 1;
       if (!validOn(line, q.as_of) || !validOn(line, q.pricing_date)) {
         const reason = line.valid_from > q.as_of || line.valid_from > q.pricing_date ? "not_yet_valid" : "expired";
+        if (reason === "not_yet_valid") stats.notYetValid += 1;
         trace.excluded.push({ key: line.id, reason });
         continue;
       }
@@ -140,9 +142,14 @@ export function matchOffers(tariffs: readonly Tariff[], q: MatchQuery): MatchRes
   if (offers.length > 0) return { kind: "matched", offers, trace };
   if (laneMatched === 0) return { kind: "none", reason: "out_of_scope_lane", trace };
   const wanted = CONTAINER_MODES.has(q.mode) ? [...requested] : ["*"];
-  // A requested type nobody prices on this lane → container scope; priced only by expired lines → expired.
+  // A requested type nobody prices on this lane → container scope; priced only by lines that have not
+  // started yet → not yet valid; by any expired line → expired (close-out A7).
   if (wanted.some((e) => !perEquipment.has(e))) return { kind: "none", reason: "out_of_scope_container", trace };
-  if (wanted.some((e) => perEquipment.get(e)!.valid === 0)) return { kind: "none", reason: "rate_expired", trace };
+  const blocked = wanted.map((e) => perEquipment.get(e)!).filter((s) => s.valid === 0);
+  if (blocked.length > 0) {
+    const reason = blocked.every((s) => s.notYetValid === s.seen) ? "rate_not_yet_valid" : "rate_expired";
+    return { kind: "none", reason, trace };
+  }
   // Every type has valid rates, but no single offer covers them all.
   return { kind: "none", reason: "out_of_scope_container", trace };
 }

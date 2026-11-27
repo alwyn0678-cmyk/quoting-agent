@@ -40,6 +40,7 @@ export const REASON_LABELS: Record<string, string> = {
   conflicting_cargo: "Conflicting cargo details",
   request_too_large: "Request too large to process",
   rate_expired: "Rate card has expired",
+  rate_not_yet_valid: "Rate card not valid yet",
   ambiguous_request: "Ambiguous request",
   tariff_config_error: "Tariff configuration error",
   pricing_capacity_exceeded: "Too many pricing combinations",

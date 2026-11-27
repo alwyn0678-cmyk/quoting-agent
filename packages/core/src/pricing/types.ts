@@ -72,6 +72,7 @@ export type UnpriceableReason =
   | "out_of_scope_lane"
   | "out_of_scope_container"
   | "rate_expired"
+  | "rate_not_yet_valid"
   | "ambiguous_request"
   | "tariff_config_error"
   | "pricing_capacity_exceeded"

@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 import { Dec } from "../money/dec.js";
 import { CURRENCIES, fromMajor, isCurrency, type Currency, type Money } from "../money/money.js";
-import { EQUIPMENT, type IsoType } from "../places/equipment.js";
+import { isIsoType, type IsoType } from "../places/equipment.js";
 import type { LaneEnd, PortGroups } from "../places/places.js";
 import { IsoDateSchema } from "../time/dates.js";
 
@@ -204,8 +204,9 @@ export function loadTariff(input: unknown): LoadResult {
 
     let equipment: IsoType | null = null;
     if (CONTAINER_MODES.has(l.mode)) {
-      if (!l.equipment || !(l.equipment in EQUIPMENT)) errors.push(`${l.mode} line '${l.id}' needs a valid ISO 6346 equipment code`);
-      else equipment = l.equipment as IsoType;
+      // Own keys only: `in` would accept Object.prototype names such as "toString" (close-out A7).
+      if (!isIsoType(l.equipment)) errors.push(`${l.mode} line '${l.id}' needs a valid ISO 6346 equipment code`);
+      else equipment = l.equipment;
     } else if (l.equipment !== undefined) {
       errors.push(`LCL line '${l.id}' must not set equipment`);
     }

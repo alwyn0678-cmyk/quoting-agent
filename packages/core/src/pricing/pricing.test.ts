@@ -279,3 +279,19 @@ describe("P1a close-out A5 — margin rules use the TENANT's port groups, not th
     expect(r.kind === "unpriceable" && r.reason).toBe("tariff_config_error");
   });
 });
+
+describe("P1a close-out A7 — validity and context errors are named precisely", () => {
+  const req = input("FCL", cargo({ containers: [{ type_raw: "40HC", qty: 1 }] }), "2026-11-10");
+  it("a tariff valid from next month, ready date inside its window, as-of today → rate_not_yet_valid (was: rate_expired)", () => {
+    const future = load({ ...tariff([fclLine("N45", "45G1", "2950", "400")]), valid_from: "2026-11-01" });
+    const r = price(req, [future], ctx([markupFreight], { quote_currency: "USD", fx: null }));
+    expect(r.kind === "unpriceable" && r.reason).toBe("rate_not_yet_valid");
+  });
+  it("max_options 0 → tariff_config_error, and the guard agrees (was: engine presented 1, guard too_many_presented)", () => {
+    const t = load(tariff([fclLine("N45", "45G1", "2950", "400")]));
+    const zero = ctx([markupFreight], { quote_currency: "USD", fx: null, max_options: 0 });
+    const r = price(req, [t], zero);
+    expect(r.kind === "unpriceable" && r.reason).toBe("tariff_config_error");
+    expect(guardPricing(req, [t], zero, r)).toEqual([]);
+  });
+});
