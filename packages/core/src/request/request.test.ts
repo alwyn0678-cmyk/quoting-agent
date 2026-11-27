@@ -112,6 +112,30 @@ describe("Codex review (core 1–4) — request hardening", () => {
   });
 });
 
+describe("P1a close-out A1/A2 — weighed pieces are a lower bound; zero totals are not stated", () => {
+  const cube = (qty: number, kg: string | null) =>
+    piece({ qty, length: { value: "50", unit: "cm" }, width: { value: "50", unit: "cm" }, height: { value: "50", unit: "cm" }, weight_each: kg ? { value: kg, unit: "kg" } : null });
+  const partlyWeighed = [cube(2, "2000"), cube(1, null)];
+  it("a stated total below the weighed pieces' sum (4000 kg) beyond tolerance conflicts", () => {
+    const n = normalizeCargo({ ...base.cargo, pieces: partlyWeighed, stated_total_weight: { value: "600", unit: "kg" } });
+    expect(n.conflicts).toEqual(["weight"]);
+  });
+  it("a stated total within tolerance below the lower bound is not a conflict (4000 − 3950 ≤ 2% × 3950)", () => {
+    const n = normalizeCargo({ ...base.cargo, pieces: partlyWeighed, stated_total_weight: { value: "3950", unit: "kg" } });
+    expect(n.conflicts).toEqual([]);
+  });
+  it("a stated total above the lower bound is accepted as the weight", () => {
+    const n = normalizeCargo({ ...base.cargo, pieces: partlyWeighed, stated_total_weight: { value: "4100", unit: "kg" } });
+    expect(n.conflicts).toEqual([]);
+    expect(n.weight_kg?.toString()).toBe("4100");
+  });
+  it("totals that round to 0 at the canonical scales count as not stated", () => {
+    const n = normalizeCargo({ ...base.cargo, stated_total_weight: { value: "0.0004", unit: "kg" }, stated_total_volume: { value: "0.000001", unit: "cft" } });
+    expect(n.weight_kg).toBeNull();
+    expect(n.volume_cbm).toBeNull();
+  });
+});
+
 describe("pricing review #6 — millimetres", () => {
   it("1200 × 800 × 1500 mm is 1.44 m³", () => {
     const mm = (v: string) => ({ value: v, unit: "mm" as const });

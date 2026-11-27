@@ -23,7 +23,8 @@ export type GuardViolation =
   | "fx_total_mismatch"
   | "unknown_tariff_receipt"
   | "sell_below_buy"
-  | "expired_validity";
+  | "expired_validity"
+  | "zero_total";
 
 export function guardPricing(input: PriceInput, tariffs: readonly Tariff[], ctx: PricingContext, result: PricingResult): GuardViolation[] {
   const again = price(input, tariffs, ctx);
@@ -40,7 +41,8 @@ export function guardPricing(input: PriceInput, tariffs: readonly Tariff[], ctx:
  *    receipt whose input is that subtotal (its output is what is added);
  *  - every line's receipt names a tariff in THIS snapshot with the same content hash (provenance);
  *  - no line is sold below its buy (all margin kinds are non-negative);
- *  - no option is valid before the as-of date.
+ *  - no option is valid before the as-of date;
+ *  - no option's quote total is 0 (a free quote is a data or cargo error, never an offer).
  */
 export function checkInvariants(result: PricingResult, tariffs: readonly Tariff[], ctx: Pick<PricingContext, "as_of" | "max_options">): GuardViolation[] {
   if (result.kind !== "priced") return [];
@@ -76,6 +78,7 @@ function checkOption(o: RouteOption, quote: string, hashes: Map<string, string>,
     total += BigInt(r[0]!.output_minor);
   }
   if (o.totals.quote.currency !== quote || o.totals.quote.minor !== total) v.add("fx_total_mismatch");
+  if (o.totals.quote.minor <= 0n) v.add("zero_total");
   if (o.valid_until < asOf) v.add("expired_validity");
 }
 

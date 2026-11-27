@@ -157,7 +157,7 @@ Incoterms 2020 reference; the lane/port operational notes (routing/transit) are 
 |---|---|---|---|
 | H1 | Commercial rounding is **half away from zero**, once per charge line, to the currency's minor unit; totals are exact sums of lines | By analogy to VAT practice (Hoge Raad 2009 Ahold; Reg. 1103/97 Art. 5) — not freight-specific | Check a forwarder's invoicing/ERP rounding settings |
 | H2 | LCL revenue tons = max(tonnes, m³) with 1 t = 1 m³ (W/M 1:1), rounded **up** to 3 dp | INVENTED convention (common in rate guides; unverified) | Carrier/co-loader LCL tariff rules |
-| H3 | Stated cargo totals that differ from piece-derived totals by > 2% are a conflict | INVENTED threshold | Reviewer feedback on real emails |
+| H3 | Stated cargo totals that differ from piece-derived totals by > 2% are a conflict; when only some pieces are weighed, their sum is a lower bound and a stated total more than 2% below it is a conflict too (P1a close-out A1) | INVENTED threshold | Reviewer feedback on real emails |
 | H4 | Pricing date = max(as-of, cargo-ready date); a line must be valid on both | INVENTED policy (carrier contracts may govern by ETD or gate-in) | Carrier contract terms |
 | H5 | FX snapshot max age 7 days; conversion via base rates (ECB EUR-based) with one rounding | INVENTED policy | Forwarder treasury practice |
 | H6 | Quote validity default 14 days, capped by every component rate's validity | INVENTED | Forwarder quote T&Cs |

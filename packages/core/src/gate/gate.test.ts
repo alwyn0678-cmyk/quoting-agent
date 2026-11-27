@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { gateRequest } from "./gate.js";
+import { modeModule } from "../modes/modes.js";
 import type { ShipmentRequest } from "../request/schema.js";
 
 const req = (over: Partial<ShipmentRequest> = {}, cargo: Partial<ShipmentRequest["cargo"]> = {}): ShipmentRequest => ({
@@ -70,6 +71,26 @@ describe("gate — code ↔ place-text check (architecture review #6)", () => {
   it("a well-formed but wrong port code escalates as ambiguous, naming the field", () => {
     const r = gateRequest(req({ destination: { raw: "Antwerp", unlocode: "NLRTM", iata: null, country: "BE", postcode: null } }));
     expect(r).toMatchObject({ pass: false, reason: "ambiguous_request", missing_fields: ["destination"] });
+  });
+});
+
+describe("P1a close-out A1/A2 — partly weighed pieces and zero quantities", () => {
+  const cm = (v: string) => ({ value: v, unit: "cm" as const });
+  const cube = (qty: number, kg: string | null) => ({ qty, length: cm("50"), width: cm("50"), height: cm("50"), weight_each: kg ? { value: kg, unit: "kg" as const } : null, stackable: null });
+  const lcl = (stated: string) => req({ mode: "LCL" }, { containers: [], pieces: [cube(2, "2000"), cube(1, null)], stated_total_weight: { value: stated, unit: "kg" } });
+  it("stated 600 kg below the 4000 kg of weighed pieces → conflicting_cargo (weight), not priced on 600 kg", () => {
+    expect(gateRequest(lcl("600"))).toMatchObject({ pass: false, reason: "conflicting_cargo", missing_fields: ["weight"] });
+  });
+  it("stated 4100 kg above the lower bound → passes; chargeable weight 4100 kg", () => {
+    const g = gateRequest(lcl("4100"));
+    expect(g.pass).toBe(true);
+    if (!g.pass) return;
+    expect(g.cargo.weight_kg?.toString()).toBe("4100");
+    expect(modeModule("LCL")!.quantities(g.input.cargo).weight_tonnes?.toString()).toBe("4.1");
+  });
+  it("stated totals that round to zero → missing_required_field (weight, volume), never a zero quote", () => {
+    const g = gateRequest(req({ mode: "LCL" }, { containers: [], stated_total_weight: { value: "0.0004", unit: "kg" }, stated_total_volume: { value: "0.000001", unit: "cft" } }));
+    expect(g).toMatchObject({ pass: false, reason: "missing_required_field", missing_fields: ["weight", "volume"] });
   });
 });
 

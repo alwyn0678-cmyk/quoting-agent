@@ -45,7 +45,7 @@ export interface NormalizedPiece {
 export interface NormalizedCargo {
   containers: { raw: string; iso: IsoType | null; qty: number }[];
   pieces: NormalizedPiece[];
-  /** Effective totals: derived from pieces when available, else stated; null when unknown. */
+  /** Effective totals: derived from pieces when available, else stated; null when unknown or 0. */
   weight_kg: Dec | null;
   volume_cbm: Dec | null;
   conflicts: ("weight" | "volume")[];
@@ -56,7 +56,8 @@ export interface NormalizedCargo {
 function differsBeyondTolerance(derived: Dec, stated: Dec): boolean {
   const diff = derived.sub(stated);
   const absDiff = diff.isNegative() ? diff.neg() : diff;
-  // |derived − stated| > tolerance × stated  (stated > 0 by schema)
+  // |derived − stated| > tolerance × stated  (stated > 0 by schema; 0 only after canonical rounding,
+  // where any non-zero derived total then conflicts)
   return absDiff.cmp(CONFLICT_TOLERANCE.mul(stated)) > 0;
 }
 
@@ -72,6 +73,8 @@ export function normalizeCargo(cargo: Cargo): NormalizedCargo {
 
   let derivedWeight: Dec | null = null;
   let derivedVolume: Dec | null = null;
+  /** Some pieces weighed, some not: their sum is a LOWER BOUND on the total (close-out A1). */
+  let weighedLowerBound: Dec | null = null;
   if (pieces.length > 0) {
     derivedVolume = pieces.reduce(
       (acc, p) => acc.add(p.length_cm.mul(p.width_cm).mul(p.height_cm).mul(Dec.fromInt(p.qty))),
@@ -79,23 +82,31 @@ export function normalizeCargo(cargo: Cargo): NormalizedCargo {
     );
     derivedVolume = Dec.divRound(derivedVolume, CM3_PER_CBM, derivedVolume.scale + 6, "HALF_AWAY_FROM_ZERO");
     derivedVolume = derivedVolume.trimmed(); // canonical (exact: division by 10^6)
-    derivedWeight = pieces.every((p) => p.weight_kg_each !== null)
-      ? pieces.reduce((acc, p) => acc.add(p.weight_kg_each!.mul(Dec.fromInt(p.qty))), Dec.ZERO)
-      : null;
+    const weighed = pieces.filter((p) => p.weight_kg_each !== null);
+    const weighedSum = weighed.reduce((acc, p) => acc.add(p.weight_kg_each!.mul(Dec.fromInt(p.qty))), Dec.ZERO);
+    if (weighed.length === pieces.length) derivedWeight = weighedSum;
+    else if (weighed.length > 0) weighedLowerBound = weighedSum;
   }
+  // Pieces always carry dimensions (schema), so derived volume is never partial: no volume lower bound.
 
   // Aggregate exactly, then round once to the canonical scales.
   derivedWeight = canon(derivedWeight, WEIGHT_SCALE);
   derivedVolume = canon(derivedVolume, VOLUME_SCALE);
+  weighedLowerBound = canon(weighedLowerBound, WEIGHT_SCALE);
   const statedWeight = canon(cargo.stated_total_weight ? toKg(cargo.stated_total_weight) : null, WEIGHT_SCALE);
   const statedVolume = canon(cargo.stated_total_volume ? toCbm(cargo.stated_total_volume) : null, VOLUME_SCALE);
 
   const conflicts: ("weight" | "volume")[] = [];
-  if (derivedWeight && statedWeight && differsBeyondTolerance(derivedWeight, statedWeight)) conflicts.push("weight");
+  const belowLowerBound =
+    weighedLowerBound !== null && statedWeight !== null && statedWeight.cmp(weighedLowerBound) < 0 && differsBeyondTolerance(weighedLowerBound, statedWeight);
+  if ((derivedWeight && statedWeight && differsBeyondTolerance(derivedWeight, statedWeight)) || belowLowerBound) conflicts.push("weight");
   if (derivedVolume && statedVolume && differsBeyondTolerance(derivedVolume, statedVolume)) conflicts.push("volume");
 
-  const weight = derivedWeight ?? statedWeight;
-  const volume = derivedVolume ?? statedVolume;
+  // A total that is 0 at the canonical scale is not a usable fact: treated as not stated, so the gate
+  // asks for it (missing_required_field) instead of quoting a zero (close-out A2).
+  const nonZero = (d: Dec | null): Dec | null => (d === null || d.isZero() ? null : d);
+  const weight = nonZero(derivedWeight ?? statedWeight);
+  const volume = nonZero(derivedVolume ?? statedVolume);
   const oversize: ("weight" | "volume")[] = [];
   if ([derivedWeight, statedWeight].some((w) => w && w.cmp(MAX_TOTAL_WEIGHT_KG) > 0)) oversize.push("weight");
   if ([derivedVolume, statedVolume].some((v) => v && v.cmp(MAX_TOTAL_VOLUME_CBM) > 0)) oversize.push("volume");
