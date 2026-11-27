@@ -114,7 +114,7 @@ export async function runAgentV2(email: EmailInput, deps: AgentDeps, options: Ru
     // 3. One validated, hashed tariff snapshot for this lane; pricing and the guard both use it.
     let tariffs;
     try {
-      const lane = { mode: gate.input.mode, origin: gate.input.origin, destination: gate.input.destination };
+      const lane = { mode: gate.input.mode, origin: gate.input.origin, destination: gate.input.destination, asOf };
       tariffs = await deps.tariffs.snapshot(deps.tenant.id, lane);
     } catch (err) {
       if (err instanceof TariffConfigError) {

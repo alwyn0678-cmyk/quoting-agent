@@ -27,7 +27,13 @@ insert into expected_tbl values
   -- worker-only tables (0015 §1); quote_internals is cost-confidential and append-only (0021/0022/0024).
   ('poll_state',       '', '',  'rawdD'),
   ('knowledge_chunks', '', '',  'rawdD'),
-  ('quote_internals',  '', '',  'ra');      -- no insert for a sending/sent request, by trigger (0033)
+  ('quote_internals',  '', '',  'ra'),      -- no insert for a sending/sent request, by trigger (0033)
+  -- rate ingestion (0036): the browser reads its tenant's imports and snapshots; every write goes through
+  -- create_rate_import (service_role) / activate_rate_import / reject_rate_import (reviewer), and the
+  -- freeze triggers refuse non-owner writes whatever grants exist later.
+  ('rate_mappings',    '', 'r', 'r'),
+  ('rate_imports',     '', 'r', 'r'),
+  ('tariff_snapshots', '', 'r', 'r');
 
 create temp table priv_failures (msg text) on commit drop;
 grant insert, select on priv_failures to service_role;

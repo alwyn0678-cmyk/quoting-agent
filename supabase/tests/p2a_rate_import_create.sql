@@ -1,0 +1,167 @@
+-- P2a B1 (migration 0036): create_rate_import — the worker/CLI path that stores a rate import.
+-- Proves: only service_role may call it (a browser reviewer and anon may not); the status is decided by
+-- the database from the issues (any issue that is not severity 'warn' blocks — fail closed); malformed
+-- issues, a ready import without tariffs, and a tariff of another tenant are refused; the mapping is
+-- stored once per (tenant, id, version) and a different spec under the same version is refused
+-- (invariant 8: a changed mapping is a new version); an identical call is idempotent (same id, one row);
+-- diff_hash is the database's own sha256 of the stored diff (not caller-supplied); an import is never
+-- born activated. Failures are collected and raised together. Rolls back.
+begin;
+
+create temp table create_failures (msg text) on commit drop;
+create temp table created (k text primary key, id uuid) on commit drop;
+grant insert, select, update on create_failures, created to authenticated, service_role;
+
+insert into public.tenants (id, name) values
+  ('0e361000-0000-4000-8000-0000000000a1','P2a Create Tenant A'),
+  ('0e361000-0000-4000-8000-0000000000b1','P2a Create Tenant B');
+insert into auth.users (instance_id, id, aud, role, email, created_at, updated_at) values
+  ('00000000-0000-0000-0000-000000000000','1e361000-0000-4000-8000-0000000000a1','authenticated','authenticated','create36a@test.local', now(), now());
+insert into public.profiles (user_id, tenant_id) values
+  ('1e361000-0000-4000-8000-0000000000a1','0e361000-0000-4000-8000-0000000000a1');
+
+-- a minimal candidate TariffWire (the database checks the envelope only; loadTariff checks the rest)
+create function pg_temp.tariff(p_tenant uuid, p_id text, p_version text, p_from text, p_to text, p_mode text default 'AIR')
+returns jsonb language sql immutable as $$
+  select jsonb_strip_nulls(jsonb_build_object(
+    'id', p_id, 'tenant_id', p_tenant::text, 'version', p_version, 'source', jsonb_build_object('kind', 'sheet', 'ref', 'proof'),
+    'valid_from', p_from, 'valid_to', p_to, 'port_groups', '{}'::jsonb,
+    'lines', jsonb_build_array(jsonb_build_object('id', p_id || ':l1', 'offer_id', 'o1', 'mode', p_mode, 'carrier', 'Proof Air',
+      'origin', jsonb_build_object('iata', 'AMS'), 'destination', jsonb_build_object('iata', 'JFK'), 'priority', 0,
+      'price_kind', 'BUY', 'source_ref', 'proof!A1',
+      'charges', jsonb_build_array(jsonb_build_object('id', 'AF', 'code', 'AF', 'description', 'Air freight',
+        'category', 'FREIGHT', 'basis', 'PER_KG_CHARGEABLE', 'rate', '2.50', 'currency', 'EUR'))))))
+$$;
+create function pg_temp.new_import(p_tenant uuid, p_tariffs jsonb, p_issues jsonb default '[]', p_sha text default repeat('a', 64),
+                                   p_spec jsonb default '{"mapping":"proof/air","version":1}', p_diff jsonb default '{"added":[]}')
+returns uuid language sql as $$
+  select public.create_rate_import(p_tenant, p_sha, 'proof.xlsx', 'proof/air', 1, p_spec, 'fp-proof', p_issues,
+    '{"source_rows":1,"mapped":1,"skipped":0,"rejected":0,"lines":1}'::jsonb, p_tariffs, p_diff, 'proof')
+$$;
+
+-- ── 1. a browser reviewer and anon cannot create imports ──
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"1e361000-0000-4000-8000-0000000000a1"}', true);
+do $$
+begin
+  perform pg_temp.new_import('0e361000-0000-4000-8000-0000000000a1',
+    jsonb_build_array(pg_temp.tariff('0e361000-0000-4000-8000-0000000000a1', 'air', 'v1', '2026-12-01', '2027-02-28')));
+  insert into create_failures values ('an authenticated reviewer could call create_rate_import');
+exception when insufficient_privilege then null;
+end $$;
+reset role;
+select set_config('request.jwt.claims', '', true);
+set local role anon;
+do $$
+begin
+  perform pg_temp.new_import('0e361000-0000-4000-8000-0000000000a1', '[]'::jsonb, '[{"code":"INGEST_FILE_TYPE","severity":"block"}]');
+  insert into create_failures values ('anon could call create_rate_import');
+exception when insufficient_privilege then null;
+end $$;
+reset role;
+
+-- ── 2. service_role: the status follows the issues ──
+set local role service_role;
+do $$
+declare v_t jsonb := jsonb_build_array(pg_temp.tariff('0e361000-0000-4000-8000-0000000000a1', 'air', 'v1', '2026-12-01', '2027-02-28'));
+begin
+  insert into created values ('clean', pg_temp.new_import('0e361000-0000-4000-8000-0000000000a1', v_t));
+  insert into created values ('warn', pg_temp.new_import('0e361000-0000-4000-8000-0000000000a1', v_t,
+    '[{"code":"INGEST_HIDDEN_COLUMN_IGNORED","severity":"warn","cell":"Rates!K1"}]', repeat('b', 64)));
+  insert into created values ('block', pg_temp.new_import('0e361000-0000-4000-8000-0000000000a1', v_t,
+    '[{"code":"INGEST_HIDDEN_COLUMN_IGNORED","severity":"warn"},{"code":"INGEST_UNKNOWN_PLACE","severity":"block","cell":"Rates!B7"}]', repeat('c', 64)));
+  -- a blocked import may carry no tariffs (e.g. the file was refused before parsing)
+  insert into created values ('refused', pg_temp.new_import('0e361000-0000-4000-8000-0000000000a1', '[]'::jsonb,
+    '[{"code":"INGEST_FILE_TYPE","severity":"block"}]', repeat('d', 64)));
+
+  if (select i.status from public.rate_imports i join created c on c.id = i.id where c.k = 'clean') is distinct from 'ready' then
+    insert into create_failures values ('an import without issues is not ready');
+  end if;
+  if (select i.status from public.rate_imports i join created c on c.id = i.id where c.k = 'warn') is distinct from 'ready' then
+    insert into create_failures values ('an import with warnings only is not ready');
+  end if;
+  if (select i.status from public.rate_imports i join created c on c.id = i.id where c.k = 'block') is distinct from 'blocked' then
+    insert into create_failures values ('an import with a blocking issue is not blocked');
+  end if;
+  if (select i.status from public.rate_imports i join created c on c.id = i.id where c.k = 'refused') is distinct from 'blocked' then
+    insert into create_failures values ('a refused file is not a blocked import');
+  end if;
+end $$;
+
+-- ── 3. refused inputs (each named, nothing written) ──
+do $$
+declare v_t jsonb := jsonb_build_array(pg_temp.tariff('0e361000-0000-4000-8000-0000000000a1', 'air', 'v1', '2026-12-01', '2027-02-28'));
+        r record; v_before int := (select count(*) from public.rate_imports);
+begin
+  for r in select * from (values
+    ('an issue without a severity',          '[{"code":"INGEST_UNKNOWN_PLACE"}]'::jsonb, v_t),
+    ('an issue with an unknown severity',     '[{"code":"INGEST_UNKNOWN_PLACE","severity":"info"}]'::jsonb, v_t),
+    ('an issue with a malformed code',        '[{"code":"drop table","severity":"warn"}]'::jsonb, v_t),
+    ('issues that are not an array',          '{"code":"INGEST_UNKNOWN_PLACE","severity":"block"}'::jsonb, v_t),
+    ('a ready import with no tariffs',        '[]'::jsonb, '[]'::jsonb),
+    ('a tariff of another tenant',            '[]'::jsonb, jsonb_build_array(pg_temp.tariff('0e361000-0000-4000-8000-0000000000b1', 'air', 'v1', '2026-12-01', '2027-02-28'))),
+    ('a tariff with an unknown mode',         '[]'::jsonb, jsonb_build_array(pg_temp.tariff('0e361000-0000-4000-8000-0000000000a1', 'air', 'v1', '2026-12-01', '2027-02-28', 'SPACE'))),
+    ('a tariff with a non-date valid_from',   '[]'::jsonb, jsonb_build_array(pg_temp.tariff('0e361000-0000-4000-8000-0000000000a1', 'air', 'v1', '2026-02-30', '2027-02-28'))),
+    ('two tariffs with one id',               '[]'::jsonb, v_t || v_t)) t(what, issues, tariffs)
+  loop
+    begin
+      perform pg_temp.new_import('0e361000-0000-4000-8000-0000000000a1', r.tariffs, r.issues, repeat('e', 64));
+      insert into create_failures values (format('create_rate_import accepted %s', r.what));
+    exception when check_violation then null;
+    end;
+  end loop;
+  if (select count(*) from public.rate_imports) <> v_before then
+    insert into create_failures values ('a refused create_rate_import wrote an import');
+  end if;
+
+  -- the mapping is stored once; the same id + version with another spec is refused
+  begin
+    perform pg_temp.new_import('0e361000-0000-4000-8000-0000000000a1', v_t, '[]', repeat('f', 64), '{"mapping":"proof/air","version":1,"changed":true}');
+    insert into create_failures values ('a different spec under an existing mapping version was accepted');
+  exception when check_violation then null;
+  end;
+  if (select count(*) from public.rate_mappings where tenant_id = '0e361000-0000-4000-8000-0000000000a1') <> 1 then
+    insert into create_failures values ('the mapping was not stored exactly once');
+  end if;
+
+  -- idempotent: an identical call returns the same import
+  if pg_temp.new_import('0e361000-0000-4000-8000-0000000000a1', v_t) is distinct from (select id from created where k = 'clean') then
+    insert into create_failures values ('an identical create_rate_import call created a second import');
+  end if;
+end $$;
+reset role;
+
+-- ── 4. diff_hash is the database's own hash of the stored diff; nothing is born activated ──
+do $$
+begin
+  if exists (select 1 from public.rate_imports
+              where tenant_id = '0e361000-0000-4000-8000-0000000000a1'
+                and diff_hash is distinct from encode(sha256(jsonb_send(diff)), 'hex')) then
+    insert into create_failures values ('diff_hash is not sha256 of the stored diff');
+  end if;
+  begin
+    insert into public.rate_imports (tenant_id, file_sha256, file_name, mapping_id, mapping_version, status, issues, reconciliation, tariffs, diff, created_by)
+    values ('0e361000-0000-4000-8000-0000000000a1', repeat('9', 64), 'x.xlsx', 'proof/air', 1, 'activated', '[]', '{}', '[]', '{}', 'owner');
+    insert into create_failures values ('an import was born activated');
+  exception when check_violation then null;
+  end;
+  begin
+    insert into public.rate_imports (tenant_id, file_sha256, file_name, mapping_id, mapping_version, status, issues, reconciliation, tariffs, diff, created_by)
+    values ('0e361000-0000-4000-8000-0000000000a1', repeat('9', 64), 'x.xlsx', 'proof/air', 1, 'ready', '[{"code":"INGEST_UNKNOWN_PLACE","severity":"block"}]', '{}', '[]', '{}', 'owner');
+    insert into create_failures values ('an import with a blocking issue was born ready');
+  exception when check_violation then null;
+  end;
+end $$;
+
+do $$
+declare v_fail text;
+begin
+  select string_agg('  ' || msg, E'\n') into v_fail from create_failures;
+  if v_fail is not null then
+    raise exception E'P2A CREATE FAIL:\n%', v_fail;
+  end if;
+end $$;
+
+rollback;
+
+select 'PASS: create_rate_import is service_role-only, decides blocked/ready from the issues, refuses malformed input, keeps mappings versioned, is idempotent; diff_hash is the DB''s own' as result;

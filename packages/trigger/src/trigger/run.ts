@@ -6,9 +6,10 @@ import { productionRunDeps } from "../../../ingest/src/production.js";
 
 /**
  * Durable agent-run for ONE request. Wraps the idempotent runAndPersist with the PRODUCTION deps: the
- * env-configured LLM (any provider — createLlmFromEnv), the tenant's live rate cards through the
- * atomic get_rate_card RPC (SupabaseLegacyTariffSource), the tenant's configuration, and the
- * service_role SupabaseRunStore. Demo mode is refused: the autonomous path never answers real mail
+ * env-configured LLM (any provider — createLlmFromEnv), the tenant's tariffs (its live legacy rate cards
+ * through get_rate_card and its reviewer-activated tariff snapshots through get_tariff_snapshots, behind
+ * one CompositeTariffSource — productionRunDeps), the tenant's configuration, and the service_role
+ * SupabaseRunStore. Demo mode is refused: the autonomous path never answers real mail
  * from recordings.
  *
  * Lease ownership (spec §15.11): the Trigger run id is the owner token — stable across retries of ONE

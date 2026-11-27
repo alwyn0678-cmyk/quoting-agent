@@ -13,6 +13,9 @@ export interface TariffQuery {
   mode: string;
   origin: string;
   destination: string;
+  /** The pricing date (YYYY-MM-DD). A dated source returns what is in effect on it (P2a snapshots:
+   *  canonical.ts); undated sources ignore it. Default: today (UTC). */
+  asOf?: string;
 }
 
 export interface TariffSource {
