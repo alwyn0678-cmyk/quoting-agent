@@ -143,3 +143,34 @@ describe("tampered road lines → line_recompute", () => {
     expect(checkInvariants(unknown, tariffs, roadCtx(), r)).toContain("line_recompute");
   });
 });
+
+describe("the guard checks what the line may carry and where, on its own (review A M5)", () => {
+  it("a 2,400 kg quote against its rate line's groupage limit mutated to 1,000 kg → over_capacity", () => {
+    const input = roadInput(statedKg("2400"));
+    const { tariffs, r } = setup(input, roadTariff([ltlLine()]), roadCtx());
+    const narrowed = tariffs.map((t) => ({ ...t, lines: t.lines.map((l) => ({ ...l, groupage_limits: { max_cw_kg: Dec.parse("1000"), max_ldm: null } })) }));
+    expect(checkInvariants(input, narrowed, roadCtx(), r)).toContain("over_capacity");
+  });
+  it("a DE-2 rate line on a DE-01067 address (zone DE-4) → lane_mismatch", () => {
+    const input = roadInput(statedKg("800"));
+    const { tariffs, r } = setup(input, roadTariff([ltlLine()]), roadCtx());
+    expect(checkInvariants({ ...input, destination: "DE-01067" }, tariffs, roadCtx(), r)).toContain("lane_mismatch");
+    expect(checkInvariants({ ...input, origin: "BE-1000" }, tariffs, roadCtx(), r)).toContain("lane_mismatch");
+  });
+  it("an FTL quote against a truck mutated to 10,000 kg, and a piece over a mutated gauge → over_capacity", () => {
+    const input = roadInput(roadCargo([pallet(20, "120", "80", "100", "1000", false)]), "FTL");
+    const { tariffs, r } = setup(input, roadTariff([ftlLine()]), roadCtx());
+    expect(checkInvariants(input, tariffs, roadCtx(), r)).toEqual([]);
+    const light = tariffs.map((t) => ({ ...t, lines: t.lines.map((l) => ({ ...l, truck: { ...l.truck!, max_payload_kg: Dec.parse("10000") } })) }));
+    expect(checkInvariants(input, light, roadCtx(), r)).toContain("over_capacity");
+    const short = tariffs.map((t) => ({ ...t, lines: t.lines.map((l) => ({ ...l, gauge: { ...l.gauge!, max_piece_height_cm: Dec.parse("90") } })) }));
+    expect(checkInvariants(input, short, roadCtx(), r)).toContain("over_capacity");
+  });
+  it("its chargeable weight is its own: a rate line's stack height mutated so W1's pallets may stack → line_recompute", () => {
+    const { tariffs, r } = setup(roadInput(roadCargo([pallet(2, "120", "80", "180", "400", true)])), roadTariff([ltlLine({ chargeable_weight: { kg_per_m3: "330", kg_per_ldm: "1850" } })]), roadCtx());
+    const input = roadInput(roadCargo([pallet(2, "120", "80", "180", "400", true)]));
+    expect(checkInvariants(input, tariffs, roadCtx(), r)).toEqual([]);
+    const tall = tariffs.map((t) => ({ ...t, lines: t.lines.map((l) => ({ ...l, road_cw: { ...l.road_cw!, stack_max_height_cm: Dec.parse("200") } })) }));
+    expect(checkInvariants(input, tall, roadCtx(), r)).toContain("line_recompute");
+  });
+});

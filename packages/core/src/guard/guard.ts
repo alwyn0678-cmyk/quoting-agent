@@ -7,13 +7,8 @@ import { appliesTo, lineSell, selectMarginRule, type MarginRule } from "../margi
 import { toWire } from "../pricing/wire.js";
 import { price, type PriceInput, type PricingContext } from "../pricing/engine.js";
 import type { AirLineReceipt, ChargeLine, PricingResult, RouteOption } from "../pricing/types.js";
-import { CONTAINER_MODES, SHIPMENT_LEVEL, type ChargeDef, type RateLine, type Tariff, type TariffMode, type WeightBand } from "../tariff/model.js";
-import { roadChargeableWeight, type RoadCwRule, type RoadQuantities } from "../modes/road.js";
-import { fuelIndexProblem, type FuelIndex, type FuelRule } from "../pricing/fuel.js";
-import { parseDoorKey } from "../places/postcodes.js";
-import { zoneContains } from "../places/zones.js";
-import type { NormalizedCargo } from "../request/normalize.js";
-import type { RoadLineReceipt } from "../pricing/types.js";
+import { CONTAINER_MODES, SHIPMENT_LEVEL, type ChargeDef, type RateLine, type Tariff, type TariffMode } from "../tariff/model.js";
+import { roadExpectation, roadFitViolations, roadQuantitiesAlone, roadReceiptHolds, type RoadFacts } from "./road.js";
 
 /**
  * Guard v2 — deterministic, fail-closed checks:
@@ -40,7 +35,9 @@ export type GuardViolation =
   | "zero_total"
   | "line_recompute"
   | "container_count"
-  | "line_set_mismatch";
+  | "line_set_mismatch"
+  | "lane_mismatch"
+  | "over_capacity";
 
 export function guardPricing(input: PriceInput, tariffs: readonly Tariff[], ctx: PricingContext, result: PricingResult): GuardViolation[] {
   const again = price(input, tariffs, ctx);
@@ -95,12 +92,13 @@ export function checkInvariants(input: PriceInput, tariffs: readonly Tariff[], c
     checkLegQuantities(o, facts, v);
     checkLineSet(o, facts, v);
     checkAdjustments(o, facts, v);
+    checkRoadFit(o, facts, v);
   }
   return [...v];
 }
 
 /** What a line can be recomputed from: the snapshot's rate lines, the request, the tenant's rule. */
-interface Facts {
+interface Facts extends RoadFacts {
   lines: Map<string, RateLine>;
   mode: TariffMode;
   containers: Map<IsoType, number>;
@@ -109,12 +107,6 @@ interface Facts {
   rule: MarginRule | null;
   quote: Currency;
   fx: FxSnapshot | null;
-  /** Road: the quote date and fuel indices a floater reads, the destination door a zone toll reads, and
-   *  each rate line's tariff (its zone tables). */
-  as_of: string;
-  fuel_indices: readonly FuelIndex[];
-  destination: string;
-  tariffOf: Map<string, Tariff>;
 }
 
 const lineKey = (tariffId: string, lineId: string) => `${tariffId}\u0000${lineId}`;
@@ -137,7 +129,7 @@ function recomputeFacts(input: PriceInput, tariffs: readonly Tariff[], ctx: Pric
     mode: input.mode,
     containers,
     quantitiesFor: (rl) => {
-      if (rl.road_cw) return { ...base, road: roadCwBothWays(input.cargo, rl.road_cw) };
+      if (rl.road_cw) return { ...base, road: roadQuantitiesAlone(input.cargo, rl.road_cw) };
       return rl.volume_divisor === null ? base : mod.quantities(input.cargo, { volume_divisor: rl.volume_divisor });
     },
     rule: sel.kind === "rule" ? sel.rule : null,
@@ -145,32 +137,25 @@ function recomputeFacts(input: PriceInput, tariffs: readonly Tariff[], ctx: Pric
     fx: ctx.fx,
     as_of: ctx.as_of,
     fuel_indices: ctx.fuel_indices ?? [],
+    origin: input.origin,
     destination: input.destination,
-    tariffOf,
+    cargo: input.cargo,
+    tariffOf: (l, rl) => tariffOf.get(lineKey(l.receipt.tariff_id, rl.id)),
   };
 }
 
-/** The cargo with every unknown stackability set to `stackable`. */
-const assumeStackable = (cargo: NormalizedCargo, stackable: boolean): NormalizedCargo => ({ ...cargo, pieces: cargo.pieces.map((p) => ({ ...p, stackable: p.stackable ?? stackable })) });
-
-/**
- * The chargeable weight an LTL line must carry, from the request alone: computed with unknown pieces
- * stacked and not stacked; the two must agree (a priced result implies they do), and then the figures
- * are the not-stacked ones, marked unknown. Throws when they disagree (→ line_recompute).
- */
-function roadCwBothWays(cargo: NormalizedCargo, rule: RoadCwRule): RoadQuantities {
-  const weigh = (stackable: boolean) => {
-    const r = roadChargeableWeight(assumeStackable(cargo, stackable), rule);
-    if (r.kind !== "cw") throw new Error("internal: a fully stated cargo is never decisive");
-    return r.road;
-  };
-  const notStacked = weigh(false);
-  const unknown = cargo.pieces.some((p) => p.stackable === null);
-  if (rule.kg_per_ldm === null || cargo.pieces.length === 0) return { ...notStacked, stackability: "NOT_USED" };
-  if (!unknown) return notStacked;
-  const stacked = weigh(true);
-  if (stacked.chargeable_kg.cmp(notStacked.chargeable_kg) !== 0) throw new Error("stackability decides the chargeable weight: the request must say");
-  return { ...notStacked, stackability: "UNKNOWN_SAME_BOTH_WAYS" };
+/** Road lines only: the request's doors in the line's zones, and the cargo within what it may carry. */
+function checkRoadFit(o: RouteOption, f: Facts, v: Set<GuardViolation>): void {
+  for (const l of o.legs.flatMap((leg) => leg.lines)) {
+    const rl = rateLineOf(l, f);
+    const tariff = rl && f.tariffOf(l, rl);
+    if (!rl || !tariff) continue; // already a line_set_mismatch
+    try {
+      for (const x of roadFitViolations(rl, tariff, f)) v.add(x);
+    } catch {
+      v.add("over_capacity"); // fail closed, never throw
+    }
+  }
 }
 
 const cmpStr = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
@@ -344,122 +329,6 @@ function airReceiptHolds(r: AirLineReceipt | undefined, q: Quantities, freight: 
   if (!freight) return r.weight_break === null;
   const w = r.weight_break;
   return !!w && same(w.break_min_kg, freight.break_min_kg) && same(w.rated_kg, freight.rated_kg) && w.minimum_applied === freight.minimum_applied;
-}
-
-/** What a road-rated line (banded freight, floater, zone toll) must show: rate, quantity, amount (before
- *  margin), clamp and its receipt facts. */
-interface RoadLineExpectation {
-  rate: Dec;
-  qty: Dec;
-  minor: bigint;
-  clamped: "min" | "max" | null;
-  facts: Pick<RoadLineReceipt, "band" | "fuel" | "toll">;
-}
-
-const hundredKg = (kg: Dec): Dec => Dec.of(kg.coef, kg.scale + 2).trimmed();
-const clampMinor = (exact: bigint, ch: ChargeDef): { minor: bigint; clamped: "min" | "max" | null } =>
-  ch.min && exact < ch.min.minor ? { minor: ch.min.minor, clamped: "min" } : ch.max && exact > ch.max.minor ? { minor: ch.max.minor, clamped: "max" } : { minor: exact, clamped: null };
-
-/** Banded freight by a scan of the bands as written (inclusive whole-kg bounds); the floor is the highest
- *  top amount of every band that ends below the chosen one (the chained floor, review A L2). */
-function bandByScan(ch: ChargeDef, cw: Dec): RoadLineExpectation {
-  const holding = ch.bands.filter((b) => cw.cmp(b.from_kg) >= 0 && (b.to_kg === null || cw.cmp(b.to_kg) <= 0));
-  if (holding.length !== 1) throw new Error(`${holding.length} weight bands hold ${cw} kg`);
-  const b = holding[0]!;
-  const amountAt = (x: WeightBand, kg: Dec) => chargeAmount(x.rate, x.basis === "PER_100KG" ? hundredKg(kg) : Dec.ONE, ch.currency).minor;
-  const own = amountAt(b, cw);
-  const lower = ch.band_policy === "CARRIER_FLOOR" ? ch.bands.filter((x) => x.to_kg !== null && x.to_kg.cmp(b.from_kg) < 0) : [];
-  const floor = lower.map((x) => amountAt(x, x.to_kg!)).reduce((m, x) => (x > m ? x : m), 0n);
-  const minimum = ch.min?.minor ?? 0n;
-  const minor = [own, floor, minimum].reduce((x, y) => (y > x ? y : x));
-  const floor_applied = minor > own && minor === floor;
-  const minimum_applied = minor > own && !floor_applied;
-  return {
-    rate: b.rate,
-    qty: b.basis === "PER_100KG" ? hundredKg(cw) : Dec.ONE,
-    minor,
-    clamped: floor_applied || minimum_applied ? "min" : null,
-    facts: { band: { from_kg: b.from_kg, to_kg: b.to_kg, basis: b.basis, floor_applied, minimum_applied }, fuel: null, toll: null },
-  };
-}
-
-/** STEP increments counted one at a time (INCLUSIVE: reached; EXCLUSIVE: exceeded). */
-function countSteps(rule: Extract<FuelRule, { kind: "STEP" }>, value: Dec): number {
-  const increment = Dec.of(rule.base_index.mul(rule.increment_pct).coef, rule.base_index.scale + rule.increment_pct.scale + 2);
-  let steps = 0;
-  for (;;) {
-    const threshold = rule.base_index.add(increment.mul(Dec.fromInt(steps + 1)));
-    const c = value.cmp(threshold);
-    if (rule.boundary === "INCLUSIVE" ? c < 0 : c <= 0) return steps;
-    if (++steps > 100_000) throw new Error("fuel step count out of range");
-  }
-}
-
-/** The floater from the context's index: the one table row that holds it, or the counted steps; its
- *  base is the option's own amounts of the line's fuel-bearing charges. */
-function floaterByScan(ch: ChargeDef, rl: RateLine, l: ChargeLine, option: readonly ChargeLine[], f: Facts): RoadLineExpectation {
-  const rule = ch.fuel!;
-  const found = f.fuel_indices.filter((x) => x.series === rule.series);
-  if (found.length !== 1 || fuelIndexProblem(rule, found[0], ch.id, f.as_of)) throw new Error("no usable fuel index");
-  const index = found[0]!;
-  let pct: Dec;
-  let row: { from: Dec; to: Dec | null } | null = null;
-  let steps: number | null = null;
-  let between_rows: "LOWER" | "UPPER" | null = null;
-  if (rule.kind === "TABLE") {
-    const v = index.value;
-    const holding = rule.rows.filter((r) => v.cmp(r.from) >= 0 && (r.below === null || v.cmp(r.below) < 0));
-    // In a gap: the last row ending below the index and the first row starting above it, by the declared rule.
-    const lower = rule.rows.filter((r) => r.below !== null && r.below.cmp(v) <= 0).at(-1);
-    const upper = rule.rows.find((r) => r.from.cmp(v) > 0);
-    const chosen = holding.length === 1 ? holding[0] : lower && upper && rule.between_rows ? (rule.between_rows === "LOWER" ? lower : upper) : undefined;
-    if (!chosen) throw new Error("no fuel table row for the index");
-    if (holding.length !== 1) between_rows = rule.between_rows;
-    pct = chosen.pct;
-    row = { from: chosen.from, to: chosen.to };
-  } else {
-    steps = countSteps(rule, index.value);
-    pct = rule.start_pct.add(rule.step_pct.mul(Dec.fromInt(steps))).trimmed();
-  }
-  const bearing = new Set(rl.charges.filter((c) => c.fuel_bearing).map((c) => c.id));
-  let base = 0n;
-  for (const x of option) if (x.receipt.tariff_id === l.receipt.tariff_id && x.receipt.rate_line_id === rl.id && bearing.has(x.receipt.charge_id)) base += rawOf(x, rl)?.minor ?? 0n;
-  const qty = Dec.of(base, exponentOf(ch.currency));
-  const rate = Dec.of(pct.coef, pct.scale + 2).trimmed();
-  const c = clampMinor(chargeAmount(rate, qty, ch.currency).minor, ch);
-  const fuel = { series: rule.series, index_value: index.value, unit: index.unit, period: index.period, as_of: index.as_of, rule: rule.kind, row, steps, between_rows, pct };
-  return { rate, qty, ...c, facts: { band: null, fuel, toll: null } };
-}
-
-/** A zone toll: the destination door's zone found by scanning the charge's zone table. */
-function tollByScan(ch: ChargeDef, rl: RateLine, l: ChargeLine, q: Quantities, f: Facts): RoadLineExpectation {
-  const zr = ch.zone_rates!;
-  const door = parseDoorKey(f.destination);
-  const table = f.tariffOf.get(lineKey(l.receipt.tariff_id, rl.id))?.zone_tables[zr.table];
-  const zones = door && table ? table.zones.filter((z) => zoneContains(z, door)) : [];
-  if (zones.length !== 1 || !q.road) throw new Error("no toll zone for the destination");
-  const rate = zr.rates[zones[0]!.id]!;
-  const qty = hundredKg(q.road.chargeable_kg);
-  const c = clampMinor(chargeAmount(rate, qty, ch.currency).minor, ch);
-  return { rate, qty, ...c, facts: { band: null, fuel: null, toll: { zone_table: zr.table, zone: zones[0]!.id } } };
-}
-
-function roadExpectation(ch: ChargeDef, rl: RateLine, l: ChargeLine, option: readonly ChargeLine[], f: Facts, q: Quantities): RoadLineExpectation | null {
-  if (ch.bands.length > 0) {
-    if (!q.road) throw new Error("banded freight without a chargeable weight");
-    return bandByScan(ch, q.road.chargeable_kg);
-  }
-  if (ch.fuel) return floaterByScan(ch, rl, l, option, f);
-  if (ch.zone_rates) return tollByScan(ch, rl, l, q, f);
-  return null;
-}
-
-/** A road line's receipt states exactly its rate line's CW (LTL) and its own road facts; a line with
- *  neither (sea, air, a plain FTL charge) carries no road receipt. */
-function roadReceiptHolds(r: RoadLineReceipt | undefined, q: Quantities, road: RoadLineExpectation | null): boolean {
-  const facts = road?.facts ?? { band: null, fuel: null, toll: null };
-  const want = q.road || road ? { cw: q.road ?? null, ...facts } : undefined;
-  return JSON.stringify(toWire(r)) === JSON.stringify(toWire(want));
 }
 
 function checkLines(o: RouteOption, f: Facts, v: Set<GuardViolation>): void {
