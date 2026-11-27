@@ -20,12 +20,17 @@
       "service": "PORT_TO_PORT",
       "containers": {
         "45G1": 1
-      }
+      },
+      "incoterm": null
     },
     "quote": {
       "currency": "BRL",
       "total": "18997.10",
-      "options": 2
+      "options": 2,
+      "totals": [
+        "18997.10",
+        "19937.63"
+      ]
     },
     "language": "es"
   }

@@ -19,12 +19,17 @@
       "service": "PORT_TO_PORT",
       "containers": {
         "45G1": 2
-      }
+      },
+      "incoterm": "FOB"
     },
     "quote": {
       "currency": "USD",
       "total": "3112.00",
-      "options": 2
+      "options": 2,
+      "totals": [
+        "3112.00",
+        "3645.00"
+      ]
     },
     "language": "zh"
   }

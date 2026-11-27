@@ -20,12 +20,17 @@
       "service": "PORT_TO_PORT",
       "containers": {
         "45G1": 2
-      }
+      },
+      "incoterm": "FCA"
     },
     "quote": {
       "currency": "EUR",
       "total": "6591.06",
-      "options": 2
+      "options": 2,
+      "totals": [
+        "6591.06",
+        "6870.52"
+      ]
     },
     "language": "es"
   }

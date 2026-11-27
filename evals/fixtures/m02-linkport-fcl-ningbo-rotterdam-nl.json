@@ -19,12 +19,18 @@
       "service": "PORT_TO_PORT",
       "containers": {
         "22G1": 1
-      }
+      },
+      "incoterm": "FOB"
     },
     "quote": {
       "currency": "EUR",
       "total": "2704.38",
-      "options": 3
+      "options": 3,
+      "totals": [
+        "2704.38",
+        "3309.72",
+        "3379.84"
+      ]
     },
     "language": "nl"
   }

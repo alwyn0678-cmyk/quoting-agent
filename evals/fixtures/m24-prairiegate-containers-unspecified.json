@@ -15,7 +15,8 @@
     "extraction": {
       "origin": "CNSHA",
       "destination": "USLAX",
-      "mode": "FCL"
+      "mode": "FCL",
+      "incoterm": null
     },
     "missing_fields": [
       "containers"

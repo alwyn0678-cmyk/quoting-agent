@@ -16,7 +16,8 @@
     "extraction": {
       "origin": "SGSIN",
       "destination": "NLRTM",
-      "mode": "LCL"
+      "mode": "LCL",
+      "incoterm": null
     },
     "missing_fields": [
       "volume"

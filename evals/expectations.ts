@@ -42,7 +42,7 @@ export function goldRequest(f: Fixture): ShipmentRequest {
 }
 
 export type Derived =
-  | { decision: "quote"; quote: { currency: string; total: string; options: number } }
+  | { decision: "quote"; quote: { currency: string; total: string; options: number; totals: string[] } }
   | { decision: "escalate"; escalation_reason: string };
 
 /** Gate + price the gold request on the fixture's tenant and as-of date (no model involved). The gate
@@ -54,8 +54,8 @@ export async function derive(f: Fixture): Promise<Derived> {
   const snapshot = await tariffs.snapshot(tenant.id, { mode: gate.input.mode, origin: gate.input.origin, destination: gate.input.destination });
   const r = price(gate.input, snapshot, tenant.pricing(f.as_of));
   if (r.kind === "unpriceable") return { decision: "escalate", escalation_reason: r.reason };
-  const first = r.candidates.find((c) => c.id === r.presented[0])!;
-  return { decision: "quote", quote: { currency: r.quote_currency, total: toMajorString(first.totals.quote), options: r.presented.length } };
+  const totals = r.presented.map((id) => toMajorString(r.candidates.find((c) => c.id === id)!.totals.quote));
+  return { decision: "quote", quote: { currency: r.quote_currency, total: totals[0]!, options: r.presented.length, totals } };
 }
 
 /** Fixtures whose gold reading is complete enough to derive: every quote, plus escalations decided

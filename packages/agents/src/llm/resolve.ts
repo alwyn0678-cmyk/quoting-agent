@@ -1,7 +1,9 @@
 import { fileURLToPath } from "node:url";
 import { dirname, resolve } from "node:path";
 import type { LlmClient, StructuredCall, StructuredResult } from "../llm.js";
-import type { ModelRouting } from "../config.js";
+import { EXTRACTION_MODEL, DRAFT_MODEL, type ModelRouting } from "../config.js";
+import { EXTRACTION_TOOL_NAME } from "../pipeline/extract.js";
+import { DRAFT_TOOL_NAME } from "../pipeline/draft-choice.js";
 import { parseModelRef, type Provider } from "./model-ref.js";
 import { AnthropicLlmClient, type Effort } from "./anthropic.js";
 import { AiSdkLlmClient } from "./ai-sdk.js";
@@ -13,11 +15,13 @@ import { resolveAiSdkModel, type Env } from "./providers.js";
  *   QUOTEAGENT_MODEL          model for every step (e.g. "openai/gpt-5.1", "ollama/qwen2.5:7b")
  *   QUOTEAGENT_EXTRACT_MODEL  per-step override for extraction
  *   QUOTEAGENT_DRAFT_MODEL    per-step override for drafting
- * With nothing configured and an ANTHROPIC_API_KEY present, both steps use Claude Opus 5.5. With no
- * provider at all, QuoteAgent runs in demo mode: recorded model responses for the bundled examples.
+ * With nothing configured and an ANTHROPIC_API_KEY present, each step uses its configured default
+ * (config.ts EXTRACTION_MODEL / DRAFT_MODEL — the models the recorded cassettes are checked against).
+ * With no provider at all, QuoteAgent runs in demo mode: recorded model responses for the bundled examples.
  */
 
-export const DEFAULT_MODEL = "anthropic/claude-opus-5-5";
+/** Kept for the public API: the configured extraction default (config.ts is the single source). */
+export const DEFAULT_MODEL = EXTRACTION_MODEL;
 export const DEMO_MODEL = "demo/replay";
 
 /** Environment variables a hosted provider needs (any one of them). Local providers need none. */
@@ -36,13 +40,13 @@ export interface ResolvedLlm {
 }
 
 export function resolveLlmFromEnv(env: Env): ResolvedLlm {
-  const configured = env.QUOTEAGENT_MODEL ?? (env.ANTHROPIC_API_KEY ? DEFAULT_MODEL : undefined);
-  if (!configured && !env.QUOTEAGENT_EXTRACT_MODEL && !env.QUOTEAGENT_DRAFT_MODEL) {
+  const configured = env.QUOTEAGENT_MODEL;
+  if (!configured && !env.ANTHROPIC_API_KEY && !env.QUOTEAGENT_EXTRACT_MODEL && !env.QUOTEAGENT_DRAFT_MODEL) {
     return { mode: "demo", routing: { extraction: DEMO_MODEL, draft: DEMO_MODEL } };
   }
   const routing: ModelRouting = {
-    extraction: env.QUOTEAGENT_EXTRACT_MODEL ?? configured ?? DEFAULT_MODEL,
-    draft: env.QUOTEAGENT_DRAFT_MODEL ?? configured ?? DEFAULT_MODEL,
+    extraction: env.QUOTEAGENT_EXTRACT_MODEL ?? configured ?? EXTRACTION_MODEL,
+    draft: env.QUOTEAGENT_DRAFT_MODEL ?? configured ?? DRAFT_MODEL,
   };
   for (const ref of [routing.extraction, routing.draft]) {
     const { provider } = parseModelRef(ref);
@@ -65,6 +69,9 @@ export function defaultCassetteDir(env: Env): string {
   return env.QUOTEAGENT_CASSETTES ?? resolve(dirname(fileURLToPath(import.meta.url)), "../../../../examples/cassettes");
 }
 
+/** Replayed steps must have been recorded on the models configured for them (replay.ts). */
+const REPLAY_CONFIGURED_MODELS: Readonly<Record<string, string>> = { [EXTRACTION_TOOL_NAME]: EXTRACTION_MODEL, [DRAFT_TOOL_NAME]: DRAFT_MODEL };
+
 /** Dispatches each call to the adapter for its provider; adapters are created on first use. */
 export class RoutingLlmClient implements LlmClient {
   private readonly clients = new Map<string, LlmClient>();
@@ -85,7 +92,7 @@ export class RoutingLlmClient implements LlmClient {
           serverFallbacks: this.env.QUOTEAGENT_ANTHROPIC_FALLBACK === "1",
         });
       } else if (provider === "demo") {
-        client = new ReplayLlmClient(this.cassetteDir);
+        client = new ReplayLlmClient(this.cassetteDir, REPLAY_CONFIGURED_MODELS);
       } else {
         client = new AiSdkLlmClient((ref) => resolveAiSdkModel(ref, this.env));
       }

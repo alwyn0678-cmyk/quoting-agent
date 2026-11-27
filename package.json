@@ -19,6 +19,7 @@
     "rates:gen": "node --env-file-if-exists=.env --import tsx scripts/gen_rate_sheet.ts",
     "rates:import": "node --env-file-if-exists=.env --import tsx scripts/import_rate_sheet.ts",
     "eval": "node --env-file-if-exists=.env --import tsx evals/run.ts",
+    "eval:gate": "node --env-file-if-exists=.env --import tsx evals/run.ts --k 3",
     "eval:derive": "node --import tsx scripts/derive-eval-expectations.ts",
     "eval:adapter": "node --env-file-if-exists=.env --import tsx evals/adapter.ts",
     "eval:web-ac5": "node --env-file-if-exists=.env --import tsx evals/web-ac5.ts",

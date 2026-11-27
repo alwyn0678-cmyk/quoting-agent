@@ -19,12 +19,17 @@
       "service": "PORT_TO_PORT",
       "containers": {
         "45G1": 2
-      }
+      },
+      "incoterm": "FOB"
     },
     "quote": {
       "currency": "BRL",
       "total": "37634.21",
-      "options": 2
+      "options": 2,
+      "totals": [
+        "37634.21",
+        "39575.27"
+      ]
     },
     "language": "pt"
   }

@@ -20,12 +20,17 @@
       "service": "PORT_TO_PORT",
       "containers": {
         "45G1": 1
-      }
+      },
+      "incoterm": null
     },
     "quote": {
       "currency": "ZAR",
       "total": "58408.86",
-      "options": 2
+      "options": 2,
+      "totals": [
+        "58408.86",
+        "59193.36"
+      ]
     },
     "language": "en"
   }

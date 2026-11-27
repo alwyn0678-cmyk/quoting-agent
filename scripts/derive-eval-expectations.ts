@@ -5,7 +5,7 @@ import type { Fixture } from "../evals/score.js";
 
 /**
  * npm run eval:derive — writes engine-derived quote expectations (currency, first-option total, option
- * count) into every golden fixture whose gold request is derivable, and reports pricing-stage
+ * count, every presented option's total) into every golden fixture whose gold request is derivable, and reports pricing-stage
  * escalations that disagree. Run after changing tariffs, the mock world or the engine; review the diff.
  */
 const dir = "evals/fixtures";

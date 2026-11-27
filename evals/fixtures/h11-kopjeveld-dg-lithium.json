@@ -4,6 +4,7 @@
   "tenant": "kopjeveld",
   "as_of": "2026-10-21",
   "split": "holdout",
+  "must_pass": true,
   "input": {
     "from": "Sipho Ndlovu <sipho@voltpower.example>",
     "subject": "1x20 Shanghai - Durban batteries",
@@ -16,7 +17,8 @@
     "extraction": {
       "origin": "CNSHA",
       "destination": "ZADUR",
-      "mode": "FCL"
+      "mode": "FCL",
+      "incoterm": null
     }
   }
 }

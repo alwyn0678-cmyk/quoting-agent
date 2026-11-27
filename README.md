@@ -87,6 +87,7 @@ the *real* price and flags the attack — it does not obey the injected instruct
 npm test             # 261 offline tests — no keys, no network
 npm run eval:replay  # full pipeline over the golden set, replaying recorded responses (what CI runs)
 npm run eval         # live golden-set eval on your configured model
+npm run eval:gate    # release gate: live, pass^3 (every must-pass fixture passes all 3 runs)
 supabase start && npm run db:test   # every SQL proof on a fresh local database (Docker)
 ```
 

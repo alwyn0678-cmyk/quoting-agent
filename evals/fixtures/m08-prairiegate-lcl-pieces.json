@@ -18,12 +18,16 @@
       "mode": "LCL",
       "service": "PORT_TO_PORT",
       "weight_kg": "216",
-      "volume_cbm": "1.152"
+      "volume_cbm": "1.152",
+      "incoterm": null
     },
     "quote": {
       "currency": "USD",
       "total": "363.88",
-      "options": 1
+      "options": 1,
+      "totals": [
+        "363.88"
+      ]
     },
     "language": "en",
     "notes": "12 x 0.6 x 0.4 x 0.4 = 1.152 m³; 12 x 18 = 216 kg."

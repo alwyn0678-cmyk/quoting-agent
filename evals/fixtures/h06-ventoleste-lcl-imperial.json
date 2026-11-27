@@ -19,12 +19,16 @@
       "mode": "LCL",
       "service": "PORT_TO_PORT",
       "weight_kg": "1995.806",
-      "volume_cbm": "5.097032"
+      "volume_cbm": "5.097032",
+      "incoterm": null
     },
     "quote": {
       "currency": "BRL",
       "total": "5837.44",
-      "options": 1
+      "options": 1,
+      "totals": [
+        "5837.44"
+      ]
     },
     "language": "en",
     "notes": "4400 × 0.45359237 = 1995.806 kg (3 dp); 180 × 0.028316846592 = 5.097032 m³ (6 dp)."

@@ -19,12 +19,16 @@
       "mode": "LCL",
       "service": "PORT_TO_PORT",
       "weight_kg": "1450",
-      "volume_cbm": "3.6"
+      "volume_cbm": "3.6",
+      "incoterm": null
     },
     "quote": {
       "currency": "USD",
       "total": "485.60",
-      "options": 1
+      "options": 1,
+      "totals": [
+        "485.60"
+      ]
     },
     "language": "zh"
   }

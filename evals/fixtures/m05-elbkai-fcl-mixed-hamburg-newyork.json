@@ -20,12 +20,17 @@
       "containers": {
         "45G1": 1,
         "22G1": 1
-      }
+      },
+      "incoterm": "FCA"
     },
     "quote": {
       "currency": "EUR",
       "total": "5636.37",
-      "options": 2
+      "options": 2,
+      "totals": [
+        "5636.37",
+        "5857.08"
+      ]
     },
     "language": "en"
   }

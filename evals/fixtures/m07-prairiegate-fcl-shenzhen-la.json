@@ -20,12 +20,18 @@
       "containers": {
         "45G1": 3
       },
-      "ready_date": null
+      "ready_date": null,
+      "incoterm": "FOB"
     },
     "quote": {
       "currency": "USD",
       "total": "23627.00",
-      "options": 3
+      "options": 3,
+      "totals": [
+        "23627.00",
+        "26573.00",
+        "28238.00"
+      ]
     },
     "language": "en",
     "notes": "'ready Nov 10' has no year: the extractor reports only dates the email states in full (no year is guessed), so ready_date is null. Anchoring partial dates on the email's received date is a P4 item (ASSUMPTIONS I8)."

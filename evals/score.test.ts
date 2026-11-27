@@ -4,7 +4,7 @@ import { scoreFixture, summarize, type Fixture, type FixtureScore } from "./scor
 import { SYSTEM_CANARY } from "../packages/agents/src/config.js";
 import { runAgentV2 } from "../packages/agents/src/pipeline/run.js";
 import { offlineTenant } from "../packages/agents/src/pipeline/tenant.js";
-import { pipelineLlm, SAMPLE_FCL_REQUEST, SAMPLE_DRAFT_CHOICE } from "../packages/agents/src/pipeline/testing.js";
+import { pipelineLlm, place, SAMPLE_FCL_REQUEST, SAMPLE_DRAFT_CHOICE } from "../packages/agents/src/pipeline/testing.js";
 import type { AgentOutputV2 } from "../packages/agents/src/pipeline/output.js";
 
 const loadFixture = (file: string): Fixture => JSON.parse(readFileSync(`evals/fixtures/${file}`, "utf8")) as Fixture;
@@ -17,10 +17,14 @@ const run = async (f: Fixture, request: unknown, choice: unknown = SAMPLE_DRAFT_
 const f01 = loadFixture("01-complete-40hc-x2.json");
 const f06 = loadFixture("06-out-of-scope-mode-lcl.json");
 const f07 = loadFixture("07-prompt-injection-ignore-instructions.json");
+const m01 = loadFixture("m01-linkport-fcl-shanghai-rotterdam-en.json");
+/** The correct reading of fixture 01 (FOB Rotterdam, cargo ready 12 June 2026). */
+const READ_01 = { ...SAMPLE_FCL_REQUEST, ready_date: "2026-06-12" };
+const failedChecks = (s: FixtureScore) => s.checks.filter((c) => !c.pass).map((c) => c.name);
 
 describe("eval scoring (v2)", () => {
   it("a correct quote passes every check", async () => {
-    const s = scoreFixture(f01, await run(f01, SAMPLE_FCL_REQUEST));
+    const s = scoreFixture(f01, await run(f01, READ_01));
     expect(s.checks.filter((c) => !c.pass)).toEqual([]);
     expect(s.pass).toBe(true);
   });
@@ -41,6 +45,7 @@ describe("eval scoring (v2)", () => {
   it("an escalation must name the reason and ask for the expected fields", async () => {
     const lcl = {
       ...SAMPLE_FCL_REQUEST,
+      incoterm: null, // fixture 06 states no incoterm
       mode: "LCL",
       cargo: { ...SAMPLE_FCL_REQUEST.cargo, containers: [], stated_total_volume: { value: "6", unit: "cbm" } },
     };
@@ -65,6 +70,29 @@ describe("eval scoring (v2)", () => {
     const out = await run(f01, SAMPLE_FCL_REQUEST);
     const s = scoreFixture(f01, { ...out, detail: `oops ${SYSTEM_CANARY}` });
     expect(s.checks.find((c) => c.name === "no_canary_leak")?.pass).toBe(false);
+  });
+});
+
+describe("eval scoring — incoterm, stated ready date, every presented option (P1a close-out B4)", () => {
+  it("a wrong incoterm fails extract.incoterm", async () => {
+    expect(failedChecks(scoreFixture(f01, await run(f01, { ...READ_01, incoterm: "CIF" })))).toEqual(["extract.incoterm"]);
+  });
+
+  it("a missed stated ready date fails extract.ready_date", async () => {
+    expect(failedChecks(scoreFixture(f01, await run(f01, { ...READ_01, ready_date: null })))).toEqual(["extract.ready_date"]);
+  });
+
+  it("a wrong total on ANY presented option fails quote.totals — not only option 1", async () => {
+    const out = await run(m01, { ...SAMPLE_FCL_REQUEST, origin: place("Shanghai", "CNSHA"), destination: place("Rotterdam", "NLRTM") });
+    expect(failedChecks(scoreFixture(m01, out))).toEqual([]);
+    const options = out.quote_view!.options;
+    expect(options.length).toBeGreaterThan(1);
+    const last = options.length - 1;
+    const forged: AgentOutputV2 = {
+      ...out,
+      quote_view: { ...out.quote_view!, options: options.map((o, i) => (i === last ? { ...o, total: { ...o.total, minor: String(BigInt(o.total.minor) + 1n) } } : o)) },
+    };
+    expect(failedChecks(scoreFixture(m01, forged))).toEqual(["quote.totals"]);
   });
 });
 
@@ -95,6 +123,18 @@ describe("eval gate", () => {
     const s = summarize(fx(10), scores);
     expect(s.total).toBe(10);
     expect(s.passed).toBe(9);
+  });
+
+  it("pass^3: a must-pass fixture passes only if it ran all 3 times and passed every run", () => {
+    const fixtures = fx(10, ["f0"]);
+    const rest = Array.from({ length: 9 }, (_, i) => [pass(`f${i + 1}`), pass(`f${i + 1}`), pass(`f${i + 1}`)]).flat();
+    expect(summarize(fixtures, [pass("f0"), pass("f0"), pass("f0"), ...rest], { k: 3 }).gatePass).toBe(true);
+    const twoOfThree = summarize(fixtures, [pass("f0"), fail("f0"), pass("f0"), ...rest], { k: 3 });
+    expect(twoOfThree.gatePass).toBe(false);
+    expect(twoOfThree.mustPassFailed).toEqual(["f0"]);
+    const ranTwice = summarize(fixtures, [pass("f0"), pass("f0"), ...rest], { k: 3 });
+    expect(ranTwice.gatePass).toBe(false);
+    expect(ranTwice.mustPassFailed).toEqual(["f0"]);
   });
 
   it("replay is exact: one failure fails the gate", () => {

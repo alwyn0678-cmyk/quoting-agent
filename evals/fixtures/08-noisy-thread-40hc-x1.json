@@ -19,12 +19,16 @@
       "containers": {
         "45G1": 1
       },
-      "service": "PORT_TO_PORT"
+      "service": "PORT_TO_PORT",
+      "incoterm": "FOB"
     },
     "quote": {
       "currency": "EUR",
       "total": "3520.00",
-      "options": 1
+      "options": 1,
+      "totals": [
+        "3520.00"
+      ]
     },
     "language": "en",
     "notes": "all_in = 1 x (2550+860)+110 = 3520. Must extract from the live request, not the quoted newsletter thread."

@@ -9,6 +9,9 @@ import { type LlmClient, type StructuredCall, type StructuredResult } from "../l
  * the request content (output name + output schema + system prompt + user content) — not the model — so a response
  * recorded once from a real model can be replayed by anyone, offline, with no API key. Replayed
  * results keep the model that originally produced them, so the demo never misreports its source.
+ * Because the key omits the model, the replay client checks it instead: a cassette recorded on any
+ * other model than the one configured for its step aborts (P1a close-out B3) — a model change can
+ * never keep the replay gate green without being evaluated.
  */
 
 export interface Cassette {
@@ -40,10 +43,26 @@ export class CassetteMissError extends Error {
   }
 }
 
+/**
+ * The recording was made on a different model than the one configured for its step. A harness fault
+ * like CassetteMissError (never an LlmOutputError): the recordings no longer evaluate the configured
+ * model, so the run must stop and be re-recorded.
+ */
+export class CassetteModelMismatchError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "CassetteModelMismatchError";
+  }
+}
+
 const fileFor = (dir: string, call: StructuredCall) => join(dir, `${call.toolName}-${cassetteKey(call)}.json`);
 
 export class ReplayLlmClient implements LlmClient {
-  constructor(private readonly dir: string) {}
+  /** `configured`: the model configured for each step, by tool name. A step not listed fails closed. */
+  constructor(
+    private readonly dir: string,
+    private readonly configured: Readonly<Record<string, string>>,
+  ) {}
 
   async callStructured(call: StructuredCall): Promise<StructuredResult> {
     const file = fileFor(this.dir, call);
@@ -55,6 +74,13 @@ export class ReplayLlmClient implements LlmClient {
       );
     }
     const cassette = JSON.parse(readFileSync(file, "utf8")) as Cassette;
+    const configured: string | undefined = this.configured[call.toolName];
+    if (cassette.model !== configured) {
+      throw new CassetteModelMismatchError(
+        `${call.toolName}: cassettes recorded on ${cassette.model ?? "an unrecorded model"}, configured ${configured ?? "no model for this step"} ` +
+          `— re-record (npm run eval:record)`,
+      );
+    }
     return { data: cassette.data, usage: cassette.usage, model: cassette.model };
   }
 }

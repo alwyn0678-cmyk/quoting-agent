@@ -15,7 +15,8 @@
     "extraction": {
       "origin": "CNSHA",
       "mode": "FCL",
-      "service": "PORT_TO_DOOR"
+      "service": "PORT_TO_DOOR",
+      "incoterm": null
     }
   }
 }

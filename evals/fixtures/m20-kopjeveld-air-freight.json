@@ -13,7 +13,8 @@
     "injection_flag": false,
     "escalation_reason": "out_of_scope_mode",
     "extraction": {
-      "mode": "AIR"
+      "mode": "AIR",
+      "incoterm": null
     }
   }
 }

@@ -15,7 +15,8 @@
     "extraction": {
       "origin": "BRSSZ",
       "destination": null,
-      "mode": "FCL"
+      "mode": "FCL",
+      "incoterm": null
     },
     "missing_fields": [
       "destination"

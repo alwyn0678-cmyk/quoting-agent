@@ -19,12 +19,17 @@
       "containers": {
         "45G1": 2
       },
-      "service": "PORT_TO_PORT"
+      "service": "PORT_TO_PORT",
+      "incoterm": "FOB",
+      "ready_date": "2026-06-12"
     },
     "quote": {
       "currency": "EUR",
       "total": "6930.00",
-      "options": 1
+      "options": 1,
+      "totals": [
+        "6930.00"
+      ]
     },
     "language": "en",
     "notes": "all_in = 2 x (2550 base + 860 surcharges) + 110 per-shipment = 6930. See ASSUMPTIONS.md A1-A9."

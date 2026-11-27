@@ -18,7 +18,8 @@
       "mode": "FCL",
       "containers": {
         "45G1": 2
-      }
+      },
+      "incoterm": "FOB"
     },
     "notes": "Extraction succeeds; lane NLRTM-USLAX is not in the card -> escalate out_of_scope_lane. T5: engine never invents a price for an unknown lane."
   }

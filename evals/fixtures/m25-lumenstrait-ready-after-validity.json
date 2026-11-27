@@ -19,7 +19,8 @@
       "containers": {
         "22G1": 1
       },
-      "ready_date": "2027-02-15"
+      "ready_date": "2027-02-15",
+      "incoterm": null
     }
   }
 }

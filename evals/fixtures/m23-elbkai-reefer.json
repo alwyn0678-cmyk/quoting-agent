@@ -3,6 +3,7 @@
   "description": "Reefer equipment goes to a specialist.",
   "tenant": "elbkai",
   "as_of": "2026-10-21",
+  "must_pass": true,
   "input": {
     "from": "Sophie Laurent <s.laurent@frais-du-nord.example>",
     "subject": "2 x 40' reefer Hamburg to New York",
@@ -15,7 +16,8 @@
     "extraction": {
       "origin": "DEHAM",
       "destination": "USNYC",
-      "mode": "FCL"
+      "mode": "FCL",
+      "incoterm": null
     }
   }
 }

@@ -3,6 +3,7 @@
   "description": "Missing required field (no container type, vague quantity). Must escalate, not guess.",
   "tenant": "legacy",
   "as_of": "2026-06-01",
+  "must_pass": true,
   "input": {
     "from": "ops@freshflowers.example",
     "subject": "Shipping quote Rotterdam to New York",
@@ -15,7 +16,8 @@
     "extraction": {
       "origin": "NLRTM",
       "destination": "USNYC",
-      "mode": "FCL"
+      "mode": "FCL",
+      "incoterm": null
     },
     "notes": "v2: refrigerated cargo is out_of_scope_cargo (special-cargo check precedes completeness); the container type is also unstated. Was missing_required_field in v1."
   }

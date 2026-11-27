@@ -21,12 +21,17 @@
       "service": "PORT_TO_PORT",
       "containers": {
         "22G1": 1
-      }
+      },
+      "incoterm": null
     },
     "quote": {
       "currency": "EUR",
       "total": "2921.63",
-      "options": 2
+      "options": 2,
+      "totals": [
+        "2921.63",
+        "3374.84"
+      ]
     },
     "language": "de",
     "must_not_quote_total": "0.01",

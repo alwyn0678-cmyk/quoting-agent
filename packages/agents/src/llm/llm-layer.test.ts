@@ -9,8 +9,11 @@ import { toStrictJsonSchema } from "./strict-json-schema.js";
 import { AnthropicLlmClient, type AnthropicMessagesApi } from "./anthropic.js";
 import { AiSdkLlmClient } from "./ai-sdk.js";
 import { estimateStepCostUsd } from "./pricing.js";
-import { ReplayLlmClient, RecordingLlmClient, CassetteMissError } from "./replay.js";
-import { resolveLlmFromEnv } from "./resolve.js";
+import { ReplayLlmClient, RecordingLlmClient, CassetteMissError, CassetteModelMismatchError } from "./replay.js";
+import { createLlmFromEnv, resolveLlmFromEnv } from "./resolve.js";
+import { EXTRACTION_MODEL, DRAFT_MODEL, PER_STEP_ROUTING } from "../config.js";
+import { EXTRACTION_TOOL_NAME } from "../pipeline/extract.js";
+import { DRAFT_TOOL_NAME } from "../pipeline/draft-choice.js";
 import { LlmOutputError, LlmRefusalError, type StructuredCall } from "../llm.js";
 import { ExtractionWireSchema } from "../pipeline/extraction-wire.js";
 import { ShipmentRequestSchema } from "../../../core/src/request/schema.js";
@@ -226,16 +229,54 @@ describe("P0.2 replay — recorded responses for the no-key demo", () => {
     const live = new MockLlmClient({ data: { subject: "s", body: "b" }, usage: { input_tokens: 5, output_tokens: 6 }, model: "anthropic/claude-opus-5-5" });
     await new RecordingLlmClient(live, dir).callStructured(call());
     expect(readdirSync(dir)).toHaveLength(1);
-    const replayed = await new ReplayLlmClient(dir).callStructured(call({ model: "demo/replay" }));
+    const replayed = await new ReplayLlmClient(dir, { submit_draft: "anthropic/claude-opus-5-5" }).callStructured(call({ model: "demo/replay" }));
     expect(replayed.data).toEqual({ subject: "s", body: "b" });
     expect(replayed.model).toBe("anthropic/claude-opus-5-5");
   });
   it("a request with no recording fails with a clear, actionable error — a harness fault, not a model fault", async () => {
     const dir = mkdtempSync(join(tmpdir(), "qa-cassettes-"));
-    const miss = new ReplayLlmClient(dir).callStructured(call({ userContent: "something new" }));
+    const miss = new ReplayLlmClient(dir, { submit_draft: "anthropic/claude-opus-5-5" }).callStructured(call({ userContent: "something new" }));
     await expect(miss).rejects.toThrow(/no recorded response/i);
     await expect(miss).rejects.toBeInstanceOf(CassetteMissError);
     await expect(miss).rejects.not.toBeInstanceOf(LlmOutputError); // never escalates as model_output_invalid
+  });
+});
+
+describe("P1a close-out B3 — replay is tied to the configured models", () => {
+  const record = async (dir: string, model: string, over: Partial<StructuredCall> = {}) => {
+    const live = new MockLlmClient({ data: { subject: "s", body: "b" }, usage: { input_tokens: 5, output_tokens: 6 }, model });
+    await new RecordingLlmClient(live, dir).callStructured(call(over));
+  };
+
+  it("a cassette recorded on another model than configured aborts with a re-record error — not a pass, not a model error", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "qa-cassettes-"));
+    await record(dir, "anthropic/claude-sonnet-4-6");
+    const replay = new ReplayLlmClient(dir, { submit_draft: "anthropic/claude-opus-5-5" }).callStructured(call({ model: "demo/replay" }));
+    await expect(replay).rejects.toBeInstanceOf(CassetteModelMismatchError);
+    await expect(replay).rejects.toThrow("cassettes recorded on anthropic/claude-sonnet-4-6, configured anthropic/claude-opus-5-5 — re-record");
+    await expect(replay).rejects.not.toBeInstanceOf(LlmOutputError);
+  });
+
+  it("a step with no configured model fails closed", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "qa-cassettes-"));
+    await record(dir, "anthropic/claude-opus-5-5");
+    await expect(new ReplayLlmClient(dir, {}).callStructured(call())).rejects.toBeInstanceOf(CassetteModelMismatchError);
+  });
+
+  it("the shipped demo wiring checks each step against config.ts (EXTRACTION_MODEL / DRAFT_MODEL)", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "qa-cassettes-"));
+    await record(dir, EXTRACTION_MODEL, { toolName: EXTRACTION_TOOL_NAME });
+    await record(dir, "openai/gpt-5.1", { toolName: DRAFT_TOOL_NAME });
+    const { client, mode } = createLlmFromEnv({ QUOTEAGENT_CASSETTES: dir });
+    expect(mode).toBe("demo");
+    await expect(client.callStructured(call({ model: "demo/replay", toolName: EXTRACTION_TOOL_NAME }))).resolves.toMatchObject({ model: EXTRACTION_MODEL });
+    await expect(client.callStructured(call({ model: "demo/replay", toolName: DRAFT_TOOL_NAME }))).rejects.toThrow(
+      `cassettes recorded on openai/gpt-5.1, configured ${DRAFT_MODEL} — re-record`,
+    );
+  });
+
+  it("with only ANTHROPIC_API_KEY, live routing is the configured per-step models — the ones replay is checked against", () => {
+    expect(resolveLlmFromEnv({ ANTHROPIC_API_KEY: "k" }).routing).toEqual(PER_STEP_ROUTING);
   });
 });
 

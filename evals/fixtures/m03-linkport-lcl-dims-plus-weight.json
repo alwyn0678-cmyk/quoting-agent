@@ -18,12 +18,16 @@
       "mode": "LCL",
       "service": "PORT_TO_PORT",
       "weight_kg": "1200",
-      "volume_cbm": "4.32"
+      "volume_cbm": "4.32",
+      "incoterm": null
     },
     "quote": {
       "currency": "EUR",
       "total": "757.78",
-      "options": 1
+      "options": 1,
+      "totals": [
+        "757.78"
+      ]
     },
     "language": "en",
     "notes": "3 x 1.2 x 0.8 x 1.5 = 4.32 m³ derived from pieces; 1,200 kg stated. W/M = max(1.2 t, 4.32 m³) = 4.32."

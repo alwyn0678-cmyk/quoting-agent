@@ -18,12 +18,16 @@
       "mode": "LCL",
       "service": "PORT_TO_PORT",
       "weight_kg": "850",
-      "volume_cbm": "2.2"
+      "volume_cbm": "2.2",
+      "incoterm": null
     },
     "quote": {
       "currency": "ZAR",
       "total": "8635.21",
-      "options": 1
+      "options": 1,
+      "totals": [
+        "8635.21"
+      ]
     },
     "language": "en"
   }

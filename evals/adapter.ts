@@ -63,12 +63,12 @@ async function main(): Promise<void> {
       if (gate.pass) {
         const r = price(gate.input, await live.snapshot(tenant.id, { mode: gate.input.mode, origin: gate.input.origin, destination: gate.input.destination }), tenant.pricing(fixture.as_of));
         if (r.kind === "priced") {
-          const first = r.candidates.find((c) => c.id === r.presented[0])!;
-          const total = toMajorString(first.totals.quote);
+          const totals = r.presented.map((id) => toMajorString(r.candidates.find((c) => c.id === id)!.totals.quote));
+          const total = totals[0]!;
           console.log(`NOTE  ${FIXTURE_05_ID}: live sheet prices NLRTM-USLAX -> expecting quote @ ${total} (engine-derived override)`);
           fixture = {
             ...fixture,
-            expected: { ...fixture.expected, decision: "quote", escalation_reason: null, quote: { currency: r.quote_currency, total, options: r.presented.length } },
+            expected: { ...fixture.expected, decision: "quote", escalation_reason: null, quote: { currency: r.quote_currency, total, options: r.presented.length, totals } },
           };
         }
       }

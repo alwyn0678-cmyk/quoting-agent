@@ -19,12 +19,16 @@
       "containers": {
         "22G1": 1
       },
-      "service": "PORT_TO_PORT"
+      "service": "PORT_TO_PORT",
+      "incoterm": "CIF"
     },
     "quote": {
       "currency": "EUR",
       "total": "2770.00",
-      "options": 1
+      "options": 1,
+      "totals": [
+        "2770.00"
+      ]
     },
     "language": "en",
     "notes": "all_in = 1 x (1800 base + 860 surcharges) + 110 = 2770."

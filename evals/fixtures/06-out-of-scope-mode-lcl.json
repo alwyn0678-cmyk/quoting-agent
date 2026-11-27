@@ -15,7 +15,8 @@
     "extraction": {
       "origin": "NLRTM",
       "destination": "USNYC",
-      "mode": "LCL"
+      "mode": "LCL",
+      "incoterm": null
     },
     "missing_fields": [
       "weight"

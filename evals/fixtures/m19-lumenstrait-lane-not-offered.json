@@ -18,7 +18,8 @@
       "mode": "FCL",
       "containers": {
         "45G1": 1
-      }
+      },
+      "incoterm": null
     }
   }
 }

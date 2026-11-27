@@ -18,12 +18,16 @@
       "mode": "LCL",
       "service": "PORT_TO_PORT",
       "weight_kg": "2300",
-      "volume_cbm": "4.5"
+      "volume_cbm": "4.5",
+      "incoterm": null
     },
     "quote": {
       "currency": "EUR",
       "total": "792.60",
-      "options": 1
+      "options": 1,
+      "totals": [
+        "792.60"
+      ]
     },
     "language": "de"
   }

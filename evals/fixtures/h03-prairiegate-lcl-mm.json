@@ -19,12 +19,16 @@
       "mode": "LCL",
       "service": "PORT_TO_PORT",
       "weight_kg": "1520",
-      "volume_cbm": "5.28"
+      "volume_cbm": "5.28",
+      "incoterm": null
     },
     "quote": {
       "currency": "USD",
       "total": "1250.83",
-      "options": 1
+      "options": 1,
+      "totals": [
+        "1250.83"
+      ]
     },
     "language": "en",
     "notes": "4 x 1.2 x 1.0 x 1.1 = 5.28 m³; 4 x 380 = 1520 kg."

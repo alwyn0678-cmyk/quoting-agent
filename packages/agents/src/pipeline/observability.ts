@@ -1,5 +1,7 @@
 import { createHash } from "node:crypto";
 import { toStrictJsonSchema } from "../llm/strict-json-schema.js";
+import { parseModelRef } from "../llm/model-ref.js";
+import { EXTRACTION_MODEL, DRAFT_MODEL, PER_STEP_ROUTING, type ModelRouting } from "../config.js";
 import { DraftChoiceSchema } from "../../../core/src/draft/render.js";
 import { buildExtractionSystemPrompt } from "./extract.js";
 import { buildDraftChoiceSystemPrompt } from "./draft-choice.js";
@@ -7,22 +9,35 @@ import { ExtractionWireSchema } from "./extraction-wire.js";
 import type { AgentOutputV2 } from "./output.js";
 
 /**
- * Run observability (spec §14). PROMPT_VERSION fingerprints everything that shapes model behaviour —
- * both system prompts and both output schemas — so every run records which behaviour produced it
- * (CLAUDE.md invariant 8). The recorded cassettes key on the same material, so changing any of it
- * without re-recording fails the exact replay gate.
+ * Run observability (spec §14). The prompt version fingerprints everything that shapes model behaviour
+ * — both system prompt templates, both output schemas and the model id of each step — so every run
+ * records which behaviour produced it (CLAUDE.md invariant 8). The templates are taken with a fixed
+ * placeholder where the per-deployment canary goes, so a production run and the evaluated build share
+ * one fingerprint. The recorded cassettes key on the prompts and schemas and are checked against the
+ * configured models (llm/replay.ts), so changing any of it without re-recording fails the replay gate.
  */
-export const PROMPT_VERSION = createHash("sha256")
-  .update(
-    JSON.stringify([
-      buildExtractionSystemPrompt(),
-      toStrictJsonSchema(ExtractionWireSchema),
-      buildDraftChoiceSystemPrompt(),
-      toStrictJsonSchema(DraftChoiceSchema),
-    ]),
-  )
-  .digest("hex")
-  .slice(0, 12);
+const CANARY_PLACEHOLDER = "{{canary}}";
+
+export function promptVersion(routing: ModelRouting): string {
+  // A replayed step is, by the replay model check, the configured model's recorded behaviour.
+  const model = (ref: string, configured: string) => (parseModelRef(ref).provider === "demo" ? configured : ref);
+  return createHash("sha256")
+    .update(
+      JSON.stringify([
+        buildExtractionSystemPrompt(CANARY_PLACEHOLDER),
+        toStrictJsonSchema(ExtractionWireSchema),
+        buildDraftChoiceSystemPrompt(CANARY_PLACEHOLDER),
+        toStrictJsonSchema(DraftChoiceSchema),
+        model(routing.extraction, EXTRACTION_MODEL),
+        model(routing.draft, DRAFT_MODEL),
+      ]),
+    )
+    .digest("hex")
+    .slice(0, 12);
+}
+
+/** The fingerprint of the configured default routing (config.ts). */
+export const PROMPT_VERSION = promptVersion(PER_STEP_ROUTING);
 
 /** One structured line per run: decision, reason, pricing counts, provenance, cost. Internal only (it
  *  carries tariff hashes and margin rule ids) — never email text, never amounts. */

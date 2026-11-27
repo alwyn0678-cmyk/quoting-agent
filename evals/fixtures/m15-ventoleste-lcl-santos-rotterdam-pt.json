@@ -18,12 +18,16 @@
       "mode": "LCL",
       "service": "PORT_TO_PORT",
       "weight_kg": "3200",
-      "volume_cbm": "5"
+      "volume_cbm": "5",
+      "incoterm": null
     },
     "quote": {
       "currency": "BRL",
       "total": "5732.33",
-      "options": 1
+      "options": 1,
+      "totals": [
+        "5732.33"
+      ]
     },
     "language": "pt"
   }

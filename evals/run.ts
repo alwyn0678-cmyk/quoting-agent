@@ -3,6 +3,7 @@ import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { createLlmFromEnv } from "../packages/agents/src/index.js";
+import { CassetteModelMismatchError } from "../packages/agents/src/llm/replay.js";
 import { runAgentV2 } from "../packages/agents/src/pipeline/run.js";
 import { offlineTenant } from "../packages/agents/src/pipeline/tenant.js";
 import { scoreFixture, summarize, PASS_RATE, type Fixture, type FixtureScore } from "./score.js";
@@ -13,7 +14,9 @@ import { scoreFixture, summarize, PASS_RATE, type Fixture, type FixtureScore } f
  *  - live: pass^k — a fixture passes only if all k runs pass; >= PASS_RATE of fixtures and every
  *    must-pass fixture must pass. Release runs use k >= 3.
  *  - replay (no provider configured): deterministic, so it must pass EXACTLY; a missing recording
- *    (CassetteMissError) aborts the fixture as a failure, never as a model escalation.
+ *    (CassetteMissError) aborts the fixture as a failure, never as a model escalation; a recording
+ *    made on another model than configured (CassetteModelMismatchError) aborts the whole run — the
+ *    cassettes no longer evaluate the configured model and must be re-recorded.
  * Each fixture run makes at most two model calls (extraction, draft style).
  */
 const fixturesDir = join(dirname(fileURLToPath(import.meta.url)), "fixtures");
@@ -53,6 +56,7 @@ async function main(): Promise<void> {
         cost += output.usage.est_cost_usd ?? 0;
         score = scoreFixture(fixture, output);
       } catch (err) {
+        if (err instanceof CassetteModelMismatchError) throw err;
         score = { id: fixture.id, pass: false, checks: [{ name: "ran", pass: false, detail: err instanceof Error ? `${err.name}: ${err.message}` : String(err) }] };
       }
       scores.push(score);
@@ -62,7 +66,7 @@ async function main(): Promise<void> {
   }
 
   const exact = mode === "demo";
-  const summary = summarize(fixtures, scores, { exact });
+  const summary = summarize(fixtures, scores, { exact, k });
   console.log(
     `\n${summary.passed}/${summary.total} fixtures pass${k > 1 ? `^${k}` : ""} (gate ${exact ? "100% (replay)" : `>= ${PASS_RATE * 100}%`}; ` +
       `must-pass failures: ${summary.mustPassFailed.length ? summary.mustPassFailed.join(", ") : "none"}) -> ${summary.gatePass ? "GATE PASS" : "GATE FAIL"}`,
@@ -70,7 +74,7 @@ async function main(): Promise<void> {
   for (const split of ["dev", "holdout"] as const) {
     const ids = new Set(fixtures.filter((f) => (f.split ?? "dev") === split).map((f) => f.id));
     if (ids.size === 0) continue;
-    const sub = summarize(fixtures.filter((f) => ids.has(f.id)), scores.filter((s) => ids.has(s.id)), { exact });
+    const sub = summarize(fixtures.filter((f) => ids.has(f.id)), scores.filter((s) => ids.has(s.id)), { exact, k });
     console.log(`  ${split}: ${sub.passed}/${sub.total}`);
   }
   console.log(`[usage] in=${tokensIn} out=${tokensOut} est_cost_usd=${cost.toFixed(4)}${exact ? " (recorded)" : ""}`);

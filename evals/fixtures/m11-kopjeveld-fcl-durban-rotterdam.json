@@ -19,12 +19,17 @@
       "service": "PORT_TO_PORT",
       "containers": {
         "22G1": 2
-      }
+      },
+      "incoterm": "FCA"
     },
     "quote": {
       "currency": "ZAR",
       "total": "82194.35",
-      "options": 2
+      "options": 2,
+      "totals": [
+        "82194.35",
+        "83418.14"
+      ]
     },
     "language": "en"
   }

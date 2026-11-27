@@ -16,7 +16,8 @@
     "extraction": {
       "destination": "USLAX",
       "mode": "FCL",
-      "service": "DOOR_TO_PORT"
+      "service": "DOOR_TO_PORT",
+      "incoterm": null
     }
   }
 }

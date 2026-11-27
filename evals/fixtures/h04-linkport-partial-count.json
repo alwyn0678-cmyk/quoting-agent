@@ -16,7 +16,8 @@
     "extraction": {
       "origin": "CNSHA",
       "destination": "NLRTM",
-      "mode": "FCL"
+      "mode": "FCL",
+      "incoterm": null
     },
     "missing_fields": [
       "containers"

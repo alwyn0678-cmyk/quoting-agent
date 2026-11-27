@@ -19,12 +19,16 @@
       "containers": {
         "42G1": 3
       },
-      "service": "PORT_TO_PORT"
+      "service": "PORT_TO_PORT",
+      "incoterm": null
     },
     "quote": {
       "currency": "EUR",
       "total": "9890.00",
-      "options": 1
+      "options": 1,
+      "totals": [
+        "9890.00"
+      ]
     },
     "language": "en",
     "notes": "all_in = 3 x (2400 base + 860 surcharges) + 110 = 9890. T2: optional fields must be null."
