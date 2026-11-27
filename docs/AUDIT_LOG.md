@@ -56,8 +56,12 @@ every commit's tests, and independent read-only review agents after each group.
   generalisation. Hosted live evals now leave their tenants and audit trail in place (evidence cannot be deleted).
 - `npm audit` 0 (root and web). Not fixed: `packages/trigger` advisories inherited through `@trigger.dev/*`.
 
+### Sign-off
+Alwyn signed off P1a on 2026-11-27. Not yet done at the time of writing: the full live gate on HEAD,
+merge/push, hosted migrations and the worker deploy.
+
 ### Owner actions before merge/deploy
-Sign off P1a, then follow `docs/setup/p1a-closeout-deploy.md` exactly: pause schedules and back up; run the
+Follow `docs/setup/p1a-closeout-deploy.md` exactly: pause schedules and back up; run the
 two read-only checks; apply 0023–0033 in order; push `main` straight after (Vercel ships the matching
 dashboard); deploy the Trigger.dev worker; only then resume sending; turn off sign-ups in the hosted
 Supabase dashboard. Separately: decide on rewriting git history to remove the personal addresses before a

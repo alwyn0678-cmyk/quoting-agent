@@ -17,7 +17,7 @@ measured accuracy. Works with any LLM provider; runs with no keys in demo mode.
 | Phase | Ships (operational) | Exit test |
 |---|---|---|
 | **P0 Foundation** ✅ done | Expired rates escalate; DB privilege hole closed + lint; any-LLM layer (Anthropic native, AI SDK for the rest); keyless demo via recorded responses; RAG on the production path (retired in P1a — code-rendered drafts leave no prose to ground; AUDIT_LOG); CI runs unit + replay e2e + SQL proofs; human actions attributed; extraction persisted; signup closed | Fresh clone: `npm install && npm start -- evals/fixtures/01-complete-40hc-x2.json` prints a priced draft with no keys; live golden set 8/8 on the default model; CI green |
-| **P1a Core model + ocean** ✅ built; close-out fixes 2026-11-27, awaiting owner sign-off | Money, Place, Route/Leg/ChargeLine, ShipmentRequest v2, mode-aware completeness gate, FCL + LCL modules, margin rules, FX snapshot, line receipts, mock world (6 fictional forwarders, seeded generator) | Old FCL fixtures pass through the new engine; LCL golden fixtures exact |
+| **P1a Core model + ocean** ✅ done (owner sign-off 2026-11-27) | Money, Place, Route/Leg/ChargeLine, ShipmentRequest v2, mode-aware completeness gate, FCL + LCL modules, margin rules, FX snapshot, line receipts, mock world (6 fictional forwarders, seeded generator) | Old FCL fixtures pass through the new engine; LCL golden fixtures exact |
 | **P1b Air, express, road** | Air volumetric + weight breaks + ULD, express zones, FTL lane/per-km, EU groupage (LDM), US LTL (density class), drayage accessorials, indexed fuel floaters, tolls | Golden fixtures per sub-mode; each formula tested against worked examples |
 | **P1c Rail, barge, door-to-door** | Rail intermodal + Eurasian, Rhine barge with gauge-banded low water, through vs composed routes, multiple options per request, transit + CO₂ per leg | Shanghai → Duisburg returns ocean, rail and sea-air options; no double-charging of through-rate scope |
 | **P2 Rate ingestion** | Connector interface; Excel/CSV with versioned mapping templates; AI-proposed mapping in a bounded loop + human confirm UI; snapshot diffs; Sheets/SharePoint; SQL edge agent | Messy-sheet golden set maps to canonical rows above the agreed precision bar |
@@ -40,3 +40,4 @@ measured accuracy. Works with any LLM provider; runs with no keys in demo mode.
 - 2026-11-27: distribution is **self-hosted, one company per install** — anyone clones the repo and runs
   their own copy; P3 becomes a single-company runtime + installer (tenant isolation stays in the DB) (owner).
 - 2026-11-27: Phase 1 completes in order 1a close-out → 1b → 1c, each with its own design (owner).
+- 2026-11-27: P1a signed off after the close-out (owner).
