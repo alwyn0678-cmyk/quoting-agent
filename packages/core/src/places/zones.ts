@@ -139,7 +139,7 @@ function loadZone(table: string, w: ZoneWire, errors: string[]): Zone | null {
  *  across all tables, so a rate line or toll can name a zone by its id alone. */
 export function loadZoneTables(input: unknown): ZoneTablesResult {
   const parsed = ZoneTablesWireSchema.safeParse(input);
-  if (!parsed.success) return { ok: false, errors: parsed.error.issues.map((i) => `zone_tables.${i.path.join(".")}: ${i.message}`) };
+  if (!parsed.success) return { ok: false, errors: parsed.error.issues.map((i) => `${["zone_tables", ...i.path].join(".")}: ${i.message}`) };
   const errors: string[] = [];
   const ids = new Set<string>();
   const tables = new Map<string, ZoneTable>();

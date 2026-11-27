@@ -93,7 +93,7 @@ describe("zone tables are bounded and load fast (review A M3)", () => {
     }))]));
   };
   it("caps: 50 tables per tariff, 2,000 entries per zone, 20,000 entries per tariff", () => {
-    expect(errors(grid(51, 1, 1)).join()).toMatch(/at most 50 zone tables/);
+    expect(errors(grid(51, 1, 1))).toEqual(["zone_tables: at most 50 zone tables (has 51)"]);
     const big = [{ id: "Z", country: "DE", prefix_len: 5, prefixes: Array.from({ length: 1500 }, (_, i) => code(i)), ranges: Array.from({ length: 501 }, (_, i) => ({ from: code(50000 + i), to: code(50000 + i) })) }];
     expect(errors({ T: big }).join()).toMatch(/zone 'Z' has 2001 prefixes and ranges \(at most 2000\)/);
     expect(errors(grid(11, 2, 1000)).join()).toMatch(/22000 zone entries \(at most 20000\)/);
