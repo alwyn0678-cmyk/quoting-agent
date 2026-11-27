@@ -328,8 +328,10 @@ describe("runAgentV2 — road quotes end to end (P1b road R7): the email and the
         for (const n of o.notes) expect(body).toContain(`\n  ${n}\n`);
         for (const l of o.lines) expect(body).toContain(`  - ${l.label}${l.quantity ? ` (${l.quantity})` : ""}: `);
       }
-      expect(view.options[0]!.route).toBe("NL-5928 → DE-60311, door to door");
-      expect(out.draft!.subject).toBe("Quotation NL-5928 → DE-60311");
+      // Each door's town comes from public postcode data (places/postcode-places.ts), in the email and the view alike.
+      expect(view.options[0]!.route).toBe("NL-5928 Venlo → DE-60311 Frankfurt am Main, door to door");
+      expect(out.draft!.subject).toBe("Quotation NL-5928 Venlo → DE-60311 Frankfurt am Main");
+      expect(body).toContain(`\nMode: ${mode === "LTL" ? "Groupage (LTL)" : "Full truckload (FTL)"} · Cargo: ${view.cargo}`);
       expect(view.assumptions).toEqual(assumptionLines("en", out.extraction!, mode));
     });
   }
@@ -344,7 +346,7 @@ describe("runAgentV2 — road quotes end to end (P1b road R7): the email and the
 
   it("FTL: one truck at 850.00 + diesel 26.0 % = 1,071.00", async () => {
     const view = (await runRoad("FTL")).quote_view!;
-    expect([view.cargo, view.options[0]!.notes]).toEqual(["Full truckload (1 truck)", ["Diesel surcharge 26.0 % (index 212.50 €/100 l, week 49)"]]);
+    expect([view.cargo, view.options[0]!.notes]).toEqual(["1 truck", ["Diesel surcharge 26.0 % (index 212.50 €/100 l, week 49)"]]);
     expect(majorTotal(view)).toBe("1071.00");
   });
 });

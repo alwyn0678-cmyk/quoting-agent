@@ -10,3 +10,11 @@ OurAirports (https://ourairports.com/data/) — public domain.
   its data into the public domain; this attribution is given as a courtesy. The served-city grouping
   and the multilingual city names and aliases in that file were written by this project and are not
   part of OurAirports.
+
+GeoNames (https://www.geonames.org/) — Creative Commons Attribution 4.0 (https://creativecommons.org/licenses/by/4.0/).
+  The place names in packages/core/src/places/postcode-places.json are derived from the GeoNames
+  postal-code files NL.zip, DE.zip, AT.zip and BE.zip (https://download.geonames.org/export/zip/; files
+  dated 2026-11-27, retrieved 2026-11-27). Changes made: every field except the postcode and place name
+  was dropped, and each postcode was reduced to one place name, or none, by scripts/gen-postcode-places.ts
+  (rule in docs/ASSUMPTIONS.md L69). GeoNames provides the data "as is", without warranty of accuracy,
+  timeliness or completeness.

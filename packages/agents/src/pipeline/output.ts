@@ -94,7 +94,7 @@ function optionView(o: RouteOption, tenant: TenantPresentation, locale: string, 
     option_id: o.id,
     carrier_label: Object.hasOwn(tenant.carrier_labels, o.carrier) ? tenant.carrier_labels[o.carrier]! : null,
     mode: leg.mode,
-    // The email's route line (road adds "door to door"; sea and air read as before).
+    // The email's route line (road names each door's town from postcode data and adds "door to door").
     route: routeLine(leg, VIEW_LANGUAGE),
     transit_days: o.transit_days,
     valid_until: o.valid_until,

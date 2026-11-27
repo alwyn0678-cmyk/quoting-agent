@@ -4,7 +4,7 @@ import type { Quantities } from "../modes/modes.js";
 import type { ShipmentRequest } from "../request/schema.js";
 import type { PricingResult, RouteOption } from "../pricing/types.js";
 import { LANGUAGES, phrase, type Language } from "./phrasebook.js";
-import { assumptionLines, cargoText, chargeLabel, formatDate, intlLocale, lineQuantityText, optionNotes, routeLine, routeText, transitText } from "./present.js";
+import { assumptionLines, cargoText, chargeLabel, formatDate, intlLocale, lineQuantityText, modeText, optionNotes, routeLine, routeText, transitText } from "./present.js";
 
 export { SUPPORTED_LOCALES } from "./present.js";
 
@@ -12,7 +12,8 @@ export { SUPPORTED_LOCALES } from "./present.js";
  * Quote drafts are written ENTIRELY by code (spec §17.6). The model's only drafting output is a closed
  * set of choices — language, formality, intro and closing — so no model free text can state a price,
  * a quantity, a discount or a commitment, by construction rather than by denylist.
- * Inserted values are: canonical (UN/LOCODE port and IATA airport labels, phrasebook charge names, engine numbers),
+ * Inserted values are: canonical (UN/LOCODE port and IATA airport labels, road door keys with their town from
+ * public postcode data, phrasebook charge and mode names, engine numbers),
  * TRUSTED tenant configuration (signature, terms name, carrier label registry — admin-authored), or a
  * TRUSTED contact name supplied by the caller from customer records (never email text; P3). Customer
  * text shows sell amounts per charge line and totals — never BUY costs, raw per-unit rate fields,
@@ -146,7 +147,7 @@ export function renderQuoteEmail(args: {
   const greeting = phrase(lang, `greeting_${choice.formality}${name ? "_named" : ""}`, { name: name ?? "" });
   const summary = [
     `${phrase(lang, "route")}: ${routeLine(leg0, lang)}`,
-    `${phrase(lang, "mode")}: ${request.mode} · ${phrase(lang, "cargo")}: ${cargo}`,
+    `${phrase(lang, "mode")}: ${modeText(request.mode, lang)} · ${phrase(lang, "cargo")}: ${cargo}`,
     [
       request.incoterm ? `${phrase(lang, "incoterm")}: ${request.incoterm}` : null,
       request.ready_date ? `${phrase(lang, "ready")}: ${formatDate(request.ready_date, locale)}` : null,

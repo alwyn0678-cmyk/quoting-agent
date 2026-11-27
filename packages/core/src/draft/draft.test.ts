@@ -5,8 +5,8 @@ import { normalizeCargo } from "../request/normalize.js";
 import type { ShipmentRequest } from "../request/schema.js";
 import { price, type PricingContext } from "../pricing/engine.js";
 import { renderQuoteEmail, safeName, sanitizeLine, draftLocale, DraftChoiceSchema, type DraftChoice, type TenantPresentation } from "./render.js";
-import { LANGUAGES, PHRASES, chargeKey } from "./phrasebook.js";
-import { assumptionLines, cargoText, chargeLabel, incotermScopeKeys, lineQuantityText, optionNotes, routeLine } from "./present.js";
+import { LANGUAGES, PHRASES, chargeKey, phrase } from "./phrasebook.js";
+import { assumptionLines, cargoText, chargeLabel, incotermScopeKeys, lineQuantityText, modeText, optionNotes, routeLine } from "./present.js";
 import { IncotermSchema } from "../request/schema.js";
 import { MAUT, W1_CARGO, W6_FREIGHT, W7_TABLE, fuelCharge, fuelIndex, ftlLine, ltlLine, pallet, roadCargo, roadCtx, roadInput, roadTariff, statedKg } from "../pricing/road-fixtures.js";
 
@@ -551,9 +551,15 @@ describe("P1b road R7 — road quotes in six languages", () => {
     pt: "Peso taxável 1.500 kg (real 800 kg, peso volumétrico 1.140 kg, 0,8 metros lineares → 1.480 kg)",
     zh: "计费重量 1,500 kg（实重 800 kg，体积重 1,140 kg，0.8 装载米 → 1,480 kg）",
   };
+  // Each door by its key and its town from public postcode data (GeoNames; places/postcode-places.ts).
+  const DOORS = "NL-5928 Venlo → DE-60311 Frankfurt am Main";
   const ROUTE: Record<DraftChoice["language"], string> = {
-    en: "NL-5928 → DE-60311, door to door", nl: "NL-5928 → DE-60311, deur tot deur", de: "NL-5928 → DE-60311, Haus zu Haus",
-    es: "NL-5928 → DE-60311, puerta a puerta", pt: "NL-5928 → DE-60311, porta a porta", zh: "NL-5928 → DE-60311，门到门",
+    en: `${DOORS}, door to door`, nl: `${DOORS}, deur tot deur`, de: `${DOORS}, Haus zu Haus`,
+    es: `${DOORS}, puerta a puerta`, pt: `${DOORS}, porta a porta`, zh: `${DOORS}，门到门`,
+  };
+  const MODE: Record<"LTL" | "FTL", Record<DraftChoice["language"], string>> = {
+    LTL: { en: "Groupage (LTL)", nl: "Groupage (LTL)", de: "Sammelgut (LTL)", es: "Grupaje (LTL)", pt: "Carga fracionada (LTL)", zh: "零担（LTL）" },
+    FTL: { en: "Full truckload (FTL)", nl: "Complete lading (FTL)", de: "Komplettladung (FTL)", es: "Camión completo (FTL)", pt: "Carga completa (FTL)", zh: "整车（FTL）" },
   };
   const FUEL: Record<DraftChoice["language"], string> = {
     en: "Diesel surcharge 15.0 % (index 212.50 €/100 l, week 49)",
@@ -587,9 +593,9 @@ describe("P1b road R7 — road quotes in six languages", () => {
     pt: "Serviço rodoviário porta a porta; taxas além das listadas não estão incluídas.",
     zh: "公路门到门服务；未列明的费用不包含在内。",
   };
+  // The mode line already says "Full truckload (FTL)", so the cargo line states the truck alone.
   const FTL_CARGO: Record<DraftChoice["language"], string> = {
-    en: "Full truckload (1 truck)", nl: "Complete vrachtwagenlading (1 vrachtwagen)", de: "Komplettladung (1 Lkw)",
-    es: "Camión completo (1 camión)", pt: "Carga completa (1 caminhão)", zh: "整车（1 辆卡车）",
+    en: "1 truck", nl: "1 vrachtwagen", de: "1 Lkw", es: "1 camión", pt: "1 caminhão", zh: "1 辆卡车",
   };
 
   it("the road cargo line states chargeable weight and every term that exists, in each locale", () => {
@@ -611,20 +617,41 @@ describe("P1b road R7 — road quotes in six languages", () => {
     expect(cargoText(one.candidates[0]!.legs[0]!.quantities, "es", "es-ES")).toContain("1 metro lineal → 1850 kg");
   });
 
-  it("the route is the two door keys and door to door — never the email's place text; the subject names the doors", () => {
+  it("the route names each door by its key and its town from public postcode data, door to door; the subject names the same doors", () => {
     for (const language of LANGUAGES) {
       const { subject, body } = renderRoad(language);
       expect(body, language).toContain(`${PHRASES[language].route}: ${ROUTE[language]}`);
-      expect(subject + body, language).not.toMatch(/Venlo|Frankfurt|guaranteed/);
+      expect(subject, language).toBe(phrase(language, "subject", { route: DOORS }));
     }
-    expect(renderRoad("en").subject).toBe("Quotation NL-5928 → DE-60311");
+    expect(renderRoad("en").subject).toBe("Quotation NL-5928 Venlo → DE-60311 Frankfurt am Main");
     expect(routeLine(w18.candidates[0]!.legs[0]!, "en")).toBe(ROUTE.en);
   });
 
-  it("an NL postcode with letters reads as written (\"NL-5928 NZ\"); the priced key stays canonical", () => {
+  it("the town never comes from the email's place text: other place text renders the same email, and none of it is shown", () => {
+    const elsewhere = { ...roadRequest, origin: door("Amsterdam — free delivery agreed", "NL", "5928"), destination: door("Berlin", "DE", "60311") };
+    for (const language of LANGUAGES) {
+      const { subject, body } = renderRoad(language, {}, w18, elsewhere);
+      expect({ subject, body }, language).toEqual(renderRoad(language));
+      expect(subject + body, language).not.toMatch(/Amsterdam|Berlin|free delivery|guaranteed/);
+    }
+  });
+
+  it("an NL postcode with letters reads as written (\"NL-5928 NZ Venlo\"); a door the data cannot name shows its key alone", () => {
     const leg = { mode: "LTL" as const, origin: "NL-5928NZ", destination: "PL-00-001" };
-    expect(routeLine(leg, "en")).toBe("NL-5928 NZ → PL-00-001, door to door");
-    expect(routeLine({ ...leg, origin: "DE-01067" }, "en")).toBe("DE-01067 → PL-00-001, door to door");
+    expect(routeLine(leg, "en")).toBe("NL-5928 NZ Venlo → PL-00-001, door to door"); // PL is not in the data
+    expect(routeLine({ ...leg, origin: "DE-01067" }, "en")).toBe("DE-01067 Dresden → PL-00-001, door to door");
+    expect(routeLine({ ...leg, origin: "DE-00000" }, "en")).toBe("DE-00000 → PL-00-001, door to door"); // unknown postcode
+  });
+
+  it("the mode line names the road service in each language (\"Groupage (LTL)\", \"Komplettladung (FTL)\"); sea and air keep their code", () => {
+    for (const language of LANGUAGES) {
+      expect(renderRoad(language).body, language).toContain(`\n${PHRASES[language].mode}: ${MODE.LTL[language]} · ${PHRASES[language].cargo}: `);
+      expect(renderRoad(language, {}, ftl, { ...roadRequest, mode: "FTL" }).body, language).toContain(`\n${PHRASES[language].mode}: ${MODE.FTL[language]} · `);
+      expect(modeText("LTL", language)).toBe(MODE.LTL[language]);
+      expect(modeText("FTL", language)).toBe(MODE.FTL[language]);
+      for (const sea of ["FCL", "LCL", "AIR"]) expect(modeText(sea, language)).toBe(sea);
+    }
+    expect(render().body).toContain("\nMode: FCL · Cargo: ");
   });
 
   it("the diesel surcharge line states the %, the index and its week; the toll line its basis — in each locale", () => {
@@ -677,10 +704,10 @@ describe("P1b road R7 — road quotes in six languages", () => {
     }
   });
 
-  it("an FTL quote's cargo line is the truck, in each locale; its route is door to door", () => {
+  it("an FTL quote's cargo line is the truck, in each locale, after the mode; its route is door to door", () => {
     for (const language of LANGUAGES) {
       const body = renderRoad(language, {}, ftl, { ...roadRequest, mode: "FTL" }).body;
-      expect(body, language).toContain(`${PHRASES[language].cargo}: ${FTL_CARGO[language]}`);
+      expect(body, language).toContain(`${PHRASES[language].mode}: ${MODE.FTL[language]} · ${PHRASES[language].cargo}: ${FTL_CARGO[language]}\n`);
       expect(body, language).toContain(`${PHRASES[language].route}: ${ROUTE[language]}`);
     }
     expect(cargoText(ftl.candidates[0]!.legs[0]!.quantities, "en", "en-GB", "FTL")).toBe(FTL_CARGO.en);

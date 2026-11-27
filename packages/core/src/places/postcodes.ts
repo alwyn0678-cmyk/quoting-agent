@@ -56,6 +56,10 @@ export function parseDoorKey(key: string): DoorEnd | null {
   return { country, postcode };
 }
 
+/** A place name as the postcode data may hold one (postcode-places.json; its generator drops any other):
+ *  letters, digits, spaces and . ' ( ) / - only — no markup, braces or control characters; at most 60. */
+export const PLACE_NAME = /^[\p{L}\p{N}'][\p{L}\p{M}\p{N} .'()/-]{0,59}$/u;
+
 /** How each country's postcodes are written in running text (separators and case as people type them),
  *  bounded so a postcode is never read out of a longer number. NL letters are optional. */
 const IN_TEXT: Readonly<Record<RoadCountry, RegExp>> = {

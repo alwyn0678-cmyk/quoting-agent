@@ -2,6 +2,7 @@ import { Dec } from "../money/dec.js";
 import { EQUIPMENT } from "../places/equipment.js";
 import { AIRPORTS, isKnownAirport } from "../places/airports.js";
 import { portLabel } from "../places/ports.js";
+import { placeName } from "../places/postcode-places.js";
 import { parseDoorKey } from "../places/postcodes.js";
 import type { Quantities } from "../modes/modes.js";
 import type { RoadQuantities } from "../modes/road.js";
@@ -16,9 +17,10 @@ import { chargeKey, phrase, type Language } from "./phrasebook.js";
  * summary, per-option notes and the assumption lines. Both call these functions, so "as stated in the
  * customer email" cannot drift.
  * Display only: quantities are rounded for reading (ASSUMPTIONS.md H15); pricing keeps exact values.
- * Road (P1b road R7; ASSUMPTIONS.md L60–L63): doors are shown by their canonical key ("NL-5928"), the
- * cargo line states the chargeable weight and the terms it was the greatest of, and the diesel floater
- * and zone toll get a note under their option — percentages and bases, never amounts.
+ * Road (P1b road R7; ASSUMPTIONS.md L60–L63, L69–L70): a door is its canonical key and, when the public
+ * postcode data names one, its town ("NL-5928 Venlo"); the mode is named ("Groupage (LTL)"); the cargo
+ * line states the chargeable weight and the terms it was the greatest of, and the diesel floater and zone
+ * toll get a note under their option — percentages and bases, never amounts.
  */
 
 /** Locales supported for number/date formatting (Gregorian calendar, Latin digits are forced). */
@@ -48,23 +50,27 @@ function airKg(kg: Dec, locale: string): string {
 }
 
 /** A place in customer text: an airport by its served city and IATA code ("Johannesburg (JNB)"), a
- *  port by its label (ports.ts), a road door by its key ("DE-60311") — the town would have to come from
- *  the email's place text, which never reaches customer text. Canonical codes only. */
+ *  port by its label (ports.ts), a road door by its key and town ("DE-60311 Frankfurt am Main"). Canonical
+ *  codes and code-owned names only — the email's place text never reaches customer text. */
 function placeLabel(mode: Leg["mode"], code: string): string {
   if (ROAD_MODES.has(mode)) return doorLabel(code);
   if (mode !== "AIR") return portLabel(code);
   return isKnownAirport(code) ? `${AIRPORTS[code]!.city} (${code})` : code;
 }
 
-/** A door as a customer writes it: the canonical key, with an NL postcode's letters spaced off
- *  ("NL-5928NZ" → "NL-5928 NZ"). Display only — pricing and receipts keep the key. */
+/** A door as an address line writes it, postcode before town: the canonical key, an NL postcode's letters
+ *  spaced off, then the town from the public postcode data ("NL-5928 NZ Venlo", "DE-01067 Dresden") — or
+ *  the key alone when the data names none ("PL-00-001"). Display only — pricing and receipts keep the key. */
 function doorLabel(key: string): string {
   const door = parseDoorKey(key);
-  return door?.country === "NL" && door.postcode.length === 6 ? `NL-${door.postcode.slice(0, 4)} ${door.postcode.slice(4)}` : key;
+  if (!door) return key;
+  const shown = door.country === "NL" && door.postcode.length === 6 ? `NL-${door.postcode.slice(0, 4)} ${door.postcode.slice(4)}` : key;
+  const town = placeName(door.country, door.postcode);
+  return town ? `${shown} ${town}` : shown;
 }
 
 /** The route of a priced leg ("Rotterdam (NLRTM) → New York (USNYC)", "Amsterdam (AMS) → New York (JFK)",
- *  "NL-5928 → DE-60311") — as the subject names it. */
+ *  "NL-5928 Venlo → DE-60311 Frankfurt am Main") — as the subject names it. */
 export function routeText(leg: Pick<Leg, "mode" | "origin" | "destination">): string {
   return `${placeLabel(leg.mode, leg.origin)} → ${placeLabel(leg.mode, leg.destination)}`;
 }
@@ -74,6 +80,12 @@ export function routeText(leg: Pick<Leg, "mode" | "origin" | "destination">): st
 export function routeLine(leg: Pick<Leg, "mode" | "origin" | "destination">, lang: Language): string {
   const route = routeText(leg);
   return ROAD_MODES.has(leg.mode) ? phrase(lang, "route_door_to_door", { route }) : route;
+}
+
+/** The mode as the customer reads it: road by its name in the draft's language ("Groupage (LTL)",
+ *  "Komplettladung (FTL)"); sea and air by their code, as before ("FCL", "AIR"). */
+export function modeText(mode: string, lang: Language): string {
+  return ROAD_MODES.has(mode) ? phrase(lang, `mode_${mode}`) : mode;
 }
 
 /** A calendar date (YYYY-MM-DD) in the locale's medium style ("23 Nov 2026", "23.11.2026"). */
@@ -164,7 +176,7 @@ function roadCargoText(r: RoadQuantities, lang: Language, locale: string): strin
 }
 
 /** The cargo summary: containers; air chargeable, gross and volume weight; road chargeable weight and its
- *  terms (LTL) or the truck (FTL: `mode` says so — its quantities are empty); or LCL weight (kg, see
+ *  terms (LTL) or "1 truck" (FTL: `mode` says so — its quantities are empty); or LCL weight (kg, see
  *  kgText) / volume (3 dp) and the chargeable W/M. */
 export function cargoText(q: Quantities, lang: Language, locale: string, mode?: Leg["mode"]): string {
   if (q.air) {
