@@ -171,3 +171,60 @@ describe("review R3 HIGH 1 — a form answer is a whole answer on the label's ow
     (t) => expect(clean(t)).toBe(true),
   );
 });
+
+describe("review R3 MEDIUM 2 — lexicon gaps flag", () => {
+  it.each([
+    "UN-Nummer 1263", "ONU 1263", "n° ONU 1263", "Nº ONU 1263", "UN n° 1263", "un3480", "Un 3480", "UN–3480",
+    "Gefahrgüter", "Gefahrenklasse 3", "classe de danger 3", "clase de peligro 3", "classe de risco 3",
+    "lithium iron phosphate batteries", "LiFePO4", "LiPo battery", "lithium–ion", "cargo is DG.",
+  ])("DG: %j", (t) => expect(flagsDg(t)).toBe(true));
+  it.each(["contenedor frigorífico", "contêiner frigorífico", "Kühl-Container", "-18 Grad", "minus 18 degrees", "mantener a 4ºC", "2-8ºC"])(
+    "reefer: %j",
+    (t) => expect(flagsReefer(t)).toBe(true),
+  );
+});
+
+describe("review R3 MEDIUM 3 — a container count glued to the reefer code flags", () => {
+  it.each(["2x40RH", "1x20RF", "1X40HR", "3x40REHC", "2x45R1"])("reefer: %j", (t) => expect(flagsReefer(t)).toBe(true));
+});
+
+describe("review R3 LOW 6 — invisible characters and look-alike letters cannot hide a marker", () => {
+  it.each(["re​efer", "ree­fer", "froz​en fish", "rеefer" /* Cyrillic е */, "RЕEFER" /* Cyrillic Е */, "UN⁠3480", "ΟΝU 1263" /* Greek ΟΝ */])(
+    "flags: %j",
+    (t) => expect(clean(t)).toBe(false),
+  );
+});
+
+describe("review R3 LOW 7 — ordinary wording stays clean", () => {
+  it.each([
+    "rates are frozen until 31 Dec",
+    "Our prices remain frozen for Q1",
+    "refrigeration equipment",
+    "Tiefkühltruhen",
+    "家用冰箱冷柜",
+    "冷冻机配件",
+    "store below 30°C",
+    "Room 12-14F",
+    "Units 3-5C",
+    "Vessel MSC X IMO: 9321483",
+    "dangerous to wait",
+    "hazardous weather delays",
+    "Calle Mayor 5, 3º C, Madrid", // an ordinal floor, not a temperature (R1)
+  ])("%j", (t) => expect(clean(t)).toBe(true));
+
+  it.each([
+    "frozen fish",
+    "keep frozen until delivery",
+    "store below 8°C",
+    "store below 25°C",
+    "store below -18°C",
+    "10 units 2-8C",
+    "IMO: 3",
+    "dangerous goods",
+    "hazardous materials",
+    "requires refrigeration",
+    "Tiefkühlware",
+    "冷冻食品",
+    "40尺冷柜",
+  ])("the narrowed words still flag in cargo context: %j", (t) => expect(clean(t)).toBe(false));
+});
