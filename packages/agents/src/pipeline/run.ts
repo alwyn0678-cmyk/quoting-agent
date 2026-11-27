@@ -96,7 +96,7 @@ export async function runAgentV2(email: EmailInput, deps: AgentDeps, options: Ru
       break outcome;
     }
 
-    // 2. Gate (identity → mode → service → special cargo → completeness → conflicts). Special cargo is
+    // 2. Gate (special cargo → service/identity → mode → completeness → conflicts). Special cargo is
     //    the model's facts OR a code scan of what the customer wrote (subject + body) — text only tightens.
     const gate = gateRequest(request, scanEmailHazards(email));
     if (!gate.pass) {

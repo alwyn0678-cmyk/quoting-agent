@@ -120,6 +120,14 @@ describe("gate — hazard scan backstop (P1a close-out B1)", () => {
       if (!g.pass) expect(g.detail).toContain("-18°C");
     });
   }
+  it("special cargo is decided before completeness: UN3480 with an unresolved origin names the DG, not the port (review R1 LOW 6)", () => {
+    const noOrigin = req({ origin: { raw: "somewhere in China", unlocode: null, iata: null, country: "CN", postcode: null }, mode: "UNKNOWN", service: "UNKNOWN" });
+    const g = gateWith(noOrigin, dg);
+    expect(g).toMatchObject({ pass: false, reason: "out_of_scope_cargo" });
+    if (!g.pass) expect(g.detail).toContain("UN3480");
+    expect(gateWith(req({}, { dangerous_goods: true, containers: [] }), scanCargoHazards(""))).toMatchObject({ reason: "out_of_scope_cargo" });
+    expect(gateWith(req({ service: "DOOR_TO_DOOR" }, { temperature_controlled: true }), scanCargoHazards(""))).toMatchObject({ reason: "out_of_scope_cargo" });
+  });
   it("a clean scan changes nothing: the same request passes", () => {
     expect(gateWith(req({}, { dangerous_goods: null, temperature_controlled: null }), scanCargoHazards("toys, general cargo")).pass).toBe(true);
   });

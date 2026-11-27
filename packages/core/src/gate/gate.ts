@@ -10,8 +10,8 @@ import type { CargoHazards } from "./hazards.js";
 
 /**
  * Gate v2 — deterministic and ordered (first failing check wins), run BEFORE pricing:
- *   door service → identity (incl. code ↔ place-text check) → mode → module exists → service → special cargo → plausibility bounds → completeness →
- *   conflicts.
+ *   special cargo → door service → identity (incl. code ↔ place-text check) → mode → module exists → service → plausibility bounds →
+ *   completeness → conflicts.
  * Pricing outcomes (lane, expiry, ambiguity, FX) and the confidence floor are applied after pricing
  * by the orchestrator. Every escalation names the fields involved so a clarification (P4) can ask.
  * P1a deviation from spec §9, logged: an UNKNOWN service is asked for (missing_required_field) rather
@@ -32,7 +32,17 @@ const stop = (reason: EscalationReason, missing_fields: RequestField[], detail: 
 });
 
 export function gateRequest(req: ShipmentRequest, hazards: CargoHazards): GateOutcome {
-  // A stated door service is decided first: a door end is an address, not a port, so asking for its
+  // Special cargo is decided first (review R1): whatever else is missing or out of scope, a DG or
+  // temperature-controlled request goes to a specialist, and the reason must say so.
+  const cargo = normalizeCargo(req.cargo);
+  const reefer = cargo.containers.some((c) => c.iso && EQUIPMENT[c.iso].kind === "reefer");
+  const named = hazards.markers.length > 0 ? ` (email mentions: ${hazards.markers.join(", ")})` : "";
+  if (req.cargo.dangerous_goods === true || hazards.dangerous_goods) return stop("out_of_scope_cargo", [], `dangerous goods are quoted by a specialist${named}`);
+  if (req.cargo.temperature_controlled === true || reefer || hazards.temperature_controlled) {
+    return stop("out_of_scope_cargo", [], `temperature-controlled cargo is quoted by a specialist${named}`);
+  }
+
+  // A stated door service is decided next: a door end is an address, not a port, so asking for its
   // "port" would be the wrong question (held-out fixture h09). Door legs are not priced yet.
   if (req.service === "DOOR_TO_PORT" || req.service === "PORT_TO_DOOR" || req.service === "DOOR_TO_DOOR") {
     return stop("out_of_scope_service", [], `${req.service} is not quoted yet (port-to-port only)`);
@@ -53,14 +63,6 @@ export function gateRequest(req: ShipmentRequest, hazards: CargoHazards): GateOu
   if (!mod) return stop("out_of_scope_mode", [], `${req.mode} is not priced yet`);
 
   if (req.service === "UNKNOWN") return stop("missing_required_field", ["service"], "service (port/door) not clear");
-
-  const cargo = normalizeCargo(req.cargo);
-  const reefer = cargo.containers.some((c) => c.iso && EQUIPMENT[c.iso].kind === "reefer");
-  const named = hazards.markers.length > 0 ? ` (email mentions: ${hazards.markers.join(", ")})` : "";
-  if (req.cargo.dangerous_goods === true || hazards.dangerous_goods) return stop("out_of_scope_cargo", [], `dangerous goods are quoted by a specialist${named}`);
-  if (req.cargo.temperature_controlled === true || reefer || hazards.temperature_controlled) {
-    return stop("out_of_scope_cargo", [], `temperature-controlled cargo is quoted by a specialist${named}`);
-  }
 
   if (cargo.oversize.length > 0) return stop("request_too_large", [], `implausible total ${cargo.oversize.join(" and ")}`);
 

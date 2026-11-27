@@ -153,7 +153,9 @@ async function main(): Promise<void> {
   check("markError under a foreign owner is a no-op", (await runStore.markError(T, escalateId, "owner-b")) === false);
 
   const r2 = await runAndPersist(T, escalateId, "owner-a", deps(pipelineLlm(escalateRequest)), runStore, AS_OF);
-  check("run(escalate): escalated + reason missing_required_field", r2.ran === true && r2.decision === "escalate" && r2.status === "escalated" && r2.escalation_reason === "missing_required_field");
+  // The stub escalate email (fixture 04) says "refrigerated": since P1a close-out B1 the hazard scan decides
+  // it as special cargo before completeness, whatever the (mocked) model reads.
+  check("run(escalate): escalated + reason out_of_scope_cargo", r2.ran === true && r2.decision === "escalate" && r2.status === "escalated" && r2.escalation_reason === "out_of_scope_cargo");
   check("no quote and no draft on the escalate path", (await countFor("quotes", escalateId)) === 0 && (await countFor("drafts", escalateId)) === 0);
   const { data: qr2 } = await admin.from("quote_requests").select("status").eq("id", escalateId).single();
   check("request advanced to escalated", qr2?.status === "escalated");
