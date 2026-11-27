@@ -77,33 +77,36 @@ export function cargoText(q: Quantities, locale: string): string {
 }
 
 /**
- * Which part of an Incoterms 2020 rule a port-based quote leaves out (ICC Incoterms 2020 summary;
- * ASSUMPTIONS.md H17): EXW/FCA start at a named place before the port of loading; DAP/DPU end at a named
- * place after the port of discharge, DDP also with import clearance and duties; FAS/FOB/CFR/CIF are
- * port terms; CPT/CIP name a place that may or may not be the port, so nothing is asserted.
+ * What an Incoterms 2020 rule puts on the seller that a port-to-port quote leaves out (ICC Incoterms 2020
+ * summary; ASSUMPTIONS.md H17): EXW/FCA start at a named place before the port of loading; DAP/DPU end at
+ * a named place after the port of discharge, DDP also with import clearance and duties; CPT/CIP carry to
+ * a named place of destination, taken as beyond the port; CIF/CIP oblige the seller to insure the goods;
+ * FAS/FOB/CFR are port terms.
  */
-const INCOTERM_SCOPE: Readonly<Record<NonNullable<ShipmentRequest["incoterm"]>, "origin" | "delivery" | "delivery_duties" | null>> = {
-  EXW: "origin", FCA: "origin",
-  FAS: null, FOB: null, CFR: null, CIF: null, CPT: null, CIP: null,
-  DAP: "delivery", DPU: "delivery", DDP: "delivery_duties",
+const INCOTERM_SCOPE: Readonly<Record<NonNullable<ShipmentRequest["incoterm"]>, { transport: "origin" | "delivery" | "delivery_duties" | "carriage" | null; insurance: boolean }>> = {
+  EXW: { transport: "origin", insurance: false }, FCA: { transport: "origin", insurance: false },
+  FAS: { transport: null, insurance: false }, FOB: { transport: null, insurance: false }, CFR: { transport: null, insurance: false },
+  CIF: { transport: null, insurance: true },
+  CPT: { transport: "carriage", insurance: false }, CIP: { transport: "carriage", insurance: true },
+  DAP: { transport: "delivery", insurance: false }, DPU: { transport: "delivery", insurance: false }, DDP: { transport: "delivery_duties", insurance: false },
 };
 
-/** The phrase key of the scope line, when the incoterm implies more than the priced service: an
- *  origin-side term on a service that starts at a port, a destination-side term on one ending at a port. */
-export function incotermScopeKey(incoterm: ShipmentRequest["incoterm"], service: ShipmentRequest["service"]): string | null {
-  const side = incoterm ? INCOTERM_SCOPE[incoterm] : null;
-  if (side === "origin") return service === "PORT_TO_PORT" || service === "PORT_TO_DOOR" ? "incoterm_scope_origin" : null;
-  if (side) return service === "PORT_TO_PORT" || service === "DOOR_TO_PORT" ? `incoterm_scope_${side}` : null;
-  return null;
+/** The phrase keys of the scope lines, when the incoterm implies more than the priced service. Only
+ *  port-to-port is priced (the gate stops door services), and every sentence says so — any other service
+ *  gets none. */
+export function incotermScopeKeys(incoterm: ShipmentRequest["incoterm"], service: ShipmentRequest["service"]): string[] {
+  if (!incoterm || service !== "PORT_TO_PORT") return [];
+  const { transport, insurance } = INCOTERM_SCOPE[incoterm];
+  return [transport ? `incoterm_scope_${transport}` : null, insurance ? "incoterm_insurance" : null].filter((k): k is string => k !== null);
 }
 
 /** The assumptions a quote rests on (spec §15.3), in the draft's language — the email's bullet lines
  *  before the trading-terms line, and the dashboard view's `assumptions`. */
 export function assumptionLines(lang: Language, request: Pick<ShipmentRequest, "cargo" | "incoterm" | "service">): string[] {
-  const scope = incotermScopeKey(request.incoterm, request.service);
+  const incoterm = request.incoterm;
   return [
     request.cargo.dangerous_goods === null || request.cargo.temperature_controlled === null ? phrase(lang, "assume_general") : null,
     phrase(lang, "assume_port"),
-    scope && request.incoterm ? phrase(lang, scope, { incoterm: request.incoterm }) : null,
+    ...(incoterm ? incotermScopeKeys(incoterm, request.service).map((k) => phrase(lang, k, { incoterm })) : []),
   ].filter((a): a is string => a !== null);
 }

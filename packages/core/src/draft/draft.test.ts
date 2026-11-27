@@ -6,7 +6,7 @@ import type { ShipmentRequest } from "../request/schema.js";
 import { price, type PricingContext } from "../pricing/engine.js";
 import { renderQuoteEmail, safeName, sanitizeLine, draftLocale, DraftChoiceSchema, type DraftChoice, type TenantPresentation } from "./render.js";
 import { LANGUAGES, PHRASES, chargeKey } from "./phrasebook.js";
-import { assumptionLines, chargeLabel, incotermScopeKey, lineQuantityText } from "./present.js";
+import { assumptionLines, chargeLabel, incotermScopeKeys, lineQuantityText } from "./present.js";
 import { IncotermSchema } from "../request/schema.js";
 
 const tw: TariffWire = {
@@ -230,24 +230,26 @@ describe("P1a close-out D3 — LCL figures are rounded for display only", () => 
 });
 
 describe("P1a close-out A8 — the incoterm can say more than the priced service", () => {
-  const SCOPE_KEYS = ["incoterm_scope_origin", "incoterm_scope_delivery", "incoterm_scope_delivery_duties"];
+  const SCOPE_KEYS = ["incoterm_scope_origin", "incoterm_scope_delivery", "incoterm_scope_delivery_duties", "incoterm_scope_carriage", "incoterm_insurance"];
 
-  it("mapping table: E/FCA need pre-carriage, D-terms need delivery (DDP also duties), port terms match port-to-port", () => {
-    const table = Object.fromEntries(IncotermSchema.options.map((t) => [t, incotermScopeKey(t, "PORT_TO_PORT")]));
+  it("mapping table: E/FCA need pre-carriage, D-terms need delivery (DDP also duties), CPT/CIP on-carriage, CIF/CIP insurance (review R3)", () => {
+    const table = Object.fromEntries(IncotermSchema.options.map((t) => [t, incotermScopeKeys(t, "PORT_TO_PORT")]));
     expect(table).toEqual({
-      EXW: "incoterm_scope_origin", FCA: "incoterm_scope_origin",
-      FAS: null, FOB: null, CFR: null, CIF: null, CPT: null, CIP: null,
-      DAP: "incoterm_scope_delivery", DPU: "incoterm_scope_delivery", DDP: "incoterm_scope_delivery_duties",
+      EXW: ["incoterm_scope_origin"], FCA: ["incoterm_scope_origin"],
+      FAS: [], FOB: [], CFR: [], CIF: ["incoterm_insurance"],
+      CPT: ["incoterm_scope_carriage"], CIP: ["incoterm_scope_carriage", "incoterm_insurance"],
+      DAP: ["incoterm_scope_delivery"], DPU: ["incoterm_scope_delivery"], DDP: ["incoterm_scope_delivery_duties"],
     });
-    expect(incotermScopeKey(null, "PORT_TO_PORT")).toBeNull();
-    // only when the priced service starts / ends at a port
-    expect(incotermScopeKey("EXW", "DOOR_TO_PORT")).toBeNull();
-    expect(incotermScopeKey("DAP", "PORT_TO_DOOR")).toBeNull();
-    expect(incotermScopeKey("EXW", "PORT_TO_DOOR")).toBe("incoterm_scope_origin");
-    expect(incotermScopeKey("DDP", "DOOR_TO_PORT")).toBe("incoterm_scope_delivery_duties");
+    expect(incotermScopeKeys(null, "PORT_TO_PORT")).toEqual([]);
   });
 
-  it("every locale has the three fixed sentences, naming the incoterm", () => {
+  it("review R3 LOW 8: a service the gate does not price yet gets no scope line (every sentence says port-to-port)", () => {
+    for (const service of ["PORT_TO_DOOR", "DOOR_TO_PORT", "DOOR_TO_DOOR", "UNKNOWN"] as const) {
+      for (const t of IncotermSchema.options) expect(incotermScopeKeys(t, service), `${t} ${service}`).toEqual([]);
+    }
+  });
+
+  it("every locale has the fixed sentences, naming the incoterm", () => {
     for (const language of LANGUAGES) {
       for (const k of SCOPE_KEYS) {
         expect(PHRASES[language][k], `${language} ${k}`).toBeTruthy();
@@ -256,19 +258,24 @@ describe("P1a close-out A8 — the incoterm can say more than the priced service
     }
   });
 
-  it("a D-term or E/FCA on a port-to-port quote adds the fixed scope line in each locale; port terms add none", () => {
+  it("a D-term, E/FCA, CPT/CIP or CIF on a port-to-port quote adds the fixed scope lines in each locale; port terms add none", () => {
     if (legacyResult.kind !== "priced") throw new Error("not priced");
     const renderWith = (incoterm: ShipmentRequest["incoterm"], language: DraftChoice["language"]) =>
       renderQuoteEmail({ choice: { ...choice, language }, tenant, request: { ...legacyRequest, incoterm }, result: legacyResult }).body;
+    const cases = [
+      ["DDP", ["incoterm_scope_delivery_duties"]], ["DAP", ["incoterm_scope_delivery"]], ["DPU", ["incoterm_scope_delivery"]],
+      ["EXW", ["incoterm_scope_origin"]], ["FCA", ["incoterm_scope_origin"]],
+      ["CPT", ["incoterm_scope_carriage"]], ["CIP", ["incoterm_scope_carriage", "incoterm_insurance"]], ["CIF", ["incoterm_insurance"]],
+    ] as const;
     for (const language of LANGUAGES) {
-      for (const [incoterm, key] of [["DDP", "incoterm_scope_delivery_duties"], ["DAP", "incoterm_scope_delivery"], ["DPU", "incoterm_scope_delivery"], ["EXW", "incoterm_scope_origin"], ["FCA", "incoterm_scope_origin"]] as const) {
+      for (const [incoterm, keys] of cases) {
         const body = renderWith(incoterm, language);
-        const line = `• ${PHRASES[language][key]!.replace("{incoterm}", incoterm)}`;
-        expect(body, `${language} ${incoterm}`).toContain(line);
+        const lines = keys.map((key) => `• ${PHRASES[language][key]!.replace("{incoterm}", incoterm)}`);
+        for (const line of lines) expect(body, `${language} ${incoterm}`).toContain(line);
         // stated right after the port-to-port assumption, before the trading terms
-        expect(body).toContain(`• ${PHRASES[language].assume_port}\n${line}`);
+        expect(body).toContain(`• ${PHRASES[language].assume_port}\n${lines.join("\n")}`);
       }
-      for (const incoterm of ["FOB", "CFR", "CIF", "FAS", null] as const) {
+      for (const incoterm of ["FOB", "CFR", "FAS", null] as const) {
         const body = renderWith(incoterm, language);
         for (const k of SCOPE_KEYS) expect(body, `${language} ${incoterm} ${k}`).not.toContain(PHRASES[language][k]!.split("{incoterm}")[0]!);
       }

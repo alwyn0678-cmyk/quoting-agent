@@ -16,6 +16,7 @@ import { ExtractionWireSchema, extractionWireToRequest, requestToExtractionWire 
 import { ShipmentRequestSchema } from "../../../core/src/request/schema.js";
 import { toStrictJsonSchema } from "../llm/strict-json-schema.js";
 import { assumptionLines } from "../../../core/src/draft/present.js";
+import { PHRASES } from "../../../core/src/draft/phrasebook.js";
 import type { InternalErrorLogLine } from "./observability.js";
 
 const email: EmailInput = { from: "Maria <maria@apex.example>", subject: "Quote request", body: "2x40HC Rotterdam to New York please" };
@@ -153,6 +154,14 @@ describe("runAgentV2 — cost confidentiality in customer text (security review 
     const out = await runAgentV2(email, { llm: llm(fcl), ...legacy() }, { asOf: AS_OF });
     expect(out.quote_view!.options[0]!.itemized).toBe(true);
     expect(out.quote_view!.assumptions.length).toBeGreaterThan(0);
+  });
+
+  it("review R3: a CIP port-to-port quote says on-carriage and insurance are not included — in the email and the dashboard view", async () => {
+    const out = await runAgentV2(email, { llm: llm({ ...fcl, incoterm: "CIP" }), ...legacy() }, { asOf: AS_OF });
+    expect(out.decision).toBe("quote");
+    const lines = [PHRASES.en.incoterm_scope_carriage!, PHRASES.en.incoterm_insurance!].map((p) => p.replace("{incoterm}", "CIP"));
+    expect(out.quote_view!.assumptions).toEqual(expect.arrayContaining(lines));
+    for (const l of lines) expect(out.draft!.body).toContain(`• ${l}`);
   });
 
   it("the dashboard view states exactly the email's text: line labels, quantities, assumptions (P1a close-out D3)", async () => {
