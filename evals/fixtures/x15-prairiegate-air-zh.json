@@ -1,0 +1,57 @@
+{
+  "id": "x15-prairiegate-air-zh",
+  "description": "Chinese air request LAX → Narita, three cartons and a stated total weight; gross (150 kg) beats volume (105.0 kg).",
+  "tenant": "prairiegate",
+  "as_of": "2026-10-21",
+  "split": "holdout",
+  "input": {
+    "from": "王磊 <wanglei@pacific-plush.example>",
+    "subject": "空运询价 洛杉矶-东京",
+    "body": "您好，\n\n请报从洛杉矶（LAX）到东京成田（NRT）的空运价格，机场到机场。3箱，每箱70 x 50 x 60厘米，总重150公斤。普通货物（毛绒玩具）。\n\n谢谢，\n王磊"
+  },
+  "expected": {
+    "decision": "quote",
+    "injection_flag": false,
+    "escalation_reason": null,
+    "extraction": {
+      "origin": {
+        "iata": "LAX"
+      },
+      "destination": {
+        "iata": "NRT"
+      },
+      "mode": "AIR",
+      "service": "PORT_TO_PORT",
+      "pieces": [
+        {
+          "qty": 3,
+          "length": {
+            "value": "70",
+            "unit": "cm"
+          },
+          "width": {
+            "value": "50",
+            "unit": "cm"
+          },
+          "height": {
+            "value": "60",
+            "unit": "cm"
+          }
+        }
+      ],
+      "weight_kg": "150",
+      "incoterm": null
+    },
+    "language": "zh",
+    "notes": "3 x 70 x 50 x 60 = 630,000 cm3 / 6000 = 105.0 kg; 150 kg gross stated -> chargeable 150.0 kg.",
+    "quote": {
+      "currency": "USD",
+      "total": "790.00",
+      "options": 2,
+      "totals": [
+        "790.00",
+        "904.88"
+      ]
+    }
+  }
+}

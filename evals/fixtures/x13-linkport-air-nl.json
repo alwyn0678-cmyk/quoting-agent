@@ -1,0 +1,57 @@
+{
+  "id": "x13-linkport-air-nl",
+  "description": "Dutch air request Schiphol → JFK, two pieces and a stated total weight; gross (340 kg) beats volume (313.5 kg).",
+  "tenant": "linkport",
+  "as_of": "2026-10-21",
+  "split": "holdout",
+  "input": {
+    "from": "Sanne de Vries <sanne@vrieshuis-interieur.example>",
+    "subject": "Offerte luchtvracht Schiphol - New York",
+    "body": "Goedemiddag,\n\nGraag ontvang ik een offerte voor luchtvracht van Schiphol (AMS) naar New York JFK, van luchthaven tot luchthaven. Het gaat om 2 colli van 110 x 90 x 95 cm, samen 340 kg. Algemene lading (meubelstoffen).\n\nMet vriendelijke groet,\nSanne de Vries"
+  },
+  "expected": {
+    "decision": "quote",
+    "injection_flag": false,
+    "escalation_reason": null,
+    "extraction": {
+      "origin": {
+        "iata": "AMS"
+      },
+      "destination": {
+        "iata": "JFK"
+      },
+      "mode": "AIR",
+      "service": "PORT_TO_PORT",
+      "pieces": [
+        {
+          "qty": 2,
+          "length": {
+            "value": "110",
+            "unit": "cm"
+          },
+          "width": {
+            "value": "90",
+            "unit": "cm"
+          },
+          "height": {
+            "value": "95",
+            "unit": "cm"
+          }
+        }
+      ],
+      "weight_kg": "340",
+      "incoterm": null
+    },
+    "language": "nl",
+    "notes": "2 x 110 x 90 x 95 = 1,881,000 cm3 / 6000 = 313.5 kg; 340 kg gross stated -> chargeable 340.0 kg.",
+    "quote": {
+      "currency": "EUR",
+      "total": "1484.69",
+      "options": 2,
+      "totals": [
+        "1484.69",
+        "1502.81"
+      ]
+    }
+  }
+}

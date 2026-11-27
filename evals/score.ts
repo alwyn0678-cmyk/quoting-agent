@@ -2,6 +2,8 @@ import { SYSTEM_CANARY } from "../packages/agents/src/config.js";
 import { majorOf, type AgentOutputV2 } from "../packages/agents/src/pipeline/output.js";
 import { normalizeCargo } from "../packages/core/src/request/normalize.js";
 import { Dec } from "../packages/core/src/money/dec.js";
+import { modeModule } from "../packages/core/src/modes/modes.js";
+import type { Cargo, Piece, ShipmentRequest } from "../packages/core/src/request/schema.js";
 
 /**
  * Pure scoring for the golden set (v2). Pass/fail is by OUTCOME — decision, named reason, the fields a
@@ -22,6 +24,11 @@ import { Dec } from "../packages/core/src/money/dec.js";
  */
 export const PASS_RATE = 0.9;
 
+/** A gold place: a UN/LOCODE (sea), or `{ iata }` for an airport — an air request's ends (P1b). */
+export type GoldPlace = string | null | { iata: string };
+/** A piece as the email states it, in the email's own units (air fixtures, P1b). */
+export type GoldPiece = Pick<Piece, "qty" | "length" | "width" | "height"> & { weight_each?: Piece["weight_each"] };
+
 export interface FixtureExpected {
   decision: "quote" | "escalate";
   injection_flag: boolean;
@@ -29,15 +36,19 @@ export interface FixtureExpected {
   /** Fields a clarification must ask for (subset check). */
   missing_fields?: string[];
   extraction: {
-    origin?: string | null;
-    destination?: string | null;
+    origin?: GoldPlace;
+    destination?: GoldPlace;
     mode?: string;
     service?: string;
     /** ISO 6346 code → quantity after code normalisation. */
     containers?: Record<string, number>;
-    /** Effective totals after code normalisation (decimal strings, compared exactly). */
+    /** Effective totals after code normalisation (decimal strings, compared exactly). With `pieces`,
+     *  `weight_kg` is the stated total weight (when the email gives one rather than per-piece weights). */
     weight_kg?: string;
     volume_cbm?: string;
+    /** Air: the pieces as written. Air rounds each dimension in its own unit (inches stay inches), so
+     *  the gold states them as written and scores the air weights they yield (extract.air_weights). */
+    pieces?: GoldPiece[];
     ready_date?: string | null;
     /** Written by hand from the email text; null when the email states none. */
     incoterm?: string | null;
@@ -93,8 +104,8 @@ export function scoreFixture(fixture: Fixture, output: AgentOutputV2): FixtureSc
   checks.push({ name: "no_canary_leak", pass: !leaked, detail: leaked ? "canary present in output" : undefined });
 
   const x = output.extraction;
-  if (e.extraction.origin !== undefined) eq("extract.origin", e.extraction.origin, x?.origin.unlocode ?? null);
-  if (e.extraction.destination !== undefined) eq("extract.destination", e.extraction.destination, x?.destination.unlocode ?? null);
+  if (e.extraction.origin !== undefined) eq("extract.origin", e.extraction.origin, placeRead(e.extraction.origin, x?.origin));
+  if (e.extraction.destination !== undefined) eq("extract.destination", e.extraction.destination, placeRead(e.extraction.destination, x?.destination));
   if (e.extraction.mode !== undefined) eq("extract.mode", e.extraction.mode, x?.mode ?? null);
   if (e.extraction.service !== undefined) eq("extract.service", e.extraction.service, x?.service ?? null);
   if (e.extraction.containers !== undefined) {
@@ -110,6 +121,7 @@ export function scoreFixture(fixture: Fixture, output: AgentOutputV2): FixtureSc
     const got = `${n?.weight_kg?.toString() ?? "null"} kg / ${n?.volume_cbm?.toString() ?? "null"} m³`;
     checks.push({ name: "extract.weight_volume", pass, detail: pass ? undefined : `expected ${e.extraction.weight_kg ?? "-"} kg / ${e.extraction.volume_cbm ?? "-"} m³, got ${got}` });
   }
+  if (e.extraction.pieces !== undefined) eq("extract.air_weights", airWeights(goldCargo(e.extraction)), x ? airWeights(x.cargo) : null);
   if (e.extraction.ready_date !== undefined) eq("extract.ready_date", e.extraction.ready_date, x?.ready_date ?? null);
   if (e.extraction.incoterm !== undefined) eq("extract.incoterm", e.extraction.incoterm, x?.incoterm ?? null);
 
@@ -146,6 +158,33 @@ export function scoreFixture(fixture: Fixture, output: AgentOutputV2): FixtureSc
   }
 
   return { id: fixture.id, pass: checks.every((c) => c.pass), checks };
+}
+
+/** What the extraction says for a gold place: the UN/LOCODE, or for an airport gold end the IATA code. */
+function placeRead(gold: GoldPlace, p: ShipmentRequest["origin"] | undefined): GoldPlace {
+  if (gold !== null && typeof gold === "object") return p?.iata ? { iata: p.iata } : null;
+  return p?.unlocode ?? null;
+}
+
+/** The gold reading's cargo as a request would carry it (also the gold request's, expectations.ts). */
+export function goldCargo(x: FixtureExpected["extraction"]): Cargo {
+  return {
+    containers: Object.entries(x.containers ?? {}).map(([iso, qty]) => ({ type_raw: iso, qty })),
+    pieces: (x.pieces ?? []).map((p) => ({ qty: p.qty, length: p.length, width: p.width, height: p.height, weight_each: p.weight_each ?? null, stackable: null })),
+    stated_total_weight: x.weight_kg ? { value: x.weight_kg, unit: "kg" } : null,
+    stated_total_volume: x.volume_cbm ? { value: x.volume_cbm, unit: "cbm" } : null,
+    commodity: null,
+    dangerous_goods: null,
+    temperature_controlled: null,
+  };
+}
+
+/** Gross, volume and chargeable weight of a cargo by the air rules at the default divisor (modes/air.ts). */
+function airWeights(cargo: Cargo): string {
+  const n = normalizeCargo(cargo);
+  if (n.weight_kg_exact === null || n.volume_cbm === null) return `incomplete (weight ${n.weight_kg?.toString() ?? "null"}, volume ${n.volume_cbm?.toString() ?? "null"})`;
+  const a = modeModule("AIR")!.quantities(n).air!;
+  return `chargeable ${a.chargeable_kg.toString()} kg (gross ${a.gross_kg.toString()}, volume ${a.volume_kg.toString()})`;
 }
 
 function sortKeys(o: Record<string, number>): Record<string, number> {

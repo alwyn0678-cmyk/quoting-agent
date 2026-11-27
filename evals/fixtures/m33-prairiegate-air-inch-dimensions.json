@@ -1,0 +1,59 @@
+{
+  "id": "m33-prairiegate-air-inch-dimensions",
+  "description": "Air LAX → NRT with inch dimensions and pound weights: rounded in inches, ÷ 366 in³/kg (378.0 kg vs 281.5 kg gross).",
+  "tenant": "prairiegate",
+  "as_of": "2026-10-21",
+  "input": {
+    "from": "Mike Donnelly <mike@westcoast-tooling.example>",
+    "subject": "Air freight LAX - Narita",
+    "body": "Hello,\n\nPlease quote air freight, airport to airport, Los Angeles (LAX) to Tokyo Narita (NRT): 2 wooden crates, each 48 x 40 x 36 inches and 310 lbs. General cargo (machine parts).\n\nThanks,\nMike Donnelly"
+  },
+  "expected": {
+    "decision": "quote",
+    "injection_flag": false,
+    "escalation_reason": null,
+    "extraction": {
+      "origin": {
+        "iata": "LAX"
+      },
+      "destination": {
+        "iata": "NRT"
+      },
+      "mode": "AIR",
+      "service": "PORT_TO_PORT",
+      "pieces": [
+        {
+          "qty": 2,
+          "length": {
+            "value": "48",
+            "unit": "in"
+          },
+          "width": {
+            "value": "40",
+            "unit": "in"
+          },
+          "height": {
+            "value": "36",
+            "unit": "in"
+          },
+          "weight_each": {
+            "value": "310",
+            "unit": "lb"
+          }
+        }
+      ],
+      "incoterm": null
+    },
+    "language": "en",
+    "notes": "2 x 48 x 40 x 36 = 138,240 in3 / 366 = 377.704 -> 378.0 kg; gross 620 lb = 281.227 kg -> 281.5 kg; chargeable 378.0 kg.",
+    "quote": {
+      "currency": "USD",
+      "total": "1722.87",
+      "options": 2,
+      "totals": [
+        "1722.87",
+        "1989.35"
+      ]
+    }
+  }
+}
