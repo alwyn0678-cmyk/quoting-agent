@@ -69,3 +69,28 @@ jobs:
         env:
           NEXT_PUBLIC_SUPABASE_URL: http://127.0.0.1:54321
           NEXT_PUBLIC_SUPABASE_ANON_KEY: ci-placeholder-anon-key
+
+  demo:
+    name: Demo — data fresh, typecheck, build, render smoke (static, keyless)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            apps/demo/package-lock.json
+      - run: npm ci
+      # Re-runs the curated examples through the real pipeline on recorded responses (no key, no
+      # network) and fails if the committed apps/demo/public/data differs from a fresh export.
+      - run: npm run demo:data -- --check
+      - run: npm ci
+        working-directory: apps/demo
+      - run: npm run typecheck
+        working-directory: apps/demo
+      - run: npm run build
+        working-directory: apps/demo
+      - run: npm run smoke
+        working-directory: apps/demo
