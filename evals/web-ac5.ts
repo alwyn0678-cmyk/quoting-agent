@@ -77,7 +77,7 @@ async function visibleAs(email: string): Promise<string[]> {
   const client = createClient(url, anonKey, { auth: { autoRefreshToken: false, persistSession: false } });
   const { error } = await client.auth.signInWithPassword({ email, password: PW });
   if (error) throw error;
-  const views = await listRequestsForTenant(client);
+  const { views } = await listRequestsForTenant(client); // first page of active requests — the Inbox read
   return views.map((v) => v.id);
 }
 

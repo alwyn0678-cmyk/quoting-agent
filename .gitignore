@@ -14,12 +14,14 @@ build/
 *.tsbuildinfo
 next-env.d.ts
 
-# Env / secrets
+# Env / secrets — every .env variant (.env.local, .env.staging, .env.production.local, …) except the
+# committed templates.
 .env
-.env.local
-.env.*.local
-.env.production
+.env.*
+!.env.example
 *.pem
+# Local JWT signing keys (supabase/config.toml signing_keys_path)
+supabase/signing_keys.json
 
 # Logs
 npm-debug.log*

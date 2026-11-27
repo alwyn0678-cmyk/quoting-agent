@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { createSupabaseServerClient } from "../../lib/supabase/server";
 import { listUsageForTenant } from "../../src/lib/usage";
-import { listRequestsForTenant, navCounts } from "../../src/lib/dashboard";
+import { navCountsForTenant } from "../../src/lib/dashboard";
 import { AppShell } from "../components/AppShell";
 
 export const dynamic = "force-dynamic";
@@ -16,9 +16,9 @@ export default async function UsagePage() {
   } = await supabase.auth.getUser();
   if (!user) redirect("/login");
 
-  // RLS scopes audit_log to the caller's tenant (AC-5 model) — no manual filter.
-  const usage = await listUsageForTenant(supabase);
-  const counts = navCounts(await listRequestsForTenant(supabase));
+  // RLS scopes audit_log to the caller's tenant (AC-5 model) — no manual filter. Totals come from the
+  // usage_summary() RPC over every run; the table below shows only the latest runs.
+  const [usage, counts] = await Promise.all([listUsageForTenant(supabase), navCountsForTenant(supabase)]);
 
   return (
     <AppShell
@@ -78,6 +78,13 @@ export default async function UsagePage() {
             </tbody>
           </table>
         )}
+
+        {usage.totals.runs > usage.rows.length ? (
+          <p className="costnote">
+            Showing the latest {fmt(usage.rows.length)} of {fmt(usage.totals.runs)} runs; the totals above
+            cover every run.
+          </p>
+        ) : null}
 
         <p className="costnote">
           Estimated cost uses placeholder per-token prices (ASSUMPTIONS E3) — directional, not billing.

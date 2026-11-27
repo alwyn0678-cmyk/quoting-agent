@@ -1,6 +1,12 @@
 import { redirect } from "next/navigation";
 import { createSupabaseServerClient } from "../lib/supabase/server";
-import { listRequestsForTenant, activeOnly, navCounts } from "../src/lib/dashboard";
+import {
+  listRequestsForTenant,
+  getRequestForTenant,
+  navCountsForTenant,
+  pageIndex,
+  pageSummary,
+} from "../src/lib/dashboard";
 import { AppShell } from "./components/AppShell";
 import { RequestList, type RowItem } from "./components/RequestList";
 import { EmailDetail } from "./components/EmailDetail";
@@ -10,7 +16,7 @@ export const dynamic = "force-dynamic";
 export default async function InboxPage({
   searchParams,
 }: {
-  searchParams: Promise<{ sel?: string | string[] }>;
+  searchParams: Promise<{ sel?: string | string[]; page?: string | string[] }>;
 }) {
   const params = await searchParams;
   const selectedId = Array.isArray(params.sel) ? params.sel[0] ?? null : params.sel ?? null;
@@ -20,9 +26,14 @@ export default async function InboxPage({
   } = await supabase.auth.getUser();
   if (!user) redirect("/login");
 
-  const all = await listRequestsForTenant(supabase);
-  const requests = activeOnly(all);
-  const selected = requests.find((r) => r.id === selectedId) ?? null;
+  // One page of active requests (archived rows are excluded in the query) + exact sidebar counts.
+  const [page, counts] = await Promise.all([
+    listRequestsForTenant(supabase, { page: pageIndex(params.page) }),
+    navCountsForTenant(supabase),
+  ]);
+  const requests = page.views;
+  const selected =
+    requests.find((r) => r.id === selectedId) ?? (selectedId ? await getRequestForTenant(supabase, selectedId) : null);
   const rows: RowItem[] = requests.map((r) => ({
     id: r.id,
     title: r.from_email ?? "(unknown sender)",
@@ -30,17 +41,16 @@ export default async function InboxPage({
     status: r.status,
     flag: r.injection_flag,
   }));
-  const awaiting = requests.filter((r) => r.status === "awaiting_review").length;
 
   return (
     <AppShell
       active="inbox"
       userEmail={user.email ?? ""}
       title="Inbox"
-      subtitle={`${requests.length} active request${requests.length === 1 ? "" : "s"} · ${awaiting} awaiting review`}
-      counts={navCounts(all)}
+      subtitle={`${pageSummary(page, "active request")} · ${counts.quotes} awaiting review`}
+      counts={counts}
     >
-      <RequestList rows={rows} selectedId={selectedId} hrefBase="/" />
+      <RequestList rows={rows} selectedId={selectedId} hrefBase="/" page={page.page} hasMore={page.hasMore} />
       {selected ? (
         <EmailDetail r={selected} />
       ) : (

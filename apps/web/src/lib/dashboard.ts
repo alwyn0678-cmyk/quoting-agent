@@ -74,13 +74,23 @@ export interface RequestView {
   /** outcome_detail.missing_fields (v2 runs); [] for older rows or when absent. */
   missing_fields: string[];
   injection_flag: boolean;
+  /** The address the send worker will mail — parseEmailAddress over from_email (the LAST <...> group,
+   *  never the sender-controlled display name); null when there is none, so the reply cannot be sent. */
+  send_to: string | null;
   quote: QuoteView | null;
   // sent_at = a REAL Graph send happened (D-27); simulated_sent_at = the legacy simulated stamp.
-  draft: { subject: string; body: string; simulated_sent_at: string | null; sent_at: string | null } | null;
+  // send_body = exactly what claim_for_send hands the worker: coalesce(edited_body, body).
+  draft: { subject: string; body: string; send_body: string; simulated_sent_at: string | null; sent_at: string | null } | null;
 }
 
 /** A joined row as returned by the embedded select below (PostgREST embeds 1:1 relations as arrays). */
-type RawDraft = { subject: string; body: string; simulated_sent_at: string | null; sent_at?: string | null };
+type RawDraft = {
+  subject: string;
+  body: string;
+  edited_body?: string | null;
+  simulated_sent_at: string | null;
+  sent_at?: string | null;
+};
 export interface RawRequestRow {
   id: string;
   status: string;
@@ -216,6 +226,20 @@ function first<T>(x: T[] | T | null | undefined): T | null {
   return x ?? null;
 }
 
+/**
+ * The recipient the send worker derives from quote_requests.from_email — a line-for-line mirror of
+ * parseEmailAddress (packages/graph/src/graph-send.ts), applied as scripts/send_outbox.ts applies it
+ * (`from_email ? parseEmailAddress(from_email) : null`). Hand-copied because apps/web builds standalone
+ * with no cross-package runtime imports (same discipline as the QuoteViewV2 mirror above);
+ * dashboard.test.ts asserts it agrees with the real function.
+ */
+export function sendRecipient(from: string | null): string | null {
+  if (!from) return null;
+  const last = [...from.matchAll(/<([^>]+)>/g)].at(-1);
+  const candidate = (last?.[1] ?? from).trim();
+  return /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(candidate) ? candidate : null;
+}
+
 /** Pure: map a joined row to the dashboard view model. The quote view is derived entirely from the
  *  breakdown_snapshot, so what the reviewer sees equals the frozen priced quote (P-1C.3 / AC-4). */
 export function buildRequestView(row: RawRequestRow): RequestView {
@@ -232,11 +256,13 @@ export function buildRequestView(row: RawRequestRow): RequestView {
     escalation_reason: row.escalation_reason,
     missing_fields: missingFields(row.outcome_detail),
     injection_flag: row.injection_flag,
+    send_to: sendRecipient(row.from_email),
     quote: quote ? buildQuoteView(quote) : null,
     draft: draft
       ? {
           subject: draft.subject,
           body: draft.body,
+          send_body: draft.edited_body ?? draft.body,
           simulated_sent_at: draft.simulated_sent_at ?? null,
           sent_at: draft.sent_at ?? null,
         }
@@ -244,32 +270,96 @@ export function buildRequestView(row: RawRequestRow): RequestView {
   };
 }
 
-const SELECT =
-  "id, status, from_email, subject, body, created_at, archived_at, escalation_reason, outcome_detail, injection_flag, quotes(quote_version, breakdown_snapshot), drafts(subject, body, simulated_sent_at, sent_at)";
+/** drafts.edited_body is selected because it is what gets sent (claim_for_send: coalesce(edited_body, body)). */
+const selectWith = (quotes: "quotes" | "quotes!inner") =>
+  `id, status, from_email, subject, body, created_at, archived_at, escalation_reason, outcome_detail, injection_flag, ${quotes}(quote_version, breakdown_snapshot), drafts(subject, body, edited_body, simulated_sent_at, sent_at)`;
 
 /**
- * The narrow slice of a Supabase client this lib actually uses: `from(table).select(cols).order(...)`
- * awaited to `{ data, error }`. Typed structurally (not as the concrete `SupabaseClient`) so the lib
- * carries NO supabase-js type dependency — it is immune to dependency duplication across the
- * folders-not-workspaces roots, and trivially fakeable in tests. Any real SupabaseClient satisfies it.
+ * The narrow slice of a Supabase client this lib actually uses: `from(table).select(...)` plus the
+ * filter/order/range calls below, awaited to `{ data, error, count }`. Typed structurally (not as the
+ * concrete `SupabaseClient`) so the lib carries NO supabase-js type dependency — it is immune to
+ * dependency duplication across the folders-not-workspaces roots, and trivially fakeable in tests.
+ * Any real SupabaseClient satisfies it. Predicates go through the generic `filter(column, op, value)`:
+ * matching postgrest-js's typed `eq()` against `select(columns: string)` overflows the compiler (TS2589).
  */
-type QueryResult = PromiseLike<{ data: unknown; error: unknown }>;
+export interface RequestsQuery extends PromiseLike<{ data: unknown; error: unknown; count?: number | null }> {
+  filter(column: string, operator: string, value: string | null): RequestsQuery;
+  order(column: string, options: { ascending: boolean }): RequestsQuery;
+  range(from: number, to: number): RequestsQuery;
+}
 export interface RequestsReader {
   from(table: string): {
-    select(columns: string): {
-      order(column: string, options: { ascending: boolean }): QueryResult;
-    };
+    select(columns: string, options?: { count: "exact"; head: boolean }): RequestsQuery;
   };
 }
 
-/** List the caller's requests (RLS scopes to their tenant), newest first, as view models. */
-export async function listRequestsForTenant(client: RequestsReader): Promise<RequestView[]> {
-  const { data, error } = await client
-    .from("quote_requests")
-    .select(SELECT)
-    .order("created_at", { ascending: false });
+/**
+ * Rows per list page. Far below the API's max_rows (1000, supabase/config.toml), which would otherwise
+ * truncate an unbounded read silently — the oldest pending approvals simply vanished (review L3).
+ */
+export const PAGE_SIZE = 200;
+
+/** Which tab's rows to read. Default: active (not archived) requests of every outcome — the Inbox. */
+export interface ListOptions {
+  /** 0-based page index. */
+  page?: number;
+  /** true → only soft-archived rows (the Archive tab); otherwise only active rows. */
+  archived?: boolean;
+  /** true → only requests that produced a quote (the Quotations tab), filtered in the query. */
+  quotedOnly?: boolean;
+}
+
+export interface RequestPage {
+  views: RequestView[];
+  page: number;
+  /** A further (older) page exists. */
+  hasMore: boolean;
+}
+
+/** The tab's base query: RLS scopes it to the caller's tenant; archived and quoted are filtered here. */
+function tabQuery(client: RequestsReader, opts: ListOptions): RequestsQuery {
+  const q = client.from("quote_requests").select(selectWith(opts.quotedOnly ? "quotes!inner" : "quotes"));
+  return q.filter("archived_at", opts.archived ? "not.is" : "is", null);
+}
+
+/** One page of the caller's requests for a tab, newest first (id breaks created_at ties so pages never
+ *  overlap). One probe row past the page tells whether an older page exists, without a count query. */
+export async function listRequestsForTenant(client: RequestsReader, opts: ListOptions = {}): Promise<RequestPage> {
+  const page = Math.max(0, Math.trunc(opts.page ?? 0));
+  const from = page * PAGE_SIZE;
+  const { data, error } = await tabQuery(client, opts)
+    .order("created_at", { ascending: false })
+    .order("id", { ascending: false })
+    .range(from, from + PAGE_SIZE);
   if (error) throw error;
-  return (data as unknown as RawRequestRow[]).map(buildRequestView);
+  const rows = data as unknown as RawRequestRow[];
+  return { views: rows.slice(0, PAGE_SIZE).map(buildRequestView), page, hasMore: rows.length > PAGE_SIZE };
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** One request by id under the same tab filter — so a link to a request beyond the current page still
+ *  opens it. null when it is not visible to the caller or not in this tab; a non-uuid is never queried. */
+export async function getRequestForTenant(client: RequestsReader, id: string, opts: ListOptions = {}): Promise<RequestView | null> {
+  if (!UUID.test(id)) return null;
+  const { data, error } = await tabQuery(client, opts).filter("id", "eq", id).range(0, 0);
+  if (error) throw error;
+  const row = (data as unknown as RawRequestRow[])[0];
+  return row ? buildRequestView(row) : null;
+}
+
+/** The 1-based `?page=` search param as a 0-based page index; anything else is the first page. */
+export function pageIndex(raw: string | string[] | undefined): number {
+  const s = Array.isArray(raw) ? raw[0] : raw;
+  return s !== undefined && /^\d+$/.test(s) && Number(s) >= 1 ? Number(s) - 1 : 0;
+}
+
+/** Subtitle count for a list page: "3 requests" when it all fits on one page, "quotes 201–400" once paged. */
+export function pageSummary(p: RequestPage, noun: string): string {
+  const n = p.views.length;
+  if (p.page === 0 && !p.hasMore) return `${n} ${noun}${n === 1 ? "" : "s"}`;
+  const from = p.page * PAGE_SIZE;
+  return `${noun}s ${from + 1}–${from + n}`;
 }
 
 /** The requests that produced a quote — the Quotations tab list (escalations are Inbox-only). */
@@ -293,12 +383,19 @@ export interface NavCounts {
   archive: number;
 }
 
-/** Sidebar pip counts: open (non-sent) active requests, quotes awaiting approval, archived total. */
-export function navCounts(all: RequestView[]): NavCounts {
-  const active = activeOnly(all);
-  return {
-    inbox: active.filter((v) => v.status !== "sent").length,
-    quotes: quotationsOnly(active).filter((v) => v.status === "awaiting_review").length,
-    archive: archivedOnly(all).length,
+/** Sidebar pip counts: open (non-sent) active requests, quotes awaiting approval, archived total —
+ *  exact head counts in the database (RLS-scoped), never derived from one page of rows. */
+export async function navCountsForTenant(client: RequestsReader): Promise<NavCounts> {
+  const head = (columns: string) => client.from("quote_requests").select(columns, { count: "exact", head: true });
+  const count = async (q: RequestsQuery): Promise<number> => {
+    const { count: n, error } = await q;
+    if (error) throw error;
+    return n ?? 0;
   };
+  const [inbox, quotes, archive] = await Promise.all([
+    count(head("id").filter("archived_at", "is", null).filter("status", "neq", "sent")),
+    count(head("id, quotes!inner(id)").filter("archived_at", "is", null).filter("status", "eq", "awaiting_review")),
+    count(head("id").filter("archived_at", "not.is", null)),
+  ]);
+  return { inbox, quotes, archive };
 }

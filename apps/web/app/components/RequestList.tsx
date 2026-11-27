@@ -18,28 +18,45 @@ function initial(s: string): string {
   return (m ? m[0] : "?").toUpperCase();
 }
 
+/** Newer/older page links; `page` is the 0-based index, the URL's ?page= is 1-based (omitted for page 1). */
+function Pager({ hrefBase, page, hasMore }: { hrefBase: string; page: number; hasMore: boolean }) {
+  if (page === 0 && !hasMore) return null;
+  return (
+    <div className="pager">
+      {page > 0 ? <Link href={page === 1 ? hrefBase : `${hrefBase}?page=${page}`}>← Newer</Link> : <span />}
+      {hasMore ? <Link href={`${hrefBase}?page=${page + 2}`}>Older →</Link> : <span />}
+    </div>
+  );
+}
+
 export function RequestList({
   rows,
   selectedId,
   hrefBase,
+  page,
+  hasMore,
 }: {
   rows: RowItem[];
   selectedId: string | null;
   hrefBase: string;
+  page: number;
+  hasMore: boolean;
 }) {
   if (rows.length === 0) {
     return (
       <div className="list">
         <div className="emptylist">Nothing here yet.</div>
+        <Pager hrefBase={hrefBase} page={page} hasMore={hasMore} />
       </div>
     );
   }
+  const pageQs = page > 0 ? `&page=${page + 1}` : "";
   return (
     <div className="list">
       {rows.map((r) => (
         <Link
           key={r.id}
-          href={`${hrefBase}?sel=${r.id}`}
+          href={`${hrefBase}?sel=${r.id}${pageQs}`}
           className={`row ${r.id === selectedId ? "sel" : ""}`}
         >
           <div className="top-ln">
@@ -63,6 +80,7 @@ export function RequestList({
           </div>
         </Link>
       ))}
+      <Pager hrefBase={hrefBase} page={page} hasMore={hasMore} />
     </div>
   );
 }

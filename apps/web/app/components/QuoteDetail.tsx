@@ -111,9 +111,23 @@ export function QuoteDetail({ r }: { r: RequestView }) {
       {r.draft ? (
         <>
           <div className="sectlabel">Drafted reply</div>
+          {/* Exactly what the send worker uses: the parsed recipient (never the sender's display
+              name) and coalesce(edited_body, body). Rendered as text — never as HTML. */}
+          {r.status !== "sent" ? (
+            r.send_to ? (
+              <div className="dhdr">
+                Will send to <b>{r.send_to}</b>
+              </div>
+            ) : (
+              <div className="escalation">
+                <strong>No valid recipient address</strong> in &ldquo;{r.from_email ?? "(unknown sender)"}&rdquo; —
+                this reply cannot be sent. Reply manually or re-run the request.
+              </div>
+            )
+          ) : null}
           <div className="draft">
             <div className="ds">{r.draft.subject}</div>
-            <div className="db">{r.draft.body}</div>
+            <div className="db">{r.draft.send_body}</div>
           </div>
         </>
       ) : null}
@@ -126,7 +140,8 @@ export function QuoteDetail({ r }: { r: RequestView }) {
         </div>
       ) : null}
 
-      {r.status === "awaiting_review" && q.version !== "unreadable" ? (
+      {/* Approve only what the reviewer can see will be sent: a readable quote, a draft, a recipient. */}
+      {r.status === "awaiting_review" && q.version !== "unreadable" && r.draft && r.send_to ? (
         <div className="actions">
           <form action={approveAction}>
             <input type="hidden" name="requestId" value={r.id} />
@@ -142,7 +157,7 @@ export function QuoteDetail({ r }: { r: RequestView }) {
           </span>
           <div>
             Approved — reply <b>queued for send</b>
-            {r.from_email ? ` to ${r.from_email}` : ""}. The send worker dispatches it via Microsoft
+            {r.send_to ? ` to ${r.send_to}` : ""}. The send worker dispatches it via Microsoft
             Graph and marks it sent.
           </div>
         </div>
@@ -156,7 +171,7 @@ export function QuoteDetail({ r }: { r: RequestView }) {
                 📤
               </span>
               <div>
-                Reply <b>sent</b> to <b>{r.from_email ?? "the requester"}</b>
+                Reply <b>sent</b> to <b>{r.send_to ?? "the requester"}</b>
                 {` · ${utc(r.draft.sent_at)}`} — a real email was dispatched from the Linkport mailbox
                 via Microsoft Graph.
               </div>

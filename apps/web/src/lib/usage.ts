@@ -1,19 +1,25 @@
 /**
- * Usage / cost observability (1C.6). Reads the caller's audit_log usage rows (RLS-scoped to their
- * tenant) and builds a view: per-run model + tokens + estimated cost, plus tenant totals. This is
- * the observability evidence for the learning goal (P-1C.6 / T13 parity) and the cost signal behind
- * the K2 kill switch. Same structural-client discipline as dashboard.ts — no supabase-js type dep,
- * immune to dependency duplication, trivially fakeable.
+ * Usage / cost observability (1C.6). Reads the caller's latest audit_log usage rows (RLS-scoped to
+ * their tenant) and the tenant totals from the usage_summary() RPC (migration 0026): per-run model +
+ * tokens + estimated cost, plus totals. This is the observability evidence for the learning goal
+ * (P-1C.6 / T13 parity) and the cost signal behind the K2 kill switch. Same structural-client
+ * discipline as dashboard.ts — no supabase-js type dep, immune to dependency duplication, trivially
+ * fakeable.
  */
 
 type QueryResult = PromiseLike<{ data: unknown; error: unknown }>;
-interface AuditReader {
-  from(table: string): {
-    select(columns: string): {
-      order(column: string, options: { ascending: boolean }): QueryResult;
-    };
-  };
+interface AuditQuery extends QueryResult {
+  not(column: string, operator: string, value: null): AuditQuery;
+  order(column: string, options: { ascending: boolean }): AuditQuery;
+  limit(count: number): AuditQuery;
 }
+export interface UsageReader {
+  from(table: string): { select(columns: string): AuditQuery };
+  rpc(fn: string): QueryResult;
+}
+
+/** The per-run table shows at most this many (latest) runs; the totals always cover every run. */
+export const USAGE_ROW_LIMIT = 200;
 
 export interface UsageRow {
   id: string;
@@ -44,14 +50,24 @@ export interface RawUsageRow {
   created_at: string;
 }
 
-const num = (x: number | string | null | undefined): number => {
-  const n = typeof x === "string" ? Number(x) : (x ?? 0);
+const num = (x: unknown): number => {
+  const n = typeof x === "string" ? Number(x) : typeof x === "number" ? x : 0;
   return Number.isFinite(n) ? n : 0;
 };
 
-/** Pure: normalize raw audit rows (nullable/string numerics) to a usage view + tenant totals. Only
- *  usage-bearing rows (a model was recorded) are surfaced — that is the per-invocation token log. */
-export function buildUsageView(rows: RawUsageRow[]): UsageView {
+/** The usage_summary() result: one aggregate row (PostgREST returns a set-returning function as an
+ *  array; bigint/numeric may arrive as strings). No row is an error — never shown as zero usage. */
+function buildUsageTotals(summary: unknown): UsageView["totals"] {
+  const row: unknown = Array.isArray(summary) ? summary[0] : summary;
+  if (typeof row !== "object" || row === null) throw new Error("usage_summary() returned no row");
+  const r = row as Record<string, unknown>;
+  return { runs: num(r.runs), input_tokens: num(r.input_tokens), output_tokens: num(r.output_tokens), est_cost_usd: num(r.est_cost_usd) };
+}
+
+/** Pure: normalize raw audit rows (nullable/string numerics) to the per-run log, with the tenant totals
+ *  taken from usage_summary() — never summed from the fetched rows, which are only the latest page.
+ *  Only usage-bearing rows (a model was recorded) are surfaced — that is the per-invocation token log. */
+export function buildUsageView(rows: RawUsageRow[], summary: unknown): UsageView {
   const usageRows: UsageRow[] = rows
     .filter((r) => r.model !== null)
     .map((r) => ({
@@ -64,26 +80,24 @@ export function buildUsageView(rows: RawUsageRow[]): UsageView {
       est_cost_usd: num(r.est_cost_usd),
       created_at: r.created_at,
     }));
-  const totals = usageRows.reduce(
-    (a, r) => ({
-      runs: a.runs + 1,
-      input_tokens: a.input_tokens + r.input_tokens,
-      output_tokens: a.output_tokens + r.output_tokens,
-      est_cost_usd: a.est_cost_usd + r.est_cost_usd,
-    }),
-    { runs: 0, input_tokens: 0, output_tokens: 0, est_cost_usd: 0 },
-  );
-  return { rows: usageRows, totals };
+  return { rows: usageRows, totals: buildUsageTotals(summary) };
 }
 
 const USAGE_SELECT = "id, request_id, event, model, input_tokens, output_tokens, est_cost_usd, created_at";
 
-/** List the caller's usage rows (RLS scopes to their tenant), newest first, as a usage view. */
-export async function listUsageForTenant(client: AuditReader): Promise<UsageView> {
-  const { data, error } = await client
-    .from("audit_log")
-    .select(USAGE_SELECT)
-    .order("created_at", { ascending: false });
-  if (error) throw error;
-  return buildUsageView(data as unknown as RawUsageRow[]);
+/** The caller's latest usage rows (bounded) + their tenant's totals over every run. Both reads are
+ *  RLS-scoped; usage_summary() is SECURITY INVOKER and also filters to auth_tenant_id(). */
+export async function listUsageForTenant(client: UsageReader): Promise<UsageView> {
+  const [rowsRes, summaryRes] = await Promise.all([
+    client
+      .from("audit_log")
+      .select(USAGE_SELECT)
+      .not("model", "is", null)
+      .order("created_at", { ascending: false })
+      .limit(USAGE_ROW_LIMIT),
+    client.rpc("usage_summary"),
+  ]);
+  if (rowsRes.error) throw rowsRes.error;
+  if (summaryRes.error) throw summaryRes.error;
+  return buildUsageView(rowsRes.data as unknown as RawUsageRow[], summaryRes.data);
 }
