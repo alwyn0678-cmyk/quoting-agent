@@ -9,6 +9,8 @@
  * against a fake.
  */
 
+import { parseEmailAddress } from "./address.js";
+
 export interface GraphTransport {
   get(path: string): Promise<unknown>;
   post(path: string, body: unknown): Promise<unknown>;
@@ -52,12 +54,24 @@ const MAX_PAGES = 20;
 /** @odata.nextLink is an ABSOLUTE Graph URL, but the GraphTransport seam takes a path — strip this. */
 const GRAPH_V1_ORIGIN = /^https:\/\/graph\.microsoft\.com\/v1\.0/i;
 
-function toInbound(m: GraphMessage): InboundMessage {
-  const addr = m.from?.emailAddress?.address ?? "";
+/**
+ * The stored sender. A valid address is the LAST <...> group (parseEmailAddress takes the last group,
+ * so a display name carrying its own <...> cannot redirect the reply). An empty or invalid address
+ * fails closed (review R2 #10): the sender is stored as `Name <>` (or ""), which parses to NO
+ * recipient — the request is not replyable, and nothing is guessed from the sender-controlled name.
+ */
+function senderOf(m: GraphMessage): string {
+  const addr = (m.from?.emailAddress?.address ?? "").trim();
   const name = m.from?.emailAddress?.name;
+  const valid = addr !== "" && parseEmailAddress(addr) === addr;
+  if (!valid) return name ? `${name} <>` : "";
+  return name ? `${name} <${addr}>` : addr;
+}
+
+function toInbound(m: GraphMessage): InboundMessage {
   return {
     id: m.id,
-    from: name ? `${name} <${addr}>` : addr,
+    from: senderOf(m),
     subject: m.subject ?? "",
     body: m.body?.content ?? "",
     receivedDateTime: m.receivedDateTime,

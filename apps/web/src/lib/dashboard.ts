@@ -235,9 +235,11 @@ function first<T>(x: T[] | T | null | undefined): T | null {
  */
 export function sendRecipient(from: string | null): string | null {
   if (!from) return null;
-  const last = [...from.matchAll(/<([^>]+)>/g)].at(-1);
-  const candidate = (last?.[1] ?? from).trim();
-  return /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(candidate) ? candidate : null;
+  const last = [...from.matchAll(/<([^<>]*)>/g)].at(-1);
+  const rest = last ? from.slice((last.index ?? 0) + last[0].length) : from;
+  if (/[<>]/.test(rest)) return null;
+  const candidate = (last ? last[1]! : from).trim();
+  return /^[^@\s<>]+@[^@\s<>]+\.[^@\s<>]+$/.test(candidate) ? candidate : null;
 }
 
 /** Pure: map a joined row to the dashboard view model. The quote view is derived entirely from the

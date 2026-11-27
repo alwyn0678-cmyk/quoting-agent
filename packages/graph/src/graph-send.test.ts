@@ -15,6 +15,15 @@ describe("parseEmailAddress", () => {
     expect(parseEmailAddress("Name <not-an-address>")).toBeNull();
     expect(parseEmailAddress("")).toBeNull();
   });
+  it("fails closed when the LAST bracketed group is empty or the brackets are unbalanced (review R2 #10)", () => {
+    // an empty real address must never fall back to an address the display name carries
+    expect(parseEmailAddress("Bob <evil@a.com> <>")).toBeNull();
+    expect(parseEmailAddress("Bob <evil@a.com> < >")).toBeNull();
+    expect(parseEmailAddress("Bob <evil@a.com> <")).toBeNull();
+    expect(parseEmailAddress("Bob <evil@a.com> >")).toBeNull();
+    expect(parseEmailAddress("evil@a.com <>")).toBeNull();
+    expect(parseEmailAddress("<>")).toBeNull();
+  });
 });
 
 describe("buildSendMailBody", () => {

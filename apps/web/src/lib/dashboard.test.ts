@@ -453,6 +453,12 @@ describe("C4 / L4 — the reviewer sees exactly what will be sent", () => {
       "Name <two@at@x.example>",
       "no-tld@localhost",
       "",
+      // review R2 #10: an empty or unbalanced last group fails closed
+      "Bob <evil@a.com> <>",
+      "Bob <evil@a.com> < >",
+      "Bob <evil@a.com> <",
+      "Bob <evil@a.com> >",
+      "evil@a.com <>",
     ];
     for (const from of inputs) {
       const worker = from ? parseEmailAddress(from) : null; // scripts/send_outbox.ts: row.from_email ? parse : null

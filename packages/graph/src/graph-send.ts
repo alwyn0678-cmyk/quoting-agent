@@ -11,17 +11,7 @@ export interface MailSender {
   sendMail(userId: string, sendMailBody: unknown): Promise<void>;
 }
 
-/**
- * Extract the canonical address from an EmailInput.from. The poll builds "Name <addr>" with the REAL
- * address as the LAST <...> group (outlook.ts toInbound), and the display NAME is attacker-controlled
- * — so we take the LAST bracketed group, never the first. A spoofed name like 'x <evil@a.com>' cannot
- * redirect the reply (codex Gate-4 P2). Returns null if no valid address is present.
- */
-export function parseEmailAddress(from: string): string | null {
-  const last = [...from.matchAll(/<([^>]+)>/g)].at(-1);
-  const candidate = (last?.[1] ?? from).trim();
-  return /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(candidate) ? candidate : null;
-}
+export { parseEmailAddress } from "./address.js";
 
 /** Pure: the Graph /sendMail request body for a plain-text reply. saveToSentItems keeps a Sent copy. */
 export function buildSendMailBody(to: string, subject: string, body: string) {

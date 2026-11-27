@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { OutlookMailbox, GRAPH_SCOPES, type GraphTransport } from "./outlook.js";
+import { parseEmailAddress } from "./graph-send.js";
 
 /** Fake Graph transport: records calls, returns canned data, and THROWS on any send path — so a
  *  send attempt fails the test (AC-7 mechanism). */
@@ -100,6 +101,21 @@ describe("P-1B.5 — Outlook read by cursor", () => {
     // without `before` the read stays open-ended (the forward read)
     await box.listSince("2026-05-25T12:00:00Z");
     expect(transport.gets[1]).not.toContain(" lt ");
+  });
+
+  it("fails closed on an empty or invalid sender address: stored as not replyable, never guessed (review R2 #10)", async () => {
+    const transport = new FakeTransport({
+      value: [
+        msg("empty", "2026-05-01T10:00:00Z", "", "Bob <evil@attacker.example>"),
+        msg("invalid", "2026-05-01T10:01:00Z", "not-an-address", "evil@attacker.example"),
+        { id: "nofrom", subject: "s", body: { content: "b" }, receivedDateTime: "2026-05-01T10:02:00Z" },
+        msg("ok", "2026-05-01T10:03:00Z", "maria@apex.example", "Maria <evil@attacker.example>"),
+      ],
+    });
+    const box = new OutlookMailbox(transport, "ops@linkport.example");
+    const { messages } = await box.listSince("2026-04-30T00:00:00Z");
+    const to = Object.fromEntries(messages.map((m) => [m.id, parseEmailAddress(m.from)]));
+    expect(to).toEqual({ empty: null, invalid: null, nofrom: null, ok: "maria@apex.example" });
   });
 
   it("follows @odata.nextLink across pages (mail beyond page 1 is not lost)", async () => {
