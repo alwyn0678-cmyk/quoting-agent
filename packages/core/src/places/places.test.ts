@@ -206,3 +206,20 @@ describe("review A — same-city airports and false code pick-ups (P1b air)", ()
     expect(namedAirports("Kanton Zürich")).toEqual(["ZRH"]);
   });
 });
+
+describe("final review L2 — Frankfurt-Hahn is not Frankfurt Main (P1b air)", () => {
+  it("HHN is listed as OurAirports has it, and serves Frankfurt", () => {
+    expect(AIRPORTS["HHN"]).toMatchObject({ iata: "HHN", name: "Frankfurt-Hahn Airport", city: "Frankfurt", country: "DE" });
+    expect(isKnownAirport("HHN")).toBe(true);
+  });
+  it.each(["Frankfurt-Hahn", "Frankfurt Hahn", "FRANKFURT-HAHN", "Flughafen Hahn", "法兰克福哈恩机场"])("'%s' with code FRA contradicts", (raw) => {
+    expect(checkPlace(raw, "FRA")).toBe("contradicts");
+    expect(checkPlace(raw, "HHN")).toBe("consistent");
+  });
+  it("Frankfurt Main still names FRA alone; the city alone fits either airport", () => {
+    expect(checkPlace("Frankfurt Main", "HHN")).toBe("contradicts");
+    expect(checkPlace("Frankfurt am Main", "FRA")).toBe("consistent");
+    expect(checkPlace("Frankfurt", "FRA")).toBe("consistent");
+    expect(checkPlace("Frankfurt", "HHN")).toBe("consistent");
+  });
+});

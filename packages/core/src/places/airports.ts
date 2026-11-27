@@ -6,9 +6,10 @@
  * (https://ourairports.com/data/, public domain — see NOTICE). `city` is the city the airport serves
  * (OurAirports' municipality differs for some, e.g. NRT is in Narita and serves Tokyo); airports of one
  * city share it, so naming the city is consistent with each of them; a listed city's other major
- * airports are listed too (London, Paris, Shanghai, Beijing, Dubai, Istanbul, Milan, Seoul), so a text
- * naming one of them never passes as another. City names and airport aliases in
- * en/nl/de/es/pt/zh were added by this project, not taken from OurAirports (ASSUMPTIONS.md K1).
+ * airports are listed too (London, Paris, Shanghai, Beijing, Dubai, Istanbul, Milan, Seoul, Frankfurt:
+ * OurAirports gives HHN the municipality "Frankfurt am Main (Lautzenhausen)"), so a text naming one of
+ * them never passes as another. City names and airport aliases in en/nl/de/es/pt/zh were added by
+ * this project, not taken from OurAirports (ASSUMPTIONS.md K1).
  */
 
 export interface Airport {
@@ -83,6 +84,7 @@ export const AIRPORTS: Readonly<Record<string, Airport>> = Object.fromEntries(
     a("EWR", "Newark Liberty International Airport", "New York", "US", ["Newark", "Newark Liberty", "纽瓦克"]),
     a("ORD", "Chicago O'Hare International Airport", "Chicago", "US", ["O'Hare", "OHare", "奥黑尔"]),
     a("FRA", "Frankfurt Main Airport", "Frankfurt", "DE", ["Rhein-Main", "Frankfurt Main"]),
+    a("HHN", "Frankfurt-Hahn Airport", "Frankfurt", "DE", ["Frankfurt-Hahn", "Hahn", "哈恩"]),
     a("LAX", "Los Angeles International Airport", "Los Angeles", "US"),
     a("NRT", "Narita International Airport", "Tokyo", "JP", ["Narita", "成田"]),
     a("HND", "Tokyo Haneda International Airport", "Tokyo", "JP", ["Haneda", "羽田"]),
