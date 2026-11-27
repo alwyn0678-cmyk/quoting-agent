@@ -253,6 +253,10 @@ describe("AIR tariffs (P1b air T3) — airport ends, volume divisor, weight brea
     expect(errs(withFreight({ breaks: [{ min_kg: "45", rate: "3.90" }, { min_kg: "100", rate: "3.95" }] }))).toMatch(/break rates are not monotonic/);
     expect(errs(withFreight({ breaks: [{ min_kg: "45", rate: "4.80" }, { min_kg: "100", rate: "4.80" }] }))).toBe("");
   });
+  it("a weight-break freight charge may not set max (its cap would be ambiguous against M and the breaks; P1b air T4)", () => {
+    expect(errs(withFreight({ max: "5000.00" }))).toMatch(/charge 'AF': a weight-break charge must not set max/);
+    expect(errs(tariff([airLine({ charges: [freight(), perKg("MYC", "1.10", { max: "500.00" })] })]))).toBe(""); // flat per-kg charges keep min/max
+  });
   it("the minimum M is ≥ 0 (a negative min is a load error)", () => {
     expect(loadTariff(withFreight({ min: "-1" })).ok).toBe(false);
     expect(errs(withFreight({ min: "0" }))).toBe("");

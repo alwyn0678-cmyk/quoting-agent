@@ -289,6 +289,8 @@ export function loadTariff(input: unknown): LoadResult {
       if (c.breaks !== undefined && (c.basis !== "PER_KG_CHARGEABLE" || c.category !== "FREIGHT")) {
         errors.push(`line '${l.id}' charge '${c.id}': weight breaks are only valid on a PER_KG_CHARGEABLE FREIGHT charge`);
       }
+      // A cap has no defined meaning next to M and the break selection (research: none seen).
+      if (c.breaks !== undefined && c.max !== undefined) errors.push(`line '${l.id}' charge '${c.id}': a weight-break charge must not set max`);
       // D5: the break minimum is inclusive and the min() selection is only safe on a monotonic tariff.
       let prev: WeightBreak = { min_kg: Dec.ZERO, rate: Dec.parse(c.rate) };
       for (const [i, b] of breaks.entries()) {

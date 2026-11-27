@@ -269,14 +269,14 @@ describe("runAgentV2 — escalations (one named reason each)", () => {
     expect(out.escalation_reason).toBe("out_of_scope_mode");
   });
 
-  it("AIR between listed airports → out_of_scope_mode (air is not priced yet); without airports → asks for them", async () => {
+  it("AIR between listed airports with no air tariff → out_of_scope_lane; without airports → asks for them", async () => {
     const airport = (raw: string, iata: string) => ({ ...place(raw, null), iata });
     const cargo = {
       ...fcl.cargo, containers: [], stated_total_weight: { value: "300", unit: "kg" as const },
       pieces: [{ qty: 2, length: { value: "120", unit: "cm" as const }, width: { value: "80", unit: "cm" as const }, height: { value: "100", unit: "cm" as const }, weight_each: null, stackable: null }],
     };
     const air = { ...fcl, mode: "AIR" as const, origin: airport("Amsterdam Schiphol", "AMS"), destination: airport("New York JFK", "JFK"), cargo };
-    expect((await runAgentV2(email, { llm: llm(air), ...legacy() }, { asOf: AS_OF })).escalation_reason).toBe("out_of_scope_mode");
+    expect((await runAgentV2(email, { llm: llm(air), ...legacy() }, { asOf: AS_OF })).escalation_reason).toBe("out_of_scope_lane");
     const noAirports = await runAgentV2(email, { llm: llm({ ...fcl, mode: "AIR" }), ...legacy() }, { asOf: AS_OF });
     expect(noAirports.escalation_reason).toBe("missing_required_field");
   });

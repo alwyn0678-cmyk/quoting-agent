@@ -11,7 +11,8 @@ import { toWire } from "./wire.js";
 import { matchOffers, type MatchedLine, type Offer } from "../tariff/matcher.js";
 import { modeModule, type Quantities } from "../modes/modes.js";
 import { appliesTo, lineSell, selectMarginRule, type MarginRule } from "../margin/margin.js";
-import type { ChargeLine, PricingResult, PricingTrace, RouteOption, UnpriceableReason } from "./types.js";
+import { airFreight } from "./air-breaks.js";
+import type { AirLineReceipt, ChargeLine, PricingResult, PricingTrace, RouteOption, UnpriceableReason } from "./types.js";
 
 /**
  * The pricing engine: request + tariff snapshot + context → every priceable option with line-level
@@ -20,6 +21,9 @@ import type { ChargeLine, PricingResult, PricingTrace, RouteOption, UnpriceableR
  *   quantities → charges (one rounding each, then min/max clamp) → shipment-level charges once (must be
  *   identical across composed lines) → margin (per line, on own buy) → per-currency subtotals →
  *   FX once per subtotal → minimum margin (separate MARGIN_ADJ line) → validity, transit → ordering.
+ * Air (P1b): quantities are computed per offer with its rate line's volume divisor; a weight-break
+ * freight charge is rated by air-breaks.ts; per-kg charges use the physical chargeable weight or the
+ * half-kg gross, never the bumped rated weight (ASSUMPTIONS.md K17–K19).
  */
 
 export interface PricingContext {
@@ -73,10 +77,16 @@ function qtyFor(basis: ChargeDef["basis"], equipment: IsoType | null, q: Quantit
     case "PCT_OF":
       throw new Error("internal: PCT_OF quantity is its base amount");
     case "PER_KG_CHARGEABLE":
+      return airOf(q).chargeable_kg;
     case "PER_KG_GROSS":
-      // Air bases are valid only on AIR lines, and AIR is not priced until weight-break pricing lands.
-      throw new Unpriceable("out_of_scope_mode", `${basis} is not priced yet`);
+      return airOf(q).gross_kg;
   }
+}
+
+/** Per-kg bases are valid only on AIR lines (tariff load), whose quantities always carry `air`. */
+function airOf(q: Quantities): NonNullable<Quantities["air"]> {
+  if (!q.air) throw new Error("internal: a per-kg charge without air quantities");
+  return q.air;
 }
 
 function clamp(amount: Money, ch: ChargeDef): { amount: Money; clamped: "min" | "max" | null } {
@@ -90,8 +100,11 @@ interface RawLine {
   ch: ChargeDef;
   equipment: IsoType | null;
   qty: Dec;
+  /** The rate applied: the charge's rate, or the weight break's. */
+  rate: Dec;
   amount: Money;
   clamped: "min" | "max" | null;
+  weight_break: AirLineReceipt["weight_break"];
 }
 
 /** Evaluate every charge of an offer (before margin). */
@@ -101,6 +114,14 @@ function evaluateOffer(offer: Offer, q: Quantities): RawLine[] {
     const amounts = new Map<string, Money>();
     for (const ch of ml.line.charges) {
       if (SHIPMENT_LEVEL.has(ch.basis)) continue;
+      if (ch.breaks.length > 0) {
+        // Weight-break freight: the break, its rated weight and M come from air-breaks.ts (no max: load).
+        const f = airFreight(ch, airOf(q).chargeable_kg, ml.line.higher_break_rule ?? true);
+        amounts.set(ch.id, f.amount);
+        const weight_break = { break_min_kg: f.choice.break_min_kg, rated_kg: f.choice.rated_kg, minimum_applied: f.minimum_applied };
+        out.push({ ml, ch, equipment: ml.equipment, qty: f.choice.rated_kg, rate: f.choice.rate, amount: f.amount, clamped: f.minimum_applied ? "min" : null, weight_break });
+        continue;
+      }
       let qty: Dec;
       let exact: Money;
       if (ch.basis === "PCT_OF") {
@@ -113,7 +134,7 @@ function evaluateOffer(offer: Offer, q: Quantities): RawLine[] {
       }
       const c = clamp(exact, ch);
       amounts.set(ch.id, c.amount);
-      out.push({ ml, ch, equipment: ml.equipment, qty, amount: c.amount, clamped: c.clamped });
+      out.push({ ml, ch, equipment: ml.equipment, qty, rate: ch.rate, amount: c.amount, clamped: c.clamped, weight_break: null });
     }
   }
   // Shipment-level charges: once per offer, and only if every composed line defines them identically.
@@ -125,12 +146,12 @@ function evaluateOffer(offer: Offer, q: Quantities): RawLine[] {
   for (const ch of first.line.charges) {
     if (!SHIPMENT_LEVEL.has(ch.basis)) continue;
     const c = clamp(chargeAmount(ch.rate, Dec.ONE, ch.currency), ch);
-    out.push({ ml: first, ch, equipment: null, qty: Dec.ONE, amount: c.amount, clamped: c.clamped });
+    out.push({ ml: first, ch, equipment: null, qty: Dec.ONE, rate: ch.rate, amount: c.amount, clamped: c.clamped, weight_break: null });
   }
   return out;
 }
 
-function receiptFor(t: Tariff, rl: RawLine | null, chargeId: string, marginRuleId: string | null) {
+function receiptFor(t: Tariff, rl: RawLine | null, chargeId: string, marginRuleId: string | null, q?: Quantities) {
   return {
     tariff_id: t.id,
     tariff_version: t.version,
@@ -140,6 +161,8 @@ function receiptFor(t: Tariff, rl: RawLine | null, chargeId: string, marginRuleI
     source_ref: rl ? rl.ml.line.source_ref : null,
     margin_rule_id: marginRuleId,
     rounding: "HALF_AWAY_FROM_ZERO" as const,
+    // Only air lines carry the key: sea receipts keep their exact previous shape.
+    ...(rl && q?.air ? { air: { ...q.air, weight_break: rl.weight_break } } : {}),
   };
 }
 
@@ -197,9 +220,6 @@ function priceOrThrow(input: PriceInput, tariffs: readonly Tariff[], ctx: Pricin
 
   const mod = modeModule(input.mode);
   if (!mod) return fail("out_of_scope_mode", `no pricing module for ${input.mode}`);
-  // Air quantities exist (modes/air.ts), but weight-break pricing is the next task (P1b T4): until it
-  // lands an air request is a named escalation, never a partial price.
-  if (input.mode === "AIR") return fail("out_of_scope_mode", "AIR weight-break pricing is not implemented yet");
   const missing = mod.missingFields(input.cargo);
   if (missing.length > 0) return fail("missing_required_field", missing.join(","));
   const quantities = mod.quantities(input.cargo);
@@ -253,9 +273,12 @@ function priceOrThrow(input: PriceInput, tariffs: readonly Tariff[], ctx: Pricin
   try {
     for (const offer of match.offers) {
       try {
+      // The volume divisor is rate-line data (AIR): an air offer's quantities use its own line's.
+      const divisor = offer.lines[0]!.line.volume_divisor;
+      const q = divisor ? mod.quantities(input.cargo, { volume_divisor: divisor }) : quantities;
       let raw: RawLine[];
       try {
-        raw = evaluateOffer(offer, quantities);
+        raw = evaluateOffer(offer, q);
       } catch (e) {
         if (e instanceof OfferRejected) {
           trace.excluded.push({ key: offer.key, reason: e.message });
@@ -295,11 +318,11 @@ function priceOrThrow(input: PriceInput, tariffs: readonly Tariff[], ctx: Pricin
           basis: r.ch.basis,
           equipment: r.equipment,
           qty: r.qty,
-          rate: r.ch.rate,
+          rate: r.rate,
           buy: priceKind === "BUY" ? r.amount : null,
           sell: rule ? lineSell(r.amount, r.ch.category, rule) : r.amount,
           clamped: r.clamped,
-          receipt: receiptFor(offer.tariff, r, r.ch.id, applied ? rule!.id : null),
+          receipt: receiptFor(offer.tariff, r, r.ch.id, applied ? rule!.id : null, q),
         };
       });
 
@@ -352,7 +375,7 @@ function priceOrThrow(input: PriceInput, tariffs: readonly Tariff[], ctx: Pricin
         carrier: offer.carrier,
         tariff_id: offer.tariff.id,
         price_kind: priceKind,
-        legs: [{ mode: input.mode, origin: input.origin, destination: input.destination, quantities, lines }],
+        legs: [{ mode: input.mode, origin: input.origin, destination: input.destination, quantities: q, lines }],
         adjustments,
         totals: { by_currency, quote: money(quoteMinor, ctx.quote_currency) },
         fx_conversions,

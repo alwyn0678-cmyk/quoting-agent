@@ -340,7 +340,7 @@ describe("review R1 — an unexpected throw inside pricing is a named tariff_con
   });
 });
 
-describe("AIR tariffs before weight-break pricing (P1b air T3) — a named escalation, never a crash", () => {
+describe("AIR tariffs next to sea tariffs (P1b air T3/T4)", () => {
   const airLine: RateLineWire = {
     id: "A1", offer_id: "AO1", mode: "AIR", carrier: "Linkair", origin: { iata: "AMS" }, destination: { iata: "JFK" },
     priority: 0, price_kind: "BUY", source_ref: "linkair.xlsx!R2", volume_divisor: "6000",
@@ -349,13 +349,14 @@ describe("AIR tariffs before weight-break pricing (P1b air T3) — a named escal
       c({ id: "AWC", code: "AWC", description: "AWB fee", category: "DOCUMENT", basis: "PER_SHIPMENT", rate: "35.00", currency: "EUR" }),
     ],
   };
-  it("an air request against an air tariff → out_of_scope_mode", () => {
+  it("an air request prices against an air tariff (stated 259 kg / 1.75746 m³ → CW 293.0 → Q45 3.90 = 1,142.70 + AWB 35.00, 10 % on freight)", () => {
     const air: PriceInput = {
       mode: "AIR", origin: "AMS", destination: "JFK", ready_date: null,
       cargo: normalizeCargo(cargo({ stated_total_weight: { value: "259", unit: "kg" }, stated_total_volume: { value: "1.75746", unit: "cbm" } })),
     };
-    const r = price(air, [load(tariff([airLine]))], ctx([]));
-    expect(r).toMatchObject({ kind: "unpriceable", reason: "out_of_scope_mode" });
+    const airRule: MarginRule = { ...markupFreight, id: "M-AIR", match: { mode: "AIR" } };
+    const r = price(air, [load(tariff([airLine]))], ctx([airRule]));
+    expect(r.kind === "priced" && toWire(r.candidates[0]!.totals.quote)).toEqual({ currency: "EUR", minor: "129197" }); // 1,142.70 × 1.1 = 1,256.97 + 35.00
   });
   it("an air tariff in the snapshot never disturbs a sea quote", () => {
     const sea = price(input("FCL", cargo({ containers: [{ type_raw: "40HC", qty: 1 }] })), [load(tariff([fclLine("F45", "45G1", "2000", "300"), airLine]))], ctx([markupFreight]));

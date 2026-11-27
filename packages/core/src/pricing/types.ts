@@ -3,7 +3,20 @@ import type { Money, Currency } from "../money/money.js";
 import type { FxReceipt } from "../money/fx.js";
 import type { IsoType } from "../places/equipment.js";
 import type { ChargeBasis, ChargeCategory, TariffMode } from "../tariff/model.js";
-import type { Quantities } from "../modes/modes.js";
+import type { AirQuantities, Quantities } from "../modes/modes.js";
+
+/** An air line's quantities (its rate line's divisor) and, for weight-break freight, how it was rated. */
+export interface AirLineReceipt extends AirQuantities {
+  /** Weight-break freight only (null on every other air line). */
+  weight_break: {
+    /** The break used: its minimum kg (0 = N, the charge's own rate). */
+    break_min_kg: Dec;
+    /** The weight the break's rate was applied to (a higher break's minimum when bumped). */
+    rated_kg: Dec;
+    /** M was charged because the break's amount was lower. */
+    minimum_applied: boolean;
+  } | null;
+}
 
 /** Everything needed to reproduce one line from the tariff snapshot alone. */
 export interface ChargeReceipt {
@@ -16,6 +29,8 @@ export interface ChargeReceipt {
   source_ref: string | null;
   margin_rule_id: string | null;
   rounding: "HALF_AWAY_FROM_ZERO";
+  /** AIR charge lines only — absent for every other mode, so their receipts (and option ids) are unchanged. */
+  air?: AirLineReceipt;
 }
 
 export interface ChargeLine {

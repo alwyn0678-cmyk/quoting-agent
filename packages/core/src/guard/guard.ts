@@ -6,7 +6,7 @@ import { modeModule, type Quantities } from "../modes/modes.js";
 import { appliesTo, lineSell, selectMarginRule, type MarginRule } from "../margin/margin.js";
 import { toWire } from "../pricing/wire.js";
 import { price, type PriceInput, type PricingContext } from "../pricing/engine.js";
-import type { ChargeLine, PricingResult, RouteOption } from "../pricing/types.js";
+import type { AirLineReceipt, ChargeLine, PricingResult, RouteOption } from "../pricing/types.js";
 import { CONTAINER_MODES, SHIPMENT_LEVEL, type ChargeDef, type RateLine, type Tariff, type TariffMode } from "../tariff/model.js";
 
 /**
@@ -57,7 +57,9 @@ export function guardPricing(input: PriceInput, tariffs: readonly Tariff[], ctx:
  *  - every charge line, recomputed alone (close-out A6): its quantity follows from the REQUEST
  *    (container lines: the requested count of that type → container_count), its amount is
  *    clamp(round(tariff rate × quantity)), and its sell is the tenant's margin rule on its own buy
- *    (→ line_recompute);
+ *    (→ line_recompute). Air lines (P1b): quantities from the request with the rate line's divisor; a
+ *    weight-break freight line is re-rated by brute force over every break (bruteForceFreight, not the
+ *    engine's selection); the air receipt (quantities, break, rated weight, M) must match;
  *  - line_set_mismatch — the option holds EXACTLY the charges its rate lines produce for this
  *    request: one rate line of one tariff/carrier/offer per requested equipment type (one for LCL),
  *    each of its per-unit charges once, the shared shipment-level charges once (from the first line in
@@ -89,7 +91,8 @@ interface Facts {
   lines: Map<string, RateLine>;
   mode: TariffMode;
   containers: Map<IsoType, number>;
-  quantities: Quantities;
+  /** The request's quantities for one rate line (air: with that line's volume divisor). */
+  quantitiesFor: (rl: RateLine) => Quantities;
   rule: MarginRule | null;
   quote: Currency;
   fx: FxSnapshot | null;
@@ -104,11 +107,13 @@ function recomputeFacts(input: PriceInput, tariffs: readonly Tariff[], ctx: Pric
   for (const c of input.cargo.containers) if (c.iso) containers.set(c.iso, (containers.get(c.iso) ?? 0) + c.qty);
   const sel = selectMarginRule(ctx.margin_rules, { mode: input.mode, origin: input.origin, destination: input.destination, groups: ctx.port_groups });
   // A priced result implies a complete request, so the mode module yields its quantities.
+  const mod = modeModule(input.mode)!;
+  const base = mod.quantities(input.cargo);
   return {
     lines,
     mode: input.mode,
     containers,
-    quantities: modeModule(input.mode)!.quantities(input.cargo),
+    quantitiesFor: (rl) => (rl.volume_divisor === null ? base : mod.quantities(input.cargo, { volume_divisor: rl.volume_divisor })),
     rule: sel.kind === "rule" ? sel.rule : null,
     quote: ctx.quote_currency,
     fx: ctx.fx,
@@ -205,7 +210,7 @@ function checkAdjustments(o: RouteOption, f: Facts, v: Set<GuardViolation>): voi
 /** The rate-line amount (before margin): the buy of a BUY line, the sell of a SELL line. */
 const rawOf = (l: ChargeLine, rl: RateLine): Money | null => (rl.price_kind === "BUY" ? l.buy : l.sell);
 
-function expectedQty(ch: ChargeDef, rl: RateLine, l: ChargeLine, option: readonly ChargeLine[], f: Facts): Dec | null {
+function expectedQty(ch: ChargeDef, rl: RateLine, l: ChargeLine, option: readonly ChargeLine[], f: Facts, q: Quantities): Dec | null {
   const count = rl.equipment ? (f.containers.get(rl.equipment) ?? 0) : 0;
   switch (ch.basis) {
     case "PER_CONTAINER":
@@ -216,14 +221,15 @@ function expectedQty(ch: ChargeDef, rl: RateLine, l: ChargeLine, option: readonl
     case "PER_BL":
       return Dec.ONE;
     case "PER_WM":
-      return f.quantities.revenue_tons;
+      return q.revenue_tons;
     case "PER_CBM":
-      return f.quantities.volume_cbm;
+      return q.volume_cbm;
     case "PER_TON":
-      return f.quantities.weight_tonnes;
+      return q.weight_tonnes;
     case "PER_KG_CHARGEABLE":
+      return q.air?.chargeable_kg ?? null; // the physical CW, never a bumped rated weight
     case "PER_KG_GROSS":
-      return null; // AIR is not priced yet: any such line fails closed (line_recompute)
+      return q.air?.gross_kg ?? null;
     case "PCT_OF": {
       // The base is the sum of the referenced charges' amounts on the same rate line.
       let base = 0n;
@@ -237,24 +243,71 @@ function expectedQty(ch: ChargeDef, rl: RateLine, l: ChargeLine, option: readonl
   }
 }
 
+/**
+ * Weight-break freight recomputed without the engine's selection: price EVERY break (each rated at
+ * max(CW, its minimum)), keep those eligible (reached by CW, or any with the higher-break rule on),
+ * take the cheapest — ties go to the actual-weight break, then the lighter minimum — then M.
+ */
+function bruteForceFreight(ch: ChargeDef, cw: Dec, higherBreakRule: boolean) {
+  const bands = [{ min_kg: Dec.ZERO, rate: ch.rate }, ...ch.breaks];
+  const reached = bands.filter((b) => cw.cmp(b.min_kg) >= 0);
+  const actual = reached[reached.length - 1]!;
+  const priced = bands
+    .filter((b) => higherBreakRule || cw.cmp(b.min_kg) >= 0)
+    .map((b) => ({ b, rated: cw.max(b.min_kg), minor: chargeAmount(b.rate, cw.max(b.min_kg), ch.currency).minor }))
+    .sort((x, y) => (x.minor < y.minor ? -1 : x.minor > y.minor ? 1 : 0) || Number(y.b === actual) - Number(x.b === actual) || x.b.min_kg.cmp(y.b.min_kg));
+  const best = priced[0]!;
+  const minimum_applied = ch.min !== null && best.minor < ch.min.minor;
+  return { break_min_kg: best.b.min_kg, rate: best.b.rate, rated_kg: best.rated, minor: minimum_applied ? ch.min!.minor : best.minor, minimum_applied };
+}
+
+/** An air line's receipt names the request's quantities for its rate line and, for weight-break
+ *  freight, the recomputed break, rated weight and M; a sea line carries no air receipt. */
+function airReceiptHolds(r: AirLineReceipt | undefined, q: Quantities, freight: ReturnType<typeof bruteForceFreight> | null): boolean {
+  if (!q.air) return r === undefined;
+  if (!r) return false;
+  const same = (a: unknown, b: Dec) => a instanceof Dec && a.cmp(b) === 0;
+  const air = q.air;
+  if (!same(r.gross_kg, air.gross_kg) || !same(r.volume_kg, air.volume_kg) || !same(r.chargeable_kg, air.chargeable_kg) || !same(r.divisor, air.divisor) || r.divisor_unit !== air.divisor_unit) return false;
+  if (!freight) return r.weight_break === null;
+  const w = r.weight_break;
+  return !!w && same(w.break_min_kg, freight.break_min_kg) && same(w.rated_kg, freight.rated_kg) && w.minimum_applied === freight.minimum_applied;
+}
+
 function checkLines(o: RouteOption, f: Facts, v: Set<GuardViolation>): void {
   const option = o.legs.flatMap((leg) => leg.lines);
   for (const l of option) {
     try {
       const rl = rateLineOf(l, f);
       const ch = rl?.charges.find((c) => c.id === l.receipt.charge_id);
-      if (!rl || !ch || !(l.qty instanceof Dec) || !(l.rate instanceof Dec) || l.rate.cmp(ch.rate) !== 0) {
+      if (!rl || !ch || !(l.qty instanceof Dec) || !(l.rate instanceof Dec)) {
+        v.add("line_recompute");
+        continue;
+      }
+      const q = f.quantitiesFor(rl);
+      const cw = q.air?.chargeable_kg;
+      if (ch.breaks.length > 0 && !cw) throw new Error("weight-break charge without air quantities");
+      const freight = ch.breaks.length > 0 ? bruteForceFreight(ch, cw!, rl.higher_break_rule ?? true) : null;
+      if (l.rate.cmp(freight ? freight.rate : ch.rate) !== 0) {
         v.add("line_recompute");
         continue;
       }
       const shipmentLevel = SHIPMENT_LEVEL.has(ch.basis);
       if (l.equipment !== (shipmentLevel ? null : rl.equipment)) v.add("line_recompute");
-      // 1. Quantity from the request.
-      const want = expectedQty(ch, rl, l, option, f);
+      if (!airReceiptHolds(l.receipt.air, q, freight)) v.add("line_recompute");
+      // 1. Quantity from the request (weight-break freight: the recomputed rated weight).
+      const want = freight ? freight.rated_kg : expectedQty(ch, rl, l, option, f, q);
       if (want === null || l.qty.cmp(want) !== 0) v.add(ch.basis === "PER_CONTAINER" || ch.basis === "PER_TEU" ? "container_count" : "line_recompute");
-      // 2. Amount = clamp(round(rate × the line's quantity)), one rounding, then the charge's min/max.
-      const exact = chargeAmount(ch.rate, l.qty, ch.currency).minor;
-      const amount = ch.min && exact < ch.min.minor ? ch.min.minor : ch.max && exact > ch.max.minor ? ch.max.minor : exact;
+      // 2. Amount = clamp(round(rate × the line's quantity)), one rounding, then the charge's min/max;
+      //    weight-break freight: the brute-force amount, clamped to M exactly when M applied.
+      let amount: bigint;
+      if (freight) {
+        amount = freight.minor;
+        if (l.clamped !== (freight.minimum_applied ? "min" : null)) v.add("line_recompute");
+      } else {
+        const exact = chargeAmount(ch.rate, l.qty, ch.currency).minor;
+        amount = ch.min && exact < ch.min.minor ? ch.min.minor : ch.max && exact > ch.max.minor ? ch.max.minor : exact;
+      }
       const raw = rawOf(l, rl);
       if (!raw || raw.currency !== ch.currency || raw.minor !== amount) {
         v.add("line_recompute");
