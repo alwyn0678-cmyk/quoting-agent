@@ -58,6 +58,7 @@ const en: Phrases = {
   road_toll: "Road toll per 100 kg chargeable weight, by delivery postcode zone",
   assume_road: "Door-to-door road service; charges beyond those listed are not included.",
   road_services_excluded: "Additional services (tail-lift, notification, waiting time) are not included.",
+  road_volume_only: "Priced on the stated volume; loading metres not assessed (no piece dimensions given).",
   ch_FRT: "Groupage freight", ch_TRK: "Full truckload", ch_FSC: "Diesel surcharge", ch_MAUT: "Road toll (Maut)",
 };
 
@@ -110,6 +111,7 @@ const nl: Phrases = {
   road_toll: "Tol per 100 kg belastbaar gewicht, naar postcodezone van aflevering",
   assume_road: "Deur-tot-deur wegvervoer; kosten buiten de vermelde posten zijn niet inbegrepen.",
   road_services_excluded: "Aanvullende diensten (laadklep, avisering, wachttijd) zijn niet inbegrepen.",
+  road_volume_only: "Geprijsd op het opgegeven volume; laadmeters niet beoordeeld (geen afmetingen per collo opgegeven).",
   ch_FRT: "Groupagevracht", ch_TRK: "Complete vrachtwagenlading", ch_FSC: "Dieseltoeslag", ch_MAUT: "Tol (Maut)",
 };
 
@@ -162,6 +164,7 @@ const de: Phrases = {
   road_toll: "Maut je 100 kg frachtpflichtiges Gewicht, nach PLZ-Zone der Zustellung",
   assume_road: "Straßentransport von Haus zu Haus; nicht aufgeführte Kosten sind nicht enthalten.",
   road_services_excluded: "Zusatzleistungen (Hebebühne, Avisierung, Standzeit) sind nicht enthalten.",
+  road_volume_only: "Berechnet nach dem angegebenen Volumen; Lademeter nicht ermittelt (keine Packstückmaße angegeben).",
   ch_FRT: "Sammelgutfracht", ch_TRK: "Komplettladung", ch_FSC: "Dieselzuschlag", ch_MAUT: "Lkw-Maut",
 };
 
@@ -214,6 +217,7 @@ const es: Phrases = {
   road_toll: "Peaje por cada 100 kg de peso tasable, según la zona postal de entrega",
   assume_road: "Servicio por carretera puerta a puerta; no se incluyen cargos distintos de los indicados.",
   road_services_excluded: "No se incluyen servicios adicionales (plataforma elevadora, aviso previo, tiempo de espera).",
+  road_volume_only: "Cotizado sobre el volumen indicado; metros lineales no evaluados (no se indicaron las medidas de los bultos).",
   ch_FRT: "Flete de grupaje", ch_TRK: "Camión completo", ch_FSC: "Recargo por gasóleo", ch_MAUT: "Peaje (Maut)",
 };
 
@@ -266,6 +270,7 @@ const pt: Phrases = {
   road_toll: "Pedágio por 100 kg de peso taxável, conforme a zona postal de entrega",
   assume_road: "Serviço rodoviário porta a porta; taxas além das listadas não estão incluídas.",
   road_services_excluded: "Serviços adicionais (plataforma elevatória, aviso prévio, tempo de espera) não estão incluídos.",
+  road_volume_only: "Cotado sobre o volume informado; metros lineares não avaliados (medidas dos volumes não informadas).",
   ch_FRT: "Frete fracionado", ch_TRK: "Carga completa", ch_FSC: "Sobretaxa de diesel", ch_MAUT: "Pedágio (Maut)",
 };
 
@@ -318,6 +323,7 @@ const zh: Phrases = {
   road_toll: "道路通行费按交货邮编区域、每 100 kg 计费重量计收",
   assume_road: "公路门到门服务；未列明的费用不包含在内。",
   road_services_excluded: "附加服务（尾板、到货通知、等待时间）不包含在内。",
+  road_volume_only: "按所报体积计价；未评估装载米（未提供每件尺寸）。",
   ch_FRT: "零担运费", ch_TRK: "整车运费", ch_FSC: "柴油附加费", ch_MAUT: "道路通行费（Maut）",
 };
 

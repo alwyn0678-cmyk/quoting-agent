@@ -288,11 +288,17 @@ const worded = (key: string, mode: Leg["mode"]): string => (mode === "AIR" ? AIR
  *  before the trading-terms line, and the dashboard view's `assumptions`. `mode` is the priced
  *  option's (its first leg's): AIR words the lines with airports, road states the door-to-door service
  *  and the additional services it leaves out (no accessorial is priced in v1, design §5; its service is
- *  never port to port, so no incoterm scope line applies), every other mode is worded with ports. */
+ *  never port to port, so no incoterm scope line applies; groupage priced on a stated volume without
+ *  piece dimensions also says that loading metres were not assessed), every other mode is worded with
+ *  ports. */
 export function assumptionLines(lang: Language, request: Pick<ShipmentRequest, "cargo" | "incoterm" | "service">, mode: Leg["mode"]): string[] {
   const incoterm = request.incoterm;
   const general = request.cargo.dangerous_goods === null || request.cargo.temperature_controlled === null ? phrase(lang, "assume_general") : null;
-  if (ROAD_MODES.has(mode)) return [general, phrase(lang, "assume_road"), phrase(lang, "road_services_excluded")].filter((a): a is string => a !== null);
+  if (ROAD_MODES.has(mode)) {
+    // Groupage on a stated volume alone has no loading-metre term (modes/road.ts), so the quote says so.
+    const volumeOnly = mode === "LTL" && request.cargo.pieces.length === 0 ? phrase(lang, "road_volume_only") : null;
+    return [general, volumeOnly, phrase(lang, "assume_road"), phrase(lang, "road_services_excluded")].filter((a): a is string => a !== null);
+  }
   return [
     general,
     phrase(lang, worded("assume_port", mode)),

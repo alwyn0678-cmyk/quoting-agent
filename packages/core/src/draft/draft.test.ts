@@ -730,6 +730,25 @@ describe("P1b road R7 — road quotes in six languages", () => {
     expect(assumptionLines("en", unknown, "LTL")).toEqual([PHRASES.en.assume_general, ROAD_SERVICE.en, NOT_INCLUDED.en]);
   });
 
+  it("volume-only groupage (no piece dimensions): a line says the stated volume priced it and loading metres were not assessed — in each locale (final review)", () => {
+    const VOLUME_ONLY: Record<DraftChoice["language"], string> = {
+      en: "Priced on the stated volume; loading metres not assessed (no piece dimensions given).",
+      nl: "Geprijsd op het opgegeven volume; laadmeters niet beoordeeld (geen afmetingen per collo opgegeven).",
+      de: "Berechnet nach dem angegebenen Volumen; Lademeter nicht ermittelt (keine Packstückmaße angegeben).",
+      es: "Cotizado sobre el volumen indicado; metros lineales no evaluados (no se indicaron las medidas de los bultos).",
+      pt: "Cotado sobre o volume informado; metros lineares não avaliados (medidas dos volumes não informadas).",
+      zh: "按所报体积计价；未评估装载米（未提供每件尺寸）。",
+    };
+    const volumeOnly = { ...roadRequest, cargo: { ...roadRequest.cargo, pieces: [], stated_total_weight: { value: "800", unit: "kg" as const }, stated_total_volume: { value: "3.456", unit: "cbm" as const } } };
+    const priced = roadPrice([W18_LINE], "LTL", volumeOnly.cargo);
+    for (const language of LANGUAGES) {
+      expect(assumptionLines(language, volumeOnly, "LTL"), language).toEqual([VOLUME_ONLY[language], ROAD_SERVICE[language], NOT_INCLUDED[language]]);
+      expect(renderRoad(language, {}, priced, volumeOnly).body, language).toContain(`• ${VOLUME_ONLY[language]}\n`);
+      expect(assumptionLines(language, roadRequest, "LTL"), language).not.toContain(VOLUME_ONLY[language]); // pieces given: assessed
+      expect(assumptionLines(language, volumeOnly, "FTL"), language).not.toContain(VOLUME_ONLY[language]); // a truck has no LDM term
+    }
+  });
+
   it("a cost-based road option is not itemised: charge names and total only; the weights, % and index are still stated", () => {
     const buy = roadPrice([{ ...W18_LINE, price_kind: "BUY" }], "LTL", W1_CARGO, roadCtx({
       fuel_indices: [fuelIndex()],
