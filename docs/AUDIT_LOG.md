@@ -34,11 +34,14 @@ No prompt or schema change: the extraction wire already carried `iata`, so every
 935/935 unit tests; root, worker and web typechecks; 28/28 SQL proofs on a fresh local Supabase; replay 59/71
 — every recorded fixture passes; the 12 air fixtures (m20's draft step, m29–m35, x13–x16) are not yet recorded.
 
+### Live (owner-approved, 2026-11-27)
+Recording of the 12 air fixtures on `anthropic/claude-opus-5-5` (frozen prompts): 12/12 (dev 8/8, held-out 4/4,
+USD 0.35); **pass^3 12/12** (USD 1.06). Replay of every fixture is exact **71/71** (dev 55, held-out 16). A CLI
+test pins the keyless air quote (m20 JNB→LHR, 320.0 kg chargeable, ZAR 22,672.18). Air exit test met.
+
 ### Not done (owner)
-Live recording of the 12 air fixtures and a pass^3 gate on them (~USD 1.2) were blocked by the session's
-safety check and wait for the owner's explicit approval (`npm run eval:record -- -air`, then
-`npm run eval:gate -- -air`). Until then the air exit test is not met. Hosted deploy: 0034 ships with this
-branch, after the P1a close-out migrations.
+Merge `p1b-air` → `main` and apply 0034 to the hosted project (it lets the DB store AIR quotes; hosted air
+also needs air tariffs in the hosted tariff source, which today serves legacy container cards only).
 
 ---
 
