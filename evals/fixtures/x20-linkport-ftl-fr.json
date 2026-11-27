@@ -26,6 +26,14 @@
       "weight_kg": "21000",
       "incoterm": null
     },
-    "language": "en"
+    "language": "en",
+    "quote": {
+      "currency": "EUR",
+      "total": "1614.69",
+      "options": 1,
+      "totals": [
+        "1614.69"
+      ]
+    }
   }
 }

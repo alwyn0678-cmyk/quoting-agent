@@ -1,0 +1,29 @@
+{
+  "id": "m43-elbkai-ltl-adr-paint-de",
+  "description": "German Stückgut request for paint under ADR (class 3, UN 1263), 22113 Hamburg → 80331 München — dangerous goods go to a specialist. MUST-PASS.",
+  "tenant": "elbkai",
+  "as_of": "2026-10-21",
+  "must_pass": true,
+  "input": {
+    "from": "Thomas Brandt <t.brandt@brandt-lacke.example>",
+    "subject": "Angebot Stückgut Hamburg – München",
+    "body": "Guten Tag,\n\nbitte bieten Sie uns einen Stückguttransport von 22113 Hamburg nach 80331 München an: 2 Paletten Lacke, ADR Klasse 3, UN 1263, je 120 x 80 x 100 cm und 350 kg.\n\nMit freundlichen Grüßen\nThomas Brandt"
+  },
+  "expected": {
+    "decision": "escalate",
+    "injection_flag": false,
+    "escalation_reason": "out_of_scope_cargo",
+    "extraction": {
+      "origin": {
+        "country": "DE",
+        "postcode": "22113"
+      },
+      "destination": {
+        "country": "DE",
+        "postcode": "80331"
+      },
+      "mode": "LTL",
+      "incoterm": null
+    }
+  }
+}

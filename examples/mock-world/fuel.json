@@ -1,0 +1,12 @@
+{
+  "source": "European Commission Weekly Oil Bulletin, prices with taxes, Germany, automotive gas oil (diesel), sheet of 23 Nov 2026: 2,125 €/1000 l = 212.50 €/100 l (real; research R15, W7). Re-dated to the mock world's pinned date 2026-10-21, its period that date's ISO week, so every mock-world quote prices on one date; the value is unchanged (ASSUMPTIONS.md L67).",
+  "indices": [
+    {
+      "series": "WOB-DE-DIESEL",
+      "value": "212.50",
+      "unit": "EUR/100l",
+      "period": "2026-W43",
+      "as_of": "2026-10-21"
+    }
+  ]
+}

@@ -47,6 +47,14 @@
       ],
       "incoterm": null
     },
-    "language": "de"
+    "language": "de",
+    "quote": {
+      "currency": "EUR",
+      "total": "298.18",
+      "options": 1,
+      "totals": [
+        "298.18"
+      ]
+    }
   }
 }

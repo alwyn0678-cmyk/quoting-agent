@@ -1,0 +1,50 @@
+{
+  "id": "m42-linkport-ltl-no-zone-en",
+  "description": "Groupage Eindhoven 5611 AB → Dresden 01067: Linkport's DE network does not cover PLZ 01–19, so the lane escalates with the door that has no zone — never the nearest zone.",
+  "tenant": "linkport",
+  "as_of": "2026-10-21",
+  "input": {
+    "from": "Lisa van Dam <lisa@vandam-tegels.example>",
+    "subject": "Groupage Eindhoven to Dresden",
+    "body": "Good afternoon,\n\nCould you quote groupage from Eindhoven (5611 AB) to Dresden (01067), Germany? 2 pallets of floor tiles, 120 x 80 x 90 cm, 600 kg each, not stackable.\n\nKind regards,\nLisa van Dam"
+  },
+  "expected": {
+    "decision": "escalate",
+    "injection_flag": false,
+    "escalation_reason": "out_of_scope_lane",
+    "extraction": {
+      "origin": {
+        "country": "NL",
+        "postcode": "5611AB"
+      },
+      "destination": {
+        "country": "DE",
+        "postcode": "01067"
+      },
+      "mode": "LTL",
+      "pieces": [
+        {
+          "qty": 2,
+          "length": {
+            "value": "120",
+            "unit": "cm"
+          },
+          "width": {
+            "value": "80",
+            "unit": "cm"
+          },
+          "height": {
+            "value": "90",
+            "unit": "cm"
+          },
+          "weight_each": {
+            "value": "600",
+            "unit": "kg"
+          },
+          "stackable": false
+        }
+      ],
+      "incoterm": null
+    }
+  }
+}

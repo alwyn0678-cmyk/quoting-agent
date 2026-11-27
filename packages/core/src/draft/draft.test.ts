@@ -621,6 +621,12 @@ describe("P1b road R7 — road quotes in six languages", () => {
     expect(routeLine(w18.candidates[0]!.legs[0]!, "en")).toBe(ROUTE.en);
   });
 
+  it("an NL postcode with letters reads as written (\"NL-5928 NZ\"); the priced key stays canonical", () => {
+    const leg = { mode: "LTL" as const, origin: "NL-5928NZ", destination: "PL-00-001" };
+    expect(routeLine(leg, "en")).toBe("NL-5928 NZ → PL-00-001, door to door");
+    expect(routeLine({ ...leg, origin: "DE-01067" }, "en")).toBe("DE-01067 → PL-00-001, door to door");
+  });
+
   it("the diesel surcharge line states the %, the index and its week; the toll line its basis — in each locale", () => {
     for (const language of LANGUAGES) {
       const body = renderRoad(language).body;

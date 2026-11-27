@@ -129,7 +129,7 @@
         "valid_until": "2026-11-04",
         "priced_from": "cost_plus_margin",
         "itemized": false,
-        "rate_snapshot": "2026-Q4-v2",
+        "rate_snapshot": "2026-Q4-v3",
         "notes": [],
         "lines": [
           {

@@ -8,7 +8,8 @@ import { loadMarginRules, type MarginRulesLoadResult } from "../../../core/src/m
 import type { PricingContext } from "../../../core/src/pricing/engine.js";
 import type { TenantPresentation } from "../../../core/src/draft/render.js";
 import type { TariffWire } from "../../../core/src/tariff/model.js";
-import { addDays, dayNumber, isIsoDate } from "../../../core/src/time/dates.js";
+import { addDays, dayNumber, isIsoDate, isoWeek } from "../../../core/src/time/dates.js";
+import type { FuelIndex } from "../../../core/src/pricing/fuel.js";
 import { StaticTariffSource, TariffConfigError } from "../sources/tariff-source.js";
 import type { MockTenant, MockWorld } from "./build.js";
 
@@ -21,7 +22,7 @@ export function readMockWorld(dir = MOCK_WORLD_DIR): MockWorld {
   const tenants = read("tenants.json") as MockTenant[];
   const tariffs: Record<string, TariffWire[]> = {};
   for (const t of tenants) tariffs[t.id] = read(`tariffs/${t.id}.json`) as TariffWire[];
-  return { readme: "", tenants, tariffs, fx: read("fx.json") };
+  return { readme: "", tenants, tariffs, fx: read("fx.json"), fuel: read("fuel.json") };
 }
 
 /**
@@ -29,8 +30,10 @@ export function readMockWorld(dir = MOCK_WORLD_DIR): MockWorld {
  * `asOf` and every tariff date moves by the same number of days — validity windows, the early-expiring
  * carrier and quote validity keep their shape (ASSUMPTIONS.md I11). Same rates, never new ones. The
  * re-dated tariffs carry a new version (a different snapshot), and the FX source no longer reads as an
- * ECB fixing of that date. Pure: the committed world is untouched. Evals and replay never call this —
- * they price on the pinned MOCK_WORLD_AS_OF data (evals/expectations.test.ts).
+ * ECB fixing of that date. The fuel index moves by the same days (its period re-computed as the ISO week
+ * of its new date), so road quotes stay fresh too (P1b road R8). Pure: the committed world is untouched.
+ * Evals and replay never call this — they price on the pinned MOCK_WORLD_AS_OF data
+ * (evals/expectations.test.ts).
  */
 export function redateMockWorld(world: MockWorld, asOf: string): { world: MockWorld; shift_days: number } {
   if (!isIsoDate(asOf)) throw new Error(`as-of '${asOf}' is not a real calendar date (YYYY-MM-DD)`);
@@ -51,7 +54,19 @@ export function redateMockWorld(world: MockWorld, asOf: string): { world: MockWo
     }));
   }
   const fx = { ...world.fx, as_of: asOf, source: `Mock FX: ${world.fx.source} of ${world.fx.as_of}, re-dated to ${asOf} (demo)` };
-  return { world: { ...world, tariffs, fx }, shift_days: days };
+  const fuel = {
+    source: `Mock fuel index: ${world.fuel.source} Then re-dated to ${asOf} (demo).`,
+    indices: world.fuel.indices.map((x) => {
+      const as_of = addDays(x.as_of, days);
+      return { ...x, as_of, period: isoWeek(as_of) };
+    }),
+  };
+  return { world: { ...world, tariffs, fx, fuel }, shift_days: days };
+}
+
+/** The world's fuel index snapshots as pricing reads them (every tenant's context, like FX). */
+export function fuelIndices(world: MockWorld): FuelIndex[] {
+  return world.fuel.indices.map((x) => ({ ...x, value: Dec.parse(x.value) }));
 }
 
 export function fxSnapshot(world: MockWorld): FxSnapshot {
@@ -78,6 +93,7 @@ export function tenantRuntime(world: MockWorld, tenantId: string): TenantRuntime
   if (!isCurrency(tenant.quote_currency)) throw new Error(`unsupported quote currency ${tenant.quote_currency}`);
   const quote_currency = tenant.quote_currency;
   const fx = fxSnapshot(world);
+  const fuel_indices = fuelIndices(world);
   const rules = marginRules(tenant);
   return {
     tenant,
@@ -99,6 +115,7 @@ export function tenantRuntime(world: MockWorld, tenantId: string): TenantRuntime
         fx,
         margin_rules: rules.rules,
         port_groups: {},
+        fuel_indices,
       };
     },
   };

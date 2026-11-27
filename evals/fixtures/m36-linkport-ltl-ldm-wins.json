@@ -1,0 +1,61 @@
+{
+  "id": "m36-linkport-ltl-ldm-wins",
+  "description": "Groupage Venlo 5928 NZ → Frankfurt am Main 60311: two tall, non-stackable Europallets — the loading-metre weight beats actual and volume weight.",
+  "tenant": "linkport",
+  "as_of": "2026-10-21",
+  "input": {
+    "from": "Bram Peeters <bram@maaskant-installaties.example>",
+    "subject": "Groupage quote Venlo - Frankfurt",
+    "body": "Hello,\n\nPlease quote groupage from our warehouse at 5928 NZ Venlo, Netherlands, to our customer at 60311 Frankfurt am Main, Germany.\n\n2 Europallets, 120 x 80 x 180 cm, 400 kg each. The pallets are not stackable.\n\nBest regards,\nBram Peeters"
+  },
+  "expected": {
+    "decision": "quote",
+    "injection_flag": false,
+    "escalation_reason": null,
+    "extraction": {
+      "origin": {
+        "country": "NL",
+        "postcode": "5928NZ"
+      },
+      "destination": {
+        "country": "DE",
+        "postcode": "60311"
+      },
+      "mode": "LTL",
+      "pieces": [
+        {
+          "qty": 2,
+          "length": {
+            "value": "120",
+            "unit": "cm"
+          },
+          "width": {
+            "value": "80",
+            "unit": "cm"
+          },
+          "height": {
+            "value": "180",
+            "unit": "cm"
+          },
+          "weight_each": {
+            "value": "400",
+            "unit": "kg"
+          },
+          "stackable": false
+        }
+      ],
+      "incoterm": null
+    },
+    "language": "en",
+    "notes": "Actual 800 kg; volume 3.456 m3 x 330 = 1,140.48 kg; 2 x 0.96 m2 / 2.4 = 0.8 ldm x 1,850 = 1,480 kg (Heidewind, -> 1,500 kg) or x 1,750 = 1,400 kg (Kievitroad) -> the loading metres decide.",
+    "quote": {
+      "currency": "EUR",
+      "total": "212.83",
+      "options": 2,
+      "totals": [
+        "212.83",
+        "277.54"
+      ]
+    }
+  }
+}

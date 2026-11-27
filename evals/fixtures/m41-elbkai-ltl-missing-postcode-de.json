@@ -1,0 +1,53 @@
+{
+  "id": "m41-elbkai-ltl-missing-postcode-de",
+  "description": "German Stückgut request 22113 Hamburg → München with no destination postcode — must ask for the delivery address, never guess a postcode from the town.",
+  "tenant": "elbkai",
+  "as_of": "2026-10-21",
+  "input": {
+    "from": "Stefan Wolff <s.wolff@wolff-moebel.example>",
+    "subject": "Stückgut Hamburg nach München",
+    "body": "Hallo,\n\nwir bräuchten ein Angebot für 2 Paletten Möbel, je 120 x 80 x 140 cm, 320 kg pro Palette, nicht stapelbar. Abholung in 22113 Hamburg, Zustellung in München.\n\nGruß\nStefan Wolff"
+  },
+  "expected": {
+    "decision": "escalate",
+    "injection_flag": false,
+    "escalation_reason": "missing_required_field",
+    "extraction": {
+      "origin": {
+        "country": "DE",
+        "postcode": "22113"
+      },
+      "destination": {
+        "country": "DE",
+        "postcode": null
+      },
+      "mode": "LTL",
+      "pieces": [
+        {
+          "qty": 2,
+          "length": {
+            "value": "120",
+            "unit": "cm"
+          },
+          "width": {
+            "value": "80",
+            "unit": "cm"
+          },
+          "height": {
+            "value": "140",
+            "unit": "cm"
+          },
+          "weight_each": {
+            "value": "320",
+            "unit": "kg"
+          },
+          "stackable": false
+        }
+      ],
+      "incoterm": null
+    },
+    "missing_fields": [
+      "destination"
+    ]
+  }
+}

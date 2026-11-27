@@ -1,0 +1,61 @@
+{
+  "id": "m37-linkport-ltl-volume-wins-nl",
+  "description": "Dutch groupage request Eindhoven 5651 GH → Düsseldorf 40210: light crates stackable two high — the volume weight beats the loading metres.",
+  "tenant": "linkport",
+  "as_of": "2026-10-21",
+  "input": {
+    "from": "Femke Jansen <femke@lichtveld-design.example>",
+    "subject": "Offerte groupage Eindhoven - Düsseldorf",
+    "body": "Goedemorgen,\n\nKunnen jullie een prijs geven voor groupage van Eindhoven (5651 GH) naar Düsseldorf (40210)?\n\nHet gaat om 4 kratten van 120 x 80 x 150 cm, elk 85 kg. Ze zijn stapelbaar (twee hoog).\n\nAlvast bedankt,\nFemke Jansen"
+  },
+  "expected": {
+    "decision": "quote",
+    "injection_flag": false,
+    "escalation_reason": null,
+    "extraction": {
+      "origin": {
+        "country": "NL",
+        "postcode": "5651GH"
+      },
+      "destination": {
+        "country": "DE",
+        "postcode": "40210"
+      },
+      "mode": "LTL",
+      "pieces": [
+        {
+          "qty": 4,
+          "length": {
+            "value": "120",
+            "unit": "cm"
+          },
+          "width": {
+            "value": "80",
+            "unit": "cm"
+          },
+          "height": {
+            "value": "150",
+            "unit": "cm"
+          },
+          "weight_each": {
+            "value": "85",
+            "unit": "kg"
+          },
+          "stackable": true
+        }
+      ],
+      "incoterm": null
+    },
+    "language": "nl",
+    "notes": "Actual 340 kg; volume 5.76 m3 x 330 = 1,900.8 kg; stacked two high = 2 floor places = 0.8 ldm -> 1,480 / 1,400 kg -> the volume decides (2,000 kg on both carriers).",
+    "quote": {
+      "currency": "EUR",
+      "total": "246.45",
+      "options": 2,
+      "totals": [
+        "246.45",
+        "265.45"
+      ]
+    }
+  }
+}

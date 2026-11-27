@@ -14,15 +14,25 @@ import { goldCargo, type Fixture, type GoldPlace } from "./score.js";
  * engine change can never silently leave a stale expected total in the golden set.
  */
 
-/** A gold end as a request place: a UN/LOCODE, or an airport identified by its IATA code (air). */
-const goldPlace = (end: GoldPlace | undefined): ShipmentRequest["origin"] =>
-  end !== null && typeof end === "object" ? { raw: end.iata, unlocode: null, iata: end.iata, country: null, postcode: null } : place(end ?? "", end ?? null);
+/** A gold end as a request place: a UN/LOCODE, an airport identified by its IATA code (air), or a road
+ *  door by its country and canonical postcode (road). */
+function goldPlace(end: GoldPlace | undefined): ShipmentRequest["origin"] {
+  if (end !== null && typeof end === "object") {
+    if ("country" in end) return { raw: end.postcode ?? "", unlocode: null, iata: null, country: end.country, postcode: end.postcode };
+    return { raw: end.iata, unlocode: null, iata: end.iata, country: null, postcode: null };
+  }
+  return place(end ?? "", end ?? null);
+}
+
+/** Road is door to door: a gold road reading that states no service reads as DOOR_TO_DOOR (the gate
+ *  treats an unstated road service the same way, ASSUMPTIONS.md L5); anything else as port to port. */
+const ROAD_MODES = new Set(["LTL", "FTL"]);
 
 export function goldRequest(f: Fixture): ShipmentRequest {
   const x = f.expected.extraction;
   return {
     mode: (x.mode ?? "UNKNOWN") as ShipmentRequest["mode"],
-    service: (x.service ?? "PORT_TO_PORT") as ShipmentRequest["service"],
+    service: (x.service ?? (ROAD_MODES.has(x.mode ?? "") ? "DOOR_TO_DOOR" : "PORT_TO_PORT")) as ShipmentRequest["service"],
     origin: goldPlace(x.origin),
     destination: goldPlace(x.destination),
     cargo: goldCargo(x),
@@ -55,7 +65,12 @@ export async function derive(f: Fixture): Promise<Derived> {
 }
 
 /** Fixtures whose gold reading is complete enough to derive: every quote, plus escalations decided
- *  at the pricing stage (lane, expiry) — those after a gate check are asserted by the gate tests. */
+ *  at the pricing stage (lane, expiry, and road's question whether the goods stack — asked only when it
+ *  changes the chargeable weight) — those after a gate check are asserted by the gate tests. */
 export function isDerivable(f: Fixture): boolean {
-  return f.expected.decision === "quote" || ["out_of_scope_lane", "rate_expired", "rate_not_yet_valid"].includes(f.expected.escalation_reason ?? "");
+  return (
+    f.expected.decision === "quote" ||
+    ["out_of_scope_lane", "rate_expired", "rate_not_yet_valid"].includes(f.expected.escalation_reason ?? "") ||
+    (f.expected.missing_fields ?? []).includes("stackable")
+  );
 }

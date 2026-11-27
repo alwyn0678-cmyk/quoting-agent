@@ -2,6 +2,7 @@ import { Dec } from "../money/dec.js";
 import { EQUIPMENT } from "../places/equipment.js";
 import { AIRPORTS, isKnownAirport } from "../places/airports.js";
 import { portLabel } from "../places/ports.js";
+import { parseDoorKey } from "../places/postcodes.js";
 import type { Quantities } from "../modes/modes.js";
 import type { RoadQuantities } from "../modes/road.js";
 import type { ShipmentRequest } from "../request/schema.js";
@@ -50,9 +51,16 @@ function airKg(kg: Dec, locale: string): string {
  *  port by its label (ports.ts), a road door by its key ("DE-60311") — the town would have to come from
  *  the email's place text, which never reaches customer text. Canonical codes only. */
 function placeLabel(mode: Leg["mode"], code: string): string {
-  if (ROAD_MODES.has(mode)) return code;
+  if (ROAD_MODES.has(mode)) return doorLabel(code);
   if (mode !== "AIR") return portLabel(code);
   return isKnownAirport(code) ? `${AIRPORTS[code]!.city} (${code})` : code;
+}
+
+/** A door as a customer writes it: the canonical key, with an NL postcode's letters spaced off
+ *  ("NL-5928NZ" → "NL-5928 NZ"). Display only — pricing and receipts keep the key. */
+function doorLabel(key: string): string {
+  const door = parseDoorKey(key);
+  return door?.country === "NL" && door.postcode.length === 6 ? `NL-${door.postcode.slice(0, 4)} ${door.postcode.slice(4)}` : key;
 }
 
 /** The route of a priced leg ("Rotterdam (NLRTM) → New York (USNYC)", "Amsterdam (AMS) → New York (JFK)",

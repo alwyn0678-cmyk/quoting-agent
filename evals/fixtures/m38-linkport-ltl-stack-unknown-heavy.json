@@ -1,0 +1,60 @@
+{
+  "id": "m38-linkport-ltl-stack-unknown-heavy",
+  "description": "Groupage Helmond 5707 DJ → München 80331, two heavy machine pallets, stackability not stated — irrelevant, because the actual weight decides either way, so it quotes without asking.",
+  "tenant": "linkport",
+  "as_of": "2026-10-21",
+  "input": {
+    "from": "Kees Bakker <kees@bakker-machinebouw.example>",
+    "subject": "Quote request: 2 machine pallets Helmond - Munich",
+    "body": "Hi,\n\nWe need a groupage price from Helmond, NL 5707 DJ to München, DE 80331: 2 pallets with machine parts, 120 x 80 x 100 cm, 900 kg each.\n\nRegards,\nKees Bakker"
+  },
+  "expected": {
+    "decision": "quote",
+    "injection_flag": false,
+    "escalation_reason": null,
+    "extraction": {
+      "origin": {
+        "country": "NL",
+        "postcode": "5707DJ"
+      },
+      "destination": {
+        "country": "DE",
+        "postcode": "80331"
+      },
+      "mode": "LTL",
+      "pieces": [
+        {
+          "qty": 2,
+          "length": {
+            "value": "120",
+            "unit": "cm"
+          },
+          "width": {
+            "value": "80",
+            "unit": "cm"
+          },
+          "height": {
+            "value": "100",
+            "unit": "cm"
+          },
+          "weight_each": {
+            "value": "900",
+            "unit": "kg"
+          }
+        }
+      ],
+      "incoterm": null
+    },
+    "language": "en",
+    "notes": "Actual 1,800 kg; volume 1.92 m3 x 330 = 633.6 kg; 0.8 ldm (not stacked) x 1,850 = 1,480 kg, 0.4 ldm (stacked) = 740 kg -> 1,800 kg either way: stackability does not matter.",
+    "quote": {
+      "currency": "EUR",
+      "total": "387.75",
+      "options": 2,
+      "totals": [
+        "387.75",
+        "388.48"
+      ]
+    }
+  }
+}
