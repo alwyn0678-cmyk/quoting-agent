@@ -116,12 +116,28 @@ describe("review R1 — a postfix answer negates only when it is a complete answ
 });
 
 describe("review R1 — linear time on adversarial input (LOW 7)", () => {
-  it.each(["temp", "UN", "class", "lithium", "set point", "DG", "dangerous goods", "2"])("'%s' + 60k spaces scans in < 50 ms", (head) => {
-    const text = `${head}${" ".repeat(60_000)}x`;
+  // Review R3: no fixed wall-clock bound (flaky on a slow CI runner). The adversarial scan is compared with
+  // the scan of an ordinary email of the same length on the same machine: a super-linear pattern on 60k
+  // characters is hundreds of times slower than that baseline (seconds), scheduling noise is not. The
+  // baseline is the best of 3 runs; the adversarial scan gets up to 3 tries to come in under the bound.
+  const N = 60_000;
+  const time = (f: () => void) => {
     const t0 = performance.now();
-    scanCargoHazards(text);
-    expect(performance.now() - t0).toBeLessThan(50);
-  });
+    f();
+    return performance.now() - t0;
+  };
+  const ordinary = "Please quote 2x40HC Rotterdam to New York, ready 1 Nov, 18 t per box. ".repeat(N / 70 + 1).slice(0, N);
+  it.each(["temp", "UN", "ONU", "class", "lithium", "set point", "DG", "dangerous goods", "2", "2x", "below", "Room 1", "rates are", "cargo is", "Reefer:"])(
+    "'%s' + 60k spaces scans in time linear in its length (within 20× an ordinary email of that length)",
+    (head) => {
+      const baseline = Math.min(...[0, 1, 2].map(() => time(() => scanCargoHazards(ordinary))));
+      const bound = 20 * baseline + 25;
+      const text = `${head}${" ".repeat(N)}x`;
+      let adversarial = Number.POSITIVE_INFINITY;
+      for (let i = 0; i < 3 && adversarial >= bound; i++) adversarial = Math.min(adversarial, time(() => scanCargoHazards(text)));
+      expect(adversarial).toBeLessThan(bound);
+    },
+  );
 });
 
 describe("review R1 follow-up — a complete form answer negates a marker used as a field label", () => {

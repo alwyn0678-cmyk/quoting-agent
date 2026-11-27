@@ -4,8 +4,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { createLlmFromEnv } from "../packages/agents/src/index.js";
 import { CassetteModelMismatchError } from "../packages/agents/src/llm/replay.js";
-import { runAgentV2 } from "../packages/agents/src/pipeline/run.js";
-import { offlineTenant } from "../packages/agents/src/pipeline/tenant.js";
+import { runFixture } from "./run-fixture.js";
 import { scoreFixture, summarize, PASS_RATE, type Fixture, type FixtureScore } from "./score.js";
 
 /**
@@ -49,8 +48,7 @@ async function main(): Promise<void> {
     for (let run = 1; run <= k; run++) {
       let score: FixtureScore;
       try {
-        const { tenant, tariffs } = offlineTenant(fixture.tenant);
-        const output = await runAgentV2(fixture.input, { llm: client, routing, tenant, tariffs }, { asOf: fixture.as_of });
+        const output = await runFixture(fixture, { client, routing });
         tokensIn += output.usage.input_tokens;
         tokensOut += output.usage.output_tokens;
         cost += output.usage.est_cost_usd ?? 0;
