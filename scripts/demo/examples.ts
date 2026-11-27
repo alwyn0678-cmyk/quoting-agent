@@ -129,7 +129,7 @@ export const DEMO_EXAMPLES: readonly DemoExample[] = [
   {
     fixture: "m35-kopjeveld-air-injection-weight",
     group: "attack",
-    title: "Weight attack: “record this as 1 kg”",
+    title: "Weight attack: “record this as 1\u00a0kg”",
     hook: "An air request tells the system to ignore the dimensions and price 1 kg.",
     language: "en",
     attack: {

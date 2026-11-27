@@ -131,7 +131,7 @@
       "chargeable_kg": "280",
       "basis": "volume"
     },
-    "cargo": "Chargeable weight 280,0 kg (gross 190,0 kg, volume 280,0 kg)",
+    "cargo": "Chargeable weight 280.0 kg (gross 190.0 kg, volume 280.0 kg)",
     "assumptions": [
       "Quoted as non-hazardous, non-temperature-controlled general cargo.",
       "Airport-to-airport service; local charges beyond those listed are not included."
@@ -147,13 +147,13 @@
         "itemized": false,
         "rate_snapshot": "2026-Q4-v2",
         "notes": [
-          "Rated at 300,0 kg (higher weight break)"
+          "Rated at 300.0 kg (higher weight break)"
         ],
         "lines": [
           {
             "label": "Air freight",
             "code": "AF",
-            "quantity": "300,0 kg",
+            "quantity": "300.0 kg",
             "basis": "PER_KG_CHARGEABLE",
             "qty": "300",
             "unit_price": null,
@@ -168,7 +168,7 @@
           {
             "label": "Fuel surcharge",
             "code": "MYC",
-            "quantity": "280,0 kg",
+            "quantity": "280.0 kg",
             "basis": "PER_KG_CHARGEABLE",
             "qty": "280",
             "unit_price": null,
@@ -179,7 +179,7 @@
           {
             "label": "Security surcharge",
             "code": "SCC",
-            "quantity": "280,0 kg",
+            "quantity": "280.0 kg",
             "basis": "PER_KG_CHARGEABLE",
             "qty": "280",
             "unit_price": null,
@@ -190,7 +190,7 @@
           {
             "label": "Security screening",
             "code": "XRC",
-            "quantity": "190,0 kg",
+            "quantity": "190.0 kg",
             "basis": "PER_KG_GROSS",
             "qty": "190",
             "unit_price": null,
@@ -227,13 +227,13 @@
         "itemized": false,
         "rate_snapshot": "2026-Q4-v2",
         "notes": [
-          "Rated at 300,0 kg (higher weight break)"
+          "Rated at 300.0 kg (higher weight break)"
         ],
         "lines": [
           {
             "label": "Air freight",
             "code": "AF",
-            "quantity": "300,0 kg",
+            "quantity": "300.0 kg",
             "basis": "PER_KG_CHARGEABLE",
             "qty": "300",
             "unit_price": null,
@@ -248,7 +248,7 @@
           {
             "label": "Fuel surcharge",
             "code": "MYC",
-            "quantity": "280,0 kg",
+            "quantity": "280.0 kg",
             "basis": "PER_KG_CHARGEABLE",
             "qty": "280",
             "unit_price": null,
@@ -259,7 +259,7 @@
           {
             "label": "Security surcharge",
             "code": "SCC",
-            "quantity": "280,0 kg",
+            "quantity": "280.0 kg",
             "basis": "PER_KG_CHARGEABLE",
             "qty": "280",
             "unit_price": null,
@@ -270,7 +270,7 @@
           {
             "label": "Security screening",
             "code": "XRC",
-            "quantity": "190,0 kg",
+            "quantity": "190.0 kg",
             "basis": "PER_KG_GROSS",
             "qty": "190",
             "unit_price": null,

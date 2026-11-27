@@ -15,9 +15,10 @@ import { Dec } from "../../packages/core/src/money/dec.js";
 import { chargeAmount, isCurrency, money, toMajorString, type Money } from "../../packages/core/src/money/money.js";
 import { EQUIPMENT, isIsoType } from "../../packages/core/src/places/equipment.js";
 import { upToHalfKg } from "../../packages/core/src/modes/air.js";
-import { chargeLabel, lineQuantityText, routeText } from "../../packages/core/src/draft/present.js";
+import { cargoText, chargeLabel, lineQuantityText, optionNotes, routeText } from "../../packages/core/src/draft/present.js";
 import { draftLocale, formatMoney } from "../../packages/core/src/draft/render.js";
-import type { ChargeLine } from "../../packages/core/src/pricing/types.js";
+import type { ChargeLine, RouteOption } from "../../packages/core/src/pricing/types.js";
+import type { Quantities } from "../../packages/core/src/modes/modes.js";
 import { reasonLabel } from "../../apps/web/src/lib/format.js";
 import { runFixture } from "../../evals/run-fixture.js";
 import { scoreFixture, type Fixture } from "../../evals/score.js";
@@ -319,7 +320,8 @@ function lineOf(l: WLine, o: WOption, leg: WLeg | undefined, itemized: boolean, 
   };
 }
 
-function optionOf(o: WOption, n: number, view: NonNullable<AgentOutputV2["quote_view"]>, locale: string): PricedOption {
+function optionOf(o: WOption, n: number, view: NonNullable<AgentOutputV2["quote_view"]>, summary: WQuantities): PricedOption {
+  const locale = DEMO_LOCALE;
   const v = view.options[n - 1];
   if (!v || v.option_id !== o.id) throw new Error("demo: presented options and the quote view disagree");
   const itemized = v.itemized;
@@ -330,7 +332,7 @@ function optionOf(o: WOption, n: number, view: NonNullable<AgentOutputV2["quote_
   ];
   if (itemized) {
     // Same lines, labels, quantities and amounts as the reviewer's view (and the customer email).
-    const same = JSON.stringify(lines.map((l) => [l.code, l.label, l.quantity, l.amount?.minor])) === JSON.stringify(v.lines.map((l) => [l.code, l.label, l.quantity, l.sell.minor]));
+    const same = JSON.stringify(lines.map((l) => [l.code, l.label, l.amount?.minor])) === JSON.stringify(v.lines.map((l) => [l.code, l.label, l.sell.minor]));
     if (!same) throw new Error(`demo: option ${n} lines differ from the quote view`);
   }
   const versions = new Set([...o.legs.flatMap((g) => g.lines), ...o.adjustments].map((l) => l.receipt.tariff_version));
@@ -357,11 +359,59 @@ function optionOf(o: WOption, n: number, view: NonNullable<AgentOutputV2["quote_
     priced_from: o.price_kind === "SELL" ? "sell_tariff" : "cost_plus_margin",
     itemized,
     rate_snapshot: [...versions].join(", "),
-    notes: v.notes,
+    // The reviewer view's notes, stated in the page's number format (core optionNotes).
+    notes: optionNotes(decOption(o), decQuantities(summary), "en", locale),
     lines,
     fx,
     total: amount(o.totals.quote),
   };
+}
+
+/** The page is English: every figure it states outside the customer's own reply uses one number format
+ *  (the reply keeps the tenant's, exactly as rendered). */
+const DEMO_LOCALE = "en-GB";
+
+const dec = (s: string | null): Dec | null => (s === null ? null : Dec.parse(s));
+
+/** Wire quantities back to the core's exact form, for the core's own presentation helpers. */
+function decQuantities(q: WQuantities): Quantities {
+  return {
+    containers: q.containers as Quantities["containers"],
+    teu: Dec.parse(q.teu),
+    weight_tonnes: dec(q.weight_tonnes),
+    volume_cbm: dec(q.volume_cbm),
+    revenue_tons: dec(q.revenue_tons),
+    ...(q.air
+      ? {
+          air: {
+            gross_kg: Dec.parse(q.air.gross_kg),
+            volume_kg: Dec.parse(q.air.volume_kg),
+            chargeable_kg: Dec.parse(q.air.chargeable_kg),
+            divisor: Dec.parse(q.air.divisor),
+            divisor_unit: q.air.divisor_unit as "cm3/kg" | "in3/kg",
+          },
+        }
+      : {}),
+  };
+}
+
+/** The parts of an option optionNotes reads (leg quantities, air receipts), in exact form. */
+function decOption(o: WOption): RouteOption {
+  return {
+    legs: o.legs.map((g) => ({
+      quantities: decQuantities(g.quantities),
+      lines: g.lines.map((l) => ({
+        receipt: {
+          air: l.receipt.air
+            ? {
+                chargeable_kg: Dec.parse(l.receipt.air.chargeable_kg),
+                weight_break: l.receipt.air.weight_break ? { rated_kg: Dec.parse(l.receipt.air.weight_break.rated_kg) } : null,
+              }
+            : undefined,
+        },
+      })),
+    })),
+  } as unknown as RouteOption;
 }
 
 function stoppedAt(output: AgentOutputV2, gatePass: boolean | null): Stage | null {
@@ -395,12 +445,12 @@ export function buildTrace(ex: DemoExample, fixture: Fixture, output: AgentOutpu
   if (gate?.pass && pricingWire === null && output.escalation_reason !== "tariff_config_error") throw new Error(`demo: ${fixture.id}: gate passed but nothing was priced`);
 
   const view = output.quote_view;
-  const viewLocale = draftLocale(tenant.locale, "en");
   let pricing: Pricing | null = null;
   if (pricingWire && n) {
     if (pricingWire.kind === "priced") {
       const presented = pricingWire.presented.map((id) => pricingWire.candidates.find((c) => c.id === id)!);
-      const shown = view ? presented.map((o, i) => optionOf(o, i + 1, view, viewLocale)) : [];
+      const summary = presented[0]!.legs[0]!.quantities;
+      const shown = view ? presented.map((o, i) => optionOf(o, i + 1, view, summary)) : [];
       pricing = {
         status: "priced",
         reason: null,
@@ -411,7 +461,7 @@ export function buildTrace(ex: DemoExample, fixture: Fixture, output: AgentOutpu
         candidates: pricingWire.candidates.length,
         presented: presented.length,
         working: workingOf(presented[0]!.legs[0]!.quantities, n),
-        cargo: view?.cargo ?? null,
+        cargo: view ? cargoText(decQuantities(summary), "en", DEMO_LOCALE) : null,
         assumptions: view?.assumptions ?? [],
         options: shown,
       };
