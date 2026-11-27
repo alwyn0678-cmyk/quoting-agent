@@ -82,3 +82,44 @@ describe("zone tables load fail-closed: every error named", () => {
     expect(errors({ A: [{ id: "Z", country: "DE", prefix_len: 2, prefixes: ["60"] }], B: [{ id: "Z", country: "DE", prefix_len: 2, prefixes: ["61"] }] }).join()).toMatch(/duplicate zone id 'Z'/);
   });
 });
+
+describe("zone tables are bounded and load fast (review A M3)", () => {
+  const code = (n: number, len = 5) => String(n).padStart(len, "0");
+  /** `tables` tables of `zones` zones, each with `entries` distinct single 5-digit prefixes. */
+  const grid = (tables: number, zones: number, entries: number): Record<string, ZoneTableWire> => {
+    let n = 0;
+    return Object.fromEntries(Array.from({ length: tables }, (_, t) => [`T${t}`, Array.from({ length: zones }, (_, z) => ({
+      id: `T${t}-Z${z}`, country: "DE", prefix_len: 5, prefixes: Array.from({ length: entries }, () => code(n++)),
+    }))]));
+  };
+  it("caps: 50 tables per tariff, 2,000 entries per zone, 20,000 entries per tariff", () => {
+    expect(errors(grid(51, 1, 1)).join()).toMatch(/at most 50 zone tables/);
+    const big = [{ id: "Z", country: "DE", prefix_len: 5, prefixes: Array.from({ length: 1500 }, (_, i) => code(i)), ranges: Array.from({ length: 501 }, (_, i) => ({ from: code(50000 + i), to: code(50000 + i) })) }];
+    expect(errors({ T: big }).join()).toMatch(/zone 'Z' has 2001 prefixes and ranges \(at most 2000\)/);
+    expect(errors(grid(11, 2, 1000)).join()).toMatch(/22000 zone entries \(at most 20000\)/);
+  });
+  it("the schema maxima (50 tables, a 2,000-entry zone, 20,000 entries in all) load in under 500 ms", () => {
+    const w = grid(50, 20, 18); // 18,000 entries …
+    w["T0"]!.push({ id: "BIG", country: "AT", prefix_len: 4, prefixes: Array.from({ length: 2000 }, (_, i) => code(i, 4)) }); // … + 2,000
+    const t0 = performance.now();
+    const r = loadZoneTables(w);
+    expect(r.ok).toBe(true);
+    expect(performance.now() - t0).toBeLessThan(500);
+  });
+  it("an input far over the caps (one table of 200 zones × 400 entries) is refused, also in under 500 ms", () => {
+    const t0 = performance.now();
+    expect(loadZoneTables(grid(1, 200, 400)).ok).toBe(false);
+    expect(performance.now() - t0).toBeLessThan(500);
+  });
+  it("the sweep finds overlaps across prefix lengths and ranges, and only real ones", () => {
+    const one = (zones: ZoneTableWire) => errors({ T: zones }).join();
+    expect(one([{ id: "a", country: "DE", prefix_len: 1, prefixes: ["6"] }, { id: "b", country: "DE", prefix_len: 2, prefixes: ["60"] }])).toMatch(/zones 'a' and 'b' overlap/);
+    expect(one([{ id: "a", country: "DE", prefix_len: 2, ranges: [{ from: "26", to: "31" }] }, { id: "b", country: "DE", prefix_len: 1, prefixes: ["3"] }])).toMatch(/zones 'a' and 'b' overlap/);
+    expect(one([{ id: "a", country: "NL", prefix_len: 4, prefixes: ["3011"] }, { id: "b", country: "NL", prefix_len: 6, prefixes: ["3011AB"] }])).toMatch(/zones 'a' and 'b' overlap/);
+    expect(one([{ id: "a", country: "DE", prefix_len: 2, ranges: [{ from: "26", to: "29" }] }, { id: "b", country: "DE", prefix_len: 1, prefixes: ["3"] }])).toBe("");
+    expect(one([{ id: "a", country: "DE", prefix_len: 1, prefixes: ["1"] }, { id: "b", country: "AT", prefix_len: 1, prefixes: ["1"] }])).toBe("");
+    // a zone overlapping itself is harmless; a third zone inside a wide one is found though a same-zone entry sits between
+    expect(one([{ id: "a", country: "DE", prefix_len: 2, ranges: [{ from: "10", to: "50" }, { from: "20", to: "21" }] }, { id: "b", country: "DE", prefix_len: 2, prefixes: ["45"] }])).toMatch(/zones 'a' and 'b' overlap/);
+    expect(one([{ id: "a", country: "DE", prefix_len: 2, ranges: [{ from: "10", to: "50" }, { from: "20", to: "21" }] }])).toBe("");
+  });
+});

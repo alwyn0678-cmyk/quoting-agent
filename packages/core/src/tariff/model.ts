@@ -5,7 +5,7 @@ import { CURRENCIES, fromMajor, isCurrency, type Currency, type Money } from "..
 import { isKnownAirport } from "../places/airports.js";
 import { isIsoType, type IsoType } from "../places/equipment.js";
 import type { LaneEnd, PortGroups } from "../places/places.js";
-import { loadZoneTables, ZoneTableWireSchema, type Zone, type ZoneTable } from "../places/zones.js";
+import { loadZoneTables, ZoneTablesWireSchema, type Zone, type ZoneTable } from "../places/zones.js";
 import {
   DEFAULT_GAUGE, DEFAULT_LDM_WIDTH_M, DEFAULT_STACK_MAX_HEIGHT_CM, DEFAULT_TRUCK, DEFAULT_WEIGHT_STEP_KG,
   type Gauge, type GroupageLimits, type RoadCwRule, type TruckCapacity, type WeightStep,
@@ -164,7 +164,7 @@ export const TariffWireSchema = z.object({
   valid_to: isoDate,
   port_groups: z.record(id, z.array(z.string().regex(/^[A-Z]{2}[A-Z2-9]{3}$/)).max(500)),
   /** Road: named postcode zone tables (places/zones.ts). */
-  zone_tables: z.record(id, ZoneTableWireSchema).optional(),
+  zone_tables: ZoneTablesWireSchema.optional(),
   lines: z.array(RateLineWireSchema).min(1).max(MAX_LINES_PER_TARIFF),
 }).strict();
 
