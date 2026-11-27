@@ -22,10 +22,11 @@ const PLACEHOLDER_EMAIL = { from: "{{from}}", subject: "{{subject}}", body: "{{b
 
 export function promptVersion(routing: ModelRouting): string {
   // A replayed step is, by the replay model check, the configured model's recorded behaviour (and the
-  // recording's call parameters, which are the defaults).
-  const demo = [routing.extraction, routing.draft].some((ref) => parseModelRef(ref).provider === "demo");
+  // recording's call parameters, which are the defaults). The call parameters are ignored only when EVERY
+  // step is replayed: a live step runs with them, so a mixed routing is fingerprinted with them (review R3).
+  const allDemo = [routing.extraction, routing.draft].every((ref) => parseModelRef(ref).provider === "demo");
   const model = (ref: string, configured: string) => (parseModelRef(ref).provider === "demo" ? configured : ref);
-  const p = demo ? DEFAULT_CALL_PARAMS : (routing.params ?? DEFAULT_CALL_PARAMS);
+  const p = allDemo ? DEFAULT_CALL_PARAMS : (routing.params ?? DEFAULT_CALL_PARAMS);
   return createHash("sha256")
     .update(
       JSON.stringify([
