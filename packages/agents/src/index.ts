@@ -14,6 +14,9 @@ export { legacyTenantConfig, mockTenantConfig, offlineTenant } from "./pipeline/
 export type { TenantConfig } from "./pipeline/tenant.js";
 // The tariff port and its sources.
 export { StaticTariffSource, SupabaseLegacyTariffSource, TariffConfigError, legacyStaticSource } from "./sources/tariff-source.js";
+export { SupabaseCanonicalTariffSource, MAX_CANONICAL_TARIFFS_PER_READ } from "./sources/canonical.js";
+export type { SnapshotRow } from "./sources/canonical.js";
+export { CompositeTariffSource } from "./sources/composite.js";
 export type { TariffSource, TariffQuery } from "./sources/tariff-source.js";
 // The LLM port and its adapters — any provider via "provider/model" refs (llm/resolve.ts).
 export { LlmRefusalError, LlmOutputError } from "./llm.js";

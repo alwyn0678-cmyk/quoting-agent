@@ -522,6 +522,15 @@ describe("runAgentV2 — escalations (one named reason each)", () => {
     expect(out.draft).toBeNull();
   });
 
+  it("the tariff source is asked for the request's lane on the pricing date (dated sources: P2a snapshots in effect)", async () => {
+    const asked: unknown[] = [];
+    const good = legacyStaticSource(LINKPORT_TENANT_ID);
+    const recording: TariffSource = { snapshot: async (tenantId, q) => { asked.push([tenantId, q]); return good.snapshot(tenantId); } };
+    const out = await runAgentV2(email, { llm: llm(fcl), tariffs: recording, tenant: legacyTenantConfig() }, { asOf: AS_OF });
+    expect(out.decision).toBe("quote");
+    expect(asked).toEqual([[LINKPORT_TENANT_ID, { mode: "FCL", origin: "NLRTM", destination: "USNYC", asOf: AS_OF }]]);
+  });
+
   it("an invalid tariff snapshot → tariff_config_error", async () => {
     const broken: TariffSource = { snapshot: async () => { throw new TariffConfigError(["line x: bad rate"]); } };
     const out = await runAgentV2(email, { llm: llm(fcl), tariffs: broken, tenant: legacyTenantConfig() }, { asOf: AS_OF });

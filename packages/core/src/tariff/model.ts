@@ -866,6 +866,15 @@ export function loadSnapshot(inputs: readonly unknown[]): SnapshotResult {
     if (r.ok) tariffs.push(r.tariff);
     else errors.push(...r.errors.map((e) => `tariff[${i}]: ${e}`));
   }
+  errors.push(...crossTariffErrors(tariffs));
+  return errors.length > 0 ? { ok: false, errors } : { ok: true, tariffs };
+}
+
+/** What one snapshot of several loaded tariffs must hold beyond each tariff's own load: unique tariff
+ *  ids, unique rate line ids across the snapshot, at most MAX_CARRIERS_PER_SNAPSHOT carriers. Shared by
+ *  loadSnapshot and by a source that combines snapshots (agents CompositeTariffSource). */
+export function crossTariffErrors(tariffs: readonly Tariff[]): string[] {
+  const errors: string[] = [];
   const tariffIds = new Set<string>();
   const lineIds = new Set<string>();
   const carriers = new Set<string>();
@@ -881,5 +890,5 @@ export function loadSnapshot(inputs: readonly unknown[]): SnapshotResult {
   if (carriers.size > MAX_CARRIERS_PER_SNAPSHOT) {
     errors.push(`snapshot has ${carriers.size} carriers (max ${MAX_CARRIERS_PER_SNAPSHOT})`);
   }
-  return errors.length > 0 ? { ok: false, errors } : { ok: true, tariffs };
+  return errors;
 }
