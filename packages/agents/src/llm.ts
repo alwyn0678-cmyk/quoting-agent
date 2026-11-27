@@ -1,4 +1,4 @@
-import type { ZodTypeAny } from "zod";
+import type { ZodType } from "zod";
 
 /**
  * The LLM port. The agent depends on this interface only — never on a vendor SDK — so any provider
@@ -24,7 +24,7 @@ export interface StructuredCall {
   toolName: string;
   toolDescription: string;
   /** Zod schema for the output — the adapter converts it; the caller validates against it. */
-  schema: ZodTypeAny;
+  schema: ZodType;
 }
 
 export interface StructuredResult {

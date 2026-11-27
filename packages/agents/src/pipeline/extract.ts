@@ -126,7 +126,8 @@ export async function extractShipmentRequest(
  * Only the field path is kept, never the raw values.
  */
 function schemaFailure(error: z.ZodError): Error {
-  const tooBig = error.issues.find((i) => i.code === "too_big" && (i.type === "array" || i.type === "number"));
+  // "int": zod's own safe-integer bound on .int() — an integer count past it is too large, as before.
+  const tooBig = error.issues.find((i) => i.code === "too_big" && (i.origin === "array" || i.origin === "number" || i.origin === "int"));
   if (tooBig) return new RequestTooLargeError(`request exceeds limit at ${tooBig.path.join(".") || "(root)"}`);
   return new LlmOutputError(`${TOOL_NAME}: output failed the schema at ${error.issues[0]?.path.join(".") || "(root)"}`);
 }

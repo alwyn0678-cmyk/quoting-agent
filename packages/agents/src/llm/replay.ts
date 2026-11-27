@@ -1,8 +1,9 @@
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
-import { zodToJsonSchema } from "zod-to-json-schema";
+import { z } from "zod";
 import { type LlmClient, type StructuredCall, type StructuredResult } from "../llm.js";
+import { JSON_SCHEMA_OPTIONS } from "./strict-json-schema.js";
 
 /**
  * Record/replay ("cassettes") for the no-key demo and deterministic e2e tests. A cassette is keyed by
@@ -27,7 +28,7 @@ export interface Cassette {
 
 /** Keyed by request content AND output schema: a contract change invalidates old recordings. */
 export function cassetteKey(call: Pick<StructuredCall, "toolName" | "system" | "userContent" | "schema">): string {
-  const schema = JSON.stringify(zodToJsonSchema(call.schema, { $refStrategy: "none" }));
+  const schema = JSON.stringify(z.toJSONSchema(call.schema, JSON_SCHEMA_OPTIONS));
   return createHash("sha256").update(`${call.toolName}\n${schema}\n${call.system}\n${call.userContent}`).digest("hex").slice(0, 24);
 }
 

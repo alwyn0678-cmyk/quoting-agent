@@ -182,7 +182,7 @@ export const AgentOutputV2Schema = z
   })
   .strict()
   .superRefine((o, ctx) => {
-    const bad = (message: string) => ctx.addIssue({ code: z.ZodIssueCode.custom, message });
+    const bad = (message: string) => ctx.addIssue({ code: "custom", message });
     if (o.decision === "quote" && (!o.quote_view || !o.draft || o.escalation_reason !== null)) bad("a quote needs quote_view + draft and no reason");
     if (o.decision === "escalate" && (o.quote_view !== null || o.draft !== null || o.escalation_reason === null)) bad("an escalation has a reason and no quote_view/draft");
   });

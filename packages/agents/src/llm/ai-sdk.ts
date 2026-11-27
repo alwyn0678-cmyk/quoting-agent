@@ -1,6 +1,7 @@
-import { generateText, Output, NoObjectGeneratedError, type LanguageModel } from "ai";
+import { generateText, jsonSchema, Output, NoObjectGeneratedError, type JSONSchema7, type LanguageModel } from "ai";
 import { LlmOutputError, LlmRefusalError, type LlmClient, type StructuredCall, type StructuredResult } from "../llm.js";
 import { parseModelRef, type ModelRef } from "./model-ref.js";
+import { toStrictJsonSchema } from "./strict-json-schema.js";
 
 /**
  * Adapter for every non-Anthropic provider, via the Vercel AI SDK's provider spec (OpenAI, Google,
@@ -16,12 +17,20 @@ export class AiSdkLlmClient implements LlmClient {
   async callStructured(call: StructuredCall): Promise<StructuredResult> {
     const ref = parseModelRef(call.model);
     const model = await this.resolveModel(ref);
+    // The same portable schema the Anthropic adapter sends (not the AI SDK's own zod conversion, which
+    // keeps zod's ±MAX_SAFE_INTEGER bounds on .int()), validated by the call's Zod schema.
+    const schema = jsonSchema(toStrictJsonSchema(call.schema) as JSONSchema7, {
+      validate: async (value) => {
+        const r = await call.schema.safeParseAsync(value);
+        return r.success ? { success: true, value: r.data } : { success: false, error: r.error };
+      },
+    });
     try {
       const result = await generateText({
         model,
         system: call.system,
         prompt: call.userContent,
-        output: Output.object({ schema: call.schema, name: call.toolName, description: call.toolDescription }),
+        output: Output.object({ schema, name: call.toolName, description: call.toolDescription }),
         maxRetries: 2,
       });
       if (result.finishReason === "content-filter") {

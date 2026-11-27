@@ -1,5 +1,4 @@
-import type { ZodTypeAny } from "zod";
-import { zodToJsonSchema } from "zod-to-json-schema";
+import { z } from "zod";
 
 /**
  * Converts a Zod schema to the portable subset of JSON Schema that strict structured-output modes
@@ -49,7 +48,14 @@ function strictify(node: unknown): unknown {
   return out;
 }
 
-export function toStrictJsonSchema(schema: ZodTypeAny): Record<string, unknown> {
-  const raw = zodToJsonSchema(schema, { $refStrategy: "none", target: "jsonSchema7" });
+/**
+ * zod's native converter, configured as the AI SDK configures it: draft-07, every subschema inlined
+ * (no $ref), and the schema's INPUT side — the model's output is what the schema then parses.
+ * (zod 4 also emits ±MAX_SAFE_INTEGER bounds for .int(); they go with the other numeric bounds.)
+ */
+export const JSON_SCHEMA_OPTIONS = { target: "draft-7", io: "input", reused: "inline" } as const;
+
+export function toStrictJsonSchema(schema: z.ZodType): Record<string, unknown> {
+  const raw = z.toJSONSchema(schema, JSON_SCHEMA_OPTIONS);
   return strictify(raw) as Record<string, unknown>;
 }
