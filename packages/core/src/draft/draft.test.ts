@@ -6,7 +6,7 @@ import type { ShipmentRequest } from "../request/schema.js";
 import { price, type PricingContext } from "../pricing/engine.js";
 import { renderQuoteEmail, safeName, sanitizeLine, draftLocale, DraftChoiceSchema, type DraftChoice, type TenantPresentation } from "./render.js";
 import { LANGUAGES, PHRASES, chargeKey } from "./phrasebook.js";
-import { assumptionLines, chargeLabel, incotermScopeKeys, lineQuantityText } from "./present.js";
+import { assumptionLines, cargoText, chargeLabel, incotermScopeKeys, lineQuantityText } from "./present.js";
 import { IncotermSchema } from "../request/schema.js";
 
 const tw: TariffWire = {
@@ -226,6 +226,18 @@ describe("P1a close-out D3 — LCL figures are rounded for display only", () => 
     expect(leg.quantities.volume_cbm!.toString()).toBe("5.097032");
     expect(leg.quantities.revenue_tons!.toString()).toBe("5.098");
     expect(leg.lines.map((l) => `${l.code}:${l.qty.toString()}:${l.sell.minor}`)).toEqual(["OF:5.098:15294", "CFS:5.097032:5097", "LSS:1.995806:3992"]);
+  });
+
+  it.each([
+    ["0.4", "0.4 kg"],
+    ["0.45", "0.5 kg"],
+    ["0.04", "0.04 kg"], // one decimal would still read 0: grams
+    ["0.96", "1 kg"],
+    ["1.4", "1 kg"],
+  ])("review R3 LOW 10: a light LCL weight (%s kg) never reads '0 kg' — one decimal below 1 kg → %s", (kg, shown) => {
+    const t = Dec.parse(kg).mul(Dec.parse("0.001"));
+    const q = { containers: {}, teu: Dec.ZERO, weight_tonnes: t, volume_cbm: Dec.parse("0.002"), revenue_tons: Dec.parse("0.002") };
+    expect(cargoText(q, "en-GB")).toBe(`${shown} / 0.002 m³ (0.002 W/M)`);
   });
 });
 

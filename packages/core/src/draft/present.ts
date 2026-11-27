@@ -60,7 +60,14 @@ export function chargeLabel(l: Pick<ChargeLine, "code">, lang: Language, leg?: P
   return phrase(lang, chargeKey(l.code, leg));
 }
 
-/** The cargo summary: containers, or LCL weight (whole kg) / volume (3 dp) and the chargeable W/M. */
+/** Whole kg; below 1 kg one decimal ("0.4 kg"), and grams (3 dp) when even that would read 0, so a light
+ *  parcel never shows "0 kg" (review R3). */
+function kgText(kg: Dec, locale: string): string {
+  const scale = kg.cmp(Dec.ONE) >= 0 ? 0 : kg.isZero() || !kg.round(1, "HALF_AWAY_FROM_ZERO").isZero() ? 1 : DISPLAY_SCALE;
+  return formatQuantity(kg, scale, locale);
+}
+
+/** The cargo summary: containers, or LCL weight (kg, see kgText) / volume (3 dp) and the chargeable W/M. */
 export function cargoText(q: Quantities, locale: string): string {
   if (Object.keys(q.containers).length > 0) {
     return Object.entries(q.containers)
@@ -72,7 +79,7 @@ export function cargoText(q: Quantities, locale: string): string {
       .join(", ");
   }
   if (!q.weight_tonnes || !q.volume_cbm || !q.revenue_tons) throw new Error("render: LCL quantities missing");
-  const kg = formatQuantity(q.weight_tonnes.mul(KG_PER_TONNE), 0, locale);
+  const kg = kgText(q.weight_tonnes.mul(KG_PER_TONNE), locale);
   return `${kg} kg / ${formatQuantity(q.volume_cbm, DISPLAY_SCALE, locale)} m³ (${formatQuantity(q.revenue_tons, DISPLAY_SCALE, locale)} W/M)`;
 }
 
