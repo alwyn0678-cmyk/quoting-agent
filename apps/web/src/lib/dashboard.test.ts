@@ -4,13 +4,22 @@ import {
   quotationsOnly,
   activeOnly,
   archivedOnly,
+  sendRecipient,
+  listRequestsForTenant,
+  getRequestForTenant,
+  navCountsForTenant,
+  pageIndex,
+  pageSummary,
+  PAGE_SIZE,
   type RawRequestRow,
   type RequestView,
+  type RequestsReader,
   type QuoteV1View,
   type QuoteV2View,
 } from "./dashboard.js";
 import { StaticCardRateEngine } from "../../../../packages/agents/src/rate-engine.js";
 import { QuoteViewV2Schema, type QuoteViewV2 } from "../../../../packages/agents/src/pipeline/output.js";
+import { parseEmailAddress } from "../../../../packages/graph/src/graph-send.js";
 
 /** Narrow a view's quote to the v1 shape (fails the test otherwise). */
 function v1(view: RequestView): QuoteV1View {
@@ -184,6 +193,7 @@ describe("P-1C.3 — dashboard render model", () => {
       archived_at: null,
       injection_flag: false,
       body: "b",
+      send_to: null,
     };
     const quoted: RequestView = {
       id: "q1",
@@ -385,5 +395,255 @@ describe("P1a switch — v2 quotes (QuoteViewV2 snapshot) alongside v1", () => {
     expect(esc.missing_fields).toEqual(["origin", "weight"]);
     expect(esc.quote).toBeNull();
     expect(buildRequestView(v2Row(null, { quotes: [] })).missing_fields).toEqual([]);
+  });
+});
+
+describe("C4 / L4 — the reviewer sees exactly what will be sent", () => {
+  const row = (over: Partial<RawRequestRow>): RawRequestRow => ({
+    id: "r",
+    status: "awaiting_review",
+    from_email: "Maria Buyer <maria@apex.example>",
+    subject: "Quote",
+    created_at: "2026-06-01T10:00:00Z",
+    escalation_reason: null,
+    injection_flag: false,
+    quotes: [],
+    drafts: [],
+    ...over,
+  });
+
+  it("send_body is the reviewer's edited_body when set — what claim_for_send sends (coalesce(edited_body, body))", () => {
+    const v = buildRequestView(
+      row({ drafts: [{ subject: "Re", body: "model draft", edited_body: "reviewer correction", simulated_sent_at: null }] }),
+    );
+    expect(v.draft?.send_body).toBe("reviewer correction");
+    expect(v.draft?.body).toBe("model draft");
+  });
+
+  it("send_body falls back to the model draft body when edited_body is null or absent", () => {
+    for (const edited of [null, undefined]) {
+      const v = buildRequestView(row({ drafts: [{ subject: "Re", body: "model draft", edited_body: edited, simulated_sent_at: null }] }));
+      expect(v.draft?.send_body).toBe("model draft");
+    }
+  });
+
+  it("send_to is the parsed address the send worker uses, not the sender-controlled display string", () => {
+    expect(buildRequestView(row({})).send_to).toBe("maria@apex.example");
+    // a display name that embeds its own <...> cannot redirect the reply: the LAST group wins
+    expect(buildRequestView(row({ from_email: "evil <evil@attacker.example> <victim@real.example>" })).send_to).toBe(
+      "victim@real.example",
+    );
+  });
+
+  it("send_to is null when there is no valid recipient (the worker would refuse the send)", () => {
+    for (const from of [null, "", "(unknown sender)", "Name <not-an-address>"]) {
+      expect(buildRequestView(row({ from_email: from })).send_to).toBeNull();
+    }
+  });
+
+  it("sendRecipient mirrors packages/graph parseEmailAddress exactly (apps/web carries no runtime cross-package import)", () => {
+    const inputs = [
+      "Jane Buyer <customer@example.com>",
+      "buyer@apex.example",
+      "  spaced@apex.example  ",
+      "evil <evil@attacker.example> <victim@real.example>",
+      "<a@b.example> trailing text",
+      "(unknown sender)",
+      "Name <not-an-address>",
+      "Name <two@at@x.example>",
+      "no-tld@localhost",
+      "",
+    ];
+    for (const from of inputs) {
+      const worker = from ? parseEmailAddress(from) : null; // scripts/send_outbox.ts: row.from_email ? parse : null
+      expect(sendRecipient(from)).toBe(worker);
+    }
+    expect(sendRecipient(null)).toBeNull();
+  });
+});
+
+/** A recording fake of the PostgREST builder chain. Each from() starts a query whose calls are logged;
+ *  awaiting it resolves to respond(calls). Satisfies the lib's structural RequestsReader. */
+type Call = [string, ...unknown[]];
+function fakeReader(respond: (calls: Call[]) => { data?: unknown; error?: unknown; count?: number | null }) {
+  const queries: Call[][] = [];
+  const client = {
+    from(table: string) {
+      const calls: Call[] = [["from", table]];
+      queries.push(calls);
+      const record =
+        (m: string) =>
+        (...args: unknown[]) => {
+          calls.push([m, ...args]);
+          return q;
+        };
+      const q: Record<string, unknown> = {
+        select: record("select"),
+        filter: record("filter"),
+        order: record("order"),
+        range: record("range"),
+        then<A, B>(ok?: (v: { data: unknown; error: unknown; count: number | null }) => A, ko?: (e: unknown) => B) {
+          return Promise.resolve({ data: null, error: null, count: null, ...respond(calls) }).then(ok, ko);
+        },
+      };
+      return q;
+    },
+  };
+  return { client: client as unknown as RequestsReader, queries };
+}
+
+const rawRow = (id: string, over: Partial<RawRequestRow> = {}): RawRequestRow => ({
+  id,
+  status: "awaiting_review",
+  from_email: "a@x.example",
+  subject: "s",
+  created_at: "2026-06-01T10:00:00Z",
+  escalation_reason: null,
+  injection_flag: false,
+  quotes: [],
+  drafts: [],
+  ...over,
+});
+const method = (calls: Call[], m: string) => calls.filter((c) => c[0] === m).map((c) => c.slice(1));
+
+describe("C4 / L3 — the request list is paged and excludes archived rows unless asked", () => {
+  it("a page is at most 200 rows — well under the API max_rows (1000), so nothing is silently truncated", () => {
+    expect(PAGE_SIZE).toBeLessThanOrEqual(200);
+    expect(PAGE_SIZE).toBeGreaterThan(0);
+  });
+
+  it("page 0: active rows only, newest first with a stable tie-break, one probe row past the page", async () => {
+    const { client, queries } = fakeReader(() => ({ data: [rawRow("a"), rawRow("b")] }));
+    const page = await listRequestsForTenant(client);
+    const calls = queries[0]!;
+    expect(calls[0]).toEqual(["from", "quote_requests"]);
+    expect(method(calls, "filter")).toEqual([["archived_at", "is", null]]);
+    expect(method(calls, "order")).toEqual([
+      ["created_at", { ascending: false }],
+      ["id", { ascending: false }],
+    ]);
+    expect(method(calls, "range")).toEqual([[0, PAGE_SIZE]]); // PAGE_SIZE + 1 rows: the extra one only signals "more"
+    expect(page.views.map((v) => v.id)).toEqual(["a", "b"]);
+    expect(page.page).toBe(0);
+    expect(page.hasMore).toBe(false);
+  });
+
+  it("a full page plus the probe row returns exactly PAGE_SIZE views and hasMore", async () => {
+    const rows = Array.from({ length: PAGE_SIZE + 1 }, (_, i) => rawRow(`r${i}`));
+    const { client } = fakeReader(() => ({ data: rows }));
+    const page = await listRequestsForTenant(client);
+    expect(page.views).toHaveLength(PAGE_SIZE);
+    expect(page.views.at(-1)?.id).toBe(`r${PAGE_SIZE - 1}`);
+    expect(page.hasMore).toBe(true);
+  });
+
+  it("page 2 asks for the third window of rows", async () => {
+    const { client, queries } = fakeReader(() => ({ data: [] }));
+    const page = await listRequestsForTenant(client, { page: 2 });
+    expect(method(queries[0]!, "range")).toEqual([[2 * PAGE_SIZE, 3 * PAGE_SIZE]]);
+    expect(page.page).toBe(2);
+  });
+
+  it("archived: true selects only archived rows (the Archive tab)", async () => {
+    const { client, queries } = fakeReader(() => ({ data: [] }));
+    await listRequestsForTenant(client, { archived: true });
+    expect(method(queries[0]!, "filter")).toEqual([["archived_at", "not.is", null]]);
+  });
+
+  it("quotedOnly filters to requests with a quote in the query itself (inner-joined quotes), not after paging", async () => {
+    const { client, queries } = fakeReader(() => ({ data: [] }));
+    await listRequestsForTenant(client, { quotedOnly: true });
+    expect(method(queries[0]!, "select")[0]![0]).toContain("quotes!inner(");
+    const { client: c2, queries: q2 } = fakeReader(() => ({ data: [] }));
+    await listRequestsForTenant(c2);
+    expect(method(q2[0]!, "select")[0]![0]).not.toContain("!inner");
+  });
+
+  it("selects drafts.edited_body so the view can show what will actually be sent", async () => {
+    const { client, queries } = fakeReader(() => ({ data: [] }));
+    await listRequestsForTenant(client);
+    expect(method(queries[0]!, "select")[0]![0]).toMatch(/drafts\([^)]*edited_body/);
+  });
+
+  it("a query error is thrown, never rendered as an empty list", async () => {
+    const boom = new Error("permission denied");
+    const { client } = fakeReader(() => ({ error: boom }));
+    await expect(listRequestsForTenant(client)).rejects.toBe(boom);
+  });
+
+  it("pageIndex reads the 1-based ?page= param as a 0-based index; junk or out-of-range means the first page", () => {
+    expect(pageIndex(undefined)).toBe(0);
+    expect(pageIndex("1")).toBe(0);
+    expect(pageIndex("3")).toBe(2);
+    expect(pageIndex(["2", "9"])).toBe(1);
+    for (const junk of ["0", "-4", "abc", "1.5", "", "1e3"]) expect(pageIndex(junk)).toBe(0);
+  });
+
+  it("pageSummary counts a single page and shows the row window once paged", () => {
+    const some = (n: number) => Array.from({ length: n }, (_, i) => buildRequestView(rawRow(`x${i}`)));
+    expect(pageSummary({ views: some(1), page: 0, hasMore: false }, "request")).toBe("1 request");
+    expect(pageSummary({ views: some(3), page: 0, hasMore: false }, "request")).toBe("3 requests");
+    expect(pageSummary({ views: some(PAGE_SIZE), page: 0, hasMore: true }, "quote")).toBe(`quotes 1–${PAGE_SIZE}`);
+    expect(pageSummary({ views: some(5), page: 1, hasMore: false }, "quote")).toBe(`quotes ${PAGE_SIZE + 1}–${PAGE_SIZE + 5}`);
+  });
+});
+
+describe("C4 / L3 — an off-page selection still opens, under the same tab filter", () => {
+  it("fetches one request by id with the tab's filters", async () => {
+    const id = "0e240000-0000-4000-8000-0000000000a1";
+    const { client, queries } = fakeReader(() => ({ data: [rawRow(id)] }));
+    const v = await getRequestForTenant(client, id, { quotedOnly: true });
+    expect(v?.id).toBe(id);
+    const calls = queries[0]!;
+    expect(method(calls, "filter")).toEqual([
+      ["archived_at", "is", null],
+      ["id", "eq", id],
+    ]);
+    expect(method(calls, "select")[0]![0]).toContain("quotes!inner(");
+  });
+
+  it("returns null when the row is not visible (other tenant, wrong tab) and never queries a non-uuid id", async () => {
+    const { client, queries } = fakeReader(() => ({ data: [] }));
+    expect(await getRequestForTenant(client, "0e240000-0000-4000-8000-0000000000a2", { archived: true })).toBeNull();
+    expect(method(queries[0]!, "filter")[0]).toEqual(["archived_at", "not.is", null]);
+    const before = queries.length;
+    expect(await getRequestForTenant(client, "not-a-uuid'); drop table x;--")).toBeNull();
+    expect(queries.length).toBe(before);
+  });
+});
+
+describe("C4 / L3 — sidebar counts are exact head counts, not derived from one page", () => {
+  it("counts inbox (active, not sent), quotes awaiting review (active, quoted) and archive in the database", async () => {
+    const filters = (calls: Call[]) => JSON.stringify(method(calls, "filter"));
+    const { client, queries } = fakeReader((calls) => {
+      if (filters(calls).includes('"not.is"')) return { count: 7 }; // archived
+      if (String(method(calls, "select")[0]![0]).includes("quotes!inner")) return { count: 1234 }; // awaiting review
+      return { count: 2500 }; // inbox
+    });
+    expect(await navCountsForTenant(client)).toEqual({ inbox: 2500, quotes: 1234, archive: 7 });
+    expect(queries).toHaveLength(3);
+    for (const calls of queries) {
+      expect(calls[0]).toEqual(["from", "quote_requests"]);
+      expect(method(calls, "select")[0]![1]).toEqual({ count: "exact", head: true });
+      expect(method(calls, "range")).toEqual([]); // a count, not a row fetch
+    }
+    const [inbox, quotes, archive] = queries as [Call[], Call[], Call[]];
+    expect(method(inbox, "select")[0]![0]).toBe("id");
+    expect(method(inbox, "filter")).toEqual([
+      ["archived_at", "is", null],
+      ["status", "neq", "sent"],
+    ]);
+    expect(method(quotes, "select")[0]![0]).toContain("quotes!inner(");
+    expect(method(quotes, "filter")).toEqual([
+      ["archived_at", "is", null],
+      ["status", "eq", "awaiting_review"],
+    ]);
+    expect(method(archive, "filter")).toEqual([["archived_at", "not.is", null]]);
+  });
+
+  it("a count error is thrown", async () => {
+    const boom = new Error("nope");
+    const { client } = fakeReader(() => ({ error: boom }));
+    await expect(navCountsForTenant(client)).rejects.toBe(boom);
   });
 });

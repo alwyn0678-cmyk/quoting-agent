@@ -96,7 +96,7 @@ async function main(): Promise<void> {
   const client = createClient(url, anonKey, { auth: { autoRefreshToken: false, persistSession: false } });
   const { error: sErr } = await client.auth.signInWithPassword({ email: EMAIL, password: PW });
   if (sErr) throw sErr;
-  const views = await listRequestsForTenant(client);
+  const { views } = await listRequestsForTenant(client); // first page of active requests — the Inbox read
   const escV = views.find((v) => v.id === esc.id);
   const injV = views.find((v) => v.id === inj.id);
 
