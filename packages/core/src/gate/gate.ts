@@ -51,10 +51,9 @@ export function gateRequest(req: ShipmentRequest, hazards: CargoHazards): GateOu
     return stop("out_of_scope_service", [], `${req.service} is not quoted yet (port-to-port only)`);
   }
   // Likewise a stated mode that is not priced: its ends may have no seaport code, so asking for the
-  // "port" would be the wrong question (live gate m20). Air is identified by airport (below), so it is
-  // asked for the airport first. An UNKNOWN mode is still asked after the places.
+  // "port" would be the wrong question (live gate m20). An UNKNOWN mode is still asked after the places.
+  if (req.mode !== "UNKNOWN" && !modeModule(req.mode)) return stop("out_of_scope_mode", [], `${req.mode} is not priced yet`);
   const air = req.mode === "AIR";
-  if (req.mode !== "UNKNOWN" && !air && !modeModule(req.mode)) return stop("out_of_scope_mode", [], `${req.mode} is not priced yet`);
   const end = air ? "airport" : "port";
   const codeOf = (p: ShipmentRequest["origin"]): string | null => (air ? (p.iata && isKnownAirport(p.iata) ? p.iata : null) : p.unlocode);
   const origin = codeOf(req.origin);

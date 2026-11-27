@@ -7,6 +7,8 @@ import type { Cargo } from "./schema.js";
  * exact definitional constants (1 lb = 0.45359237 kg; 1 in = 2.54 cm; 1 ft = 30.48 cm). Totals are
  * DERIVED from pieces; a stated total that disagrees beyond CONFLICT_TOLERANCE is reported as a
  * conflict for the gate to escalate — the engine never silently picks one of two contradicting facts.
+ * Air (P1b) rounds in the units the customer used, so the as-stated inch dimensions, the exact gross
+ * and the stated volume's unit are kept alongside the canonical totals.
  */
 
 /** Canonical scales for normalised totals (spec §1): weight kg 3 dp, volume m³ 6 dp. */
@@ -32,6 +34,10 @@ const CM3_PER_CBM = Dec.parse("1000000");
 const toKg = (w: { value: string; unit: keyof typeof KG_PER }) => Dec.parse(w.value).mul(KG_PER[w.unit]);
 const toCm = (l: { value: string; unit: keyof typeof CM_PER }) => Dec.parse(l.value).mul(CM_PER[l.unit]);
 const toCbm = (v: { value: string; unit: keyof typeof CBM_PER }) => Dec.parse(v.value).mul(CBM_PER[v.unit]);
+const INCHES_PER_FOOT = Dec.parse("12");
+type Length = { value: string; unit: keyof typeof CM_PER };
+const imperial = (l: Length) => l.unit === "in" || l.unit === "ft";
+const toIn = (l: Length) => Dec.parse(l.value).mul(l.unit === "ft" ? INCHES_PER_FOOT : Dec.ONE);
 
 export interface NormalizedPiece {
   qty: number;
@@ -40,6 +46,8 @@ export interface NormalizedPiece {
   height_cm: Dec;
   weight_kg_each: Dec | null;
   stackable: boolean | null;
+  /** Exact inches when all three dimensions were given in inches or feet; null otherwise (air D2). */
+  inches: { length: Dec; width: Dec; height: Dec } | null;
 }
 
 export interface NormalizedCargo {
@@ -48,6 +56,10 @@ export interface NormalizedCargo {
   /** Effective totals: derived from pieces when available, else stated; null when unknown or 0. */
   weight_kg: Dec | null;
   volume_cbm: Dec | null;
+  /** `weight_kg` before the canonical 3-dp rounding (exact kg; null exactly when `weight_kg` is). */
+  weight_kg_exact: Dec | null;
+  /** The stated total volume as written (exact, in its own unit); null when none was stated. */
+  stated_volume: { value: Dec; unit: keyof typeof CBM_PER } | null;
   conflicts: ("weight" | "volume")[];
   /** Effective totals beyond the plausibility bounds (gate: request_too_large). */
   oversize: ("weight" | "volume")[];
@@ -69,6 +81,7 @@ export function normalizeCargo(cargo: Cargo): NormalizedCargo {
     height_cm: toCm(p.height),
     weight_kg_each: p.weight_each ? toKg(p.weight_each) : null,
     stackable: p.stackable,
+    inches: [p.length, p.width, p.height].every(imperial) ? { length: toIn(p.length), width: toIn(p.width), height: toIn(p.height) } : null,
   }));
 
   let derivedWeight: Dec | null = null;
@@ -90,10 +103,12 @@ export function normalizeCargo(cargo: Cargo): NormalizedCargo {
   // Pieces always carry dimensions (schema), so derived volume is never partial: no volume lower bound.
 
   // Aggregate exactly, then round once to the canonical scales.
+  const exactDerivedWeight = derivedWeight;
+  const exactStatedWeight = cargo.stated_total_weight ? toKg(cargo.stated_total_weight) : null;
   derivedWeight = canon(derivedWeight, WEIGHT_SCALE);
   derivedVolume = canon(derivedVolume, VOLUME_SCALE);
   weighedLowerBound = canon(weighedLowerBound, WEIGHT_SCALE);
-  const statedWeight = canon(cargo.stated_total_weight ? toKg(cargo.stated_total_weight) : null, WEIGHT_SCALE);
+  const statedWeight = canon(exactStatedWeight, WEIGHT_SCALE);
   const statedVolume = canon(cargo.stated_total_volume ? toCbm(cargo.stated_total_volume) : null, VOLUME_SCALE);
 
   const conflicts: ("weight" | "volume")[] = [];
@@ -108,6 +123,7 @@ export function normalizeCargo(cargo: Cargo): NormalizedCargo {
   // A derived total of 0 (sub-rounding pieces) never hides a stated one: the stated total stays the
   // effective value and the disagreement is a conflict above (review R1).
   const weight = nonZero(derivedWeight) ?? nonZero(statedWeight);
+  const weightExact = nonZero(derivedWeight) ? exactDerivedWeight : nonZero(statedWeight) ? exactStatedWeight : null;
   const volume = nonZero(derivedVolume) ?? nonZero(statedVolume);
   const oversize: ("weight" | "volume")[] = [];
   if ([derivedWeight, statedWeight].some((w) => w && w.cmp(MAX_TOTAL_WEIGHT_KG) > 0)) oversize.push("weight");
@@ -118,6 +134,8 @@ export function normalizeCargo(cargo: Cargo): NormalizedCargo {
     pieces,
     weight_kg: weight,
     volume_cbm: volume,
+    weight_kg_exact: weightExact,
+    stated_volume: cargo.stated_total_volume ? { value: Dec.parse(cargo.stated_total_volume.value), unit: cargo.stated_total_volume.unit } : null,
     conflicts,
     oversize,
   };

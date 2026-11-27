@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { ShipmentRequestSchema, type ShipmentRequest, type Piece } from "./schema.js";
 import { normalizeCargo, CONFLICT_TOLERANCE } from "./normalize.js";
+import { Dec } from "../money/dec.js";
 
 const base: ShipmentRequest = {
   mode: "LCL",
@@ -69,6 +70,17 @@ describe("cargo normalisation — code does every conversion, exactly", () => {
     // exact: 453.59237 kg and 1,573,158.144 cm³ (verified with Python Decimal) → canonical 3 dp / 6 dp
     expect(n.weight_kg?.toString()).toBe("453.592");
     expect(n.volume_cbm?.toString()).toBe("1.573158");
+  });
+  it("keeps the as-stated facts air needs: inch dimensions, the exact gross and the stated volume unit (P1b air T2)", () => {
+    const inch = { length: { value: "63.875", unit: "in" }, width: { value: "5", unit: "ft" }, height: { value: "55.375", unit: "in" } };
+    const n = normalizeCargo({ ...base.cargo, pieces: [piece({ qty: 1, ...inch, weight_each: null }), piece({ qty: 1, weight_each: null })], stated_total_weight: { value: "220.4623", unit: "lb" }, stated_total_volume: { value: "100", unit: "cft" } });
+    expect(n.pieces.map((p) => p.inches && [p.inches.length, p.inches.width, p.inches.height].map(String))).toEqual([["63.875", "60", "55.375"], null]);
+    expect(n.weight_kg?.toString()).toBe("100");
+    expect(n.weight_kg_exact?.toString()).toBe("100.000017152651");
+    expect(n.stated_volume).toEqual({ value: Dec.parse("100"), unit: "cft" });
+    const derived = normalizeCargo({ ...base.cargo, pieces: [piece({ qty: 1, weight_each: { value: "100", unit: "lb" } })] });
+    expect(derived.weight_kg_exact?.toString()).toBe("45.359237");
+    expect(normalizeCargo(base.cargo).weight_kg_exact).toBeNull();
   });
   it("maps container text to ISO types in code (the model never picks codes)", () => {
     const n = normalizeCargo({ ...base.cargo, containers: [{ type_raw: "40' HQ", qty: 2 }, { type_raw: "box", qty: 1 }] });

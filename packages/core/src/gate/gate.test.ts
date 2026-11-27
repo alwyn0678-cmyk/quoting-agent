@@ -105,7 +105,7 @@ describe("gate — a stated mode that is not priced is decided before port ident
   });
   it("air freight is identified by airport, never asked for a seaport code (P1b air T1)", () => {
     const r = gateRequest(req({ mode: "AIR", origin: { raw: "Johannesburg (JNB)", unlocode: null, iata: "JNB", country: "ZA", postcode: null }, destination: { raw: "London Heathrow (LHR)", unlocode: null, iata: "LHR", country: "GB", postcode: null } }));
-    expect(r.pass || r.reason).not.toBe("missing_required_field");
+    expect(r).toMatchObject({ pass: false, reason: "missing_required_field", missing_fields: ["weight", "volume"] }); // asks for the cargo, not a port
   });
   it("an unknown mode with a missing port still asks for the port first", () => {
     const r = gateRequest(req({ mode: "UNKNOWN", destination: { raw: "", unlocode: null, iata: null, country: null, postcode: null } }));
@@ -163,8 +163,10 @@ describe("gate — AIR ends are airports, identified by IATA code (P1b air T1)",
       containers: [], stated_total_weight: { value: "300", unit: "kg" },
       pieces: [{ qty: 2, length: { value: "120", unit: "cm" }, width: { value: "80", unit: "cm" }, height: { value: "100", unit: "cm" }, weight_each: null, stackable: null }],
     });
-  it("'London Heathrow' + LHR is a consistent airport pair (identity passes; air is not priced yet)", () => {
-    expect(gateRequest(air())).toMatchObject({ pass: false, reason: "out_of_scope_mode" });
+  it("'London Heathrow' + LHR is a consistent airport pair: the request passes with airport codes as its ends", () => {
+    const g = gateRequest(air());
+    expect(g.pass).toBe(true);
+    if (g.pass) expect(g.input).toMatchObject({ mode: "AIR", origin: "JNB", destination: "LHR" });
   });
   it("'Heathrow' + JFK contradicts → ambiguous_request naming the end", () => {
     expect(gateRequest(air({ destination: airport("Heathrow", "JFK") }))).toMatchObject({ pass: false, reason: "ambiguous_request", missing_fields: ["destination"] });
@@ -178,6 +180,14 @@ describe("gate — AIR ends are airports, identified by IATA code (P1b air T1)",
   });
   it("the same airport at both ends → ambiguous_request", () => {
     expect(gateRequest(air({ origin: airport("Heathrow", "LHR") }))).toMatchObject({ pass: false, reason: "ambiguous_request", missing_fields: ["origin", "destination"] });
+  });
+  it("air completeness and conflicts reuse the cargo rules (P1b air T2)", () => {
+    expect(gateRequest(air({}))).toMatchObject({ pass: true });
+    const noWeight = req({ mode: "AIR", origin: airport("JNB", "JNB"), destination: airport("LHR", "LHR") }, { containers: [], stated_total_volume: { value: "1.92", unit: "cbm" } });
+    expect(gateRequest(noWeight)).toMatchObject({ pass: false, reason: "missing_required_field", missing_fields: ["weight"] });
+    const weighed = { qty: 2, length: { value: "120", unit: "cm" as const }, width: { value: "80", unit: "cm" as const }, height: { value: "100", unit: "cm" as const }, weight_each: { value: "200", unit: "kg" as const }, stackable: null };
+    const conflict = req({ mode: "AIR", origin: airport("JNB", "JNB"), destination: airport("LHR", "LHR") }, { containers: [], pieces: [weighed], stated_total_weight: { value: "300", unit: "kg" } });
+    expect(gateRequest(conflict)).toMatchObject({ pass: false, reason: "conflicting_cargo", missing_fields: ["weight"] });
   });
   it("sea modes still identify ends by UN/LOCODE (an IATA code alone is not a port)", () => {
     expect(gateRequest(req({ destination: airport("Rotterdam", "AMS") }))).toMatchObject({ pass: false, reason: "missing_required_field", missing_fields: ["destination"] });

@@ -3,6 +3,7 @@ import { teuOf, type IsoType } from "../places/equipment.js";
 import type { NormalizedCargo } from "../request/normalize.js";
 import type { RequestField } from "../request/schema.js";
 import type { TariffMode } from "../tariff/model.js";
+import { AIR } from "./air.js";
 
 /**
  * Mode modules: what a mode needs to be priceable (completeness) and the chargeable quantities it
@@ -17,12 +18,34 @@ export interface Quantities {
   weight_tonnes: Dec | null;
   volume_cbm: Dec | null;
   revenue_tons: Dec | null;
+  /** AIR only — absent for every other mode, so their quantities (and option ids) are unchanged. */
+  air?: AirQuantities;
+}
+
+/** Air chargeable weight (modes/air.ts): every figure in kg, on the 0.5 kg grid. */
+export interface AirQuantities {
+  /** Σ actual weight (exact kg) up to the next 0.5 kg. */
+  gross_kg: Dec;
+  /** Σ piece volumes (or the stated volume) ÷ divisor, truncated to 3 dp, up to the next 0.5 kg. */
+  volume_kg: Dec;
+  /** max(gross_kg, volume_kg) — shipment sum against shipment sum. */
+  chargeable_kg: Dec;
+  /** The divisor applied, in `divisor_unit` (366 in³/kg when every piece was measured in inches). */
+  divisor: Dec;
+  divisor_unit: "cm3/kg" | "in3/kg";
+}
+
+/** What a rate line contributes to the quantities. Only AIR uses it: the volume divisor is tariff data
+ *  (research D1), so the engine computes air quantities per rate line with that line's divisor. */
+export interface QuantityOptions {
+  /** cm³ per kg; default DEFAULT_VOLUME_DIVISOR (6000). */
+  volume_divisor?: Dec;
 }
 
 export interface ModeModule {
   mode: TariffMode;
   missingFields(cargo: NormalizedCargo): RequestField[];
-  quantities(cargo: NormalizedCargo): Quantities;
+  quantities(cargo: NormalizedCargo, opts?: QuantityOptions): Quantities;
 }
 
 const CHARGEABLE_SCALE = 3;
@@ -74,6 +97,7 @@ export const MODE_MODULES: Readonly<Partial<Record<string, ModeModule>>> = {
   LCL,
   BARGE: containerModule("BARGE"),
   RAIL: containerModule("RAIL"),
+  AIR,
 };
 
 export function modeModule(mode: string): ModeModule | null {

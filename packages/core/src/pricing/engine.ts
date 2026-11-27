@@ -197,6 +197,9 @@ function priceOrThrow(input: PriceInput, tariffs: readonly Tariff[], ctx: Pricin
 
   const mod = modeModule(input.mode);
   if (!mod) return fail("out_of_scope_mode", `no pricing module for ${input.mode}`);
+  // Air quantities exist (modes/air.ts), but weight-break pricing is the next task (P1b T4): until it
+  // lands an air request is a named escalation, never a partial price.
+  if (input.mode === "AIR") return fail("out_of_scope_mode", "AIR weight-break pricing is not implemented yet");
   const missing = mod.missingFields(input.cargo);
   if (missing.length > 0) return fail("missing_required_field", missing.join(","));
   const quantities = mod.quantities(input.cargo);
