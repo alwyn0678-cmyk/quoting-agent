@@ -36,6 +36,10 @@ begin
     -- rate ingestion (0036): activating or rejecting an import is a reviewer's act (auth.uid() required).
     ('activate_rate_import',     false, true,  false),
     ('reject_rate_import',       false, true,  false),
+    -- dashboard computed columns over rate_imports (0037): issue counts and the candidate tariffs' heads.
+    ('import_blocking_count',    false, true,  false),
+    ('import_warning_count',     false, true,  false),
+    ('import_tariff_heads',      false, true,  false),
     -- browser read: tenant usage totals (SECURITY INVOKER; service_role would see every tenant).
     ('usage_summary',            false, true,  false),
     -- trusted worker RPCs (service_role only).

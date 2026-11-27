@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
-import { eur, minorMoney, utc, REASON_LABELS, reasonLabel } from "./format.js";
+import { eur, minorMoney, utc, REASON_LABELS, reasonLabel, ISSUE_LABELS, issueLabel } from "./format.js";
 import { ESCALATION_REASONS } from "../../../../packages/core/src/reasons.js";
+import { ISSUE_CODES } from "../../../../packages/rates/src/codes.js";
 
 describe("shared display formatting (format.ts)", () => {
   it("eur formats with en-US thousands grouping", () => {
@@ -39,5 +40,22 @@ describe("shared display formatting (format.ts)", () => {
 
   it("reasonLabel falls back to the humanized code for unknown reasons", () => {
     expect(reasonLabel("brand_new_reason")).toBe("brand new reason");
+  });
+});
+
+describe("P2a C3 — rate-import issue labels (one place, like the reason labels)", () => {
+  it("every issue code packages/rates can raise has a plain-English label", () => {
+    const missing = Object.keys(ISSUE_CODES).filter((c) => !Object.hasOwn(ISSUE_LABELS, c));
+    expect(missing).toEqual([]);
+  });
+
+  it("issueLabel maps a known code to its label", () => {
+    expect(issueLabel("INGEST_UFN")).toBe(ISSUE_LABELS["INGEST_UFN"]);
+    expect(issueLabel("INGEST_UNKNOWN_PLACE")).toMatch(/unknown place/i);
+  });
+
+  it("issueLabel humanizes an unknown code instead of failing (a newer interpreter may add codes)", () => {
+    expect(issueLabel("INGEST_BRAND_NEW_CHECK")).toBe("Brand new check");
+    expect(issueLabel("toString")).toBe("Tostring"); // never an inherited property
   });
 });
