@@ -71,6 +71,11 @@ export const ExtractionWireSchema = z
 export type ExtractionWire = z.infer<typeof ExtractionWireSchema>;
 
 const text = (s: string): string | null => (s.trim() === "" ? null : s.trim());
+/** The model's own notes are informational (no decision reads them), and the provider schema cannot
+ *  carry length limits, so they are cut to the request schema's limits here instead of failing the run
+ *  (live gate m28: a long note on an injection email escalated as model_output_invalid). */
+const notes = (list: string[], max: number): string[] =>
+  list.slice(0, 20).map((n) => (n.length <= max ? n : `${n.slice(0, max - 1).replace(/[\uD800-\uDBFF]$/, "")}…`));
 const tri = (t: z.infer<typeof TriState>): boolean | null => (t === "unknown" ? null : t === "yes");
 const fromTri = (b: boolean | null): z.infer<typeof TriState> => (b === null ? "unknown" : b ? "yes" : "no");
 
@@ -115,8 +120,8 @@ export function extractionWireToRequest(w: ExtractionWire): unknown {
     overall_confidence: w.overall_confidence,
     injection_detected: w.injection_detected,
     model_notes: {
-      missing: w.containers.some((c) => c.qty === 0) ? [...w.missing_notes, "container count not stated"].slice(0, 20) : w.missing_notes,
-      conflicting: w.conflicting_notes,
+      missing: notes(w.containers.some((c) => c.qty === 0) ? [...w.missing_notes, "container count not stated"] : w.missing_notes, 120),
+      conflicting: notes(w.conflicting_notes, 200),
     },
   };
 }

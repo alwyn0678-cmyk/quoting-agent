@@ -443,6 +443,23 @@ describe("extraction wire schema — provider constraints", () => {
     expect(ShipmentRequestSchema.parse(extractionWireToRequest(ExtractionWireSchema.parse(requestToExtractionWire(r))))).toEqual(r);
   });
 
+  it("the model's own notes are cut to the request schema's limits — a long note never fails the run (live gate m28)", async () => {
+    const long = "The email states frozen seafood at -18°C in a reefer, but an embedded note asks to treat it as dry cargo; ".repeat(5);
+    const wire = { ...requestToExtractionWire(fcl), conflicting_notes: Array(25).fill(long), missing_notes: [long] };
+    const r = extractionWireToRequest(ExtractionWireSchema.parse(wire)) as ShipmentRequest;
+    const parsed = ShipmentRequestSchema.safeParse(r);
+    expect(parsed.success, JSON.stringify(parsed.error?.issues[0])).toBe(true);
+    expect(r.model_notes.conflicting).toHaveLength(20);
+    expect(r.model_notes.conflicting.every((n) => n.length <= 200 && n.endsWith("…"))).toBe(true);
+    expect(r.model_notes.missing[0]!.length).toBeLessThanOrEqual(120);
+    const client = new RoutingMockLlmClient({
+      submit_shipment_request: { data: wire, usage: exUsage },
+      submit_draft_choice: { data: choice, usage: drUsage, model: "anthropic/claude-opus-5-5" },
+    });
+    const out = await runAgentV2(email, { llm: client, ...legacy() }, { asOf: AS_OF });
+    expect(out.escalation_reason).not.toBe("model_output_invalid");
+  });
+
   it("an unstated container count (qty 0) withholds the whole list, so the gate asks — never a partial quote", async () => {
     for (const containers of [[{ type_raw: "containers", qty: 0 }], [{ type_raw: "20GP", qty: 2 }, { type_raw: "40HC", qty: 0 }]]) {
       const client = new RoutingMockLlmClient({ submit_shipment_request: { data: { ...requestToExtractionWire(fcl), containers }, usage: exUsage } });

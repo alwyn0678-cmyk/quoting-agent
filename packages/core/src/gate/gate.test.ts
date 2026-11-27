@@ -98,6 +98,17 @@ describe("P1a close-out A1/A2 — partly weighed pieces and zero quantities", ()
   });
 });
 
+describe("gate — a stated mode that is not priced is decided before port identity (live gate m20)", () => {
+  it("air freight to an airport with no seaport code escalates out_of_scope_mode, not 'ask for the port'", () => {
+    const r = gateRequest(req({ mode: "AIR", destination: { raw: "London Heathrow (LHR)", unlocode: null, iata: "LHR", country: "GB", postcode: null } }));
+    expect(r).toMatchObject({ pass: false, reason: "out_of_scope_mode" });
+  });
+  it("an unknown mode with a missing port still asks for the port first", () => {
+    const r = gateRequest(req({ mode: "UNKNOWN", destination: { raw: "", unlocode: null, iata: null, country: null, postcode: null } }));
+    expect(r).toMatchObject({ pass: false, reason: "missing_required_field", missing_fields: ["destination"] });
+  });
+});
+
 describe("gate — a door service is decided before port identity (held-out h09)", () => {
   it("a door pickup with no origin port escalates out_of_scope_service, not 'ask for the port'", () => {
     const r = gateRequest(req({ service: "DOOR_TO_PORT", origin: { raw: "Bao'an District, Shenzhen 518101", unlocode: null, iata: null, country: "CN", postcode: "518101" } }));
