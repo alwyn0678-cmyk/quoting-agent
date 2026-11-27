@@ -25,3 +25,15 @@ describe("CLI --fresh-mock-world (P1a close-out D4)", () => {
     expect(r.stdout).toContain("=== DRAFT REPLY");
   }, 60_000);
 });
+
+describe("CLI air quote (P1b air T6)", () => {
+  it("the keyless demo quotes the JNB → LHR air request on its chargeable weight", () => {
+    const r = cli("evals/fixtures/m20-kopjeveld-air-freight.json");
+    expect(r.status).toBe(0);
+    expect(r.stdout).toContain("DEMO MODE");
+    expect(r.stdout).toContain("Mode: AIR");
+    expect(r.stdout).toContain("Johannesburg (JNB) → London (LHR)");
+    expect(r.stdout).toMatch(/Chargeable weight 320[.,]0 kg/);
+    expect(r.stdout).toContain("ZAR 22672.18");
+  }, 60_000);
+});
