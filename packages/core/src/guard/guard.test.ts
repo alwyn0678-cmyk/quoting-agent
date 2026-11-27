@@ -6,7 +6,7 @@ import { Dec } from "../money/dec.js";
 import { loadTariff, type ChargeWire } from "../tariff/model.js";
 import { normalizeCargo } from "../request/normalize.js";
 import { price, type PriceInput, type PricingContext } from "../pricing/engine.js";
-import { lineSell } from "../margin/margin.js";
+import { lineSell, type MarginRule } from "../margin/margin.js";
 import type { RouteOption } from "../pricing/types.js";
 
 describe("guard v2", () => {
@@ -16,21 +16,28 @@ describe("guard v2", () => {
   });
 });
 
-/** 1 × 40HC CNSHA→NLRTM on a USD BUY line (OF per container + DOC per B/L), quoted in USD with a 10 % markup. */
-function setup(of: string, doc = "50") {
+const MARKUP: MarginRule = { id: "M", match: {}, kind: "MARKUP_ON_BUY", value: Dec.parse("0.1"), applies_to: "ALL", priority: 0 };
+
+/** 1 × 40HC CNSHA→NLRTM on a USD BUY line (OF + BAF per container, DOC per B/L), quoted in USD,
+ *  10 % markup on everything unless `rules` says otherwise. */
+function setup({ of = "2950", baf = "400", doc = "50", rules = [MARKUP] }: { of?: string; baf?: string; doc?: string; rules?: MarginRule[] } = {}) {
   const charge = (over: Partial<ChargeWire>): ChargeWire => ({ id: "OF", code: "OF", description: "Ocean freight", category: "FREIGHT", basis: "PER_CONTAINER", rate: of, currency: "USD", ...over });
   const t = loadTariff({
     id: "T", tenant_id: "x", version: "v", source: { kind: "k", ref: "r" }, valid_from: "2026-10-01", valid_to: "2026-12-31", port_groups: {},
     lines: [{
       id: "L", offer_id: "O", mode: "FCL", carrier: "C", origin: { unlocode: "CNSHA" }, destination: { unlocode: "NLRTM" }, equipment: "45G1",
       priority: 0, price_kind: "BUY", source_ref: "s",
-      charges: [charge({}), charge({ id: "DOC", code: "DOC", description: "Documentation", category: "DOCUMENT", basis: "PER_BL", rate: doc })],
+      charges: [
+        charge({}),
+        charge({ id: "BAF", code: "BAF", description: "Bunker adjustment", category: "SURCHARGE", rate: baf }),
+        charge({ id: "DOC", code: "DOC", description: "Documentation", category: "DOCUMENT", basis: "PER_BL", rate: doc }),
+      ],
     }],
   });
   if (!t.ok) throw new Error(t.errors.join("; "));
   const ctx: PricingContext = {
     as_of: "2026-10-21", quote_currency: "USD", max_options: 3, quote_validity_days: 14, fx: null,
-    margin_rules: [{ id: "M", match: {}, kind: "MARKUP_ON_BUY", value: Dec.parse("0.1"), applies_to: "ALL", priority: 0 }], port_groups: {},
+    margin_rules: rules, port_groups: {},
   };
   const cargo = normalizeCargo({ containers: [{ type_raw: "40HC", qty: 1 }], pieces: [], stated_total_weight: null, stated_total_volume: null, commodity: null, dangerous_goods: null, temperature_controlled: null });
   const input: PriceInput = { mode: "FCL", origin: "CNSHA", destination: "NLRTM", cargo, ready_date: null };
@@ -51,7 +58,7 @@ function shiftTotals(o: RouteOption, delta: bigint): void {
 
 describe("guard — a zero quote is never sent (P1a close-out A2)", () => {
   it("a priced result whose quote total is 0 (zero-rated tariff) → zero_total", () => {
-    const { tariffs, ctx, input, priced } = setup("0", "0");
+    const { tariffs, ctx, input, priced } = setup({ of: "0", baf: "0", doc: "0" });
     const r = priced();
     expect(r.candidates[0]!.totals.quote.minor).toBe(0n);
     expect(checkInvariants(input, tariffs, ctx, r)).toEqual(["zero_total"]);
@@ -60,11 +67,11 @@ describe("guard — a zero quote is never sent (P1a close-out A2)", () => {
 
 describe("guard — recomputes every line independently (P1a close-out A6)", () => {
   it("a real result passes the recompute", () => {
-    const { tariffs, ctx, input, priced } = setup("2950");
+    const { tariffs, ctx, input, priced } = setup();
     expect(checkInvariants(input, tariffs, ctx, priced())).toEqual([]);
   });
   it("one line's amount off by 1 minor unit, every sum kept consistent → line_recompute", () => {
-    const { tariffs, ctx, input, priced } = setup("2950");
+    const { tariffs, ctx, input, priced } = setup();
     const sellOff = priced();
     const o = sellOff.candidates[0]!;
     const l = o.legs[0]!.lines[0]!;
@@ -77,7 +84,7 @@ describe("guard — recomputes every line independently (P1a close-out A6)", () 
     expect(checkInvariants(input, tariffs, ctx, buyOff)).toEqual(["line_recompute"]);
   });
   it("a container line whose quantity differs from the request (amounts consistent with it) → container_count", () => {
-    const { tariffs, ctx, input, priced } = setup("2950");
+    const { tariffs, ctx, input, priced } = setup();
     const r = priced();
     const o = r.candidates[0]!;
     const l = o.legs[0]!.lines.find((x) => x.basis === "PER_CONTAINER")!;
@@ -88,6 +95,52 @@ describe("guard — recomputes every line independently (P1a close-out A6)", () 
     shiftTotals(o, l.sell.minor - before);
     expect(checkInvariants(input, tariffs, ctx, r)).toEqual(["container_count"]);
   });
+});
+
+describe("guard — an option holds exactly the charges its rate lines produce (P1a close-out A6 follow-up)", () => {
+  it("a dropped surcharge, totals adjusted to stay consistent → line_set_mismatch", () => {
+    const { tariffs, ctx, input, priced } = setup();
+    const r = priced();
+    const o = r.candidates[0]!;
+    const lines = o.legs[0]!.lines;
+    const baf = lines.find((l) => l.code === "BAF")!;
+    o.legs[0]!.lines = lines.filter((l) => l !== baf);
+    shiftTotals(o, -baf.sell.minor);
+    expect(checkInvariants(input, tariffs, ctx, r)).toEqual(["line_set_mismatch"]);
+  });
+  it("an extra (duplicated) line, totals adjusted → line_set_mismatch", () => {
+    const { tariffs, ctx, input, priced } = setup();
+    const r = priced();
+    const o = r.candidates[0]!;
+    const doc = o.legs[0]!.lines.find((l) => l.code === "DOC")!;
+    o.legs[0]!.lines.push({ ...doc });
+    shiftTotals(o, doc.sell.minor);
+    expect(checkInvariants(input, tariffs, ctx, r)).toEqual(["line_set_mismatch"]);
+  });
+});
+
+describe("guard — margin adjustment lines are recomputed from the tenant rule (P1a close-out A6 follow-up)", () => {
+  const flat: MarginRule = { id: "F", match: {}, kind: "FLAT", value: Dec.parse("75"), currency: "USD", applies_to: "ALL", priority: 0 };
+  const minimum: MarginRule = { ...MARKUP, id: "MIN", min_margin: money(50000n, "USD") }; // 10 % of 3,400 = 340 < 500 → top-up 160
+  it.each([["FLAT fee", flat, "MARGIN_FLAT", 7500n], ["minimum-margin top-up", minimum, "MARGIN_ADJ", 16000n]] as const)(
+    "%s: the real line passes; +1 minor unit (totals adjusted) → line_recompute; removed → line_set_mismatch",
+    (_label, rule, code, amount) => {
+      const { tariffs, ctx, input, priced } = setup({ rules: [rule] });
+      const clean = priced();
+      expect(clean.candidates[0]!.adjustments.map((a) => `${a.code}:${a.sell.minor}`)).toEqual([`${code}:${amount}`]);
+      expect(checkInvariants(input, tariffs, ctx, clean)).toEqual([]);
+      const off = priced();
+      const o = off.candidates[0]!;
+      o.adjustments[0]!.sell = money(amount + 1n, "USD");
+      shiftTotals(o, 1n);
+      expect(checkInvariants(input, tariffs, ctx, off)).toEqual(["line_recompute"]);
+      const gone = priced();
+      const g = gone.candidates[0]!;
+      g.adjustments = [];
+      shiftTotals(g, -amount);
+      expect(checkInvariants(input, tariffs, ctx, gone)).toEqual(["line_set_mismatch"]);
+    },
+  );
 });
 
 describe("money formatting", () => {

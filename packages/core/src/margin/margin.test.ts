@@ -3,6 +3,7 @@ import { Dec } from "../money/dec.js";
 import { fromMajor } from "../money/money.js";
 import { money } from "../money/money.js";
 import { loadMarginRules, selectMarginRule, validateMarginRule, lineSell, type MarginRule } from "./margin.js";
+import type { ChargeCategory } from "../tariff/model.js";
 
 const rule = (over: Partial<MarginRule>): MarginRule => ({
   id: "R", match: {}, kind: "MARKUP_ON_BUY", value: Dec.parse("0.1"), applies_to: "ALL", priority: 0, ...over,
@@ -28,6 +29,11 @@ describe("margin rules — selection by specificity, never a silent pick", () =>
     expect(validateMarginRule(rule({ kind: "FLAT", value: Dec.parse("50") }))).toHaveLength(1);
     expect(validateMarginRule(rule({ kind: "FLAT", value: Dec.parse("50.005"), currency: "EUR" }))).toHaveLength(1);
     expect(selectMarginRule([rule({ kind: "GROSS_MARGIN", value: Dec.parse("0.99") })], q).kind).toBe("invalid");
+  });
+  it("an empty or unknown applies_to is invalid even for rules built in code (would sell at cost — close-out A3)", () => {
+    expect(validateMarginRule(rule({ applies_to: [] })).join()).toMatch(/applies_to/);
+    expect(validateMarginRule(rule({ applies_to: ["FRIEGHT" as ChargeCategory] })).join()).toMatch(/applies_to/);
+    expect(selectMarginRule([rule({ applies_to: [] })], q).kind).toBe("invalid");
   });
   it("a FLAT rule cannot carry min_margin (it would always add a second charge — pricing review #4)", () => {
     const flat = rule({ kind: "FLAT", value: Dec.parse("50"), currency: "EUR", min_margin: fromMajor("40", "EUR") });

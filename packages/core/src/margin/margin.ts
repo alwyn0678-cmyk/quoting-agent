@@ -42,6 +42,11 @@ export function validateMarginRule(r: MarginRule): string[] {
   const within = (lo: string, hi: string) => r.value.cmp(Dec.parse(lo)) >= 0 && r.value.cmp(Dec.parse(hi)) <= 0;
   if (r.kind === "MARKUP_ON_BUY" && !within("0", "10")) errors.push(`margin rule '${r.id}': MARKUP_ON_BUY must be in [0, 10]`);
   if (r.kind === "GROSS_MARGIN" && !within("0", "0.95")) errors.push(`margin rule '${r.id}': GROSS_MARGIN must be in [0, 0.95]`);
+  // An empty or misspelt list applies to nothing, i.e. sells at cost — also for rules built in code.
+  const known: readonly string[] = ChargeCategorySchema.options;
+  if (r.applies_to !== "ALL" && (r.applies_to.length === 0 || r.applies_to.some((c) => !known.includes(c)))) {
+    errors.push(`margin rule '${r.id}': applies_to must be ALL or a non-empty list of known categories`);
+  }
   if (r.kind === "FLAT") {
     // A flat fee IS the margin; a minimum on top would always add a second charge (pricing review #4).
     if (r.min_margin) errors.push(`margin rule '${r.id}': FLAT rules cannot carry min_margin`);

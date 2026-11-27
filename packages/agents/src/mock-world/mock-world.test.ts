@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 import { buildMockWorld, type MockTenant, type MockWorld } from "./build.js";
 import { MOCK_WORLD_DIR, readMockWorld, tenantRuntime, mockWorldSource } from "./load.js";
 import { price } from "../../../core/src/pricing/engine.js";
+import { Dec } from "../../../core/src/money/dec.js";
 import { checkInvariants } from "../../../core/src/guard/guard.js";
 import { normalizeCargo } from "../../../core/src/request/normalize.js";
 import type { Cargo } from "../../../core/src/request/schema.js";
@@ -73,33 +74,51 @@ describe("guard invariants catch a deterministic-but-wrong result (architecture 
     if (r.kind !== "priced") throw new Error("expected priced");
     return { r, tariffs };
   };
-  const mutate = async (f: (o: ReturnType<typeof structuredClone<Awaited<ReturnType<typeof priced>>["r"]>>) => void) => {
+  /** Deep copy that keeps Dec values as Dec (immutable, so shared) — structuredClone would turn them
+   *  into plain objects and every line would then fail the recompute for the wrong reason. */
+  const clone = <T,>(v: T): T => {
+    if (v === null || typeof v !== "object" || v instanceof Dec) return v;
+    if (Array.isArray(v)) return v.map(clone) as T;
+    return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, clone(x)])) as T;
+  };
+  const mutate = async (f: (r: Awaited<ReturnType<typeof priced>>["r"]) => void) => {
     const { r, tariffs } = await priced();
-    const copy = structuredClone(r);
+    expect(checkInvariants(input, tariffs, ctx, clone(r))).toEqual([]); // the clone itself is clean
+    const copy = clone(r);
     f(copy);
-    return checkInvariants(input, tariffs, ctx, copy);
+    return checkInvariants(input, tariffs, ctx, copy).sort();
   };
 
-  it("a line amount changed without its subtotal", async () => {
-    expect(await mutate((r) => { const l = r.candidates[0]!.legs[0]!.lines[0]!; l.sell = { ...l.sell, minor: l.sell.minor + 1n }; })).toContain("subtotal_mismatch");
+  it("a currency subtotal that is not the sum of its lines (its FX receipt moved with it)", async () => {
+    expect(
+      await mutate((r) => {
+        const o = r.candidates[0]!;
+        const m = o.totals.by_currency.find((x) => x.currency !== r.quote_currency)!;
+        o.totals.by_currency = o.totals.by_currency.map((x) => (x === m ? { ...m, minor: m.minor + 1n } : x));
+        const fx = o.fx_conversions.find((x) => x.kind === "SELL" && x.from === m.currency)!;
+        fx.input_minor = String(BigInt(fx.input_minor) + 1n);
+      }),
+    ).toEqual(["subtotal_mismatch"]);
   });
   it("a quote total that is not subtotal + converted subtotals", async () => {
-    expect(await mutate((r) => { const t = r.candidates[0]!.totals; t.quote = { ...t.quote, minor: t.quote.minor + 100n }; })).toContain("fx_total_mismatch");
+    expect(await mutate((r) => { const t = r.candidates[0]!.totals; t.quote = { ...t.quote, minor: t.quote.minor + 100n }; })).toEqual(["fx_total_mismatch"]);
   });
   it("a receipt that points at a tariff not in this snapshot", async () => {
-    expect(await mutate((r) => { r.candidates[0]!.legs[0]!.lines[0]!.receipt.content_hash = "0".repeat(64); })).toContain("unknown_tariff_receipt");
+    expect(await mutate((r) => { r.candidates[0]!.legs[0]!.lines[0]!.receipt.content_hash = "0".repeat(64); })).toEqual(["unknown_tariff_receipt"]);
   });
-  it("a line sold below its buy", async () => {
+  it("a line sold below its buy (its buy no longer recomputes either)", async () => {
     expect(
       await mutate((r) => {
         const l = r.candidates[0]!.legs[0]!.lines.find((x) => x.buy)!;
         l.buy = { ...l.buy!, minor: l.sell.minor + 1n };
       }),
-    ).toContain("sell_below_buy");
+    ).toEqual(["line_recompute", "sell_below_buy"]);
   });
-  it("a presented option that is not a candidate, or validity before as-of", async () => {
-    expect(await mutate((r) => { r.presented = ["nope"]; })).toContain("presented_not_candidate");
-    expect(await mutate((r) => { r.candidates[0]!.valid_until = "2026-01-01"; })).toContain("expired_validity");
+  it("a presented option that is not a candidate", async () => {
+    expect(await mutate((r) => { r.presented = ["nope"]; })).toEqual(["presented_not_candidate"]);
+  });
+  it("validity before as-of", async () => {
+    expect(await mutate((r) => { r.candidates[0]!.valid_until = "2026-01-01"; })).toEqual(["expired_validity"]);
   });
 });
 

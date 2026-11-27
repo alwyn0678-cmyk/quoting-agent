@@ -1,12 +1,13 @@
 import { Dec } from "../money/dec.js";
-import { chargeAmount, exponentOf, type Money } from "../money/money.js";
+import { chargeAmount, exponentOf, fromMajor, money, type Currency, type Money } from "../money/money.js";
+import { convert, type FxSnapshot } from "../money/fx.js";
 import { teuOf, type IsoType } from "../places/equipment.js";
 import { modeModule, type Quantities } from "../modes/modes.js";
 import { appliesTo, lineSell, selectMarginRule, type MarginRule } from "../margin/margin.js";
 import { toWire } from "../pricing/wire.js";
 import { price, type PriceInput, type PricingContext } from "../pricing/engine.js";
 import type { ChargeLine, PricingResult, RouteOption } from "../pricing/types.js";
-import { SHIPMENT_LEVEL, type ChargeDef, type RateLine, type Tariff } from "../tariff/model.js";
+import { CONTAINER_MODES, SHIPMENT_LEVEL, type ChargeDef, type RateLine, type Tariff, type TariffMode } from "../tariff/model.js";
 
 /**
  * Guard v2 — deterministic, fail-closed checks:
@@ -32,7 +33,8 @@ export type GuardViolation =
   | "expired_validity"
   | "zero_total"
   | "line_recompute"
-  | "container_count";
+  | "container_count"
+  | "line_set_mismatch";
 
 export function guardPricing(input: PriceInput, tariffs: readonly Tariff[], ctx: PricingContext, result: PricingResult): GuardViolation[] {
   const again = price(input, tariffs, ctx);
@@ -53,9 +55,16 @@ export function guardPricing(input: PriceInput, tariffs: readonly Tariff[], ctx:
  *  - no option's quote total is 0 (a free quote is a data or cargo error, never an offer);
  *  - every charge line, recomputed alone (close-out A6): its quantity follows from the REQUEST
  *    (container lines: the requested count of that type → container_count), its amount is
- *    clamp(round(tariff rate × quantity)), and its sell is the tenant's margin rule on its own buy.
- * Engine-generated adjustments (MARGIN_FLAT, MARGIN_ADJ) are covered by the sum invariants and the
- * re-derivation only.
+ *    clamp(round(tariff rate × quantity)), and its sell is the tenant's margin rule on its own buy
+ *    (→ line_recompute);
+ *  - line_set_mismatch — the option holds EXACTLY the charges its rate lines produce for this
+ *    request: one rate line of one tariff/carrier/offer per requested equipment type (one for LCL),
+ *    each of its per-unit charges once, the shared shipment-level charges once (from the first line in
+ *    equipment order), and exactly the margin adjustments the tenant rule calls for — a dropped,
+ *    duplicated or foreign line is a violation even when every sum was adjusted to match;
+ *  - margin adjustments recomputed from the tenant rule (→ line_recompute): MARGIN_FLAT = the FLAT
+ *    fee; MARGIN_ADJ = min_margin − (sell − buy) of the charge lines, each converted once per currency
+ *    subtotal, when that shortfall is positive.
  */
 export function checkInvariants(input: PriceInput, tariffs: readonly Tariff[], ctx: PricingContext, result: PricingResult): GuardViolation[] {
   if (result.kind !== "priced") return [];
@@ -68,6 +77,8 @@ export function checkInvariants(input: PriceInput, tariffs: readonly Tariff[], c
   for (const o of result.candidates) {
     checkOption(o, result.quote_currency, hashes, ctx.as_of, v);
     checkLines(o, facts, v);
+    checkLineSet(o, facts, v);
+    checkAdjustments(o, facts, v);
   }
   return [...v];
 }
@@ -75,9 +86,12 @@ export function checkInvariants(input: PriceInput, tariffs: readonly Tariff[], c
 /** What a line can be recomputed from: the snapshot's rate lines, the request, the tenant's rule. */
 interface Facts {
   lines: Map<string, RateLine>;
+  mode: TariffMode;
   containers: Map<IsoType, number>;
   quantities: Quantities;
   rule: MarginRule | null;
+  quote: Currency;
+  fx: FxSnapshot | null;
 }
 
 const lineKey = (tariffId: string, lineId: string) => `${tariffId}\u0000${lineId}`;
@@ -89,7 +103,102 @@ function recomputeFacts(input: PriceInput, tariffs: readonly Tariff[], ctx: Pric
   for (const c of input.cargo.containers) if (c.iso) containers.set(c.iso, (containers.get(c.iso) ?? 0) + c.qty);
   const sel = selectMarginRule(ctx.margin_rules, { mode: input.mode, origin: input.origin, destination: input.destination, groups: ctx.port_groups });
   // A priced result implies a complete request, so the mode module yields its quantities.
-  return { lines, containers, quantities: modeModule(input.mode)!.quantities(input.cargo), rule: sel.kind === "rule" ? sel.rule : null };
+  return {
+    lines,
+    mode: input.mode,
+    containers,
+    quantities: modeModule(input.mode)!.quantities(input.cargo),
+    rule: sel.kind === "rule" ? sel.rule : null,
+    quote: ctx.quote_currency,
+    fx: ctx.fx,
+  };
+}
+
+const cmpStr = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+const rateLineOf = (l: ChargeLine, f: Facts): RateLine | undefined =>
+  l.receipt.rate_line_id === null ? undefined : f.lines.get(lineKey(l.receipt.tariff_id, l.receipt.rate_line_id));
+
+/** The option's rate lines in equipment order, or null when a line names none of this snapshot's. */
+function composedLines(o: RouteOption, f: Facts): RateLine[] | null {
+  const byId = new Map<string, RateLine>();
+  for (const l of o.legs.flatMap((leg) => leg.lines)) {
+    const rl = rateLineOf(l, f);
+    if (!rl) return null;
+    byId.set(rl.id, rl);
+  }
+  return [...byId.values()].sort((a, b) => cmpStr(a.equipment ?? "", b.equipment ?? ""));
+}
+
+function checkLineSet(o: RouteOption, f: Facts, v: Set<GuardViolation>): void {
+  const option = o.legs.flatMap((leg) => leg.lines);
+  const composed = composedLines(o, f);
+  const first = composed?.[0];
+  if (!composed || !first) {
+    v.add("line_set_mismatch");
+    return;
+  }
+  // One offer, and exactly one rate line per requested equipment type (one rate line for LCL).
+  const wanted: (IsoType | null)[] = CONTAINER_MODES.has(f.mode) ? [...f.containers.keys()].sort(cmpStr) : [null];
+  const shipmentSet = (rl: RateLine) => rl.charges.filter((c) => SHIPMENT_LEVEL.has(c.basis)).map((c) => c.canonical).sort().join("\u0000");
+  if (
+    option.some((l) => l.receipt.tariff_id !== o.tariff_id) ||
+    composed.some((rl) => rl.carrier !== o.carrier || rl.offer_id !== first.offer_id || shipmentSet(rl) !== shipmentSet(first)) ||
+    composed.length !== wanted.length ||
+    composed.some((rl, i) => rl.equipment !== wanted[i])
+  ) {
+    v.add("line_set_mismatch");
+    return;
+  }
+  const expected: string[] = [];
+  for (const rl of composed) for (const ch of rl.charges) if (!SHIPMENT_LEVEL.has(ch.basis)) expected.push(`${rl.id}\u0000${ch.id}`);
+  for (const ch of first.charges) if (SHIPMENT_LEVEL.has(ch.basis)) expected.push(`${first.id}\u0000${ch.id}`);
+  const actual = option.map((l) => `${l.receipt.rate_line_id}\u0000${l.receipt.charge_id}`);
+  if (expected.sort().join("\n") !== actual.sort().join("\n")) v.add("line_set_mismatch");
+}
+
+/** Sum of the charge lines' `pick` amounts in the quote currency, converted once per currency subtotal. */
+function inQuote(lines: readonly ChargeLine[], pick: (l: ChargeLine) => Money | null, kind: "BUY" | "SELL", f: Facts): bigint {
+  const subtotals = new Map<Currency, bigint>();
+  for (const l of lines) {
+    const m = pick(l);
+    if (m) subtotals.set(m.currency, (subtotals.get(m.currency) ?? 0n) + m.minor);
+  }
+  let sum = 0n;
+  for (const [ccy, minor] of subtotals) {
+    if (ccy === f.quote) sum += minor;
+    else if (!f.fx) throw new Error("conversion needed but no FX snapshot");
+    else sum += convert(money(minor, ccy), f.quote, f.fx, kind).money.minor;
+  }
+  return sum;
+}
+
+function checkAdjustments(o: RouteOption, f: Facts, v: Set<GuardViolation>): void {
+  const option = o.legs.flatMap((leg) => leg.lines);
+  const first = composedLines(o, f)?.[0];
+  if (!first) return; // already a line_set_mismatch
+  try {
+    const rule = first.price_kind === "BUY" ? f.rule : null;
+    const want: { code: "MARGIN_FLAT" | "MARGIN_ADJ"; sell: Money }[] = [];
+    if (rule?.kind === "FLAT" && rule.currency) want.push({ code: "MARGIN_FLAT", sell: fromMajor(rule.value.toString(), rule.currency) });
+    if (rule?.min_margin) {
+      if (rule.min_margin.currency !== f.quote) throw new Error("minimum margin not in the quote currency");
+      const shortfall = rule.min_margin.minor - (inQuote(option, (l) => l.sell, "SELL", f) - inQuote(option, (l) => l.buy, "BUY", f));
+      if (shortfall > 0n) want.push({ code: "MARGIN_ADJ", sell: money(shortfall, f.quote) });
+    }
+    if (o.adjustments.length !== want.length || o.adjustments.some((a, i) => a.code !== want[i]!.code)) {
+      v.add("line_set_mismatch");
+      return;
+    }
+    for (const [i, a] of o.adjustments.entries()) {
+      const w = want[i]!;
+      const ok =
+        a.sell.currency === w.sell.currency && a.sell.minor === w.sell.minor && a.buy === null && a.category === "MARGIN" &&
+        a.receipt.tariff_id === o.tariff_id && a.receipt.rate_line_id === null && a.receipt.margin_rule_id === rule!.id;
+      if (!ok) v.add("line_recompute");
+    }
+  } catch {
+    v.add("line_recompute"); // fail closed, never throw
+  }
 }
 
 /** The rate-line amount (before margin): the buy of a BUY line, the sell of a SELL line. */
@@ -128,7 +237,7 @@ function checkLines(o: RouteOption, f: Facts, v: Set<GuardViolation>): void {
   const option = o.legs.flatMap((leg) => leg.lines);
   for (const l of option) {
     try {
-      const rl = l.receipt.rate_line_id === null ? undefined : f.lines.get(lineKey(l.receipt.tariff_id, l.receipt.rate_line_id));
+      const rl = rateLineOf(l, f);
       const ch = rl?.charges.find((c) => c.id === l.receipt.charge_id);
       if (!rl || !ch || !(l.qty instanceof Dec) || !(l.rate instanceof Dec) || l.rate.cmp(ch.rate) !== 0) {
         v.add("line_recompute");

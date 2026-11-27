@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import { Dec } from "../money/dec.js";
 import { money } from "../money/money.js";
 import { convert, type FxSnapshot } from "../money/fx.js";
-import { loadTariff, type TariffWire, type RateLineWire, type ChargeWire } from "../tariff/model.js";
+import { loadTariff, type ChargeCategory, type TariffWire, type RateLineWire, type ChargeWire } from "../tariff/model.js";
 import { normalizeCargo } from "../request/normalize.js";
 import type { Cargo } from "../request/schema.js";
 import { price, type PricingContext, type PriceInput } from "./engine.js";
@@ -293,5 +293,14 @@ describe("P1a close-out A7 — validity and context errors are named precisely",
     const r = price(req, [t], zero);
     expect(r.kind === "unpriceable" && r.reason).toBe("tariff_config_error");
     expect(guardPricing(req, [t], zero, r)).toEqual([]);
+  });
+});
+
+describe("P1a close-out A3 follow-up — a rule that would sell at cost is rejected by the engine too (audit probe 4)", () => {
+  it.each([["a misspelt category", ["FRIEGHT" as ChargeCategory]], ["an empty list", [] as ChargeCategory[]]])("applies_to %s → offer rejected, tariff_config_error", (_l, applies_to) => {
+    const t = load(tariff([fclLine("N45", "45G1", "2950", "400")]));
+    const r = price(input("FCL", cargo({ containers: [{ type_raw: "40HC", qty: 1 }] })), [t], ctx([{ ...markupFreight, applies_to }], { quote_currency: "USD", fx: null }));
+    expect(r.kind === "unpriceable" && r.reason).toBe("tariff_config_error");
+    expect(r.trace.excluded).toContainEqual({ key: "T1/Northwind Lines/O1", reason: "invalid_margin_rule" });
   });
 });
