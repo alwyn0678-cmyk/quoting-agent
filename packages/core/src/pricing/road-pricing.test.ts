@@ -109,13 +109,13 @@ describe("stackability unknown: priced when it cannot matter, asked when it deci
 describe("FTL: zone → zone lane flat rate per truck", () => {
   const t = [load(roadTariff([ltlLine(), ftlLine()]))];
   it("NL-5928 → DE-60311 FTL → one truck at 850.00; no chargeable weight needed", () => {
-    const o = priced(price(roadInput(roadCargo([]), "FTL"), t, roadCtx()));
+    const o = priced(price(roadInput(statedKg("500"), "FTL"), t, roadCtx()));
     expect(o.legs[0]!.lines.map(view)).toEqual([["1", "850", "850.00", null]]);
     expect(o.legs[0]!.quantities.road).toBeUndefined();
     expect(o.legs[0]!.lines[0]!.receipt.road).toBeUndefined();
   });
   it("FTL without a lane rate → out_of_scope_lane (per-km pricing is not invented, D11)", () => {
-    const r = price(roadInput(roadCargo([]), "FTL", "NL-5928", "DE-34117"), [load(roadTariff([ltlLine(), ftlLine({ destination: { zone: "DE-4" } })]))], roadCtx());
+    const r = price(roadInput(statedKg("500"), "FTL", "NL-5928", "DE-34117"), [load(roadTariff([ltlLine(), ftlLine({ destination: { zone: "DE-4" } })]))], roadCtx());
     expect(r).toMatchObject({ kind: "unpriceable", reason: "out_of_scope_lane", detail: "no FTL lane rate for NL-5928 → DE-34117" });
   });
 });

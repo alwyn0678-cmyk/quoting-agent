@@ -33,11 +33,12 @@ export const W6_FREIGHT: ChargeWire = {
   min: "45.00", bands: [band("0", "1000", "12.00"), band("1001", "2500", "9.50")],
 };
 
-/** NL → DE zone 2 groupage on DSV-NL factors (330 kg/m³, 1,850 kg/ldm), weights up to the next 100 kg. */
+/** NL → DE zone 2 groupage on DSV-NL factors (330 kg/m³, 1,850 kg/ldm), weights up to the next 100 kg;
+ *  stacks up to 200 cm (DHL-SK), so W1's 180 cm pallets may stack two-high. */
 export const ltlLine = (over: Partial<RateLineWire> = {}): RateLineWire => ({
   id: "G-NL-DE2", offer_id: "G1", mode: "LTL", carrier: "Linkroad", origin: { zone: "NL" }, destination: { zone: "DE-2" },
   priority: 0, price_kind: "SELL", transit_days: 2, source_ref: "linkroad.xlsx!G1",
-  chargeable_weight: { kg_per_m3: "330", kg_per_ldm: "1850", rounding: [{ step_kg: "100" }] },
+  chargeable_weight: { kg_per_m3: "330", kg_per_ldm: "1850", rounding: [{ step_kg: "100" }], stack_max_height_cm: "200" },
   groupage_limits: { max_cw_kg: "2500" },
   charges: [W6_FREIGHT],
   ...over,

@@ -25,12 +25,13 @@ export const FIELD_CONFIDENCE_FLOOR = 0.5;
 
 /** The fields whose misreading would change the price of a request in this mode. Air is priced on
  *  weight and volume like LCL, and its volume weight on the piece dimensions (P1b); groupage likewise,
- *  plus loading metres from the pieces; a full truck on its lane only (P1b road). */
+ *  plus loading metres from the pieces; a full truck on its lane, if one truck takes the weight and the
+ *  pieces (P1b road). */
 function priceRelevantFields(mode: string): RequestField[] {
   const base: RequestField[] = ["origin", "destination", "mode", "service"];
   if (mode === "LCL") return [...base, "weight", "volume"];
   if (mode === "AIR" || mode === "LTL") return [...base, "weight", "volume", "pieces"];
-  if (mode === "FTL") return base;
+  if (mode === "FTL") return [...base, "weight", "pieces"];
   return [...base, "containers"];
 }
 

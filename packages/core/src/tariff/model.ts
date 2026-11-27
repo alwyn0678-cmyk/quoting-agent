@@ -6,7 +6,10 @@ import { isKnownAirport } from "../places/airports.js";
 import { isIsoType, type IsoType } from "../places/equipment.js";
 import type { LaneEnd, PortGroups } from "../places/places.js";
 import { loadZoneTables, ZoneTableWireSchema, type Zone, type ZoneTable } from "../places/zones.js";
-import { DEFAULT_LDM_WIDTH_M, DEFAULT_WEIGHT_STEP_KG, type RoadCwRule, type WeightStep } from "../modes/road.js";
+import {
+  DEFAULT_GAUGE, DEFAULT_LDM_WIDTH_M, DEFAULT_STACK_MAX_HEIGHT_CM, DEFAULT_TRUCK, DEFAULT_WEIGHT_STEP_KG,
+  type Gauge, type GroupageLimits, type RoadCwRule, type TruckCapacity, type WeightStep,
+} from "../modes/road.js";
 import { DEFAULT_FUEL_MAX_AGE_DAYS, FuelRuleWireSchema, loadFuelRule, type FuelRule } from "../pricing/fuel.js";
 import { IsoDateSchema } from "../time/dates.js";
 
@@ -84,8 +87,22 @@ export const ChargeableWeightWireSchema = z.object({
   kg_per_ldm: nonNegDecimal.optional(),
   ldm_width_m: nonNegDecimal.optional(),
   rounding: z.array(z.object({ up_to_kg: nonNegDecimal.optional(), step_kg: nonNegDecimal }).strict()).min(1).max(10).optional(),
+  stack_max_height_cm: nonNegDecimal.optional(),
 }).strict();
 export const GroupageLimitsWireSchema = z.object({ max_cw_kg: nonNegDecimal, max_ldm: nonNegDecimal.optional() }).strict();
+/** FTL only: what one truck takes (defaults: research R25). */
+export const TruckWireSchema = z.object({
+  max_payload_kg: nonNegDecimal.optional(),
+  max_ldm: nonNegDecimal.optional(),
+  ldm_width_m: nonNegDecimal.optional(),
+  stack_max_height_cm: nonNegDecimal.optional(),
+}).strict();
+/** Road only: the largest piece the line carries (defaults: the trailer inside, R25). */
+export const GaugeWireSchema = z.object({
+  max_piece_length_cm: nonNegDecimal.optional(),
+  max_piece_width_cm: nonNegDecimal.optional(),
+  max_piece_height_cm: nonNegDecimal.optional(),
+}).strict();
 
 export const ChargeWireSchema = z.object({
   id,
@@ -131,6 +148,8 @@ export const RateLineWireSchema = z.object({
   /** LTL only: the chargeable-weight rule and groupage limits (both required on LTL). */
   chargeable_weight: ChargeableWeightWireSchema.optional(),
   groupage_limits: GroupageLimitsWireSchema.optional(),
+  truck: TruckWireSchema.optional(),
+  gauge: GaugeWireSchema.optional(),
   price_kind: z.enum(["BUY", "SELL"]),
   charges: z.array(ChargeWireSchema).min(1).max(MAX_CHARGES_PER_LINE),
   source_ref: z.string().min(1).max(200),
@@ -171,10 +190,7 @@ export interface WeightBand {
   rate: Dec;
 }
 
-export interface GroupageLimits {
-  max_cw_kg: Dec;
-  max_ldm: Dec | null;
-}
+export type { GroupageLimits };
 
 export type ZoneEnd = { zone: string };
 /** A rate line end: a lane end, an airport (AIR) or a zone (road). */
@@ -227,6 +243,10 @@ export interface RateLine {
   /** LTL: the chargeable-weight rule (defaults spelt out) and groupage limits; null for other modes. */
   road_cw: RoadCwRule | null;
   groupage_limits: GroupageLimits | null;
+  /** FTL: what the truck takes; null for other modes. */
+  truck: TruckCapacity | null;
+  /** Road lines: the largest piece carried; null for other modes. */
+  gauge: Gauge | null;
   price_kind: "BUY" | "SELL";
   /** Charges in evaluation order (PCT_OF after everything it references). */
   charges: ChargeDef[];
@@ -290,12 +310,19 @@ function canonicalLine(l: RateLineWire): Record<string, unknown> {
           kg_per_m3: canonDec(cw.kg_per_m3), dm3_per_kg: canonDec(cw.dm3_per_kg), kg_per_ldm: canonDec(cw.kg_per_ldm),
           ldm_width_m: canonDec(cw.ldm_width_m ?? DEFAULT_LDM_WIDTH_M),
           rounding: (cw.rounding ?? [{ step_kg: DEFAULT_WEIGHT_STEP_KG }]).map((s) => ({ up_to_kg: canonDec(s.up_to_kg), step_kg: canonDec(s.step_kg) })),
+          stack_max_height_cm: canonDec(cw.stack_max_height_cm ?? DEFAULT_STACK_MAX_HEIGHT_CM),
         },
       }
     : {};
   const limits = l.groupage_limits ? { groupage_limits: { max_cw_kg: canonDec(l.groupage_limits.max_cw_kg), max_ldm: canonDec(l.groupage_limits.max_ldm) } } : {};
   const onRoad = ROAD_MODES.has(l.mode);
-  return { ...l, ...air, ...road, ...limits, charges: [...l.charges].sort(byId).map((c) => canonicalCharge(c, onRoad)) };
+  const fits = onRoad
+    ? {
+        gauge: canonDecs({ ...DEFAULT_GAUGE, ...l.gauge }),
+        ...(l.mode === "FTL" ? { truck: canonDecs({ ...DEFAULT_TRUCK, ldm_width_m: DEFAULT_LDM_WIDTH_M, stack_max_height_cm: DEFAULT_STACK_MAX_HEIGHT_CM, ...l.truck }) } : {}),
+      }
+    : {};
+  return { ...l, ...air, ...road, ...limits, ...fits, charges: [...l.charges].sort(byId).map((c) => canonicalCharge(c, onRoad)) };
 }
 /** Zone tables in canonical order: zones by id, prefixes and ranges sorted. */
 function canonicalZones(tables: NonNullable<TariffWire["zone_tables"]>): Record<string, unknown> {
@@ -338,7 +365,43 @@ const RATELESS = new Set<ChargeBasis>(["WEIGHT_BAND", "FUEL_INDEX", "PER_100KG_Z
 
 const isWhole = (d: Dec): boolean => d.round(0, "FLOOR").cmp(d) === 0;
 
-/** An LTL line's chargeable-weight rule with its defaults (2.4 m, whole kg up), validated. */
+const canonDecs = (o: Record<string, string | undefined>): Record<string, string | undefined> =>
+  Object.fromEntries(Object.entries(o).map(([k, v]) => [k, canonDec(v)]));
+
+/** A positive decimal or a named load error. */
+function positiveDec(at: string, name: string, v: string, errors: string[]): Dec {
+  const d = Dec.parse(v);
+  if (d.isZero()) errors.push(`${at}: ${name} must be > 0`);
+  return d;
+}
+
+/** A road line's gauge and, on FTL, its truck, with their defaults (R25), validated. */
+function loadFits(l: RateLineWire, errors: string[]): { gauge: Gauge | null; truck: TruckCapacity | null } {
+  const at = `${l.mode} line '${l.id}'`;
+  if (!ROAD_MODES.has(l.mode)) {
+    if (l.gauge !== undefined) errors.push(`${at}: gauge is only valid on road lines`);
+    if (l.truck !== undefined) errors.push(`${at}: truck is only valid on FTL lines`);
+    return { gauge: null, truck: null };
+  }
+  if (l.mode !== "FTL" && l.truck !== undefined) errors.push(`${at}: truck is only valid on FTL lines`);
+  const g = { ...DEFAULT_GAUGE, ...l.gauge };
+  const gauge = {
+    max_piece_length_cm: positiveDec(at, "max_piece_length_cm", g.max_piece_length_cm, errors),
+    max_piece_width_cm: positiveDec(at, "max_piece_width_cm", g.max_piece_width_cm, errors),
+    max_piece_height_cm: positiveDec(at, "max_piece_height_cm", g.max_piece_height_cm, errors),
+  };
+  if (l.mode !== "FTL") return { gauge, truck: null };
+  const t = { ...DEFAULT_TRUCK, ldm_width_m: DEFAULT_LDM_WIDTH_M, stack_max_height_cm: DEFAULT_STACK_MAX_HEIGHT_CM, ...l.truck };
+  const truck = {
+    max_payload_kg: positiveDec(at, "max_payload_kg", t.max_payload_kg, errors),
+    max_ldm: positiveDec(at, "max_ldm", t.max_ldm, errors),
+    ldm_width_m: positiveDec(at, "ldm_width_m", t.ldm_width_m, errors),
+    stack_max_height_cm: positiveDec(at, "stack_max_height_cm", t.stack_max_height_cm, errors),
+  };
+  return { gauge, truck };
+}
+
+/** An LTL line's chargeable-weight rule with its defaults (2.4 m, whole kg up, 160 cm stacks), validated. */
 function loadCwRule(lineId: string, w: NonNullable<RateLineWire["chargeable_weight"]>, errors: string[]): RoadCwRule | null {
   const at = `LTL line '${lineId}'`;
   const positive = (v: string, name: string): Dec => {
@@ -365,6 +428,7 @@ function loadCwRule(lineId: string, w: NonNullable<RateLineWire["chargeable_weig
     kg_per_ldm: w.kg_per_ldm === undefined ? null : positive(w.kg_per_ldm, "kg_per_ldm"),
     ldm_width_m: positive(w.ldm_width_m ?? DEFAULT_LDM_WIDTH_M, "ldm_width_m"),
     rounding,
+    stack_max_height_cm: positive(w.stack_max_height_cm ?? DEFAULT_STACK_MAX_HEIGHT_CM, "stack_max_height_cm"),
   };
 }
 
@@ -650,6 +714,7 @@ export function loadTariff(input: unknown): LoadResult {
       higher_break_rule: air ? (l.higher_break_rule ?? true) : null,
       road_cw,
       groupage_limits,
+      ...loadFits(l, errors),
       price_kind: l.price_kind,
       charges,
       source_ref: l.source_ref,

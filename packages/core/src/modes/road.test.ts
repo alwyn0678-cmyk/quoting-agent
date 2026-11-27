@@ -10,8 +10,9 @@ import { roadChargeableWeight, roundWeight, type RoadCwRule, type WeightStep } f
  */
 
 const d = (s: string) => Dec.parse(s);
+/** DSV-NL factors; stacks up to 200 cm (DHL-SK) so W1's 180 cm pallets may stack two-high. */
 const rule = (over: Partial<RoadCwRule> = {}): RoadCwRule => ({
-  volume: { kg_per_m3: d("330") }, kg_per_ldm: d("1850"), ldm_width_m: d("2.4"), rounding: [{ up_to_kg: null, step_kg: d("1") }], ...over,
+  volume: { kg_per_m3: d("330") }, kg_per_ldm: d("1850"), ldm_width_m: d("2.4"), rounding: [{ up_to_kg: null, step_kg: d("1") }], stack_max_height_cm: d("200"), ...over,
 });
 const piece = (qty: number, l: string, w: string, h: string, kg: string | null, stackable: boolean | null): Piece => ({
   qty, length: { value: l, unit: "cm" }, width: { value: w, unit: "cm" }, height: { value: h, unit: "cm" }, weight_each: kg ? { value: kg, unit: "kg" } : null, stackable,
@@ -97,5 +98,13 @@ describe("stackability is never guessed (D2): unknown → both ways", () => {
   it("one unknown piece among stated ones is evaluated both ways too", () => {
     const r = roadChargeableWeight(cargo([piece(1, "120", "80", "180", "400", false), piece(2, "120", "80", "180", "50", null)]), rule());
     expect(r.kind).toBe("stackability_decisive");
+  });
+});
+
+describe("the stack height (review A M2): a piece taller than the line's limit is never stacked", () => {
+  it("at the default 160 cm, W1's 180 cm pallets stated stackable take 0.8 ldm (not 0.4); 160 cm pallets stack", () => {
+    const at160 = rule({ stack_max_height_cm: d("160") });
+    expect(str(cw(cargo([piece(2, "120", "80", "180", "400", true)]), at160).ldm)).toBe("0.8");
+    expect(str(cw(cargo([piece(2, "120", "80", "160", "400", true)]), at160).ldm)).toBe("0.4");
   });
 });

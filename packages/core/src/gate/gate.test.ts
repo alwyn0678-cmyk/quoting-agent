@@ -237,10 +237,12 @@ describe("gate — road ends are doors: country + postcode (P1b road R1, design 
     const nl = gateRequest(road({ origin: door("Rotterdam", "NL", "3011 ab"), destination: door("Dresden", "DE", "01067") }));
     expect(nl.pass && [nl.input.origin, nl.input.destination]).toEqual(["NL-3011AB", "DE-01067"]);
   });
-  it("groupage needs a weight and a volume (pieces or a stated m³); FTL is a truck and needs neither", () => {
+  it("groupage needs a weight and a volume (pieces or a stated m³); FTL needs the gross weight (one truck must take it), no volume", () => {
+    const ends = { mode: "LTL" as const, service: "DOOR_TO_DOOR" as const, origin: door("Venlo", "NL", "5928"), destination: door("Frankfurt", "DE", "60311") };
     expect(gateRequest(road({}))).toMatchObject({ pass: true });
-    expect(gateRequest(req({ mode: "LTL", service: "DOOR_TO_DOOR", origin: door("Venlo", "NL", "5928"), destination: door("Frankfurt", "DE", "60311") }, { containers: [], stated_total_volume: { value: "2", unit: "cbm" } }))).toMatchObject({ reason: "missing_required_field", missing_fields: ["weight"] });
-    expect(gateRequest(req({ mode: "FTL", service: "DOOR_TO_DOOR", origin: door("Venlo", "NL", "5928"), destination: door("Frankfurt", "DE", "60311") }, { containers: [] }))).toMatchObject({ pass: true });
+    expect(gateRequest(req(ends, { containers: [], stated_total_volume: { value: "2", unit: "cbm" } }))).toMatchObject({ reason: "missing_required_field", missing_fields: ["weight"] });
+    expect(gateRequest(req({ ...ends, mode: "FTL" }, { containers: [] }))).toMatchObject({ reason: "missing_required_field", missing_fields: ["weight"] });
+    expect(gateRequest(req({ ...ends, mode: "FTL" }, { containers: [], stated_total_weight: { value: "18", unit: "t" } }))).toMatchObject({ pass: true });
   });
   it("road does not price container lines", () => {
     expect(gateRequest(req({ mode: "FTL", service: "DOOR_TO_DOOR", origin: door("Venlo", "NL", "5928"), destination: door("Frankfurt", "DE", "60311") }))).toMatchObject({ reason: "out_of_scope_container" });

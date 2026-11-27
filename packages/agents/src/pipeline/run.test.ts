@@ -296,6 +296,8 @@ describe("runAgentV2 — road (P1b road R4): priced, then failed closed until th
     expect([unsure.escalation_reason, unsure.missing_fields]).toEqual(["low_confidence", ["pieces"]]);
     const ftl = await runRoad(ltl(false, { mode: "FTL", field_confidence: [{ field: "containers", confidence: 0.1 }] }));
     expect(ftl.escalation_reason).toBe("out_of_scope_mode");
+    const unsureWeight = await runRoad(ltl(false, { mode: "FTL", field_confidence: [{ field: "weight", confidence: 0.3 }] }));
+    expect([unsureWeight.escalation_reason, unsureWeight.missing_fields]).toEqual(["low_confidence", ["weight"]]); // one truck must take it
   });
 });
 

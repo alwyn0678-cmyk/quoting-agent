@@ -10,8 +10,13 @@ import type { NormalizedCargo, NormalizedPiece } from "../request/normalize.js";
  * trailer width (default 2.4 m, R5); stackable pieces share floor space two-high (DHL-NL "multiples of
  * 2": footprint × ⌈qty ÷ 2⌉ per piece line), others take footprint × qty. A stated total volume alone
  * has no footprint, so no loading-metre term.
+ * A piece taller than the line's stack height (default 160 cm, DHL-NO) is never stacked, whatever the
+ * request says — that errs toward more loading metres, never fewer.
  * Stackability is never guessed (D2): when a piece's is unknown and the line has a loading-metre term,
  * CW is computed both ways; equal → that CW (recorded as unknown), different → the caller must ask.
+ * What fits is decided the same way (review A): groupage limits and a truck's payload and loading metres
+ * are checked on both branches — over either way is too large, a difference is a question. A piece over
+ * the line's gauge (default: the trailer inside, R25) is too large for the line.
  * The divisions (÷ divisor, ÷ width) are rounded UP at 6 dp; every weight step is a whole multiple of
  * 10⁻⁶ kg in practice, so rounding the max up to its step gives exactly the exact CW's result.
  */
@@ -32,9 +37,38 @@ export interface RoadCwRule {
   ldm_width_m: Dec;
   /** Ascending limits, the last without one (validated at tariff load). */
   rounding: WeightStep[];
+  /** A piece taller than this is never stacked (cm). */
+  stack_max_height_cm: Dec;
+}
+
+/** An LTL line's groupage limits (R10). */
+export interface GroupageLimits {
+  max_cw_kg: Dec;
+  max_ldm: Dec | null;
+}
+
+/** What one FTL truck takes (R25 defaults: DHL-NL trailer). */
+export interface TruckCapacity {
+  max_payload_kg: Dec;
+  max_ldm: Dec;
+  ldm_width_m: Dec;
+  stack_max_height_cm: Dec;
+}
+
+/** The largest piece a road line carries (R25 defaults: the trailer inside). */
+export interface Gauge {
+  max_piece_length_cm: Dec;
+  max_piece_width_cm: Dec;
+  max_piece_height_cm: Dec;
 }
 
 export const DEFAULT_LDM_WIDTH_M = "2.4";
+/** DHL-NO: stackable below 160 cm (research R8, W4). */
+export const DEFAULT_STACK_MAX_HEIGHT_CM = "160";
+/** R25 (DHL-NL): 24,000 kg, 13.6 loading metres; inside 13.60 × 2.45 × 2.60 m (the 2.45 m width of
+ *  DHL-NO's trailer, the narrower of the two). */
+export const DEFAULT_TRUCK = { max_payload_kg: "24000", max_ldm: "13.6" } as const;
+export const DEFAULT_GAUGE = { max_piece_length_cm: "1360", max_piece_width_cm: "245", max_piece_height_cm: "260" } as const;
 /** D4: when the tariff states no rounding, whole kg up. */
 export const DEFAULT_WEIGHT_STEP_KG = "1";
 
@@ -85,13 +119,17 @@ function volumeM3(cargo: NormalizedCargo): Dec {
   return (stated.unit === "cft" ? stated.value.mul(M3_PER_CFT) : stated.value).trimmed();
 }
 
-/** Floor places a piece line takes: two-high when stackable. */
-const places = (p: NormalizedPiece, stackable: boolean): Dec => Dec.fromInt(stackable ? Math.ceil(p.qty / 2) : p.qty);
-
-function floorM2(pieces: readonly NormalizedPiece[], unknownStacks: boolean): Dec {
-  const m2 = sum(pieces.map((p) => p.length_cm.mul(p.width_cm).mul(places(p, p.stackable ?? unknownStacks))));
-  return shift(m2, 4); // cm² → m²
+/** Floor places a piece line takes: two-high when it stacks (stated or assumed, and not too tall). */
+function places(p: NormalizedPiece, stackMaxCm: Dec, unknownStacks: boolean): Dec {
+  const stacks = p.height_cm.cmp(stackMaxCm) <= 0 && (p.stackable ?? unknownStacks);
+  return Dec.fromInt(stacks ? Math.ceil(p.qty / 2) : p.qty);
 }
+
+function floorM2(pieces: readonly NormalizedPiece[], stackMaxCm: Dec, unknownStacks: boolean): Dec {
+  return shift(sum(pieces.map((p) => p.length_cm.mul(p.width_cm).mul(places(p, stackMaxCm, unknownStacks)))), 4); // cm² → m²
+}
+
+const ldmOf = (floor: Dec, width: Dec): Dec => Dec.divRound(floor, width, SCALE, "CEILING").trimmed();
 
 function weigh(cargo: NormalizedCargo, rule: RoadCwRule, unknownStacks: boolean): Omit<RoadQuantities, "stackability"> {
   if (cargo.weight_kg_exact === null) throw new Error("road chargeable weight needs a weight (gate first)");
@@ -100,21 +138,79 @@ function weigh(cargo: NormalizedCargo, rule: RoadCwRule, unknownStacks: boolean)
   const volume_kg = "kg_per_m3" in rule.volume
     ? volume_m3.mul(rule.volume.kg_per_m3).trimmed()
     : Dec.divRound(volume_m3.mul(DM3_PER_M3), rule.volume.dm3_per_kg, SCALE, "CEILING").trimmed();
-  const floor_m2 = cargo.pieces.length > 0 ? floorM2(cargo.pieces, unknownStacks) : null;
-  const ldm = floor_m2 === null ? null : Dec.divRound(floor_m2, rule.ldm_width_m, SCALE, "CEILING").trimmed();
-  const ldm_kg = floor_m2 === null || rule.kg_per_ldm === null ? null : Dec.divRound(floor_m2.mul(rule.kg_per_ldm), rule.ldm_width_m, SCALE, "CEILING").trimmed();
+  const floor_m2 = cargo.pieces.length > 0 ? floorM2(cargo.pieces, rule.stack_max_height_cm, unknownStacks) : null;
+  const ldm = floor_m2 === null ? null : ldmOf(floor_m2, rule.ldm_width_m);
+  const ldm_kg = floor_m2 === null || rule.kg_per_ldm === null
+    ? null
+    : Dec.divRound(floor_m2.mul(rule.kg_per_ldm), rule.ldm_width_m, SCALE, "CEILING").trimmed();
   const heaviest = [volume_kg, ...(ldm_kg ? [ldm_kg] : [])].reduce((a, b) => a.max(b), actual_kg);
   return { actual_kg, volume_m3, volume_kg, floor_m2, ldm, ldm_kg, chargeable_kg: roundWeight(heaviest, rule.rounding) };
 }
 
-export function roadChargeableWeight(cargo: NormalizedCargo, rule: RoadCwRule): RoadCw {
+/** The chargeable weight on each stackability branch: one when nothing is unknown (or cannot matter),
+ *  two (stacked, not stacked) otherwise. */
+type Branches = { kind: "one"; road: RoadQuantities } | { kind: "two"; stacked: RoadQuantities; not_stacked: RoadQuantities };
+
+function branches(cargo: NormalizedCargo, rule: RoadCwRule): Branches {
   const usesFloor = rule.kg_per_ldm !== null && cargo.pieces.length > 0;
-  if (!usesFloor) return { kind: "cw", road: { ...weigh(cargo, rule, false), stackability: "NOT_USED" } };
-  if (cargo.pieces.every((p) => p.stackable !== null)) return { kind: "cw", road: { ...weigh(cargo, rule, false), stackability: "STATED" } };
-  const stacked = weigh(cargo, rule, true);
-  const notStacked = weigh(cargo, rule, false);
-  if (stacked.chargeable_kg.cmp(notStacked.chargeable_kg) !== 0) {
-    return { kind: "stackability_decisive", if_stackable_kg: stacked.chargeable_kg, if_not_stackable_kg: notStacked.chargeable_kg };
+  if (!usesFloor) return { kind: "one", road: { ...weigh(cargo, rule, false), stackability: "NOT_USED" } };
+  if (cargo.pieces.every((p) => p.stackable !== null)) return { kind: "one", road: { ...weigh(cargo, rule, false), stackability: "STATED" } };
+  const unknown = "UNKNOWN_SAME_BOTH_WAYS" as const;
+  return { kind: "two", stacked: { ...weigh(cargo, rule, true), stackability: unknown }, not_stacked: { ...weigh(cargo, rule, false), stackability: unknown } };
+}
+
+export function roadChargeableWeight(cargo: NormalizedCargo, rule: RoadCwRule): RoadCw {
+  const b = branches(cargo, rule);
+  if (b.kind === "one") return { kind: "cw", road: b.road };
+  if (b.stacked.chargeable_kg.cmp(b.not_stacked.chargeable_kg) !== 0) {
+    return { kind: "stackability_decisive", if_stackable_kg: b.stacked.chargeable_kg, if_not_stackable_kg: b.not_stacked.chargeable_kg };
   }
-  return { kind: "cw", road: { ...notStacked, stackability: "UNKNOWN_SAME_BOTH_WAYS" } };
+  return { kind: "cw", road: b.not_stacked };
+}
+
+const withinGroupage = (r: RoadQuantities, l: GroupageLimits): boolean =>
+  r.chargeable_kg.cmp(l.max_cw_kg) <= 0 && (l.max_ldm === null || r.ldm === null || r.ldm.cmp(l.max_ldm) <= 0);
+
+/** An LTL line's verdict on the cargo: priced on one chargeable weight, a stackability question (it
+ *  changes the weight, or whether the limits are met), or over the groupage limits — then with the
+ *  most favourable (stacked) figures. */
+export type GroupageLoad =
+  | { kind: "fits"; road: RoadQuantities }
+  | { kind: "ask_stackable"; because: "weight" | "limits"; stacked: RoadQuantities; not_stacked: RoadQuantities }
+  | { kind: "over_limits"; road: RoadQuantities };
+
+export function groupageLoad(cargo: NormalizedCargo, rule: RoadCwRule, limits: GroupageLimits): GroupageLoad {
+  const b = branches(cargo, rule);
+  if (b.kind === "one") return withinGroupage(b.road, limits) ? { kind: "fits", road: b.road } : { kind: "over_limits", road: b.road };
+  const [st, ns] = [withinGroupage(b.stacked, limits), withinGroupage(b.not_stacked, limits)];
+  if (!st && !ns) return { kind: "over_limits", road: b.stacked };
+  if (st !== ns) return { kind: "ask_stackable", because: "limits", stacked: b.stacked, not_stacked: b.not_stacked };
+  if (b.stacked.chargeable_kg.cmp(b.not_stacked.chargeable_kg) !== 0) return { kind: "ask_stackable", because: "weight", stacked: b.stacked, not_stacked: b.not_stacked };
+  return { kind: "fits", road: b.not_stacked };
+}
+
+/** An FTL line's verdict: one truck takes the gross weight and (with pieces) the loading metres. */
+export type TruckLoad =
+  | { kind: "fits" }
+  | { kind: "ask_stackable"; stacked_ldm: Dec; not_stacked_ldm: Dec }
+  | { kind: "over_truck"; gross_kg: Dec; ldm: Dec | null };
+
+export function truckLoad(cargo: NormalizedCargo, truck: TruckCapacity): TruckLoad {
+  if (cargo.weight_kg_exact === null) throw new Error("an FTL capacity check needs a weight (gate first)");
+  const gross_kg = cargo.weight_kg_exact.trimmed();
+  const ldm = (unknownStacks: boolean) => (cargo.pieces.length > 0 ? ldmOf(floorM2(cargo.pieces, truck.stack_max_height_cm, unknownStacks), truck.ldm_width_m) : null);
+  const [stacked, notStacked] = [ldm(true), ldm(false)];
+  const fits = (l: Dec | null) => l === null || l.cmp(truck.max_ldm) <= 0;
+  if (gross_kg.cmp(truck.max_payload_kg) > 0 || (!fits(stacked) && !fits(notStacked))) return { kind: "over_truck", gross_kg, ldm: stacked };
+  if (fits(stacked) !== fits(notStacked)) return { kind: "ask_stackable", stacked_ldm: stacked!, not_stacked_ldm: notStacked! };
+  return { kind: "fits" };
+}
+
+/** The first piece over the gauge, or null. A piece may be turned on the floor (its longer side along
+ *  the trailer), never tipped. */
+export function pieceOverGauge(cargo: NormalizedCargo, gauge: Gauge): NormalizedPiece | null {
+  return cargo.pieces.find((p) => {
+    const [long, short] = p.length_cm.cmp(p.width_cm) >= 0 ? [p.length_cm, p.width_cm] : [p.width_cm, p.length_cm];
+    return long.cmp(gauge.max_piece_length_cm) > 0 || short.cmp(gauge.max_piece_width_cm) > 0 || p.height_cm.cmp(gauge.max_piece_height_cm) > 0;
+  }) ?? null;
 }

@@ -98,11 +98,11 @@ const LCL: ModeModule = {
 /**
  * Road (P1b road). Groupage needs a weight and a volume (pieces or a stated m³); its chargeable weight
  * depends on the rate line's factors, so the engine computes it per line (modes/road.ts). FTL is priced
- * per truck on its lane and needs no cargo figure (ASSUMPTIONS.md L24).
+ * per truck on its lane and needs the gross weight, to check that one truck takes it (ASSUMPTIONS.md L37).
  */
 const roadModule = (mode: "LTL" | "FTL"): ModeModule => ({
   mode,
-  missingFields: (cargo) => (mode === "LTL" ? LCL.missingFields(cargo) : []),
+  missingFields: (cargo) => (mode === "LTL" ? LCL.missingFields(cargo) : cargo.weight_kg === null ? ["weight"] : []),
   quantities: () => ({ containers: {}, teu: Dec.ZERO, weight_tonnes: null, volume_cbm: null, revenue_tons: null }),
 });
 
