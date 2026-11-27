@@ -59,12 +59,12 @@ const NOT_FROZEN_PRICE = `(?<!(?:rates?|prices?|pricing|tariffs?|costs?|fees?|bu
 /** Each pattern is compiled with the `u` flag (and `i` when `ci`). The single source of the lexicon. */
 export const HAZARD_LEXICON = {
   strong: [
-    // UN number: "UN" (also "ONU", fr/es/pt; title-case "Un 3480"; lower-case only glued, "un3480"), an
-    // optional "No"/"Nr"/"n°"/"number"/"Nummer"/"número"/"#"/":" between, exactly 4 digits.
+    // UN number: "UN" / "U.N." (also "ONU", fr/es/pt; title-case "Un 3480"; lower-case only glued,
+    // "un3480"), an optional "No"/"Nr"/"n°"/"number"/"Nummer"/"número"/"编号"/"#"/":" between, exactly 4 digits.
     {
       kind: "dangerous_goods",
       ci: false,
-      src: `${B}(?:UN|ONU|Un|un(?=\\d))${SEP}(?:(?:[Nn][Oo]|[Nn][Rr]|[Nn]°|[Nn]umber|[Nn]ummer|[Nn]um|[Nn][úu]mero|[Nn]uméro)\\.?${SEP})?\\d{4}(?!\\d)`,
+      src: `${B}(?:UN|U\\.N\\.?|ONU|Un|un(?=\\d))${SEP}(?:(?:[Nn][Oo]|[Nn][Rr]|[Nn]°|[Nn]umber|[Nn]ummer|[Nn]um|[Nn][úu]mero|[Nn]uméro|编号)\\.?${SEP})?\\d{4}(?!\\d)`,
     },
     // Hazard class n(.n): class / classe / clase / Klasse (Gefahrklasse, Gefahrenklasse, gevarenklasse,
     // hazard class), "classe de danger" (fr), "clase de peligro/riesgo" (es), "classe de risco" (pt).
@@ -96,7 +96,7 @@ export const HAZARD_LEXICON = {
     { kind: "dangerous_goods", ci: false, src: "锂电池|锂离子|锂金属" },
     // Reefer equipment and its names.
     { kind: "temperature_controlled", ci: true, label: true, src: `${B}reefers?${E}` },
-    { kind: "temperature_controlled", ci: false, src: `${CODE_EDGE}(?:20|40|45)\\s?['’′]?\\s?(?:RF|RH|RE|HR|REHC|REEFER)${E}` },
+    { kind: "temperature_controlled", ci: false, src: `${CODE_EDGE}(?:20|40|45)\\s?['’′]?\\s?(?:RF|RH|RE|HR|RQ|REHC|REEFER)${E}` },
     { kind: "temperature_controlled", ci: false, src: `${CODE_EDGE}(?:22|25|42|45)R\\d${E}` },
     // Reefer container names. A bare 冷柜 / frigorífico is also a household freezer / fridge, so those
     // need container context ("40尺冷柜", "contenedor frigorífico").
@@ -128,6 +128,8 @@ export const HAZARD_LEXICON = {
       ci: true,
       src: `${B}(?:set[\\s-]?point|set\\s(?:at|to)|keep\\s(?:it\\s)?at|kept\\sat|stor(?:e|ed|age)\\sat|maintain(?:ed)?\\sat|carr(?:y|ied)\\sat|temp\\.?|temperature|temperatur|température|temperatura)\\s{0,3}(?:of|at|to|is|:|=)?\\s{0,3}${SIGN}?\\s?${TEMP}\\s?(?:°\\s?)?[cf]${E}`,
     },
+    // A set point is a temperature even without a unit ("set point -18", "setpoint +5").
+    { kind: "temperature_controlled", ci: true, src: `${B}set[\\s-]?point\\s{0,3}(?:of|at|to|is|:|=)?\\s{0,3}${SIGN}?\\s?${TEMP}${E}` },
   ],
   weak: [
     { kind: "dangerous_goods", ci: true, src: `${B}(?:dangerous|hazardous|haz-?mat)${E}${NOT_CARGO_HAZARD}` },

@@ -244,3 +244,8 @@ describe("review R3 LOW 7 — ordinary wording stays clean", () => {
     "40尺冷柜",
   ])("the narrowed words still flag in cargo context: %j", (t) => expect(clean(t)).toBe(false));
 });
+
+describe("review R3 follow-up — more strong markers flag", () => {
+  it.each(["UN编号：3480", "UN 编号 3480", "U.N. 3480"])("DG: %j", (t) => expect(flagsDg(t)).toBe(true));
+  it.each(["40RQ", "2x40RQ", "2x20RF", "set point -18", "setpoint +5"])("reefer: %j", (t) => expect(flagsReefer(t)).toBe(true));
+});
