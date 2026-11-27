@@ -3,8 +3,10 @@ import { EQUIPMENT } from "../places/equipment.js";
 import { AIRPORTS, isKnownAirport } from "../places/airports.js";
 import { portLabel } from "../places/ports.js";
 import type { Quantities } from "../modes/modes.js";
+import type { RoadQuantities } from "../modes/road.js";
 import type { ShipmentRequest } from "../request/schema.js";
-import type { ChargeLine, Leg, RouteOption } from "../pricing/types.js";
+import { ROAD_MODES } from "../tariff/model.js";
+import type { ChargeLine, Leg, RoadLineReceipt, RouteOption } from "../pricing/types.js";
 import { chargeKey, phrase, type Language } from "./phrasebook.js";
 
 /**
@@ -13,6 +15,9 @@ import { chargeKey, phrase, type Language } from "./phrasebook.js";
  * summary, per-option notes and the assumption lines. Both call these functions, so "as stated in the
  * customer email" cannot drift.
  * Display only: quantities are rounded for reading (ASSUMPTIONS.md H15); pricing keeps exact values.
+ * Road (P1b road R7; ASSUMPTIONS.md L60–L63): doors are shown by their canonical key ("NL-5928"), the
+ * cargo line states the chargeable weight and the terms it was the greatest of, and the diesel floater
+ * and zone toll get a note under their option — percentages and bases, never amounts.
  */
 
 /** Locales supported for number/date formatting (Gregorian calendar, Latin digits are forced). */
@@ -42,16 +47,40 @@ function airKg(kg: Dec, locale: string): string {
 }
 
 /** A place in customer text: an airport by its served city and IATA code ("Johannesburg (JNB)"), a
- *  port by its label (ports.ts). Canonical codes only — never email text. */
+ *  port by its label (ports.ts), a road door by its key ("DE-60311") — the town would have to come from
+ *  the email's place text, which never reaches customer text. Canonical codes only. */
 function placeLabel(mode: Leg["mode"], code: string): string {
+  if (ROAD_MODES.has(mode)) return code;
   if (mode !== "AIR") return portLabel(code);
   return isKnownAirport(code) ? `${AIRPORTS[code]!.city} (${code})` : code;
 }
 
-/** The route of a priced leg ("Rotterdam (NLRTM) → New York (USNYC)", "Amsterdam (AMS) → New York (JFK)"). */
+/** The route of a priced leg ("Rotterdam (NLRTM) → New York (USNYC)", "Amsterdam (AMS) → New York (JFK)",
+ *  "NL-5928 → DE-60311") — as the subject names it. */
 export function routeText(leg: Pick<Leg, "mode" | "origin" | "destination">): string {
   return `${placeLabel(leg.mode, leg.origin)} → ${placeLabel(leg.mode, leg.destination)}`;
 }
+
+/** The route line of the email and the view: the route, and for road "door to door" (road is door to
+ *  door by nature, ASSUMPTIONS.md L5). */
+export function routeLine(leg: Pick<Leg, "mode" | "origin" | "destination">, lang: Language): string {
+  const route = routeText(leg);
+  return ROAD_MODES.has(leg.mode) ? phrase(lang, "route_door_to_door", { route }) : route;
+}
+
+/** A calendar date (YYYY-MM-DD) in the locale's medium style ("23 Nov 2026", "23.11.2026"). */
+export function formatDate(iso: string, locale: string): string {
+  return new Intl.DateTimeFormat(intlLocale(locale), { dateStyle: "medium", timeZone: "UTC" }).format(new Date(`${iso}T00:00:00Z`));
+}
+
+/** A decimal exactly as given, locale-formatted, with at least `minScale` places ("15.0", "11.25"). */
+function exactText(d: Dec, minScale: number, locale: string): string {
+  const nf = new Intl.NumberFormat(intlLocale(locale), { minimumFractionDigits: Math.max(minScale, 0), maximumFractionDigits: Math.max(minScale, d.scale) });
+  return nf.format(d.toString() as unknown as number);
+}
+
+/** A floater percentage as published: exact, at least one decimal ("15.0", "11.25"). */
+const pctText = (pct: Dec, locale: string): string => exactText(pct, 1, locale);
 
 /** "approx. 2 days transit"; one day has its own phrase (air). */
 export function transitText(days: number, lang: Language): string {
@@ -80,6 +109,18 @@ export function lineQuantityText(l: ChargeLine, lang: Language, locale: string):
       return phrase(lang, "per_shipment");
     case "PER_BL":
       return phrase(lang, "per_bl");
+    case "WEIGHT_BAND":
+    case "PER_100KG_ZONE": {
+      // Banded freight and a zone toll are rated on the line's chargeable weight (pro rata per 100 kg).
+      const cw = l.receipt.road?.cw;
+      return cw ? `${kgText(cw.chargeable_kg, locale)} kg` : "";
+    }
+    case "PER_TRUCK":
+      return phrase(lang, "per_truck");
+    case "FUEL_INDEX": {
+      const fuel = l.receipt.road?.fuel;
+      return fuel ? phrase(lang, "percent", { pct: pctText(fuel.pct, locale) }) : "";
+    }
     default:
       return "";
   }
@@ -98,12 +139,31 @@ function kgText(kg: Dec, locale: string): string {
   return formatQuantity(kg, scale, locale);
 }
 
-/** The cargo summary: containers; air chargeable, gross and volume weight; or LCL weight (kg, see
+/** Loading metres for reading: up to 2 dp (0.4 per Europallet, 0.5 per block pallet). */
+const LDM_SCALE = 2;
+
+/** "Chargeable weight 1,500 kg (actual 800 kg, volume 1,140 kg, 0.8 loading metres → 1,480 kg)": the
+ *  rounded chargeable weight and the terms it is the greatest of — the loading-metre term only when the
+ *  rate line has one and the request has pieces (modes/road.ts). Terms in whole kg (kgText), for reading. */
+function roadCargoText(r: RoadQuantities, lang: Language, locale: string): string {
+  const ldm = r.ldm !== null && r.ldm_kg !== null
+    ? r.ldm.cmp(Dec.ONE) === 0
+      ? phrase(lang, "road_ldm_one", { kg: kgText(r.ldm_kg, locale) })
+      : phrase(lang, "road_ldm", { ldm: formatQuantity(r.ldm, LDM_SCALE, locale), kg: kgText(r.ldm_kg, locale) })
+    : null;
+  const terms = [phrase(lang, "road_actual", { kg: kgText(r.actual_kg, locale) }), phrase(lang, "road_volume", { kg: kgText(r.volume_kg, locale) }), ldm];
+  return phrase(lang, "road_cargo", { chargeable: kgText(r.chargeable_kg, locale), terms: terms.filter((t): t is string => t !== null).join(phrase(lang, "road_terms_sep")) });
+}
+
+/** The cargo summary: containers; air chargeable, gross and volume weight; road chargeable weight and its
+ *  terms (LTL) or the truck (FTL: `mode` says so — its quantities are empty); or LCL weight (kg, see
  *  kgText) / volume (3 dp) and the chargeable W/M. */
-export function cargoText(q: Quantities, lang: Language, locale: string): string {
+export function cargoText(q: Quantities, lang: Language, locale: string, mode?: Leg["mode"]): string {
   if (q.air) {
     return phrase(lang, "air_cargo", { chargeable: airKg(q.air.chargeable_kg, locale), gross: airKg(q.air.gross_kg, locale), volume: airKg(q.air.volume_kg, locale) });
   }
+  if (q.road) return roadCargoText(q.road, lang, locale);
+  if (mode === "FTL") return phrase(lang, "ftl_cargo");
   if (Object.keys(q.containers).length > 0) {
     return Object.entries(q.containers)
       .map(([iso, n]) => {
@@ -123,21 +183,49 @@ export function cargoText(q: Quantities, lang: Language, locale: string): string
  * presented option's quantities):
  *  - the option's own cargo line when it differs from the summary — air quantities are per rate line
  *    (each line's volume divisor), so two airlines can rate one shipment at different weights;
- *  - "Rated at 300.0 kg (higher weight break)" for each freight line rated above the chargeable weight.
- * Shown on itemised and total-only options alike: weights, never amounts.
+ *  - "Rated at 300.0 kg (higher weight break)" for each freight line rated above the chargeable weight;
+ *  - road: "Diesel surcharge 15.0 % (index 212.50 €/100 l, week 49)" for a floater line, and the basis
+ *    of a zone toll line.
+ * Shown on itemised and total-only options alike: weights, percentages and bases, never amounts.
  */
 export function optionNotes(o: RouteOption, summary: Quantities, lang: Language, locale: string): string[] {
-  const shown = cargoText(summary, lang, locale);
+  const mode = o.legs[0]?.mode;
+  const shown = cargoText(summary, lang, locale, mode);
   const notes: string[] = [];
   for (const leg of o.legs) {
-    const own = cargoText(leg.quantities, lang, locale);
+    const own = cargoText(leg.quantities, lang, locale, leg.mode);
     if (own !== shown) notes.push(`${phrase(lang, "cargo")}: ${own}`);
     for (const l of leg.lines) {
       const air = l.receipt.air;
       if (air?.weight_break && air.weight_break.rated_kg.cmp(air.chargeable_kg) > 0) notes.push(phrase(lang, "air_rated_at", { kg: airKg(air.weight_break.rated_kg, locale) }));
+      const road = l.receipt.road;
+      if (road?.fuel) notes.push(fuelNote(road.fuel, lang, locale));
+      if (road?.toll) notes.push(phrase(lang, "road_toll"));
     }
   }
   return [...new Set(notes)];
+}
+
+/** Index units as a customer reads them; any other unit as the tenant wrote it, if it is plain text
+ *  ("PLN/m3"), else the render fails closed. */
+const FUEL_UNITS: Readonly<Record<string, string>> = { "EUR/100l": "€/100 l", "EUR/1000l": "€/1000 l" };
+const PLAIN_UNIT = /^[A-Za-z0-9/. ]{1,30}$/;
+function fuelUnitText(unit: string): string {
+  const known = FUEL_UNITS[unit];
+  if (known) return known;
+  if (!PLAIN_UNIT.test(unit)) throw new Error(`render: fuel index unit '${unit.slice(0, 30)}' is not plain text`);
+  return unit;
+}
+/** A weekly period as published: "KW49 2026" or ISO 8601 "2026-W49". */
+const WEEK_PERIOD = /^(?:KW ?(\d{1,2}) \d{4}|\d{4}-W(\d{2}))$/;
+
+/** The floater note: the % applied, the index value and unit, and its week — or, for any other period
+ *  (a month, a fortnight), the index's publication date. The tenant's own data, formatted by code. */
+function fuelNote(f: NonNullable<RoadLineReceipt["fuel"]>, lang: Language, locale: string): string {
+  const week = WEEK_PERIOD.exec(f.period);
+  const period = week ? phrase(lang, "fuel_week", { week: String(Number(week[1] ?? week[2])) }) : formatDate(f.as_of, locale);
+  const index = `${exactText(f.index_value, f.index_value.scale, locale)} ${fuelUnitText(f.unit)}`;
+  return phrase(lang, "road_fuel", { pct: pctText(f.pct, locale), index, period });
 }
 
 /**
@@ -177,11 +265,15 @@ const worded = (key: string, mode: Leg["mode"]): string => (mode === "AIR" ? AIR
 
 /** The assumptions a quote rests on (spec §15.3), in the draft's language — the email's bullet lines
  *  before the trading-terms line, and the dashboard view's `assumptions`. `mode` is the priced
- *  option's (its first leg's): AIR words the lines with airports, every other mode with ports. */
+ *  option's (its first leg's): AIR words the lines with airports, road states the door-to-door service
+ *  and the additional services it leaves out (no accessorial is priced in v1, design §5; its service is
+ *  never port to port, so no incoterm scope line applies), every other mode is worded with ports. */
 export function assumptionLines(lang: Language, request: Pick<ShipmentRequest, "cargo" | "incoterm" | "service">, mode: Leg["mode"]): string[] {
   const incoterm = request.incoterm;
+  const general = request.cargo.dangerous_goods === null || request.cargo.temperature_controlled === null ? phrase(lang, "assume_general") : null;
+  if (ROAD_MODES.has(mode)) return [general, phrase(lang, "assume_road"), phrase(lang, "road_services_excluded")].filter((a): a is string => a !== null);
   return [
-    request.cargo.dangerous_goods === null || request.cargo.temperature_controlled === null ? phrase(lang, "assume_general") : null,
+    general,
     phrase(lang, worded("assume_port", mode)),
     ...(incoterm ? incotermScopeKeys(incoterm, request.service).map((k) => phrase(lang, worded(k, mode), { incoterm })) : []),
   ].filter((a): a is string => a !== null);

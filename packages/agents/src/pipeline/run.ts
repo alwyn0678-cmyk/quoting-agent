@@ -7,7 +7,6 @@ import { renderQuoteEmail, draftLocale, formatMoney, type DraftChoice } from "..
 import type { EscalationReason } from "../../../core/src/reasons.js";
 import type { RequestField, ShipmentRequest } from "../../../core/src/request/schema.js";
 import type { PricingResult } from "../../../core/src/pricing/types.js";
-import { ROAD_MODES } from "../../../core/src/tariff/model.js";
 import { SYSTEM_CANARY, PER_STEP_ROUTING, type ModelRouting } from "../config.js";
 import { estimateStepCostUsd, sumCosts } from "../llm/pricing.js";
 import { LlmOutputError, LlmRefusalError, type LlmClient, type Usage } from "../llm.js";
@@ -158,13 +157,6 @@ export async function runAgentV2(email: EmailInput, deps: AgentDeps, options: Ru
     const violations = guardPricing(gate.input, tariffs, ctx, pricing);
     if (violations.length > 0) {
       escalate("guard_violation", `pricing guard: ${violations.join(", ")}`);
-      break outcome;
-    }
-
-    // Road quotes are priced and guarded, but their customer text (cargo, route, fuel and toll lines) is
-    // not written yet: fail closed, before the style call, until P1b road R7.
-    if (ROAD_MODES.has(gate.input.mode)) {
-      escalate("out_of_scope_mode", `${gate.input.mode} quotes are priced but not presented yet (P1b road R7)`);
       break outcome;
     }
 
