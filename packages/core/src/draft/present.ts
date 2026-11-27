@@ -76,11 +76,34 @@ export function cargoText(q: Quantities, locale: string): string {
   return `${kg} kg / ${formatQuantity(q.volume_cbm, DISPLAY_SCALE, locale)} m³ (${formatQuantity(q.revenue_tons, DISPLAY_SCALE, locale)} W/M)`;
 }
 
+/**
+ * Which part of an Incoterms 2020 rule a port-based quote leaves out (ICC Incoterms 2020 summary;
+ * ASSUMPTIONS.md H17): EXW/FCA start at a named place before the port of loading; DAP/DPU end at a named
+ * place after the port of discharge, DDP also with import clearance and duties; FAS/FOB/CFR/CIF are
+ * port terms; CPT/CIP name a place that may or may not be the port, so nothing is asserted.
+ */
+const INCOTERM_SCOPE: Readonly<Record<NonNullable<ShipmentRequest["incoterm"]>, "origin" | "delivery" | "delivery_duties" | null>> = {
+  EXW: "origin", FCA: "origin",
+  FAS: null, FOB: null, CFR: null, CIF: null, CPT: null, CIP: null,
+  DAP: "delivery", DPU: "delivery", DDP: "delivery_duties",
+};
+
+/** The phrase key of the scope line, when the incoterm implies more than the priced service: an
+ *  origin-side term on a service that starts at a port, a destination-side term on one ending at a port. */
+export function incotermScopeKey(incoterm: ShipmentRequest["incoterm"], service: ShipmentRequest["service"]): string | null {
+  const side = incoterm ? INCOTERM_SCOPE[incoterm] : null;
+  if (side === "origin") return service === "PORT_TO_PORT" || service === "PORT_TO_DOOR" ? "incoterm_scope_origin" : null;
+  if (side) return service === "PORT_TO_PORT" || service === "DOOR_TO_PORT" ? `incoterm_scope_${side}` : null;
+  return null;
+}
+
 /** The assumptions a quote rests on (spec §15.3), in the draft's language — the email's bullet lines
  *  before the trading-terms line, and the dashboard view's `assumptions`. */
-export function assumptionLines(lang: Language, request: Pick<ShipmentRequest, "cargo">): string[] {
+export function assumptionLines(lang: Language, request: Pick<ShipmentRequest, "cargo" | "incoterm" | "service">): string[] {
+  const scope = incotermScopeKey(request.incoterm, request.service);
   return [
     request.cargo.dangerous_goods === null || request.cargo.temperature_controlled === null ? phrase(lang, "assume_general") : null,
     phrase(lang, "assume_port"),
+    scope && request.incoterm ? phrase(lang, scope, { incoterm: request.incoterm }) : null,
   ].filter((a): a is string => a !== null);
 }

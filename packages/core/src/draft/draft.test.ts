@@ -6,7 +6,8 @@ import type { ShipmentRequest } from "../request/schema.js";
 import { price, type PricingContext } from "../pricing/engine.js";
 import { renderQuoteEmail, safeName, sanitizeLine, draftLocale, DraftChoiceSchema, type DraftChoice, type TenantPresentation } from "./render.js";
 import { LANGUAGES, PHRASES, chargeKey } from "./phrasebook.js";
-import { assumptionLines, chargeLabel, lineQuantityText } from "./present.js";
+import { assumptionLines, chargeLabel, incotermScopeKey, lineQuantityText } from "./present.js";
+import { IncotermSchema } from "../request/schema.js";
 
 const tw: TariffWire = {
   id: "T1", tenant_id: "linkport", version: "v1", source: { kind: "mock", ref: "x" }, valid_from: "2026-10-01", valid_to: "2026-12-31", port_groups: {},
@@ -225,5 +226,57 @@ describe("P1a close-out D3 — LCL figures are rounded for display only", () => 
     expect(leg.quantities.volume_cbm!.toString()).toBe("5.097032");
     expect(leg.quantities.revenue_tons!.toString()).toBe("5.098");
     expect(leg.lines.map((l) => `${l.code}:${l.qty.toString()}:${l.sell.minor}`)).toEqual(["OF:5.098:15294", "CFS:5.097032:5097", "LSS:1.995806:3992"]);
+  });
+});
+
+describe("P1a close-out A8 — the incoterm can say more than the priced service", () => {
+  const SCOPE_KEYS = ["incoterm_scope_origin", "incoterm_scope_delivery", "incoterm_scope_delivery_duties"];
+
+  it("mapping table: E/FCA need pre-carriage, D-terms need delivery (DDP also duties), port terms match port-to-port", () => {
+    const table = Object.fromEntries(IncotermSchema.options.map((t) => [t, incotermScopeKey(t, "PORT_TO_PORT")]));
+    expect(table).toEqual({
+      EXW: "incoterm_scope_origin", FCA: "incoterm_scope_origin",
+      FAS: null, FOB: null, CFR: null, CIF: null, CPT: null, CIP: null,
+      DAP: "incoterm_scope_delivery", DPU: "incoterm_scope_delivery", DDP: "incoterm_scope_delivery_duties",
+    });
+    expect(incotermScopeKey(null, "PORT_TO_PORT")).toBeNull();
+    // only when the priced service starts / ends at a port
+    expect(incotermScopeKey("EXW", "DOOR_TO_PORT")).toBeNull();
+    expect(incotermScopeKey("DAP", "PORT_TO_DOOR")).toBeNull();
+    expect(incotermScopeKey("EXW", "PORT_TO_DOOR")).toBe("incoterm_scope_origin");
+    expect(incotermScopeKey("DDP", "DOOR_TO_PORT")).toBe("incoterm_scope_delivery_duties");
+  });
+
+  it("every locale has the three fixed sentences, naming the incoterm", () => {
+    for (const language of LANGUAGES) {
+      for (const k of SCOPE_KEYS) {
+        expect(PHRASES[language][k], `${language} ${k}`).toBeTruthy();
+        expect(PHRASES[language][k]).toContain("{incoterm}");
+      }
+    }
+  });
+
+  it("a D-term or E/FCA on a port-to-port quote adds the fixed scope line in each locale; port terms add none", () => {
+    if (legacyResult.kind !== "priced") throw new Error("not priced");
+    const renderWith = (incoterm: ShipmentRequest["incoterm"], language: DraftChoice["language"]) =>
+      renderQuoteEmail({ choice: { ...choice, language }, tenant, request: { ...legacyRequest, incoterm }, result: legacyResult }).body;
+    for (const language of LANGUAGES) {
+      for (const [incoterm, key] of [["DDP", "incoterm_scope_delivery_duties"], ["DAP", "incoterm_scope_delivery"], ["DPU", "incoterm_scope_delivery"], ["EXW", "incoterm_scope_origin"], ["FCA", "incoterm_scope_origin"]] as const) {
+        const body = renderWith(incoterm, language);
+        const line = `• ${PHRASES[language][key]!.replace("{incoterm}", incoterm)}`;
+        expect(body, `${language} ${incoterm}`).toContain(line);
+        // stated right after the port-to-port assumption, before the trading terms
+        expect(body).toContain(`• ${PHRASES[language].assume_port}\n${line}`);
+      }
+      for (const incoterm of ["FOB", "CFR", "CIF", "FAS", null] as const) {
+        const body = renderWith(incoterm, language);
+        for (const k of SCOPE_KEYS) expect(body, `${language} ${incoterm} ${k}`).not.toContain(PHRASES[language][k]!.split("{incoterm}")[0]!);
+      }
+    }
+  });
+
+  it("the scope line is one of the quote's assumptions, so the dashboard view shows it too", () => {
+    expect(assumptionLines("en", { ...legacyRequest, incoterm: "DDP" })).toContain(PHRASES.en.incoterm_scope_delivery_duties!.replace("{incoterm}", "DDP"));
+    expect(assumptionLines("en", { ...legacyRequest, incoterm: "FOB" })).toHaveLength(1);
   });
 });
