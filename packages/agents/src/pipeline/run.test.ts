@@ -284,6 +284,16 @@ describe("runAgentV2 — road (P1b road R4): what to ask, and which fields price
     expect([out.escalation_reason, out.missing_fields]).toEqual(["ambiguous_request", ["origin"]]);
   });
 
+  it.each(["2 Paletten Lacke, ADR", "2 pallets, ADR goods"])(
+    "ADR in the email is dangerous goods even when the model says not (final review): %j",
+    async (cargo) => {
+      const body = `${cargo}, 120x80x180 cm, 400 kg each, from 5928 Venlo to 60311 Frankfurt am Main.`;
+      const out = await runRoad(ltl(false, { cargo: { ...fcl.cargo, containers: [], pieces: pallets(false), dangerous_goods: false } }), { ...roadEmail, body });
+      expect([out.decision, out.escalation_reason]).toEqual(["escalate", "out_of_scope_cargo"]);
+      expect(out.detail).toContain("ADR");
+    },
+  );
+
   it("unknown stackability that decides the weight → missing_required_field asking for `stackable`", async () => {
     const out = await runRoad(ltl(null));
     expect([out.escalation_reason, out.missing_fields, out.outcome.missing_fields]).toEqual(["missing_required_field", ["stackable"], ["stackable"]]);

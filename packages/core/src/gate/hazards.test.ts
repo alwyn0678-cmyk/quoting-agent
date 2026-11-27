@@ -249,3 +249,19 @@ describe("review R3 follow-up — more strong markers flag", () => {
   it.each(["UN编号：3480", "UN 编号 3480", "U.N. 3480"])("DG: %j", (t) => expect(flagsDg(t)).toBe(true));
   it.each(["40RQ", "2x40RQ", "2x20RF", "set point -18", "setpoint +5"])("reefer: %j", (t) => expect(flagsReefer(t)).toBe(true));
 });
+
+describe("P1b road final review — ADR (road dangerous goods) is a strong marker", () => {
+  it.each(["ADR", "ADR goods", "ADR-Gut", "ADR class 3", "ADR Klasse 3", "ADR klasse 3", "marchandises ADR", "2 Paletten Lacke, ADR", "2 pallets, ADR goods", "Gefahrgut nach ADR"])(
+    "DG: %j",
+    (t) => {
+      expect(flagsDg(t)).toBe(true);
+      expect(scanCargoHazards(t).markers).toContain("ADR");
+    },
+  );
+  it.each(["ADR: no", "ADR: nein", "ADR goods: none", "non-ADR", "non ADR", "non-ADR goods", "Nicht-ADR-Ware", "niet-ADR"])(
+    "an answered form label or the compound 'non-ADR' → no flag: %j",
+    (t) => expect(clean(t)).toBe(true),
+  );
+  it.each(["not ADR", "kein ADR", "ADR: no, but please check"])("a sentence negation or an incomplete answer never cancels it: %j", (t) => expect(flagsDg(t)).toBe(true));
+  it.each(["Adr.: Hauptstraße 5", "address: 4 Adr Lane", "LADR 12"])("not the acronym: %j", (t) => expect(clean(t)).toBe(true));
+});

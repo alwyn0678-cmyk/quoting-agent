@@ -4,9 +4,10 @@
  * of the email text finds a marker, so the model returning "unknown" on "UN3480, class 9" can no longer
  * quote it as general cargo. The scan can only make the gate stricter, never looser.
  *
- *  - STRONG markers (UN numbers, hazard classes, lithium batteries, reefer equipment, temperatures)
- *    always flag — no negation in the text can cancel them, except that a pure reefer LABEL word used as
- *    a form field ("Reefer: no", "Kühlcontainer: nein") is cancelled by a complete answer after it.
+ *  - STRONG markers (UN numbers, hazard classes, ADR, lithium batteries, reefer equipment, temperatures)
+ *    always flag — no negation in the text can cancel them, except that a pure LABEL word used as a form
+ *    field ("ADR: no", "Reefer: no", "Kühlcontainer: nein") is cancelled by a complete answer after it,
+ *    and the compound "non-ADR" is not ADR.
  *    UN numbers, class numbers, lithium batteries and temperatures are never cancelled.
  *  - WEAK markers (words like "dangerous goods", "hazardous", "frozen", in several languages) flag unless
  *    the occurrence itself is directly negated ("non-hazardous", "not classified as DG", "DG: no"). A
@@ -53,6 +54,9 @@ const CODE_EDGE = `(?:(?<=\\d\\s{0,2}[xX×]\\s{0,2})|${B})`;
 const NOT_ADDRESS = "(?<!(?:Rooms?|ROOMS?|Units?|UNITS?|Suites?|SUITES?|Floors?|FLOORS?|Flats?|FLATS?|Apt\\.?|APT\\.?|Blocks?|BLOCKS?|Levels?|LEVELS?|Bldg\\.?|BLDG\\.?|Buildings?|BUILDINGS?)\\s{1,2})";
 /** "dangerous" / "hazardous" about something other than cargo ("dangerous to wait", "hazardous weather"). */
 const NOT_CARGO_HAZARD = "(?!\\s{1,2}(?:to\\s{1,2}(?:wait|delay|assume|rely|ignore|guess|postpone|leave)|weather|roads?|driving|situations?)(?![A-Za-z]))";
+/** The compound "non-ADR" ("non ADR", "Nicht-ADR", "niet-ADR") names goods outside ADR — a term, not a
+ *  sentence negation, so it is the one prefix that keeps the strong ADR marker from flagging. */
+const NOT_NON_ADR = `(?<!(?<![A-Za-z])(?:non|Non|NON|nicht|Nicht|NICHT|niet|Niet|NIET)[\\s${DASH}]?)`;
 /** "frozen" said of prices ("rates are frozen until 31 Dec", "price frozen"), not cargo. */
 const NOT_FROZEN_PRICE = `(?<!(?:rates?|prices?|pricing|tariffs?|costs?|fees?|budgets?)[\\s${DASH}]{1,2}(?:(?:are|is|remain|remains|stay|stays|were|was|will\\s{1,2}be|ha(?:ve|s)\\s{1,2}been|been|be)\\s{1,2})?)`;
 
@@ -75,6 +79,10 @@ export const HAZARD_LEXICON = {
     },
     // IMDG / IMO with a class number ("IMDG 3", "IMO class: 8"); uppercase acronyms only.
     { kind: "dangerous_goods", ci: false, src: `${B}(?:IMDG|IMO)${SEP}(?:(?:[Cc]lass|[Cc]lasse|[Cc]lase|[Kk]lasse|[Cc]ode)${SEP})?${NUM_CLASS}${E}` },
+    // ADR, the European agreement on dangerous goods by road: "ADR", "ADR goods", "ADR-Gut", "ADR Klasse 3",
+    // "marchandises ADR". The uppercase acronym only ("Adr." is the German "Adresse"). A form label too:
+    // "ADR: no" / "ADR: nein" is answered, and "non-ADR" is not ADR (NOT_NON_ADR).
+    { kind: "dangerous_goods", ci: false, label: true, src: `${NOT_NON_ADR}${B}ADR${E}` },
     // zh: 第9类, 9类危险品.
     { kind: "dangerous_goods", ci: false, src: `第\\s{0,2}${NUM_CLASS}\\s{0,2}类|${NUM_CLASS}\\s{0,2}类\\s{0,2}危` },
     // Lithium batteries (en/de/nl; also lithium iron phosphate), "batteries au lithium" (fr/es/pt/it),
