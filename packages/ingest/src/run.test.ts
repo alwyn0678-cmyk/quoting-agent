@@ -97,7 +97,7 @@ describe("durable agent-run v2 — claim, lease ownership, idempotent persistenc
     expect(q).toMatchObject({ quote_version: 2, mode: "FCL", currency: "EUR", total_minor: "693000", option_count: 1, validity_through: "2026-06-15" });
     expect(store.drafts.get(REQ)!.draft.body).toContain("EUR 6,930.00");
     expect(JSON.stringify(store.internals.get(REQ)!.result)).toContain('"trace"');
-    expect(store.requests.get(REQ)!.outcome).toEqual({ reason: null, missing_fields: [], options_presented: 1, candidates: 1 });
+    expect(store.requests.get(REQ)!.outcome).toEqual({ reason: null, missing_fields: [], options_presented: 1, candidates: 1, evaluated: true });
   });
 
   it("a retry after success re-runs nothing — one quote, one draft, one usage row, no model call", async () => {
@@ -131,7 +131,7 @@ describe("durable agent-run v2 — claim, lease ownership, idempotent persistenc
     const late = await store.persistOutcome(REQ, TENANT, OWNER, {
       status: "escalated", escalationReason: "low_confidence", injectionFlag: false, quote: null, draft: null,
       usage: { model: "m", input_tokens: 0, output_tokens: 0, est_cost_usd: 0 }, extraction: null,
-      outcomeDetail: { reason: "low_confidence", missing_fields: [], options_presented: 0, candidates: 0 }, internals: null,
+      outcomeDetail: { reason: "low_confidence", missing_fields: [], options_presented: 0, candidates: 0, evaluated: true }, internals: null,
     });
     expect(late).toBe(false);
     expect(store.requests.get(REQ)!.status).toBe("awaiting_review");

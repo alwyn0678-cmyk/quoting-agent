@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { PROMPT_VERSION, promptVersion } from "./observability.js";
-import { PER_STEP_ROUTING } from "../config.js";
+import { PROMPT_VERSION, promptVersion, runLogLine } from "./observability.js";
+import { PER_STEP_ROUTING, DEFAULT_CALL_PARAMS, DRAFT_MODEL } from "../config.js";
 import { runAgentV2 } from "./run.js";
 import { offlineTenant } from "./tenant.js";
 import { pipelineLlm, SAMPLE_FCL_REQUEST } from "./testing.js";
@@ -38,5 +38,44 @@ describe("prompt_version fingerprints prompts + schemas + model ids (P1a close-o
     const out = await runAgentV2(email, { llm: pipelineLlm(SAMPLE_FCL_REQUEST), tenant, tariffs, routing }, { asOf: "2026-06-01" });
     expect(out.prompt_version).toBe(promptVersion(routing));
     expect(out.prompt_version).not.toBe(PROMPT_VERSION);
+  });
+});
+
+describe("review R1 LOW 9 — the fingerprint covers how the model is called, and runs off the evaluated setup are stamped", () => {
+  afterEach(() => {
+    vi.doUnmock("./extract.js");
+    vi.resetModules();
+  });
+
+  it("call parameters (effort, max tokens, server fallbacks) change the fingerprint", () => {
+    expect(promptVersion({ ...PER_STEP_ROUTING, params: DEFAULT_CALL_PARAMS })).toBe(PROMPT_VERSION);
+    expect(promptVersion({ ...PER_STEP_ROUTING, params: { ...DEFAULT_CALL_PARAMS, effort: "high" } })).not.toBe(PROMPT_VERSION);
+    expect(promptVersion({ ...PER_STEP_ROUTING, params: { ...DEFAULT_CALL_PARAMS, max_tokens: 4000 } })).not.toBe(PROMPT_VERSION);
+    expect(promptVersion({ ...PER_STEP_ROUTING, params: { ...DEFAULT_CALL_PARAMS, server_fallbacks: true } })).not.toBe(PROMPT_VERSION);
+  });
+
+  it("the user-content template is part of the fingerprint", async () => {
+    vi.resetModules();
+    vi.doMock("./extract.js", async (orig) => ({ ...(await orig<typeof import("./extract.js")>()), buildExtractionUserContent: () => "a different user template" }));
+    const changed = await import("./observability.js");
+    expect(changed.PROMPT_VERSION).not.toBe(PROMPT_VERSION);
+  });
+
+  const run = async (routing: Parameters<typeof promptVersion>[0]) => {
+    const { tenant, tariffs } = offlineTenant("legacy");
+    return runAgentV2(email, { llm: pipelineLlm(SAMPLE_FCL_REQUEST), tenant, tariffs, routing }, { asOf: "2026-06-01" });
+  };
+
+  it("a run on the evaluated models and parameters (or their replay) is stamped evaluated", async () => {
+    expect((await run(PER_STEP_ROUTING)).outcome.evaluated).toBe(true);
+    expect((await run({ extraction: "demo/replay", draft: "demo/replay" })).outcome.evaluated).toBe(true);
+  });
+
+  it("an env-overridden model or call parameter still runs, but is stamped unevaluated — in the outcome record and the run log line", async () => {
+    const other = await run({ extraction: "openai/gpt-5.1", draft: DRAFT_MODEL });
+    expect(other.decision).toBe("quote"); // never refused
+    expect(other.outcome.evaluated).toBe(false);
+    expect(runLogLine(other, { tenant_id: "t", duration_ms: 1 }).evaluated).toBe(false);
+    expect((await run({ ...PER_STEP_ROUTING, params: { ...DEFAULT_CALL_PARAMS, effort: "low" } })).outcome.evaluated).toBe(false);
   });
 });

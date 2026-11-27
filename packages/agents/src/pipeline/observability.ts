@@ -1,42 +1,55 @@
 import { createHash } from "node:crypto";
 import { toStrictJsonSchema } from "../llm/strict-json-schema.js";
 import { parseModelRef } from "../llm/model-ref.js";
-import { EXTRACTION_MODEL, DRAFT_MODEL, PER_STEP_ROUTING, type ModelRouting } from "../config.js";
+import { EXTRACTION_MODEL, DRAFT_MODEL, PER_STEP_ROUTING, DEFAULT_CALL_PARAMS, type ModelRouting } from "../config.js";
 import { DraftChoiceSchema } from "../../../core/src/draft/render.js";
-import { buildExtractionSystemPrompt } from "./extract.js";
-import { buildDraftChoiceSystemPrompt } from "./draft-choice.js";
+import { buildExtractionSystemPrompt, buildExtractionUserContent, EXTRACTION_TOOL_NAME, EXTRACTION_TOOL_DESCRIPTION } from "./extract.js";
+import { buildDraftChoiceSystemPrompt, buildDraftChoiceUserContent, DRAFT_TOOL_NAME, DRAFT_TOOL_DESCRIPTION } from "./draft-choice.js";
 import { ExtractionWireSchema } from "./extraction-wire.js";
 import type { AgentOutputV2 } from "./output.js";
 
 /**
  * Run observability (spec §14). The prompt version fingerprints everything that shapes model behaviour
- * — both system prompt templates, both output schemas and the model id of each step — so every run
- * records which behaviour produced it (CLAUDE.md invariant 8). The templates are taken with a fixed
+ * — each step's tool, system prompt template, user-content template and output schema, the model id
+ * of each step and the call parameters (effort, max tokens, fallbacks) — so every run records which
+ * behaviour produced it (CLAUDE.md invariant 8). The templates are taken with a fixed
  * placeholder where the per-deployment canary goes, so a production run and the evaluated build share
  * one fingerprint. The recorded cassettes key on the prompts and schemas and are checked against the
  * configured models (llm/replay.ts), so changing any of it without re-recording fails the replay gate.
  */
 const CANARY_PLACEHOLDER = "{{canary}}";
+const PLACEHOLDER_EMAIL = { from: "{{from}}", subject: "{{subject}}", body: "{{body}}" };
 
 export function promptVersion(routing: ModelRouting): string {
-  // A replayed step is, by the replay model check, the configured model's recorded behaviour.
+  // A replayed step is, by the replay model check, the configured model's recorded behaviour (and the
+  // recording's call parameters, which are the defaults).
+  const demo = [routing.extraction, routing.draft].some((ref) => parseModelRef(ref).provider === "demo");
   const model = (ref: string, configured: string) => (parseModelRef(ref).provider === "demo" ? configured : ref);
+  const p = demo ? DEFAULT_CALL_PARAMS : (routing.params ?? DEFAULT_CALL_PARAMS);
   return createHash("sha256")
     .update(
       JSON.stringify([
+        EXTRACTION_TOOL_NAME,
+        EXTRACTION_TOOL_DESCRIPTION,
         buildExtractionSystemPrompt(CANARY_PLACEHOLDER),
+        buildExtractionUserContent(PLACEHOLDER_EMAIL),
         toStrictJsonSchema(ExtractionWireSchema),
+        DRAFT_TOOL_NAME,
+        DRAFT_TOOL_DESCRIPTION,
         buildDraftChoiceSystemPrompt(CANARY_PLACEHOLDER),
+        buildDraftChoiceUserContent(PLACEHOLDER_EMAIL),
         toStrictJsonSchema(DraftChoiceSchema),
         model(routing.extraction, EXTRACTION_MODEL),
         model(routing.draft, DRAFT_MODEL),
+        [p.effort, p.max_tokens, p.server_fallbacks],
       ]),
     )
     .digest("hex")
     .slice(0, 12);
 }
 
-/** The fingerprint of the configured default routing (config.ts). */
+/** The fingerprint of the evaluated setup: the configured models and default call parameters, which
+ *  the cassettes are checked against and the golden set is recorded on. */
 export const PROMPT_VERSION = promptVersion(PER_STEP_ROUTING);
 
 /** One structured line per run: decision, reason, pricing counts, provenance, cost. Internal only (it
@@ -61,6 +74,8 @@ export interface RunLogLine {
   output_tokens: number;
   est_cost_usd: number | null;
   prompt_version: string;
+  /** false: this run's models or call parameters were never evaluated (prompt_version ≠ PROMPT_VERSION). */
+  evaluated: boolean;
   duration_ms: number;
 }
 
@@ -103,6 +118,7 @@ export function runLogLine(
     output_tokens: out.usage.output_tokens,
     est_cost_usd: out.usage.est_cost_usd,
     prompt_version: out.prompt_version,
+    evaluated: out.outcome.evaluated,
     duration_ms: ctx.duration_ms,
   };
 }

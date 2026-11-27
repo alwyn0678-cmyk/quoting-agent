@@ -12,6 +12,7 @@ import { escapeForTag, type EmailInput } from "./extract.js";
 
 /** The draft-style step's tool; replay checks its cassettes against DRAFT_MODEL (llm/resolve.ts). */
 export const DRAFT_TOOL_NAME = "submit_draft_choice";
+export const DRAFT_TOOL_DESCRIPTION = "Submit the reply style choices.";
 const TOOL_NAME = DRAFT_TOOL_NAME;
 
 /** `canary` defaults to this deployment's; observability.ts fingerprints the template with a placeholder. */
@@ -56,7 +57,7 @@ export async function chooseDraftStyle(
     system: buildDraftChoiceSystemPrompt(),
     userContent: buildDraftChoiceUserContent(email),
     toolName: TOOL_NAME,
-    toolDescription: "Submit the reply style choices.",
+    toolDescription: DRAFT_TOOL_DESCRIPTION,
     schema: DraftChoiceSchema,
   });
   const parsed = DraftChoiceSchema.safeParse(result.data);

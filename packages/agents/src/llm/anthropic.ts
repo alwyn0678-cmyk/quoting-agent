@@ -2,6 +2,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { LlmOutputError, LlmRefusalError, type LlmClient, type StructuredCall, type StructuredResult } from "../llm.js";
 import { parseModelRef } from "./model-ref.js";
 import { toStrictJsonSchema } from "./strict-json-schema.js";
+import { DEFAULT_MAX_TOKENS } from "../config.js";
 
 /**
  * Native Anthropic adapter — the reference path. Uses structured outputs (output_config.format with
@@ -53,7 +54,7 @@ export class AnthropicLlmClient implements LlmClient {
       this.messages = { create: (params) => client.beta.messages.create(params) };
     }
     this.effort = options.effort;
-    this.maxTokens = options.maxTokens ?? 16_000;
+    this.maxTokens = options.maxTokens ?? DEFAULT_MAX_TOKENS;
     this.serverFallbacks = options.serverFallbacks ?? false;
   }
 

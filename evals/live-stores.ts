@@ -147,7 +147,7 @@ async function main(): Promise<void> {
   const foreign = await runStore.persistOutcome(escalateId, T, "owner-b", {
     status: "escalated", escalationReason: "low_confidence", injectionFlag: false, quote: null, draft: null,
     usage: { model: "none", input_tokens: 0, output_tokens: 0, est_cost_usd: 0 }, extraction: null,
-    outcomeDetail: { reason: "low_confidence", missing_fields: [], options_presented: 0, candidates: 0 }, internals: null,
+    outcomeDetail: { reason: "low_confidence", missing_fields: [], options_presented: 0, candidates: 0, evaluated: true }, internals: null,
   });
   check("persist under a foreign owner writes nothing", foreign === false && (await countFor("audit_log", escalateId)) === 0);
   check("markError under a foreign owner is a no-op", (await runStore.markError(T, escalateId, "owner-b")) === false);

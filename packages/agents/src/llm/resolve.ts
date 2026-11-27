@@ -1,7 +1,7 @@
 import { fileURLToPath } from "node:url";
 import { dirname, resolve } from "node:path";
 import type { LlmClient, StructuredCall, StructuredResult } from "../llm.js";
-import { EXTRACTION_MODEL, DRAFT_MODEL, type ModelRouting } from "../config.js";
+import { EXTRACTION_MODEL, DRAFT_MODEL, DEFAULT_CALL_PARAMS, DEFAULT_MAX_TOKENS, type CallParams, type ModelRouting } from "../config.js";
 import { EXTRACTION_TOOL_NAME } from "../pipeline/extract.js";
 import { DRAFT_TOOL_NAME } from "../pipeline/draft-choice.js";
 import { parseModelRef, type Provider } from "./model-ref.js";
@@ -42,11 +42,14 @@ export interface ResolvedLlm {
 export function resolveLlmFromEnv(env: Env): ResolvedLlm {
   const configured = env.QUOTEAGENT_MODEL;
   if (!configured && !env.ANTHROPIC_API_KEY && !env.QUOTEAGENT_EXTRACT_MODEL && !env.QUOTEAGENT_DRAFT_MODEL) {
-    return { mode: "demo", routing: { extraction: DEMO_MODEL, draft: DEMO_MODEL } };
+    return { mode: "demo", routing: { extraction: DEMO_MODEL, draft: DEMO_MODEL, params: DEFAULT_CALL_PARAMS } };
   }
+  // The parameters the clients are built with (RoutingLlmClient) — one source, fingerprinted per run.
+  const params: CallParams = { effort: env.QUOTEAGENT_EFFORT ?? null, max_tokens: DEFAULT_MAX_TOKENS, server_fallbacks: env.QUOTEAGENT_ANTHROPIC_FALLBACK === "1" };
   const routing: ModelRouting = {
     extraction: env.QUOTEAGENT_EXTRACT_MODEL ?? configured ?? EXTRACTION_MODEL,
     draft: env.QUOTEAGENT_DRAFT_MODEL ?? configured ?? DRAFT_MODEL,
+    params,
   };
   for (const ref of [routing.extraction, routing.draft]) {
     const { provider } = parseModelRef(ref);
@@ -79,6 +82,7 @@ export class RoutingLlmClient implements LlmClient {
   constructor(
     private readonly env: Env,
     private readonly cassetteDir: string,
+    private readonly params: CallParams = DEFAULT_CALL_PARAMS,
   ) {}
 
   private clientFor(provider: Provider): LlmClient {
@@ -88,8 +92,9 @@ export class RoutingLlmClient implements LlmClient {
       if (provider === "anthropic") {
         client = new AnthropicLlmClient({
           apiKey: this.env.ANTHROPIC_API_KEY,
-          effort: this.env.QUOTEAGENT_EFFORT as Effort | undefined,
-          serverFallbacks: this.env.QUOTEAGENT_ANTHROPIC_FALLBACK === "1",
+          effort: (this.params.effort ?? undefined) as Effort | undefined,
+          maxTokens: this.params.max_tokens,
+          serverFallbacks: this.params.server_fallbacks,
         });
       } else if (provider === "demo") {
         client = new ReplayLlmClient(this.cassetteDir, REPLAY_CONFIGURED_MODELS);
@@ -114,7 +119,7 @@ export interface CreatedLlm extends ResolvedLlm {
 export function createLlmFromEnv(env: Env = process.env): CreatedLlm {
   const resolved = resolveLlmFromEnv(env);
   const cassetteDir = defaultCassetteDir(env);
-  let client: LlmClient = new RoutingLlmClient(env, cassetteDir);
+  let client: LlmClient = new RoutingLlmClient(env, cassetteDir, resolved.routing.params);
   if (env.QUOTEAGENT_RECORD === "1") {
     if (resolved.mode === "demo") throw new Error("QUOTEAGENT_RECORD=1 needs a live provider to record from");
     client = new RecordingLlmClient(client, cassetteDir);

@@ -11,7 +11,7 @@ import { AiSdkLlmClient } from "./ai-sdk.js";
 import { estimateStepCostUsd } from "./pricing.js";
 import { ReplayLlmClient, RecordingLlmClient, CassetteMissError, CassetteModelMismatchError } from "./replay.js";
 import { createLlmFromEnv, resolveLlmFromEnv } from "./resolve.js";
-import { EXTRACTION_MODEL, DRAFT_MODEL, PER_STEP_ROUTING } from "../config.js";
+import { EXTRACTION_MODEL, DRAFT_MODEL, PER_STEP_ROUTING, DEFAULT_CALL_PARAMS } from "../config.js";
 import { EXTRACTION_TOOL_NAME } from "../pipeline/extract.js";
 import { DRAFT_TOOL_NAME } from "../pipeline/draft-choice.js";
 import { LlmOutputError, LlmRefusalError, type StructuredCall } from "../llm.js";
@@ -278,22 +278,31 @@ describe("P1a close-out B3 — replay is tied to the configured models", () => {
   it("with only ANTHROPIC_API_KEY, live routing is the configured per-step models — the ones replay is checked against", () => {
     expect(resolveLlmFromEnv({ ANTHROPIC_API_KEY: "k" }).routing).toEqual(PER_STEP_ROUTING);
   });
+
+  it("the routing carries the call parameters the client will use (review R1 LOW 9)", () => {
+    expect(resolveLlmFromEnv({ ANTHROPIC_API_KEY: "k", QUOTEAGENT_EFFORT: "high", QUOTEAGENT_ANTHROPIC_FALLBACK: "1" }).routing.params).toEqual({
+      ...DEFAULT_CALL_PARAMS,
+      effort: "high",
+      server_fallbacks: true,
+    });
+    expect(resolveLlmFromEnv({}).routing.params).toEqual(DEFAULT_CALL_PARAMS);
+  });
 });
 
 describe("P0.2 resolve from env — pick provider, routing and mode", () => {
   it("no provider configured → demo mode (replay), so a fresh clone works with no keys", () => {
     const r = resolveLlmFromEnv({});
     expect(r.mode).toBe("demo");
-    expect(r.routing).toEqual({ extraction: "demo/replay", draft: "demo/replay" });
+    expect(r.routing).toEqual({ extraction: "demo/replay", draft: "demo/replay", params: DEFAULT_CALL_PARAMS });
   });
   it("ANTHROPIC_API_KEY → live, defaulting both steps to Claude Opus 5.5", () => {
     const r = resolveLlmFromEnv({ ANTHROPIC_API_KEY: "k" });
     expect(r.mode).toBe("live");
-    expect(r.routing).toEqual({ extraction: "anthropic/claude-opus-5-5", draft: "anthropic/claude-opus-5-5" });
+    expect(r.routing).toEqual({ extraction: "anthropic/claude-opus-5-5", draft: "anthropic/claude-opus-5-5", params: DEFAULT_CALL_PARAMS });
   });
   it("QUOTEAGENT_MODEL selects any provider; per-step overrides win", () => {
     const r = resolveLlmFromEnv({ QUOTEAGENT_MODEL: "openai/gpt-5.1", QUOTEAGENT_DRAFT_MODEL: "ollama/qwen2.5:7b", OPENAI_API_KEY: "k" });
-    expect(r.routing).toEqual({ extraction: "openai/gpt-5.1", draft: "ollama/qwen2.5:7b" });
+    expect(r.routing).toEqual({ extraction: "openai/gpt-5.1", draft: "ollama/qwen2.5:7b", params: DEFAULT_CALL_PARAMS });
   });
   it("a chosen hosted provider without its key fails fast with the variable to set", () => {
     expect(() => resolveLlmFromEnv({ QUOTEAGENT_MODEL: "openai/gpt-5.1" })).toThrow(/OPENAI_API_KEY/);

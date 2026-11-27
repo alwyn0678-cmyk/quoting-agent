@@ -65,6 +65,9 @@ export const OutcomeDetailPublicSchema = z
     missing_fields: z.array(RequestFieldSchema),
     options_presented: z.number().int().nonnegative(),
     candidates: z.number().int().nonnegative(),
+    /** false when the run's models or call parameters differ from the evaluated setup (the cassettes
+     *  and golden set): the run still happens, but is marked as never evaluated (review R1). */
+    evaluated: z.boolean(),
   })
   .strict();
 export type OutcomeDetailPublic = z.infer<typeof OutcomeDetailPublicSchema>;

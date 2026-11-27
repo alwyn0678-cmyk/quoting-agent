@@ -84,7 +84,7 @@ describe("runAgentV2 — quote path", () => {
     expect(out.usage.output_tokens).toBe(110);
     expect(out.usage.model).toContain("(extract)");
     expect(out.usage.model).toContain("(draft)");
-    expect(out.outcome).toEqual({ reason: null, missing_fields: [], options_presented: 1, candidates: 1 });
+    expect(out.outcome).toEqual({ reason: null, missing_fields: [], options_presented: 1, candidates: 1, evaluated: true });
   });
 
   it("mock-world BUY tenant (Prairiegate, USD): margin applied, up to max_options presented, ordered by total", async () => {

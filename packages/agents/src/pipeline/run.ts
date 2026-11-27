@@ -15,7 +15,7 @@ import { extractShipmentRequest, RequestTooLargeError, type EmailInput } from ".
 import { chooseDraftStyle } from "./draft-choice.js";
 import { AgentOutputV2Schema, buildQuoteView, type AgentOutputV2, type QuoteViewV2 } from "./output.js";
 import type { TenantConfig } from "./tenant.js";
-import { promptVersion } from "./observability.js";
+import { promptVersion, PROMPT_VERSION } from "./observability.js";
 
 /** Overall-confidence floor below which a priceable request goes to a human. ASSUMPTIONS.md E1. */
 export const CONFIDENCE_THRESHOLD = 0.75;
@@ -181,6 +181,7 @@ export async function runAgentV2(email: EmailInput, deps: AgentDeps, options: Ru
     }
   }
 
+  const version = promptVersion(routing);
   const finalRequest = request as ShipmentRequest | null;
   const finalPricing = pricing as PricingResult | null;
   const candidate: AgentOutputV2 = {
@@ -198,10 +199,11 @@ export async function runAgentV2(email: EmailInput, deps: AgentDeps, options: Ru
       missing_fields: missing,
       options_presented: reason === null && finalPricing?.kind === "priced" ? finalPricing.presented.length : 0,
       candidates: finalPricing?.kind === "priced" ? finalPricing.candidates.length : 0,
+      evaluated: version === PROMPT_VERSION,
     },
     draft: reason === null ? draft : null,
     draft_style: style,
-    prompt_version: promptVersion(routing),
+    prompt_version: version,
     usage: usageOf(steps),
   };
 

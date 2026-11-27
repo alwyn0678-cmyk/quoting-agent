@@ -30,6 +30,7 @@ export class RequestTooLargeError extends Error {
 
 /** The extraction step's tool; replay checks its cassettes against EXTRACTION_MODEL (llm/resolve.ts). */
 export const EXTRACTION_TOOL_NAME = "submit_shipment_request";
+export const EXTRACTION_TOOL_DESCRIPTION = "Submit the shipment request extracted from the email.";
 const TOOL_NAME = EXTRACTION_TOOL_NAME;
 
 /** `canary` defaults to this deployment's; observability.ts fingerprints the template with a placeholder. */
@@ -107,7 +108,7 @@ export async function extractShipmentRequest(
     system: buildExtractionSystemPrompt(),
     userContent: buildExtractionUserContent(email),
     toolName: TOOL_NAME,
-    toolDescription: "Submit the shipment request extracted from the email.",
+    toolDescription: EXTRACTION_TOOL_DESCRIPTION,
     schema: ExtractionWireSchema,
   });
 
