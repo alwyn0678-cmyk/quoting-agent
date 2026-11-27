@@ -1,6 +1,6 @@
 {
   "id": "m37-linkport-ltl-volume-wins-nl",
-  "description": "Dutch groupage request Eindhoven 5651 GH → Düsseldorf 40210: light crates stackable two high — the volume weight beats the loading metres.",
+  "description": "Dutch groupage request Eindhoven 5651 GH → Düsseldorf 40210: 150 cm crates stated stackable two high, but a two-high stack (300 cm) does not fit under the 260 cm trailer height — each crate takes its own floor place, so the loading metres beat the volume weight and one carrier's groupage limit is passed.",
   "tenant": "linkport",
   "as_of": "2026-10-21",
   "input": {
@@ -47,14 +47,13 @@
       "incoterm": null
     },
     "language": "nl",
-    "notes": "Actual 340 kg; volume 5.76 m3 x 330 = 1,900.8 kg; stacked two high = 2 floor places = 0.8 ldm -> 1,480 / 1,400 kg -> the volume decides (2,000 kg on both carriers).",
+    "notes": "Actual 340 kg; volume 5.76 m3 x 330 = 1,900.8 kg; stated stackable, but 2 x 150 cm > 260 cm trailer height, so 4 floor places = 1.6 ldm -> 2,800 kg (Kievitroad, 1,750 kg/ldm) / 2,960 kg (Heidewind, 1,850 kg/ldm: above its 2,500 kg groupage limit, so excluded) -> the loading metres decide, one option.",
     "quote": {
       "currency": "EUR",
-      "total": "246.45",
-      "options": 2,
+      "total": "309.13",
+      "options": 1,
       "totals": [
-        "246.45",
-        "265.45"
+        "309.13"
       ]
     }
   }

@@ -10,9 +10,11 @@ import { roadChargeableWeight, roundWeight, type RoadCwRule, type WeightStep } f
  */
 
 const d = (s: string) => Dec.parse(s);
-/** DSV-NL factors; stacks up to 200 cm (DHL-SK) so W1's 180 cm pallets may stack two-high. */
+/** DSV-NL factors; stacks up to 200 cm (DHL-SK) under 400 cm of headroom, so W1's 180 cm pallets may stack
+ *  two-high (the trailer's 260 cm headroom is tested on its own below). */
 const rule = (over: Partial<RoadCwRule> = {}): RoadCwRule => ({
-  volume: { kg_per_m3: d("330") }, kg_per_ldm: d("1850"), ldm_width_m: d("2.4"), rounding: [{ up_to_kg: null, step_kg: d("1") }], stack_max_height_cm: d("200"), ...over,
+  volume: { kg_per_m3: d("330") }, kg_per_ldm: d("1850"), ldm_width_m: d("2.4"), rounding: [{ up_to_kg: null, step_kg: d("1") }],
+  stack_max_height_cm: d("200"), stack_headroom_cm: d("400"), ...over,
 });
 const piece = (qty: number, l: string, w: string, h: string, kg: string | null, stackable: boolean | null): Piece => ({
   qty, length: { value: l, unit: "cm" }, width: { value: w, unit: "cm" }, height: { value: h, unit: "cm" }, weight_each: kg ? { value: kg, unit: "kg" } : null, stackable,
@@ -106,5 +108,21 @@ describe("the stack height (review A M2): a piece taller than the line's limit i
     const at160 = rule({ stack_max_height_cm: d("160") });
     expect(str(cw(cargo([piece(2, "120", "80", "180", "400", true)]), at160).ldm)).toBe("0.8");
     expect(str(cw(cargo([piece(2, "120", "80", "160", "400", true)]), at160).ldm)).toBe("0.4");
+  });
+});
+
+describe("P1b road final review — two-high stacking fits under the trailer height", () => {
+  const trailer = rule({ stack_max_height_cm: d("160"), stack_headroom_cm: d("260") });
+  it("four 150 cm crates stated stackable are not stacked (2 × 150 cm > 260 cm): 1.6 ldm, not 0.8", () => {
+    const r = cw(cargo([piece(4, "120", "80", "150", "85", true)]), trailer);
+    expect([r.ldm, r.ldm_kg, r.chargeable_kg].map(str)).toEqual(["1.6", "2960", "2960"]);
+  });
+  it("two 130 cm pieces fit exactly (260 cm) and stack; 131 cm do not", () => {
+    expect(str(cw(cargo([piece(2, "120", "80", "130", "85", true)]), trailer).ldm)).toBe("0.4");
+    expect(str(cw(cargo([piece(2, "120", "80", "131", "85", true)]), trailer).ldm)).toBe("0.8");
+  });
+  it("a piece too tall to stack two-high is never a stackability question", () => {
+    const r = roadChargeableWeight(cargo([piece(4, "120", "80", "150", "85", null)]), trailer);
+    expect(r.kind === "cw" && [str(r.road.ldm), r.road.stackability]).toEqual(["1.6", "UNKNOWN_SAME_BOTH_WAYS"]);
   });
 });

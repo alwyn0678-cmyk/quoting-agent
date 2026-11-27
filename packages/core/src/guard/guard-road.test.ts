@@ -166,11 +166,19 @@ describe("the guard checks what the line may carry and where, on its own (review
     const short = tariffs.map((t) => ({ ...t, lines: t.lines.map((l) => ({ ...l, gauge: { ...l.gauge!, max_piece_height_cm: Dec.parse("90") } })) }));
     expect(checkInvariants(input, short, roadCtx(), r)).toContain("over_capacity");
   });
-  it("its chargeable weight is its own: a rate line's stack height mutated so W1's pallets may stack → line_recompute", () => {
+  it("its chargeable weight is its own: a rate line's stack height and headroom mutated so W1's pallets may stack → line_recompute", () => {
     const { tariffs, r } = setup(roadInput(roadCargo([pallet(2, "120", "80", "180", "400", true)])), roadTariff([ltlLine({ chargeable_weight: { kg_per_m3: "330", kg_per_ldm: "1850" } })]), roadCtx());
     const input = roadInput(roadCargo([pallet(2, "120", "80", "180", "400", true)]));
     expect(checkInvariants(input, tariffs, roadCtx(), r)).toEqual([]);
-    const tall = tariffs.map((t) => ({ ...t, lines: t.lines.map((l) => ({ ...l, road_cw: { ...l.road_cw!, stack_max_height_cm: Dec.parse("200") } })) }));
+    const tall = tariffs.map((t) => ({ ...t, lines: t.lines.map((l) => ({ ...l, road_cw: { ...l.road_cw!, stack_max_height_cm: Dec.parse("200"), stack_headroom_cm: Dec.parse("400") } })) }));
     expect(checkInvariants(input, tall, roadCtx(), r)).toContain("line_recompute");
+  });
+  it("its two-high stack fits under the trailer height (final review): three 150 cm crates take three places; a mutated headroom → line_recompute", () => {
+    const crates = roadInput(roadCargo([pallet(3, "120", "80", "150", "85", true)]));
+    const { tariffs, r } = setup(crates, roadTariff([ltlLine({ chargeable_weight: { kg_per_m3: "330", kg_per_ldm: "1850" } })]), roadCtx());
+    expect(r.kind === "priced" && String(r.candidates[0]!.legs[0]!.quantities.road!.ldm)).toBe("1.2");
+    expect(checkInvariants(crates, tariffs, roadCtx(), r)).toEqual([]);
+    const roomy = tariffs.map((t) => ({ ...t, lines: t.lines.map((l) => ({ ...l, road_cw: { ...l.road_cw!, stack_headroom_cm: Dec.parse("300") } })) }));
+    expect(checkInvariants(crates, roomy, roadCtx(), r)).toContain("line_recompute");
   });
 });

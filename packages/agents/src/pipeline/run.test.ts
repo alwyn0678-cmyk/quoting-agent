@@ -271,7 +271,7 @@ describe("runAgentV2 — road (P1b road R4): what to ask, and which fields price
   const roadTariffs = new StaticTariffSource({ [LINKPORT_TENANT_ID]: [roadTariff([ltlLine(), ftlLine()], { tenant_id: LINKPORT_TENANT_ID })] as never });
   const door = (raw: string, country: string, postcode: string) => ({ raw, unlocode: null, iata: null, country, postcode });
   const cm = (value: string) => ({ value, unit: "cm" });
-  const pallets = (stackable: boolean | null) => [{ qty: 2, length: cm("120"), width: cm("80"), height: cm("180"), weight_each: { value: "400", unit: "kg" }, stackable }];
+  const pallets = (stackable: boolean | null, height = "180") => [{ qty: 2, length: cm("120"), width: cm("80"), height: cm(height), weight_each: { value: "400", unit: "kg" }, stackable }];
   const ltl = (stackable: boolean | null, over: Record<string, unknown> = {}) => ({
     ...fcl, mode: "LTL", service: "DOOR_TO_DOOR", incoterm: null, origin: door("Venlo", "NL", "5928"), destination: door("Frankfurt am Main", "DE", "60311"),
     cargo: { ...fcl.cargo, containers: [], pieces: pallets(stackable) }, ...over,
@@ -295,7 +295,8 @@ describe("runAgentV2 — road (P1b road R4): what to ask, and which fields price
   );
 
   it("unknown stackability that decides the weight → missing_required_field asking for `stackable`", async () => {
-    const out = await runRoad(ltl(null));
+    // 120 cm pallets: low enough to stack two-high under the trailer's 260 cm, so stacking decides the weight.
+    const out = await runRoad(ltl(null, { cargo: { ...fcl.cargo, containers: [], pieces: pallets(null, "120") } }));
     expect([out.escalation_reason, out.missing_fields, out.outcome.missing_fields]).toEqual(["missing_required_field", ["stackable"], ["stackable"]]);
   });
   it("price-relevant fields follow the road mode: an unsure piece list on LTL is low_confidence; an unsure container line on FTL is not", async () => {

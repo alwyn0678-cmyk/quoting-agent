@@ -14,8 +14,8 @@ import type { ChargeDef, RateLine, RateLineEnd, Tariff, WeightBand } from "../ta
  * The guard's road checks (P1b road R6, review A M5), written apart from the engine's road code so a
  * shared mistake cannot pass both:
  *  - the chargeable weight, by its own small implementation of the greatest of three, two-high
- *    stacking under the stack height, and the weight steps — stacked and not stacked when a piece's
- *    stackability is unknown, which must agree;
+ *    stacking (each piece under the stack height, the pair under the line's gauge height), and the weight
+ *    steps — stacked and not stacked when a piece's stackability is unknown, which must agree;
  *  - what the line may carry: the request's doors inside the line's zones (lane_mismatch); every piece
  *    within the gauge, the groupage limits on every branch, one truck's payload and loading metres
  *    (over_capacity);
@@ -43,12 +43,15 @@ const M3_PER_CFT = Dec.parse("0.028316846592");
 const up6 = (a: Dec, b: Dec): Dec => Dec.divRound(a, b, 6, "CEILING").trimmed();
 /** a ÷ 10^n, exactly. */
 const tenth = (a: Dec, n: number): Dec => Dec.divRound(a, Dec.parse(`1${"0".repeat(n)}`), a.scale + n, "FLOOR").trimmed();
-const stacks = (p: NormalizedPiece, maxCm: Dec, unknownAs: boolean): boolean => p.height_cm.cmp(maxCm) <= 0 && (p.stackable ?? unknownAs);
+/** The stack height and the gauge height of a line (RoadCwRule and TruckCapacity both carry them). */
+type Stacking = { stack_max_height_cm: Dec; stack_headroom_cm: Dec };
+const stacks = (p: NormalizedPiece, s: Stacking, unknownAs: boolean): boolean =>
+  p.height_cm.cmp(s.stack_max_height_cm) <= 0 && p.height_cm.add(p.height_cm).cmp(s.stack_headroom_cm) <= 0 && (p.stackable ?? unknownAs);
 /** Floor area in m²: each piece line's footprint × its floor places (⌈qty ÷ 2⌉ when it stacks). */
-function floorArea(pieces: readonly NormalizedPiece[], maxCm: Dec, unknownAs: boolean): Dec {
+function floorArea(pieces: readonly NormalizedPiece[], s: Stacking, unknownAs: boolean): Dec {
   let cm2 = Dec.ZERO;
   for (const p of pieces) {
-    const places = stacks(p, maxCm, unknownAs) ? (p.qty + 1) >> 1 : p.qty;
+    const places = stacks(p, s, unknownAs) ? (p.qty + 1) >> 1 : p.qty;
     cm2 = cm2.add(p.length_cm.mul(p.width_cm).mul(Dec.fromInt(places)));
   }
   return tenth(cm2, 4);
@@ -67,7 +70,7 @@ function weighAlone(cargo: NormalizedCargo, rule: RoadCwRule, unknownAs: boolean
   const volume_kg = "kg_per_m3" in rule.volume
     ? volume_m3.mul(rule.volume.kg_per_m3).trimmed()
     : up6(volume_m3.mul(Dec.fromInt(1000)), rule.volume.dm3_per_kg);
-  const floor_m2 = cargo.pieces.length > 0 ? floorArea(cargo.pieces, rule.stack_max_height_cm, unknownAs) : null;
+  const floor_m2 = cargo.pieces.length > 0 ? floorArea(cargo.pieces, rule, unknownAs) : null;
   const ldm = floor_m2 && up6(floor_m2, rule.ldm_width_m);
   const ldm_kg = floor_m2 && rule.kg_per_ldm ? up6(floor_m2.mul(rule.kg_per_ldm), rule.ldm_width_m) : null;
   const most = [actual_kg, volume_kg, ldm_kg].filter((x): x is Dec => x !== null).reduce((a, b) => (b.cmp(a) > 0 ? b : a));
@@ -111,7 +114,7 @@ const overGauge = (p: NormalizedPiece, g: Gauge): boolean => {
 function overTruck(cargo: NormalizedCargo, t: TruckCapacity): boolean {
   if (cargo.weight_kg_exact === null || cargo.weight_kg_exact.cmp(t.max_payload_kg) > 0) return true;
   if (cargo.pieces.length === 0) return false;
-  const ldm = (unknownAs: boolean) => up6(floorArea(cargo.pieces, t.stack_max_height_cm, unknownAs), t.ldm_width_m);
+  const ldm = (unknownAs: boolean) => up6(floorArea(cargo.pieces, t, unknownAs), t.ldm_width_m);
   return [ldm(false), ldm(true)].some((x) => x.cmp(t.max_ldm) > 0); // a priced quote fits on every open branch
 }
 

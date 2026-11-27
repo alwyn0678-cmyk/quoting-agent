@@ -113,10 +113,10 @@ describe("groupage limits: LTL above every limit → request_too_large", () => {
 });
 
 describe("stackability unknown: priced when it cannot matter, asked when it decides the weight (D2)", () => {
-  it("unknown and decisive (W1 pallets: 1,141 → 1,200 kg stacked, 1,480 → 1,500 kg not) → missing_required_field naming stackable", () => {
-    const r = price(roadInput(roadCargo([pallet(2, "120", "80", "180", "400", null)])), W6, roadCtx());
+  it("unknown and decisive (W1's pallets at 120 cm, low enough to stack two-high: 800 kg stacked, 1,480 → 1,500 kg not) → missing_required_field naming stackable", () => {
+    const r = price(roadInput(roadCargo([pallet(2, "120", "80", "120", "400", null)])), W6, roadCtx());
     expect(r).toMatchObject({ kind: "unpriceable", reason: "missing_required_field", missing_fields: ["stackable"] });
-    if (r.kind === "unpriceable") expect(r.detail).toBe("whether the goods can be stacked changes the chargeable weight (1200 kg stacked, 1500 kg not)");
+    if (r.kind === "unpriceable") expect(r.detail).toBe("whether the goods can be stacked changes the chargeable weight (800 kg stacked, 1500 kg not)");
   });
   it("unknown but irrelevant (heavy pallets: 1,800 kg either way) → priced", () => {
     const o = priced(price(roadInput(roadCargo([pallet(2, "120", "80", "100", "900", null)])), W6, roadCtx()));

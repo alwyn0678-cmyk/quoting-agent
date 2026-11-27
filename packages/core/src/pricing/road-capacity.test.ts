@@ -72,8 +72,23 @@ describe("M2 — the stack height and the trailer gauge", () => {
     const t = [load(roadTariff([noStackRule()]))];
     const r = price(roadInput(roadCargo([pallet(2, "120", "80", "180", "400", true)])), t, roadCtx());
     expect(r.kind === "priced" && [String(r.candidates[0]!.legs[0]!.quantities.road!.ldm), String(r.candidates[0]!.legs[0]!.quantities.road!.chargeable_kg)]).toEqual(["0.8", "1480"]);
-    const low = price(roadInput(roadCargo([pallet(2, "120", "80", "160", "400", true)])), t, roadCtx());
+    const low = price(roadInput(roadCargo([pallet(2, "120", "80", "130", "400", true)])), t, roadCtx());
     expect(low.kind === "priced" && String(low.candidates[0]!.legs[0]!.quantities.road!.ldm)).toBe("0.4");
+  });
+  it("two-high must fit under the gauge height (260 cm, final review): 160 cm pallets stated stackable take 0.8 ldm; a line's own gauge decides", () => {
+    const t = [load(roadTariff([noStackRule()]))];
+    const ldm = (tariffs: typeof t, h: string) => {
+      const r = price(roadInput(roadCargo([pallet(2, "120", "80", h, "400", true)])), tariffs, roadCtx());
+      return r.kind === "priced" && String(r.candidates[0]!.legs[0]!.quantities.road!.ldm);
+    };
+    expect([ldm(t, "160"), ldm(t, "130"), ldm(t, "131")]).toEqual(["0.8", "0.4", "0.8"]);
+    expect(ldm([load(roadTariff([noStackRule({ gauge: { max_piece_height_cm: "320" } })]))], "160")).toBe("0.4");
+  });
+  it("an FTL truck stacks under its gauge height too: 40 pallets of 150 cm fit only if stacked → never, so request_too_large", () => {
+    const ftl = [load(roadTariff([ftlLine()]))];
+    const r = price(roadInput(roadCargo([pallet(40, "120", "80", "150", "100", true)]), "FTL"), ftl, roadCtx());
+    expect(outcome(r)[0]).toBe("request_too_large");
+    expect(outcome(price(roadInput(roadCargo([pallet(40, "120", "80", "130", "100", true)]), "FTL"), ftl, roadCtx()))[0]).toBe("priced");
   });
   it("a tall piece with unknown stackability is not stacked either way, so it is never a question", () => {
     const r = price(roadInput(roadCargo([pallet(2, "120", "80", "180", "400", null)])), [load(roadTariff([noStackRule()]))], roadCtx());

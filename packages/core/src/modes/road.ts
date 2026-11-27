@@ -11,7 +11,9 @@ import type { NormalizedCargo, NormalizedPiece } from "../request/normalize.js";
  * 2": footprint × ⌈qty ÷ 2⌉ per piece line), others take footprint × qty. A stated total volume alone
  * has no footprint, so no loading-metre term.
  * A piece taller than the line's stack height (default 160 cm, DHL-NO) is never stacked, whatever the
- * request says — that errs toward more loading metres, never fewer.
+ * request says, and neither is one whose two-high stack would not fit under the line's gauge height
+ * (default 260 cm, the trailer inside: four 150 cm crates take four floor places) — that errs toward more
+ * loading metres, never fewer.
  * Stackability is never guessed (D2): when a piece's is unknown and the line has a loading-metre term,
  * CW is computed both ways; equal → that CW (recorded as unknown), different → the caller must ask.
  * What fits is decided the same way (review A): groupage limits and a truck's payload and loading metres
@@ -39,6 +41,8 @@ export interface RoadCwRule {
   rounding: WeightStep[];
   /** A piece taller than this is never stacked (cm). */
   stack_max_height_cm: Dec;
+  /** Two stacked pieces must fit under this (cm): the line's gauge height, set at tariff load. */
+  stack_headroom_cm: Dec;
 }
 
 /** An LTL line's groupage limits (R10). */
@@ -53,7 +57,12 @@ export interface TruckCapacity {
   max_ldm: Dec;
   ldm_width_m: Dec;
   stack_max_height_cm: Dec;
+  /** The line's gauge height, as on RoadCwRule. */
+  stack_headroom_cm: Dec;
 }
+
+/** When pieces may stack two-high: no taller than the stack height, and two of them under the headroom. */
+type StackLimits = Pick<RoadCwRule, "stack_max_height_cm" | "stack_headroom_cm">;
 
 /** The largest piece a road line carries (R25 defaults: the trailer inside). */
 export interface Gauge {
@@ -119,14 +128,17 @@ function volumeM3(cargo: NormalizedCargo): Dec {
   return (stated.unit === "cft" ? stated.value.mul(M3_PER_CFT) : stated.value).trimmed();
 }
 
-/** Floor places a piece line takes: two-high when it stacks (stated or assumed, and not too tall). */
-function places(p: NormalizedPiece, stackMaxCm: Dec, unknownStacks: boolean): Dec {
-  const stacks = p.height_cm.cmp(stackMaxCm) <= 0 && (p.stackable ?? unknownStacks);
+const TWO = Dec.fromInt(2);
+
+/** Floor places a piece line takes: two-high when it stacks (stated or assumed) and fits two-high. */
+function places(p: NormalizedPiece, limits: StackLimits, unknownStacks: boolean): Dec {
+  const fitsTwoHigh = p.height_cm.cmp(limits.stack_max_height_cm) <= 0 && p.height_cm.mul(TWO).cmp(limits.stack_headroom_cm) <= 0;
+  const stacks = fitsTwoHigh && (p.stackable ?? unknownStacks);
   return Dec.fromInt(stacks ? Math.ceil(p.qty / 2) : p.qty);
 }
 
-function floorM2(pieces: readonly NormalizedPiece[], stackMaxCm: Dec, unknownStacks: boolean): Dec {
-  return shift(sum(pieces.map((p) => p.length_cm.mul(p.width_cm).mul(places(p, stackMaxCm, unknownStacks)))), 4); // cm² → m²
+function floorM2(pieces: readonly NormalizedPiece[], limits: StackLimits, unknownStacks: boolean): Dec {
+  return shift(sum(pieces.map((p) => p.length_cm.mul(p.width_cm).mul(places(p, limits, unknownStacks)))), 4); // cm² → m²
 }
 
 const ldmOf = (floor: Dec, width: Dec): Dec => Dec.divRound(floor, width, SCALE, "CEILING").trimmed();
@@ -138,7 +150,7 @@ function weigh(cargo: NormalizedCargo, rule: RoadCwRule, unknownStacks: boolean)
   const volume_kg = "kg_per_m3" in rule.volume
     ? volume_m3.mul(rule.volume.kg_per_m3).trimmed()
     : Dec.divRound(volume_m3.mul(DM3_PER_M3), rule.volume.dm3_per_kg, SCALE, "CEILING").trimmed();
-  const floor_m2 = cargo.pieces.length > 0 ? floorM2(cargo.pieces, rule.stack_max_height_cm, unknownStacks) : null;
+  const floor_m2 = cargo.pieces.length > 0 ? floorM2(cargo.pieces, rule, unknownStacks) : null;
   const ldm = floor_m2 === null ? null : ldmOf(floor_m2, rule.ldm_width_m);
   const ldm_kg = floor_m2 === null || rule.kg_per_ldm === null
     ? null
@@ -207,7 +219,7 @@ export function truckLoad(cargo: NormalizedCargo, truck: TruckCapacity): TruckLo
   if (cargo.weight_kg_exact === null) throw new Error("an FTL capacity check needs a weight (gate first)");
   const gross_kg = cargo.weight_kg_exact.trimmed();
   const ldm = (unknownStacks: boolean) =>
-    cargo.pieces.length > 0 ? ldmOf(floorM2(cargo.pieces, truck.stack_max_height_cm, unknownStacks), truck.ldm_width_m) : null;
+    cargo.pieces.length > 0 ? ldmOf(floorM2(cargo.pieces, truck, unknownStacks), truck.ldm_width_m) : null;
   const [stacked, notStacked] = [ldm(true), ldm(false)];
   const fits = (l: Dec | null) => l === null || l.cmp(truck.max_ldm) <= 0;
   const overweight = gross_kg.cmp(truck.max_payload_kg) > 0;

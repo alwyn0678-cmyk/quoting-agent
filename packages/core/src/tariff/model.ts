@@ -419,12 +419,14 @@ function loadFits(l: RateLineWire, errors: string[]): { gauge: Gauge | null; tru
     max_ldm: positiveDec(at, "max_ldm", t.max_ldm, errors),
     ldm_width_m: positiveDec(at, "ldm_width_m", t.ldm_width_m, errors),
     stack_max_height_cm: positiveDec(at, "stack_max_height_cm", t.stack_max_height_cm, errors),
+    stack_headroom_cm: gauge.max_piece_height_cm,
   };
   return { gauge, truck };
 }
 
-/** An LTL line's chargeable-weight rule with its defaults (2.4 m, whole kg up, 160 cm stacks), validated. */
-function loadCwRule(lineId: string, w: NonNullable<RateLineWire["chargeable_weight"]>, errors: string[]): RoadCwRule | null {
+/** An LTL line's chargeable-weight rule with its defaults (2.4 m, whole kg up, 160 cm stacks), validated;
+ *  a two-high stack must fit under the line's gauge height (`headroomCm`). */
+function loadCwRule(lineId: string, w: NonNullable<RateLineWire["chargeable_weight"]>, headroomCm: Dec, errors: string[]): RoadCwRule | null {
   const at = `LTL line '${lineId}'`;
   const positive = (v: string, name: string): Dec => {
     const d = Dec.parse(v);
@@ -456,6 +458,7 @@ function loadCwRule(lineId: string, w: NonNullable<RateLineWire["chargeable_weig
     ldm_width_m: positive(w.ldm_width_m ?? DEFAULT_LDM_WIDTH_M, "ldm_width_m"),
     rounding,
     stack_max_height_cm: positive(w.stack_max_height_cm ?? DEFAULT_STACK_MAX_HEIGHT_CM, "stack_max_height_cm"),
+    stack_headroom_cm: headroomCm,
   };
 }
 
@@ -601,12 +604,13 @@ function validateRoadLine(l: RateLineWire, charges: readonly ChargeDef[], zc: Zo
     if ("zone" in end && zc.valid && !Object.hasOwn(zc.zones, end.zone)) errors.push(`line '${l.id}': unknown zone '${end.zone}'`);
   }
 
+  const fits = loadFits(l, errors);
   let road_cw: RoadCwRule | null = null;
   let groupage_limits: GroupageLimits | null = null;
   if (l.mode === "LTL") {
     if (!l.chargeable_weight || !l.groupage_limits) errors.push(`LTL line '${l.id}' needs chargeable_weight and groupage_limits`);
     else {
-      road_cw = loadCwRule(l.id, l.chargeable_weight, errors);
+      road_cw = loadCwRule(l.id, l.chargeable_weight, fits.gauge!.max_piece_height_cm, errors);
       const g = l.groupage_limits;
       groupage_limits = { max_cw_kg: Dec.parse(g.max_cw_kg), max_ldm: g.max_ldm === undefined ? null : Dec.parse(g.max_ldm) };
       if (groupage_limits.max_cw_kg.isZero() || groupage_limits.max_ldm?.isZero()) {
@@ -639,7 +643,7 @@ function validateRoadLine(l: RateLineWire, charges: readonly ChargeDef[], zc: Zo
       }
     }
   }
-  return { road_cw, groupage_limits, ...loadFits(l, errors) };
+  return { road_cw, groupage_limits, ...fits };
 }
 
 export function loadTariff(input: unknown): LoadResult {
