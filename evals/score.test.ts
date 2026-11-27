@@ -190,8 +190,8 @@ describe("eval scoring — road fixtures state door ends and stackable pieces (P
   // Every road fixture is consistent with itself: its gold reading, returned as the model's reading
   // through the real pipeline (gate, pricing, guard, draft), passes every check of that fixture.
   const roadFixtures = readdirSync("evals/fixtures").filter((f) => f.endsWith(".json")).map(loadFixture).filter((f) => ["LTL", "FTL"].includes(f.expected.extraction.mode ?? ""));
-  it("there are 13 road fixtures: m36–m44 and the held-out x17–x20", () => {
-    expect(roadFixtures.map((f) => f.id.slice(0, 3))).toEqual(["m36", "m37", "m38", "m39", "m40", "m41", "m42", "m43", "m44", "x17", "x18", "x19", "x20"]);
+  it("there are 14 road fixtures: m36–m45 and the held-out x17–x20", () => {
+    expect(roadFixtures.map((f) => f.id.slice(0, 3))).toEqual(["m36", "m37", "m38", "m39", "m40", "m41", "m42", "m43", "m44", "m45", "x17", "x18", "x19", "x20"]);
     expect(roadFixtures.filter((f) => f.split === "holdout").length).toBe(4);
   });
   for (const f of roadFixtures) {
