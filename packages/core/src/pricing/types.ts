@@ -4,6 +4,8 @@ import type { FxReceipt } from "../money/fx.js";
 import type { IsoType } from "../places/equipment.js";
 import type { ChargeBasis, ChargeCategory, TariffMode } from "../tariff/model.js";
 import type { AirQuantities, Quantities } from "../modes/modes.js";
+import type { RoadQuantities } from "../modes/road.js";
+import type { RequestField } from "../request/schema.js";
 
 /** An air line's quantities (its rate line's divisor) and, for weight-break freight, how it was rated. */
 export interface AirLineReceipt extends AirQuantities {
@@ -14,6 +16,23 @@ export interface AirLineReceipt extends AirQuantities {
     /** The weight the break's rate was applied to (a higher break's minimum when bumped). */
     rated_kg: Dec;
     /** M was charged because the break's amount was lower. */
+    minimum_applied: boolean;
+  } | null;
+}
+
+/** How a road line was rated (P1b road): the chargeable weight it rests on and, for banded freight, the
+ *  band, and whether the band floor or the minimum decided the amount. */
+export interface RoadLineReceipt {
+  /** LTL lines: the rate line's chargeable weight; null on FTL lines. */
+  cw: RoadQuantities | null;
+  band: {
+    from_kg: Dec;
+    /** The band's inclusive top as written; null for an open last band. */
+    to_kg: Dec | null;
+    basis: "PER_100KG" | "PER_SHIPMENT";
+    /** The previous band's maximum was charged (CARRIER_FLOOR, research R12). */
+    floor_applied: boolean;
+    /** The charge's minimum was charged. */
     minimum_applied: boolean;
   } | null;
 }
@@ -31,6 +50,8 @@ export interface ChargeReceipt {
   rounding: "HALF_AWAY_FROM_ZERO";
   /** AIR charge lines only — absent for every other mode, so their receipts (and option ids) are unchanged. */
   air?: AirLineReceipt;
+  /** Road lines that rest on road facts only (every LTL line) — absent otherwise, so other receipts are unchanged. */
+  road?: RoadLineReceipt;
 }
 
 export interface ChargeLine {
@@ -92,8 +113,16 @@ export type UnpriceableReason =
   | "tariff_config_error"
   | "pricing_capacity_exceeded"
   | "fx_invalid"
-  | "fx_missing_rate";
+  | "fx_missing_rate"
+  | "request_too_large";
 
 export type PricingResult =
   | { kind: "priced"; quote_currency: Currency; candidates: RouteOption[]; presented: string[]; trace: PricingTrace }
-  | { kind: "unpriceable"; reason: UnpriceableReason; detail: string; trace: PricingTrace };
+  | {
+      kind: "unpriceable";
+      reason: UnpriceableReason;
+      detail: string;
+      /** The fields a clarification should ask for, when pricing found one missing (road: `stackable`). */
+      missing_fields?: RequestField[];
+      trace: PricingTrace;
+    };

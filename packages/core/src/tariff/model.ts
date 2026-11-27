@@ -5,6 +5,8 @@ import { CURRENCIES, fromMajor, isCurrency, type Currency, type Money } from "..
 import { isKnownAirport } from "../places/airports.js";
 import { isIsoType, type IsoType } from "../places/equipment.js";
 import type { LaneEnd, PortGroups } from "../places/places.js";
+import { loadZoneTables, ZoneTableWireSchema, type Zone, type ZoneTable } from "../places/zones.js";
+import { DEFAULT_LDM_WIDTH_M, DEFAULT_WEIGHT_STEP_KG, type RoadCwRule, type WeightStep } from "../modes/road.js";
 import { IsoDateSchema } from "../time/dates.js";
 
 /**
@@ -16,21 +18,28 @@ import { IsoDateSchema } from "../time/dates.js";
  * AIR lines (P1b) have airport ends (listed airports only, places/airports.ts), a volume divisor and
  * per-kg charges; a weight-break freight charge holds N as its own rate, M as its min and Q-breaks in
  * `breaks` (research D1, D5, D6).
+ * Road lines (P1b road) have zone ends (the tariff's `zone_tables`, places/zones.ts). An LTL line holds
+ * its chargeable-weight rule as written (modes/road.ts), its groupage limits and ONE WEIGHT_BAND freight
+ * charge: integer source bands [from, to] become half-open [from, to + 1) — CW is whole kg, because
+ * weight steps are — each with its basis (PER_100KG or PER_SHIPMENT) and the band floor policy. An FTL
+ * line is a zone → zone flat rate per truck (PER_TRUCK). Road research: docs/research/road-eu-pricing-
+ * worked-examples.md (D1, D4–D6, D11).
  */
 
 export const MAX_LINES_PER_TARIFF = 5000;
 export const MAX_CHARGES_PER_LINE = 50;
 export const MAX_CARRIERS_PER_SNAPSHOT = 20;
 export const MAX_BREAKS_PER_CHARGE = 20;
+export const MAX_BANDS_PER_CHARGE = 50;
 /** Volume divisor when an AIR line states none: 6000 cm³ per kg (research R3, D1). */
 export const DEFAULT_VOLUME_DIVISOR = "6000";
 
 export const ChargeBasisSchema = z.enum([
   "PER_CONTAINER", "PER_TEU", "PER_SHIPMENT", "PER_BL", "PER_WM", "PER_CBM", "PER_TON", "PCT_OF",
-  "PER_KG_CHARGEABLE", "PER_KG_GROSS",
+  "PER_KG_CHARGEABLE", "PER_KG_GROSS", "WEIGHT_BAND", "PER_TRUCK",
 ]);
 export const ChargeCategorySchema = z.enum(["FREIGHT", "SURCHARGE", "LOCAL", "DOCUMENT"]);
-export const TariffModeSchema = z.enum(["FCL", "LCL", "BARGE", "RAIL", "AIR"]);
+export const TariffModeSchema = z.enum(["FCL", "LCL", "BARGE", "RAIL", "AIR", "LTL", "FTL"]);
 /** Modes priced per container/unit (equipment required on every line). */
 export const CONTAINER_MODES = new Set(["FCL", "BARGE", "RAIL"]);
 /** Road modes (P1b road): door-to-door, ends are addresses (places/postcodes.ts). */
@@ -49,10 +58,31 @@ const LaneEndSchema = z.union([
 export { id as IdSchema, nonNegDecimal as NonNegDecimalSchema, LaneEndSchema };
 /** An AIR line end: one airport. */
 const AirportEndSchema = z.object({ iata: z.string().regex(/^[A-Z]{3}$/) }).strict();
-const RateLineEndSchema = z.union([LaneEndSchema, AirportEndSchema]);
+/** A road line end: one zone of the tariff's zone tables. */
+const ZoneEndSchema = z.object({ zone: id }).strict();
+const RateLineEndSchema = z.union([LaneEndSchema, AirportEndSchema, ZoneEndSchema]);
 
 /** A quantity break of a weight-break freight charge: `rate` applies from `min_kg` chargeable kg. */
 export const WeightBreakWireSchema = z.object({ min_kg: nonNegDecimal, rate: nonNegDecimal }).strict();
+
+/** A road weight band as the source writes it: whole kg from–to (inclusive; `to_kg` omitted = open). */
+export const WeightBandWireSchema = z.object({
+  from_kg: nonNegDecimal,
+  to_kg: nonNegDecimal.optional(),
+  basis: z.enum(["PER_100KG", "PER_SHIPMENT"]),
+  rate: nonNegDecimal,
+}).strict();
+export const BandPolicySchema = z.enum(["CARRIER_FLOOR"]);
+
+/** An LTL line's chargeable-weight rule, as written (D1): exactly one volume factor. */
+export const ChargeableWeightWireSchema = z.object({
+  kg_per_m3: nonNegDecimal.optional(),
+  dm3_per_kg: nonNegDecimal.optional(),
+  kg_per_ldm: nonNegDecimal.optional(),
+  ldm_width_m: nonNegDecimal.optional(),
+  rounding: z.array(z.object({ up_to_kg: nonNegDecimal.optional(), step_kg: nonNegDecimal }).strict()).min(1).max(10).optional(),
+}).strict();
+export const GroupageLimitsWireSchema = z.object({ max_cw_kg: nonNegDecimal, max_ldm: nonNegDecimal.optional() }).strict();
 
 export const ChargeWireSchema = z.object({
   id,
@@ -60,12 +90,16 @@ export const ChargeWireSchema = z.object({
   description: z.string().min(1).max(120),
   category: ChargeCategorySchema,
   basis: ChargeBasisSchema,
-  rate: nonNegDecimal,
+  /** Required except on a WEIGHT_BAND charge, whose rates are its bands'. */
+  rate: nonNegDecimal.optional(),
   currency: z.string().length(3),
   min: nonNegDecimal.optional(),
   max: nonNegDecimal.optional(),
   percent_of: z.array(id).max(20).optional(),
   breaks: z.array(WeightBreakWireSchema).min(1).max(MAX_BREAKS_PER_CHARGE).optional(),
+  /** WEIGHT_BAND only (road LTL freight). */
+  bands: z.array(WeightBandWireSchema).min(1).max(MAX_BANDS_PER_CHARGE).optional(),
+  band_policy: BandPolicySchema.optional(),
 }).strict();
 
 export const RateLineWireSchema = z.object({
@@ -84,6 +118,9 @@ export const RateLineWireSchema = z.object({
   volume_divisor: nonNegDecimal.optional(),
   /** AIR only: a higher weight break applies when its charge is lower (research R11; default true). */
   higher_break_rule: z.boolean().optional(),
+  /** LTL only: the chargeable-weight rule and groupage limits (both required on LTL). */
+  chargeable_weight: ChargeableWeightWireSchema.optional(),
+  groupage_limits: GroupageLimitsWireSchema.optional(),
   price_kind: z.enum(["BUY", "SELL"]),
   charges: z.array(ChargeWireSchema).min(1).max(MAX_CHARGES_PER_LINE),
   source_ref: z.string().min(1).max(200),
@@ -97,6 +134,8 @@ export const TariffWireSchema = z.object({
   valid_from: isoDate,
   valid_to: isoDate,
   port_groups: z.record(id, z.array(z.string().regex(/^[A-Z]{2}[A-Z2-9]{3}$/)).max(500)),
+  /** Road: named postcode zone tables (places/zones.ts). */
+  zone_tables: z.record(id, ZoneTableWireSchema).optional(),
   lines: z.array(RateLineWireSchema).min(1).max(MAX_LINES_PER_TARIFF),
 }).strict();
 
@@ -112,12 +151,32 @@ export interface WeightBreak {
   rate: Dec;
 }
 
+/** A road weight band, half-open internally: [from_kg, below_kg); `to_kg` is the source's inclusive top
+ *  (the weight whose amount is the next band's floor); both null on an open last band. */
+export interface WeightBand {
+  from_kg: Dec;
+  to_kg: Dec | null;
+  below_kg: Dec | null;
+  basis: "PER_100KG" | "PER_SHIPMENT";
+  rate: Dec;
+}
+
+export interface GroupageLimits {
+  max_cw_kg: Dec;
+  max_ldm: Dec | null;
+}
+
+export type ZoneEnd = { zone: string };
+/** A rate line end: a lane end, an airport (AIR) or a zone (road). */
+export type RateLineEnd = LaneEnd | ZoneEnd;
+
 export interface ChargeDef {
   id: string;
   code: string;
   description: string;
   category: ChargeCategory;
   basis: ChargeBasis;
+  /** The charge's rate; 0 on a WEIGHT_BAND charge (its rates are its bands'). */
   rate: Dec;
   currency: Currency;
   min: Money | null;
@@ -126,6 +185,9 @@ export interface ChargeDef {
   /** Weight breaks above N (strictly increasing minimums, non-increasing rates); empty unless this is a
    *  weight-break freight charge. */
   breaks: WeightBreak[];
+  /** WEIGHT_BAND only (contiguous, from 0 kg); empty otherwise. */
+  bands: WeightBand[];
+  band_policy: "CARRIER_FLOOR" | null;
   /** Canonical JSON of the wire charge — used for whole-definition equality across composed lines. */
   canonical: string;
 }
@@ -135,8 +197,8 @@ export interface RateLine {
   offer_id: string;
   mode: TariffMode;
   carrier: string;
-  origin: LaneEnd;
-  destination: LaneEnd;
+  origin: RateLineEnd;
+  destination: RateLineEnd;
   equipment: IsoType | null;
   priority: number;
   valid_from: string;
@@ -146,6 +208,9 @@ export interface RateLine {
   volume_divisor: Dec | null;
   /** AIR: the higher-weight-break rule (default true); null for other modes. */
   higher_break_rule: boolean | null;
+  /** LTL: the chargeable-weight rule (defaults spelt out) and groupage limits; null for other modes. */
+  road_cw: RoadCwRule | null;
+  groupage_limits: GroupageLimits | null;
   price_kind: "BUY" | "SELL";
   /** Charges in evaluation order (PCT_OF after everything it references). */
   charges: ChargeDef[];
@@ -160,6 +225,9 @@ export interface Tariff {
   valid_from: string;
   valid_to: string;
   port_groups: PortGroups;
+  /** Road zone tables by id, and every zone by its (tariff-unique) id; empty for sea and air tariffs. */
+  zone_tables: Readonly<Record<string, ZoneTable>>;
+  zones: Readonly<Record<string, Zone>>;
   lines: RateLine[];
   content_hash: string;
 }
@@ -170,16 +238,41 @@ export type LoadResult = { ok: true; tariff: Tariff } | { ok: false; errors: str
 const canonDec = (s: string | undefined): string | undefined => (s === undefined ? undefined : Dec.parse(s).toString());
 const byId = <T extends { id: string }>(a: T, b: T) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 function canonicalCharge(c: ChargeWire): Record<string, unknown> {
+  const banded = c.bands
+    ? { bands: c.bands.map((b) => ({ ...b, from_kg: canonDec(b.from_kg), to_kg: canonDec(b.to_kg), rate: canonDec(b.rate) })), band_policy: c.band_policy ?? "CARRIER_FLOOR" }
+    : {};
   return {
     ...c, rate: canonDec(c.rate), min: canonDec(c.min), max: canonDec(c.max), percent_of: c.percent_of ? [...c.percent_of].sort() : undefined,
     breaks: c.breaks?.map((b) => ({ min_kg: canonDec(b.min_kg), rate: canonDec(b.rate) })),
+    ...banded,
   };
 }
-/** AIR defaults are spelt out so an explicit default and an omitted one hash alike; other modes carry
- *  no air fields (validated), so their canonical form — and hash — is what it was before AIR existed. */
+/** AIR and road defaults are spelt out so an explicit default and an omitted one hash alike; other modes
+ *  carry no air or road fields (validated), so their canonical form — and hash — is what it was before. */
 function canonicalLine(l: RateLineWire): Record<string, unknown> {
   const air = l.mode === "AIR" ? { volume_divisor: canonDec(l.volume_divisor ?? DEFAULT_VOLUME_DIVISOR), higher_break_rule: l.higher_break_rule ?? true } : {};
-  return { ...l, ...air, charges: [...l.charges].sort(byId).map(canonicalCharge) };
+  const cw = l.chargeable_weight;
+  const road = cw
+    ? {
+        chargeable_weight: {
+          kg_per_m3: canonDec(cw.kg_per_m3), dm3_per_kg: canonDec(cw.dm3_per_kg), kg_per_ldm: canonDec(cw.kg_per_ldm),
+          ldm_width_m: canonDec(cw.ldm_width_m ?? DEFAULT_LDM_WIDTH_M),
+          rounding: (cw.rounding ?? [{ step_kg: DEFAULT_WEIGHT_STEP_KG }]).map((s) => ({ up_to_kg: canonDec(s.up_to_kg), step_kg: canonDec(s.step_kg) })),
+        },
+      }
+    : {};
+  const limits = l.groupage_limits ? { groupage_limits: { max_cw_kg: canonDec(l.groupage_limits.max_cw_kg), max_ldm: canonDec(l.groupage_limits.max_ldm) } } : {};
+  return { ...l, ...air, ...road, ...limits, charges: [...l.charges].sort(byId).map(canonicalCharge) };
+}
+/** Zone tables in canonical order: zones by id, prefixes and ranges sorted. */
+function canonicalZones(tables: NonNullable<TariffWire["zone_tables"]>): Record<string, unknown> {
+  const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+  return Object.fromEntries(
+    Object.entries(tables).map(([t, zones]) => [
+      t,
+      [...zones].sort(byId).map((z) => ({ ...z, prefixes: z.prefixes ? [...z.prefixes].sort(cmp) : undefined, ranges: z.ranges ? [...z.ranges].sort((a, b) => cmp(a.from, b.from) || cmp(a.to, b.to)) : undefined })),
+    ]),
+  );
 }
 
 /** JSON with object keys sorted recursively — the basis of every hash and equality check. */
@@ -199,8 +292,67 @@ const LCL_ONLY = new Set<ChargeBasis>(["PER_WM", "PER_CBM", "PER_TON"]);
 export const SHIPMENT_LEVEL = new Set<ChargeBasis>(["PER_SHIPMENT", "PER_BL"]);
 const FCL_ONLY = new Set<ChargeBasis>(["PER_CONTAINER", "PER_TEU"]);
 const AIR_ONLY = new Set<ChargeBasis>(["PER_KG_CHARGEABLE", "PER_KG_GROSS"]);
-/** Container, W/M and B/L bases have no meaning on an air waybill (per-AWB fees are PER_SHIPMENT). */
+/** Container, W/M and B/L bases have no meaning on an air waybill (per-AWB fees are PER_SHIPMENT), nor
+ *  on a road consignment note. */
 const NOT_AIR = new Set<ChargeBasis>([...FCL_ONLY, ...LCL_ONLY, "PER_BL"]);
+const NOT_ROAD = NOT_AIR;
+/** The basis valid on one mode only. */
+const ONE_MODE: Partial<Record<ChargeBasis, TariffMode>> = { WEIGHT_BAND: "LTL", PER_TRUCK: "FTL" };
+/** Bases whose rates live elsewhere on the charge: they must not set `rate`. */
+const RATELESS = new Set<ChargeBasis>(["WEIGHT_BAND"]);
+
+const isWhole = (d: Dec): boolean => d.round(0, "FLOOR").cmp(d) === 0;
+
+/** An LTL line's chargeable-weight rule with its defaults (2.4 m, whole kg up), validated. */
+function loadCwRule(lineId: string, w: NonNullable<RateLineWire["chargeable_weight"]>, errors: string[]): RoadCwRule | null {
+  const at = `LTL line '${lineId}'`;
+  const positive = (v: string, name: string): Dec => {
+    const d = Dec.parse(v);
+    if (d.isZero()) errors.push(`${at}: ${name} must be > 0`);
+    return d;
+  };
+  if ((w.kg_per_m3 === undefined) === (w.dm3_per_kg === undefined)) {
+    errors.push(`${at}: chargeable_weight needs exactly one of kg_per_m3 and dm3_per_kg`);
+    return null;
+  }
+  const volume = w.kg_per_m3 !== undefined ? { kg_per_m3: positive(w.kg_per_m3, "kg_per_m3") } : { dm3_per_kg: positive(w.dm3_per_kg!, "dm3_per_kg") };
+  const rounding: WeightStep[] = (w.rounding ?? [{ step_kg: DEFAULT_WEIGHT_STEP_KG }]).map((s) => ({ up_to_kg: s.up_to_kg === undefined ? null : Dec.parse(s.up_to_kg), step_kg: Dec.parse(s.step_kg) }));
+  for (const [i, s] of rounding.entries()) {
+    if (s.step_kg.isZero() || !isWhole(s.step_kg)) errors.push(`${at}: weight steps must be whole kg > 0 (${s.step_kg})`);
+    const last = i === rounding.length - 1;
+    if (last && s.up_to_kg !== null) errors.push(`${at}: the last weight step must have no up_to_kg`);
+    if (!last && s.up_to_kg === null) errors.push(`${at}: only the last weight step may have no up_to_kg`);
+    const prev = rounding[i - 1]?.up_to_kg;
+    if (prev && s.up_to_kg && s.up_to_kg.cmp(prev) <= 0) errors.push(`${at}: weight step limits must be ascending (${s.up_to_kg} after ${prev})`);
+  }
+  return {
+    volume,
+    kg_per_ldm: w.kg_per_ldm === undefined ? null : positive(w.kg_per_ldm, "kg_per_ldm"),
+    ldm_width_m: positive(w.ldm_width_m ?? DEFAULT_LDM_WIDTH_M, "ldm_width_m"),
+    rounding,
+  };
+}
+
+/** D5: whole-kg source bands [from, to] → [from, to + 1), contiguous from 0; a gap or an overlap fails. */
+function loadBands(at: string, wire: NonNullable<ChargeWire["bands"]>, errors: string[]): WeightBand[] {
+  const bands: WeightBand[] = [];
+  for (const [i, b] of wire.entries()) {
+    const from = Dec.parse(b.from_kg);
+    const to = b.to_kg === undefined ? null : Dec.parse(b.to_kg);
+    if (!isWhole(from) || (to && !isWhole(to))) errors.push(`${at}: weight band bounds must be whole kg (${b.from_kg}–${b.to_kg ?? ""})`);
+    if (to && to.cmp(from) < 0) errors.push(`${at}: weight band ${b.from_kg}–${b.to_kg} ends before it starts`);
+    if (to === null && i < wire.length - 1) errors.push(`${at}: only the last weight band may be open-ended`);
+    if (i === 0 && !from.isZero()) errors.push(`${at}: the first weight band must start at 0 kg`);
+    const prev = bands[i - 1];
+    if (prev?.below_kg && prev.to_kg) {
+      const c = from.cmp(prev.below_kg);
+      if (c > 0) errors.push(`${at}: weight bands leave a gap between ${prev.to_kg} and ${from} kg`);
+      if (c < 0) errors.push(`${at}: weight bands overlap at ${from} kg`);
+    }
+    bands.push({ from_kg: from, to_kg: to, below_kg: to ? to.add(Dec.ONE) : null, basis: b.basis, rate: Dec.parse(b.rate) });
+  }
+  return bands;
+}
 
 /** Topologically order charges so every PCT_OF follows what it references; report cycles. */
 function orderCharges(lineId: string, charges: ChargeWire[], errors: string[]): ChargeWire[] {
@@ -233,6 +385,10 @@ export function loadTariff(input: unknown): LoadResult {
   const w = parsed.data;
   const errors: string[] = [];
   if (w.valid_from > w.valid_to) errors.push(`tariff '${w.id}': valid_from after valid_to`);
+  const zoneTables = loadZoneTables(w.zone_tables ?? {});
+  if (!zoneTables.ok) errors.push(...zoneTables.errors);
+  const zone_tables = Object.fromEntries(zoneTables.ok ? zoneTables.tables : []);
+  const zones: Record<string, Zone> = Object.fromEntries(Object.values(zone_tables).flatMap((t) => t.zones.map((z) => [z.id, z] as const)));
 
   const lineIds = new Set<string>();
   const offerKinds = new Map<string, "BUY" | "SELL">();
@@ -273,6 +429,27 @@ export function loadTariff(input: unknown): LoadResult {
       errors.push(`${l.mode} line '${l.id}': volume_divisor and higher_break_rule are only valid on AIR lines`);
     }
 
+    const road = ROAD_MODES.has(l.mode);
+    const zoneEnds = ["zone" in l.origin, "zone" in l.destination];
+    if (road && !zoneEnds.every(Boolean)) errors.push(`${l.mode} line '${l.id}' needs zone ends ({ zone })`);
+    if (!road && zoneEnds.some(Boolean)) errors.push(`${l.mode} line '${l.id}': zone ends are only valid on road lines`);
+    for (const end of [l.origin, l.destination]) {
+      // Skipped when the zone tables themselves are invalid (already named above).
+      if ("zone" in end && zoneTables.ok && !Object.hasOwn(zones, end.zone)) errors.push(`line '${l.id}': unknown zone '${end.zone}'`);
+    }
+    let road_cw: RoadCwRule | null = null;
+    let groupage_limits: GroupageLimits | null = null;
+    if (l.mode === "LTL") {
+      if (!l.chargeable_weight || !l.groupage_limits) errors.push(`LTL line '${l.id}' needs chargeable_weight and groupage_limits`);
+      else {
+        road_cw = loadCwRule(l.id, l.chargeable_weight, errors);
+        groupage_limits = { max_cw_kg: Dec.parse(l.groupage_limits.max_cw_kg), max_ldm: l.groupage_limits.max_ldm === undefined ? null : Dec.parse(l.groupage_limits.max_ldm) };
+        if (groupage_limits.max_cw_kg.isZero() || groupage_limits.max_ldm?.isZero()) errors.push(`LTL line '${l.id}': groupage limits must be > 0`);
+      }
+    } else if (l.chargeable_weight !== undefined || l.groupage_limits !== undefined) {
+      errors.push(`${l.mode} line '${l.id}' must not set chargeable_weight or groupage_limits`);
+    }
+
     const offerKey = `${l.carrier}\u0000${l.offer_id}`;
     const prevKind = offerKinds.get(offerKey);
     if (prevKind && prevKind !== l.price_kind) errors.push(`offer '${l.offer_id}' mixes BUY and SELL lines`);
@@ -294,6 +471,21 @@ export function loadTariff(input: unknown): LoadResult {
       if (CONTAINER_MODES.has(l.mode) && LCL_ONLY.has(c.basis)) errors.push(`line '${l.id}' charge '${c.id}': ${c.basis} is not valid for ${l.mode}`);
       if (air && NOT_AIR.has(c.basis)) errors.push(`line '${l.id}' charge '${c.id}': ${c.basis} is not valid for AIR`);
       if (!air && AIR_ONLY.has(c.basis)) errors.push(`line '${l.id}' charge '${c.id}': ${c.basis} is not valid for ${l.mode}`);
+      if (road && NOT_ROAD.has(c.basis)) errors.push(`line '${l.id}' charge '${c.id}': ${c.basis} is not valid for ${l.mode}`);
+      const only = ONE_MODE[c.basis];
+      if (only && only !== l.mode) errors.push(`line '${l.id}' charge '${c.id}': ${c.basis} is not valid for ${l.mode}`);
+      if (RATELESS.has(c.basis) && c.rate !== undefined) errors.push(`line '${l.id}' charge '${c.id}': a ${c.basis} charge must not set rate (its rates are in its bands)`);
+      if (!RATELESS.has(c.basis) && c.rate === undefined) errors.push(`line '${l.id}' charge '${c.id}': rate is required`);
+      const at = `line '${l.id}' charge '${c.id}'`;
+      let bands: WeightBand[] = [];
+      if (c.basis === "WEIGHT_BAND") {
+        if (c.category !== "FREIGHT") errors.push(`${at}: a WEIGHT_BAND charge must be FREIGHT`);
+        if (c.max !== undefined) errors.push(`${at}: a WEIGHT_BAND charge must not set max`);
+        if (c.bands === undefined) errors.push(`${at}: a WEIGHT_BAND charge needs bands`);
+        else bands = loadBands(at, c.bands, errors);
+      } else if (c.bands !== undefined || c.band_policy !== undefined) {
+        errors.push(`${at}: bands and band_policy are only valid on a WEIGHT_BAND charge`);
+      }
       const breaks: WeightBreak[] = (c.breaks ?? []).map((b) => ({ min_kg: Dec.parse(b.min_kg), rate: Dec.parse(b.rate) }));
       if (c.breaks !== undefined && (c.basis !== "PER_KG_CHARGEABLE" || c.category !== "FREIGHT")) {
         errors.push(`line '${l.id}' charge '${c.id}': weight breaks are only valid on a PER_KG_CHARGEABLE FREIGHT charge`);
@@ -301,7 +493,7 @@ export function loadTariff(input: unknown): LoadResult {
       // A cap has no defined meaning next to M and the break selection (research: none seen).
       if (c.breaks !== undefined && c.max !== undefined) errors.push(`line '${l.id}' charge '${c.id}': a weight-break charge must not set max`);
       // D5: the break minimum is inclusive and the min() selection is only safe on a monotonic tariff.
-      let prev: WeightBreak = { min_kg: Dec.ZERO, rate: Dec.parse(c.rate) };
+      let prev: WeightBreak = { min_kg: Dec.ZERO, rate: Dec.parse(c.rate ?? "0") };
       for (const [i, b] of breaks.entries()) {
         if (b.min_kg.cmp(prev.min_kg) <= 0) {
           errors.push(`line '${l.id}' charge '${c.id}': ${i === 0 ? "break minimum must be > 0" : `break minimums must be strictly increasing (${b.min_kg} after ${prev.min_kg})`}`);
@@ -341,14 +533,26 @@ export function loadTariff(input: unknown): LoadResult {
         description: c.description,
         category: c.category,
         basis: c.basis,
-        rate: Dec.parse(c.rate),
+        rate: Dec.parse(c.rate ?? "0"),
         currency: c.currency as Currency,
         min,
         max,
         percent_of: c.percent_of ?? [],
         breaks,
+        bands,
+        band_policy: c.basis === "WEIGHT_BAND" ? (c.band_policy ?? "CARRIER_FLOOR") : null,
         canonical: canonicalJson(canonicalCharge(c)),
       });
+    }
+
+    if (l.mode === "LTL") {
+      const banded = charges.filter((c) => c.basis === "WEIGHT_BAND" && c.category === "FREIGHT");
+      if (banded.length !== 1) errors.push(`LTL line '${l.id}' needs exactly one WEIGHT_BAND freight charge (has ${banded.length})`);
+      // The bands must reach the groupage limit, or a quotable weight would have no band.
+      const top = banded[0]?.bands.at(-1)?.to_kg;
+      if (top && groupage_limits && top.cmp(groupage_limits.max_cw_kg) < 0) {
+        errors.push(`LTL line '${l.id}': weight bands end at ${top} kg, below the groupage limit of ${groupage_limits.max_cw_kg} kg`);
+      }
     }
 
     lines.push({
@@ -365,6 +569,8 @@ export function loadTariff(input: unknown): LoadResult {
       transit_days: l.transit_days ?? null,
       volume_divisor,
       higher_break_rule: air ? (l.higher_break_rule ?? true) : null,
+      road_cw,
+      groupage_limits,
       price_kind: l.price_kind,
       charges,
       source_ref: l.source_ref,
@@ -384,11 +590,13 @@ export function loadTariff(input: unknown): LoadResult {
   if (errors.length > 0) return { ok: false, errors };
 
   // Hash the SEMANTICS: unordered collections sorted, decimals in canonical spelling.
-  const { lines: wireLines, port_groups, ...header } = w;
+  const { lines: wireLines, port_groups, zone_tables: wireZones, ...header } = w;
   const canonGroups = Object.fromEntries(Object.entries(port_groups).map(([g, m]) => [g, [...m].sort()]));
   const canonLines = [...wireLines].sort(byId).map(canonicalLine);
+  // Zone tables join the header only when present, so sea and air hashes are what they were.
+  const zonesPart = wireZones ? { zone_tables: canonicalZones(wireZones) } : {};
   const content_hash = createHash("sha256")
-    .update(canonicalJson({ header: { ...header, port_groups: canonGroups }, lines: canonLines }))
+    .update(canonicalJson({ header: { ...header, port_groups: canonGroups, ...zonesPart }, lines: canonLines }))
     .digest("hex");
 
   return {
@@ -401,6 +609,8 @@ export function loadTariff(input: unknown): LoadResult {
       valid_from: w.valid_from,
       valid_to: w.valid_to,
       port_groups: w.port_groups,
+      zone_tables,
+      zones,
       lines,
       content_hash,
     },

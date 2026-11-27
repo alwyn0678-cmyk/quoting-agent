@@ -230,9 +230,20 @@ describe("gate — road ends are doors: country + postcode (P1b road R1, design 
   const road = (over: Partial<ShipmentRequest> = {}) =>
     req({ mode: "LTL", service: "DOOR_TO_DOOR", origin: door("Venlo", "NL", "5928"), destination: door("Frankfurt am Main", "DE", "60311"), incoterm: null, ...over }, { containers: [], pieces: pallets });
 
-  it("a complete groupage request gets past its ends (pricing arrives in R4: until then out_of_scope_mode)", () => {
-    expect(gateRequest(road())).toMatchObject({ pass: false, reason: "out_of_scope_mode", detail: "LTL is not priced yet" });
-    expect(gateRequest(road({ mode: "FTL" }))).toMatchObject({ pass: false, reason: "out_of_scope_mode", detail: "FTL is not priced yet" });
+  it("a complete groupage request passes, priced between door keys (country-postcode)", () => {
+    const g = gateRequest(road());
+    expect(g.pass).toBe(true);
+    if (g.pass) expect(g.input).toMatchObject({ mode: "LTL", origin: "NL-5928", destination: "DE-60311" });
+    const nl = gateRequest(road({ origin: door("Rotterdam", "NL", "3011 ab"), destination: door("Dresden", "DE", "01067") }));
+    expect(nl.pass && [nl.input.origin, nl.input.destination]).toEqual(["NL-3011AB", "DE-01067"]);
+  });
+  it("groupage needs a weight and a volume (pieces or a stated m³); FTL is a truck and needs neither", () => {
+    expect(gateRequest(road({}))).toMatchObject({ pass: true });
+    expect(gateRequest(req({ mode: "LTL", service: "DOOR_TO_DOOR", origin: door("Venlo", "NL", "5928"), destination: door("Frankfurt", "DE", "60311") }, { containers: [], stated_total_volume: { value: "2", unit: "cbm" } }))).toMatchObject({ reason: "missing_required_field", missing_fields: ["weight"] });
+    expect(gateRequest(req({ mode: "FTL", service: "DOOR_TO_DOOR", origin: door("Venlo", "NL", "5928"), destination: door("Frankfurt", "DE", "60311") }, { containers: [] }))).toMatchObject({ pass: true });
+  });
+  it("road does not price container lines", () => {
+    expect(gateRequest(req({ mode: "FTL", service: "DOOR_TO_DOOR", origin: door("Venlo", "NL", "5928"), destination: door("Frankfurt", "DE", "60311") }))).toMatchObject({ reason: "out_of_scope_container" });
   });
   it("a missing postcode or country → missing_required_field naming the end", () => {
     expect(gateRequest(road({ destination: door("Frankfurt", "DE", null) }))).toMatchObject({ pass: false, reason: "missing_required_field", missing_fields: ["destination"] });
@@ -254,7 +265,7 @@ describe("gate — road ends are doors: country + postcode (P1b road R1, design 
     expect(gateRequest(road({ service }))).toMatchObject({ pass: false, reason: "ambiguous_request", missing_fields: ["service"] });
   });
   it("an unstated service on road is door to door: it is not asked for", () => {
-    expect(gateRequest(road({ service: "UNKNOWN" }))).toMatchObject({ pass: false, reason: "out_of_scope_mode", detail: "LTL is not priced yet" });
+    expect(gateRequest(road({ service: "UNKNOWN" }))).toMatchObject({ pass: true });
   });
   it("sea and air door services are unchanged: still out_of_scope_service", () => {
     expect(gateRequest(req({ service: "DOOR_TO_DOOR" }))).toMatchObject({ reason: "out_of_scope_service" });

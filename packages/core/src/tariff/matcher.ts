@@ -1,6 +1,8 @@
 import { laneEndScore } from "../places/places.js";
 import type { IsoType } from "../places/equipment.js";
-import { CONTAINER_MODES, type RateLine, type Tariff, type TariffMode } from "./model.js";
+import { parseDoorKey } from "../places/postcodes.js";
+import { zoneContains } from "../places/zones.js";
+import { CONTAINER_MODES, type RateLine, type RateLineEnd, type Tariff, type TariffMode } from "./model.js";
 
 /**
  * Tariff matching. Deterministic, explainable, and never silently picks between equals:
@@ -11,6 +13,8 @@ import { CONTAINER_MODES, type RateLine, type Tariff, type TariffMode } from "./
  *     highest priority. One line left ⇒ resolved; more ⇒ AMBIGUOUS (escalate — fix the data).
  *  3. Offers: an FCL offer exists only if every requested equipment type resolved within it.
  * Different carriers/offers are alternative options, never ambiguity.
+ * Road lines (P1b road) end in zones: a zone end matches a door key ("DE-60311") whose postcode is in
+ * that zone, scored like a port group (2).
  */
 
 export const MAX_OFFERS = 200;
@@ -53,6 +57,13 @@ export type MatchResult =
   | { kind: "capacity"; trace: MatchTrace };
 
 const validOn = (line: RateLine, day: string) => line.valid_from <= day && day <= line.valid_to;
+
+function endScore(tariff: Tariff, end: RateLineEnd, place: string): number | null {
+  if (!("zone" in end)) return laneEndScore(end, place, tariff.port_groups);
+  const door = parseDoorKey(place);
+  const zone = Object.hasOwn(tariff.zones, end.zone) ? tariff.zones[end.zone]! : null;
+  return door && zone && zoneContains(zone, door) ? 2 : null;
+}
 const cmpStr = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
 function dominates(a: MatchedLine, b: MatchedLine): boolean {
@@ -75,8 +86,8 @@ export function matchOffers(tariffs: readonly Tariff[], q: MatchQuery): MatchRes
   for (const tariff of tariffs) {
     for (const line of tariff.lines) {
       if (line.mode !== q.mode) continue;
-      const o = laneEndScore(line.origin, q.origin, tariff.port_groups);
-      const d = laneEndScore(line.destination, q.destination, tariff.port_groups);
+      const o = endScore(tariff, line.origin, q.origin);
+      const d = endScore(tariff, line.destination, q.destination);
       if (o === null || d === null) continue;
       laneMatched += 1;
       if (CONTAINER_MODES.has(q.mode) && (!line.equipment || !requested.has(line.equipment))) continue;

@@ -7,6 +7,7 @@ import { renderQuoteEmail, draftLocale, formatMoney, type DraftChoice } from "..
 import type { EscalationReason } from "../../../core/src/reasons.js";
 import type { RequestField, ShipmentRequest } from "../../../core/src/request/schema.js";
 import type { PricingResult } from "../../../core/src/pricing/types.js";
+import { ROAD_MODES } from "../../../core/src/tariff/model.js";
 import { SYSTEM_CANARY, PER_STEP_ROUTING, type ModelRouting } from "../config.js";
 import { estimateStepCostUsd, sumCosts } from "../llm/pricing.js";
 import { LlmOutputError, LlmRefusalError, type LlmClient, type Usage } from "../llm.js";
@@ -23,11 +24,13 @@ export const CONFIDENCE_THRESHOLD = 0.75;
 export const FIELD_CONFIDENCE_FLOOR = 0.5;
 
 /** The fields whose misreading would change the price of a request in this mode. Air is priced on
- *  weight and volume like LCL, and its volume weight on the piece dimensions (P1b). */
+ *  weight and volume like LCL, and its volume weight on the piece dimensions (P1b); groupage likewise,
+ *  plus loading metres from the pieces; a full truck on its lane only (P1b road). */
 function priceRelevantFields(mode: string): RequestField[] {
   const base: RequestField[] = ["origin", "destination", "mode", "service"];
   if (mode === "LCL") return [...base, "weight", "volume"];
-  if (mode === "AIR") return [...base, "weight", "volume", "pieces"];
+  if (mode === "AIR" || mode === "LTL") return [...base, "weight", "volume", "pieces"];
+  if (mode === "FTL") return base;
   return [...base, "containers"];
 }
 
@@ -135,7 +138,7 @@ export async function runAgentV2(email: EmailInput, deps: AgentDeps, options: Ru
     const logInternal = deps.logInternalError ?? ((l: InternalErrorLogLine) => console.error(JSON.stringify(l)));
     pricing = price(gate.input, tariffs, ctx, (err) => logInternal(internalErrorLogLine("pricing", err)));
     if (pricing.kind === "unpriceable") {
-      escalate(pricing.reason, pricing.detail);
+      escalate(pricing.reason, pricing.detail, pricing.missing_fields ?? []);
       break outcome;
     }
 
@@ -155,6 +158,13 @@ export async function runAgentV2(email: EmailInput, deps: AgentDeps, options: Ru
     const violations = guardPricing(gate.input, tariffs, ctx, pricing);
     if (violations.length > 0) {
       escalate("guard_violation", `pricing guard: ${violations.join(", ")}`);
+      break outcome;
+    }
+
+    // Road quotes are priced and guarded, but their customer text (cargo, route, fuel and toll lines) is
+    // not written yet: fail closed, before the style call, until P1b road R7.
+    if (ROAD_MODES.has(gate.input.mode)) {
+      escalate("out_of_scope_mode", `${gate.input.mode} quotes are priced but not presented yet (P1b road R7)`);
       break outcome;
     }
 

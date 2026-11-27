@@ -4,6 +4,7 @@ import type { NormalizedCargo } from "../request/normalize.js";
 import type { RequestField } from "../request/schema.js";
 import type { TariffMode } from "../tariff/model.js";
 import { AIR } from "./air.js";
+import type { RoadQuantities } from "./road.js";
 
 /**
  * Mode modules: what a mode needs to be priceable (completeness) and the chargeable quantities it
@@ -20,6 +21,8 @@ export interface Quantities {
   revenue_tons: Dec | null;
   /** AIR only — absent for every other mode, so their quantities (and option ids) are unchanged. */
   air?: AirQuantities;
+  /** LTL only: the rate line's chargeable weight (modes/road.ts). */
+  road?: RoadQuantities;
 }
 
 /** Air chargeable weight (modes/air.ts): every figure in kg, on the 0.5 kg grid. */
@@ -92,12 +95,25 @@ const LCL: ModeModule = {
   },
 };
 
+/**
+ * Road (P1b road). Groupage needs a weight and a volume (pieces or a stated m³); its chargeable weight
+ * depends on the rate line's factors, so the engine computes it per line (modes/road.ts). FTL is priced
+ * per truck on its lane and needs no cargo figure (ASSUMPTIONS.md L24).
+ */
+const roadModule = (mode: "LTL" | "FTL"): ModeModule => ({
+  mode,
+  missingFields: (cargo) => (mode === "LTL" ? LCL.missingFields(cargo) : []),
+  quantities: () => ({ containers: {}, teu: Dec.ZERO, weight_tonnes: null, volume_cbm: null, revenue_tons: null }),
+});
+
 export const MODE_MODULES: Readonly<Partial<Record<string, ModeModule>>> = {
   FCL: containerModule("FCL"),
   LCL,
   BARGE: containerModule("BARGE"),
   RAIL: containerModule("RAIL"),
   AIR,
+  LTL: roadModule("LTL"),
+  FTL: roadModule("FTL"),
 };
 
 export function modeModule(mode: string): ModeModule | null {

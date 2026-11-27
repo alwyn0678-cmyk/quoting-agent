@@ -6,13 +6,18 @@ import { teuOf, type IsoType } from "../places/equipment.js";
 import type { PortGroups } from "../places/places.js";
 import type { NormalizedCargo } from "../request/normalize.js";
 import { addDays, dayNumber, maxDate, minDate } from "../time/dates.js";
-import { SHIPMENT_LEVEL, type ChargeDef, type Tariff, type TariffMode } from "../tariff/model.js";
+import { ROAD_MODES, SHIPMENT_LEVEL, type ChargeDef, type GroupageLimits, type RateLine, type Tariff, type TariffMode } from "../tariff/model.js";
 import { toWire } from "./wire.js";
 import { matchOffers, type MatchedLine, type Offer } from "../tariff/matcher.js";
 import { modeModule, type Quantities } from "../modes/modes.js";
 import { appliesTo, lineSell, selectMarginRule, type MarginRule } from "../margin/margin.js";
 import { airFreight } from "./air-breaks.js";
-import type { AirLineReceipt, ChargeLine, PricingResult, PricingTrace, RouteOption, UnpriceableReason } from "./types.js";
+import { bandFreight } from "./road-bands.js";
+import { roadChargeableWeight, type RoadQuantities } from "../modes/road.js";
+import { parseDoorKey } from "../places/postcodes.js";
+import { noZoneDetail, zoneContains } from "../places/zones.js";
+import type { RequestField } from "../request/schema.js";
+import type { AirLineReceipt, ChargeLine, PricingResult, PricingTrace, RoadLineReceipt, RouteOption, UnpriceableReason } from "./types.js";
 
 /**
  * The pricing engine: request + tariff snapshot + context → every priceable option with line-level
@@ -24,6 +29,10 @@ import type { AirLineReceipt, ChargeLine, PricingResult, PricingTrace, RouteOpti
  * Air (P1b): quantities are computed per offer with its rate line's volume divisor; a weight-break
  * freight charge is rated by air-breaks.ts; per-kg charges use the physical chargeable weight or the
  * half-kg gross, never the bumped rated weight (ASSUMPTIONS.md K17–K19).
+ * Road (P1b road): an LTL offer's chargeable weight is its rate line's (modes/road.ts); an offer whose
+ * CW depends on unknown stackability makes the request ask for it, one above its groupage limits is
+ * excluded (all excluded → request_too_large); banded freight is rated by road-bands.ts. FTL is a flat
+ * rate per truck. A road lane with no rate names the door that has no zone ("no zone for DE 99999").
  */
 
 export interface PricingContext {
@@ -80,6 +89,10 @@ function qtyFor(basis: ChargeDef["basis"], equipment: IsoType | null, q: Quantit
       return airOf(q).chargeable_kg;
     case "PER_KG_GROSS":
       return airOf(q).gross_kg;
+    case "PER_TRUCK":
+      return Dec.ONE;
+    case "WEIGHT_BAND":
+      throw new Error("internal: banded freight is rated by road-bands.ts");
   }
 }
 
@@ -105,6 +118,7 @@ interface RawLine {
   amount: Money;
   clamped: "min" | "max" | null;
   weight_break: AirLineReceipt["weight_break"];
+  band: RoadLineReceipt["band"];
 }
 
 /** Evaluate every charge of an offer (before margin). */
@@ -119,7 +133,17 @@ function evaluateOffer(offer: Offer, q: Quantities): RawLine[] {
         const f = airFreight(ch, airOf(q).chargeable_kg, ml.line.higher_break_rule ?? true);
         amounts.set(ch.id, f.amount);
         const weight_break = { break_min_kg: f.choice.break_min_kg, rated_kg: f.choice.rated_kg, minimum_applied: f.minimum_applied };
-        out.push({ ml, ch, equipment: ml.equipment, qty: f.choice.rated_kg, rate: f.choice.rate, amount: f.amount, clamped: f.minimum_applied ? "min" : null, weight_break });
+        out.push({ ml, ch, equipment: ml.equipment, qty: f.choice.rated_kg, rate: f.choice.rate, amount: f.amount, clamped: f.minimum_applied ? "min" : null, weight_break, band: null });
+        continue;
+      }
+      if (ch.bands.length > 0) {
+        // Banded groupage freight: band, floor and minimum from road-bands.ts (no max: load).
+        if (!q.road) throw new Error("internal: banded freight without road quantities");
+        const f = bandFreight(ch, q.road.chargeable_kg);
+        amounts.set(ch.id, f.amount);
+        const band = { from_kg: f.band.from_kg, to_kg: f.band.to_kg, basis: f.band.basis, floor_applied: f.floor_applied, minimum_applied: f.minimum_applied };
+        const clamped = f.floor_applied || f.minimum_applied ? "min" : null;
+        out.push({ ml, ch, equipment: ml.equipment, qty: f.qty, rate: f.band.rate, amount: f.amount, clamped, weight_break: null, band });
         continue;
       }
       let qty: Dec;
@@ -134,7 +158,7 @@ function evaluateOffer(offer: Offer, q: Quantities): RawLine[] {
       }
       const c = clamp(exact, ch);
       amounts.set(ch.id, c.amount);
-      out.push({ ml, ch, equipment: ml.equipment, qty, rate: ch.rate, amount: c.amount, clamped: c.clamped, weight_break: null });
+      out.push({ ml, ch, equipment: ml.equipment, qty, rate: ch.rate, amount: c.amount, clamped: c.clamped, weight_break: null, band: null });
     }
   }
   // Shipment-level charges: once per offer, and only if every composed line defines them identically.
@@ -146,7 +170,7 @@ function evaluateOffer(offer: Offer, q: Quantities): RawLine[] {
   for (const ch of first.line.charges) {
     if (!SHIPMENT_LEVEL.has(ch.basis)) continue;
     const c = clamp(chargeAmount(ch.rate, Dec.ONE, ch.currency), ch);
-    out.push({ ml: first, ch, equipment: null, qty: Dec.ONE, rate: ch.rate, amount: c.amount, clamped: c.clamped, weight_break: null });
+    out.push({ ml: first, ch, equipment: null, qty: Dec.ONE, rate: ch.rate, amount: c.amount, clamped: c.clamped, weight_break: null, band: null });
   }
   return out;
 }
@@ -163,7 +187,30 @@ function receiptFor(t: Tariff, rl: RawLine | null, chargeId: string, marginRuleI
     rounding: "HALF_AWAY_FROM_ZERO" as const,
     // Only air lines carry the key: sea receipts keep their exact previous shape.
     ...(rl && q?.air ? { air: { ...q.air, weight_break: rl.weight_break } } : {}),
+    // Likewise road: every LTL line (its CW), and any line with road facts.
+    ...(rl && (q?.road || rl.band) ? { road: { cw: q?.road ?? null, band: rl.band } } : {}),
   };
+}
+
+/** Whether an LTL shipment is above its rate line's groupage limits (chargeable weight or loading metres). */
+function limitExcess(road: RoadQuantities, limits: GroupageLimits): boolean {
+  const ldmOver = limits.max_ldm !== null && road.ldm !== null && road.ldm.cmp(limits.max_ldm) > 0;
+  return road.chargeable_kg.cmp(limits.max_cw_kg) > 0 || ldmOver;
+}
+
+const limitText = (l: GroupageLimits): string => `${l.max_cw_kg} kg${l.max_ldm ? ` / ${l.max_ldm} ldm` : ""}`;
+
+/**
+ * Why a road lane has no rate: a door in no zone of the zone tables of this mode's tariffs ("no zone for
+ * DE 99999"), else no line between the two doors' zones (FTL: no lane rate, never per km — D11).
+ */
+function roadNoRateDetail(input: PriceInput, tariffs: readonly Tariff[]): string {
+  const withMode = tariffs.filter((t) => t.lines.some((l) => l.mode === input.mode));
+  for (const key of [input.origin, input.destination]) {
+    const door = parseDoorKey(key);
+    if (door && !withMode.some((t) => Object.values(t.zones).some((z) => zoneContains(z, door)))) return noZoneDetail(door);
+  }
+  return `no ${input.mode === "FTL" ? "FTL lane rate" : `${input.mode} rate`} for ${input.origin} → ${input.destination}`;
 }
 
 function subtotals(lines: readonly ChargeLine[], pick: (l: ChargeLine) => Money | null): Map<Currency, bigint> {
@@ -235,7 +282,11 @@ function priceOrThrow(input: PriceInput, tariffs: readonly Tariff[], ctx: Pricin
   });
   trace.considered = match.trace.considered;
   trace.excluded = [...match.trace.excluded];
-  if (match.kind === "none") return fail(match.reason, `no usable rate for ${input.origin}→${input.destination}`);
+  const road = ROAD_MODES.has(input.mode);
+  if (match.kind === "none") {
+    const detail = road && match.reason === "out_of_scope_lane" ? roadNoRateDetail(input, tariffs) : `no usable rate for ${input.origin}→${input.destination}`;
+    return fail(match.reason, detail);
+  }
   if (match.kind === "ambiguous") return fail("ambiguous_request", match.groups.map((g) => `${g.key}: ${g.line_ids.join("|")}`).join("; "));
   if (match.kind === "capacity") return fail("pricing_capacity_exceeded", "too many candidate offers");
 
@@ -270,12 +321,35 @@ function priceOrThrow(input: PriceInput, tariffs: readonly Tariff[], ctx: Pricin
 
   const candidates: RouteOption[] = [];
   const marginRuleIds = new Set<string>();
+  /** Road: offers whose CW hangs on unknown stackability, and the groupage shipments over a limit. */
+  const stackability: { stacked: Dec; notStacked: Dec }[] = [];
+  const overLimit: { road: RoadQuantities; limits: GroupageLimits }[] = [];
+  /** An LTL line's quantities: the base plus its own chargeable weight — or why the offer cannot price. */
+  const roadQuantities = (line: RateLine): Quantities | "stackability_decisive" | "groupage_limit" => {
+    const cw = roadChargeableWeight(input.cargo, line.road_cw!);
+    if (cw.kind === "stackability_decisive") {
+      stackability.push({ stacked: cw.if_stackable_kg, notStacked: cw.if_not_stackable_kg });
+      return "stackability_decisive";
+    }
+    if (limitExcess(cw.road, line.groupage_limits!)) {
+      overLimit.push({ road: cw.road, limits: line.groupage_limits! });
+      return "groupage_limit";
+    }
+    return { ...quantities, road: cw.road };
+  };
   try {
     for (const offer of match.offers) {
       try {
-      // The volume divisor is rate-line data (AIR): an air offer's quantities use its own line's.
-      const divisor = offer.lines[0]!.line.volume_divisor;
-      const q = divisor ? mod.quantities(input.cargo, { volume_divisor: divisor }) : quantities;
+      // The volume divisor is rate-line data (AIR): an air offer's quantities use its own line's; so is an
+      // LTL line's chargeable-weight rule.
+      const line0 = offer.lines[0]!.line;
+      const divisor = line0.volume_divisor;
+      const rq = line0.road_cw ? roadQuantities(line0) : null;
+      if (typeof rq === "string") {
+        trace.excluded.push({ key: offer.key, reason: rq });
+        continue;
+      }
+      const q = rq ?? (divisor ? mod.quantities(input.cargo, { volume_divisor: divisor }) : quantities);
       let raw: RawLine[];
       try {
         raw = evaluateOffer(offer, q);
@@ -400,7 +474,19 @@ function priceOrThrow(input: PriceInput, tariffs: readonly Tariff[], ctx: Pricin
   }
 
   trace.margin_rule_ids = [...marginRuleIds].sort(cmpStr);
+  // Stackability is asked whenever it decides some offer's weight: quoting the others would hide an option.
+  if (stackability.length > 0) {
+    const s = stackability[0]!;
+    const missing_fields: RequestField[] = ["stackable"];
+    return { kind: "unpriceable", reason: "missing_required_field", missing_fields, detail: `whether the goods can be stacked changes the chargeable weight (${s.stacked} kg stacked, ${s.notStacked} kg not)`, trace };
+  }
   const offerFailures = trace.excluded.filter((x) => match.offers.some((o) => o.key === x.key));
+  if (candidates.length === 0 && overLimit.length > 0 && offerFailures.every((x) => x.reason === "groupage_limit")) {
+    const r = overLimit[0]!.road;
+    const what = `chargeable weight ${r.chargeable_kg} kg${overLimit.some((o) => o.limits.max_ldm !== null) && r.ldm ? `, ${r.ldm} loading metres` : ""}`;
+    const limits = [...new Set(overLimit.map((o) => limitText(o.limits)))].join("; ");
+    return fail("request_too_large", `the shipment (${what}) is above the groupage limit of every LTL rate (${limits})`);
+  }
   if (candidates.length === 0 && offerFailures.length > 0 && offerFailures.every((x) => x.reason === "amount_out_of_bound")) {
     return fail("pricing_capacity_exceeded", "an amount exceeds the supported maximum");
   }

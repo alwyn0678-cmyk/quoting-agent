@@ -18,6 +18,7 @@ import { toStrictJsonSchema } from "../llm/strict-json-schema.js";
 import { assumptionLines } from "../../../core/src/draft/present.js";
 import { PHRASES } from "../../../core/src/draft/phrasebook.js";
 import type { InternalErrorLogLine } from "./observability.js";
+import { ftlLine, ltlLine, roadTariff } from "../../../core/src/pricing/road-fixtures.js";
 
 const email: EmailInput = { from: "Maria <maria@apex.example>", subject: "Quote request", body: "2x40HC Rotterdam to New York please" };
 const AS_OF = "2026-06-01";
@@ -262,6 +263,35 @@ describe("runAgentV2 — air (P1b air T5)", () => {
     }
     const irrelevant = await runAir({ ...air, field_confidence: [{ field: "containers", confidence: 0.1 }] });
     expect(irrelevant.decision).toBe("quote"); // containers do not price air
+  });
+});
+
+describe("runAgentV2 — road (P1b road R4): priced, then failed closed until the presentation exists", () => {
+  const ROAD_AS_OF = "2026-11-27";
+  const roadTariffs = new StaticTariffSource({ [LINKPORT_TENANT_ID]: [roadTariff([ltlLine(), ftlLine()], { tenant_id: LINKPORT_TENANT_ID })] as never });
+  const door = (raw: string, country: string, postcode: string) => ({ raw, unlocode: null, iata: null, country, postcode });
+  const cm = (value: string) => ({ value, unit: "cm" });
+  const pallets = (stackable: boolean | null) => [{ qty: 2, length: cm("120"), width: cm("80"), height: cm("180"), weight_each: { value: "400", unit: "kg" }, stackable }];
+  const ltl = (stackable: boolean | null, over: Record<string, unknown> = {}) => ({
+    ...fcl, mode: "LTL", service: "DOOR_TO_DOOR", incoterm: null, origin: door("Venlo", "NL", "5928"), destination: door("Frankfurt am Main", "DE", "60311"),
+    cargo: { ...fcl.cargo, containers: [], pieces: pallets(stackable) }, ...over,
+  });
+  const runRoad = (request: unknown) => runAgentV2(email, { llm: llm(request), tariffs: roadTariffs, tenant: legacyTenantConfig() }, { asOf: ROAD_AS_OF });
+
+  it("unknown stackability that decides the weight → missing_required_field asking for `stackable`", async () => {
+    const out = await runRoad(ltl(null));
+    expect([out.escalation_reason, out.missing_fields, out.outcome.missing_fields]).toEqual(["missing_required_field", ["stackable"], ["stackable"]]);
+  });
+  it("a priced FTL lane → out_of_scope_mode (no customer text yet), keeping the computed options for the reviewer", async () => {
+    const out = await runRoad(ltl(false, { mode: "FTL" }));
+    expect([out.decision, out.escalation_reason, out.detail]).toEqual(["escalate", "out_of_scope_mode", "FTL quotes are priced but not presented yet (P1b road R7)"]);
+    expect([out.draft, out.quote_view, out.outcome.candidates]).toEqual([null, null, 1]);
+  });
+  it("price-relevant fields follow the road mode: an unsure piece list on LTL is low_confidence; an unsure container line on FTL is not", async () => {
+    const unsure = await runRoad(ltl(false, { field_confidence: [{ field: "pieces", confidence: 0.3 }] }));
+    expect([unsure.escalation_reason, unsure.missing_fields]).toEqual(["low_confidence", ["pieces"]]);
+    const ftl = await runRoad(ltl(false, { mode: "FTL", field_confidence: [{ field: "containers", confidence: 0.1 }] }));
+    expect(ftl.escalation_reason).toBe("out_of_scope_mode");
   });
 });
 
