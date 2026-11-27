@@ -43,11 +43,14 @@ export function pollLookbackHours(env: Record<string, string | undefined> = proc
   return assertLookback(Number(raw), `QUOTEAGENT_POLL_LOOKBACK_HOURS="${raw}"`);
 }
 
-/** A new message to persist. graph_message_id is UNIQUE → the dedup key. */
+/** A new message to persist. Dedup keys (per tenant): graph_message_id (0008) and, when Graph has one,
+ *  internet_message_id (0032) — the Graph REST id changes when a message moves folders, the
+ *  RFC 5322 Message-ID does not, so a message moved out and back in is not ingested twice. */
 export interface ReceivedRequest {
   tenant_id: string;
   source: "poll";
   graph_message_id: string;
+  internet_message_id: string | null;
   from_email: string;
   subject: string;
   body: string;
@@ -135,6 +138,7 @@ export async function pollMailbox(
       tenant_id: tenantId,
       source: "poll",
       graph_message_id: m.id,
+      internet_message_id: m.internetMessageId ?? null,
       from_email: m.from,
       subject: m.subject,
       body: m.body,

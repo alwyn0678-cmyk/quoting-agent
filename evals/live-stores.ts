@@ -83,15 +83,15 @@ async function main(): Promise<void> {
 
   // ── SupabaseIngestStore: insert-once dedup via the adapter (AC-1, live) ──
   console.log("SupabaseIngestStore");
-  const probe = { tenant_id: T, source: "poll" as const, graph_message_id: "live-dedup-probe", from_email: "x@y.example", subject: "s", body: "b", status: "received" as const };
+  const probe = { tenant_id: T, source: "poll" as const, graph_message_id: "live-dedup-probe", internet_message_id: null, from_email: "x@y.example", subject: "s", body: "b", status: "received" as const };
   const id1 = await ingest.insertReceived(probe);
   const id2 = await ingest.insertReceived(probe);
   check("insertReceived: first insert returns an id", typeof id1 === "string" && !!id1);
   check("insertReceived: duplicate graph_message_id returns null (dedup)", id2 === null);
 
   // P1-a (codex Gate-4): dedup is TENANT-SCOPED — two tenants may share a graph_message_id, each its own row.
-  const sharedA = await ingest.insertReceived({ tenant_id: T, source: "poll", graph_message_id: "shared-gid", from_email: "a@x.example", subject: "s", body: "b", status: "received" });
-  const sharedB = await ingest.insertReceived({ tenant_id: TW, source: "poll", graph_message_id: "shared-gid", from_email: "b@x.example", subject: "s", body: "b", status: "received" });
+  const sharedA = await ingest.insertReceived({ tenant_id: T, source: "poll", graph_message_id: "shared-gid", internet_message_id: null, from_email: "a@x.example", subject: "s", body: "b", status: "received" });
+  const sharedB = await ingest.insertReceived({ tenant_id: TW, source: "poll", graph_message_id: "shared-gid", internet_message_id: null, from_email: "b@x.example", subject: "s", body: "b", status: "received" });
   check("dedup is tenant-scoped: two tenants share a graph_message_id, both get rows (P1-a)", typeof sharedA === "string" && typeof sharedB === "string" && sharedA !== sharedB);
 
   // ── cursor round-trip through poll_state ──

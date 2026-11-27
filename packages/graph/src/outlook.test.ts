@@ -118,6 +118,19 @@ describe("P-1B.5 — Outlook read by cursor", () => {
     expect(to).toEqual({ empty: null, invalid: null, nofrom: null, ok: "maria@apex.example" });
   });
 
+  it("reads the RFC 5322 internetMessageId with each message — a stable dedup key across folder moves (review R2 #8)", async () => {
+    const transport = new FakeTransport({
+      value: [
+        { ...msg("a", "2026-05-01T10:00:00Z", "maria@apex.example", "Maria"), internetMessageId: "<CAF1@mail.apex.example>" },
+        msg("b", "2026-05-01T10:01:00Z", "jon@beta.example", "Jon"),
+      ],
+    });
+    const box = new OutlookMailbox(transport, "ops@linkport.example");
+    const { messages } = await box.listSince("2026-04-30T00:00:00Z");
+    expect(transport.gets[0]).toMatch(/\$select=[^&]*\binternetMessageId\b/);
+    expect(messages.map((m) => m.internetMessageId)).toEqual(["<CAF1@mail.apex.example>", null]);
+  });
+
   it("follows @odata.nextLink across pages (mail beyond page 1 is not lost)", async () => {
     const nextLink =
       "https://graph.microsoft.com/v1.0/users/ops@linkport.example/messages?$skiptoken=page2";

@@ -22,7 +22,7 @@ function msg(id: string): InboundMessage {
 /** In-memory store mirroring the DB invariants: graph_message_id is GLOBALLY unique (the dedup key);
  *  rows + cursor are tenant-scoped. */
 class FakeStore implements IngestStore {
-  rows = new Map<string, { id: string; tenant_id: string; status: string; claimed_at: number | null; requeue_generation: number }>(); // keyed by graph_message_id
+  rows = new Map<string, { id: string; tenant_id: string; status: string; claimed_at: number | null; requeue_generation: number; internet_message_id: string | null }>(); // keyed by graph_message_id
   private cursors = new Map<string, string>();
   private seq = 0;
   async getCursor(t: string, m: string) {
@@ -33,8 +33,10 @@ class FakeStore implements IngestStore {
   }
   async insertReceived(row: ReceivedRequest) {
     if (this.rows.has(row.graph_message_id)) return null; // UNIQUE graph_message_id -> dedup (AC-1)
+    // UNIQUE (tenant_id, internet_message_id) where not null -> dedup across folder moves (0032)
+    if (row.internet_message_id !== null && [...this.rows.values()].some((r) => r.tenant_id === row.tenant_id && r.internet_message_id === row.internet_message_id)) return null;
     const id = `req-${++this.seq}`;
-    this.rows.set(row.graph_message_id, { id, tenant_id: row.tenant_id, status: "received", claimed_at: null, requeue_generation: 0 });
+    this.rows.set(row.graph_message_id, { id, tenant_id: row.tenant_id, status: "received", claimed_at: null, requeue_generation: 0, internet_message_id: row.internet_message_id });
     return id;
   }
   now = Date.parse("2026-05-25T12:00:00Z");
@@ -147,6 +149,7 @@ describe("1C.1 — scheduled poll (cursor + dedup + re-enqueue)", () => {
       tenant_id: TB,
       source: "poll",
       graph_message_id: "mb1",
+      internet_message_id: null,
       from_email: "x@b.example",
       subject: "s",
       body: "b",
@@ -248,5 +251,37 @@ describe("C3 — lookback window for mail moved in late; fresh run key after req
     store.requeue("m1"); // a second re-run is fresh again
     const rerun2 = await pollMailbox(TA, MB, new FakeMailbox([[]]), store, { lookbackHours: 24 });
     expect(new Set([first.enqueueKeys[id], rerun.enqueueKeys[id], rerun2.enqueueKeys[id]]).size).toBe(3);
+  });
+});
+
+describe("R2 #8 — dedup on internetMessageId across folder moves", () => {
+  const CURSOR = "2026-05-25T12:00:00Z";
+  const moved = (graphId: string): InboundMessage => ({
+    id: graphId, // Graph REST ids change when a message moves folders
+    internetMessageId: "<CAF1@mail.apex.example>",
+    from: "a@b.example",
+    subject: "s",
+    body: "b",
+    receivedDateTime: "2026-05-25T09:00:00Z",
+  });
+
+  it("a message moved out and back in (new Graph id, same internetMessageId) within the lookback is not re-ingested", async () => {
+    const store = new FakeStore();
+    await store.setCursor(TA, MB, CURSOR);
+    const first = await pollMailbox(TA, MB, new FakeMailbox([[]], [moved("AAMk-id-1")]), store, { lookbackHours: 24 });
+    const again = await pollMailbox(TA, MB, new FakeMailbox([[]], [moved("AAMk-id-2")]), store, { lookbackHours: 24 });
+    expect(first.insertedIds).toHaveLength(1);
+    expect(again.insertedIds).toEqual([]);
+    expect(again.duplicates).toBe(1);
+    expect(store.rows.size).toBe(1);
+  });
+
+  it("the internetMessageId is persisted with the request (null when Graph has none)", async () => {
+    const store = new FakeStore();
+    const seen: ReceivedRequest[] = [];
+    const recording: IngestStore = { ...store, getCursor: (t, m) => store.getCursor(t, m), setCursor: (t, m, c) => store.setCursor(t, m, c),
+      listRunnable: (t) => store.listRunnable(t), insertReceived: (r) => (seen.push(r), store.insertReceived(r)) };
+    await pollMailbox(TA, MB, new FakeMailbox([[moved("g1"), msg("m2")]]), recording, { lookbackHours: 24 });
+    expect(seen.map((r) => r.internet_message_id)).toEqual(["<CAF1@mail.apex.example>", null]);
   });
 });

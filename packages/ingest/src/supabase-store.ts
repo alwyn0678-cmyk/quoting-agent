@@ -54,6 +54,10 @@ export class SupabaseIngestStore implements IngestStore {
       .from("quote_requests")
       .upsert(row, { onConflict: "tenant_id,graph_message_id", ignoreDuplicates: true })
       .select("id");
+    // The ON CONFLICT target covers the Graph id; the other unique key — (tenant_id,
+    // internet_message_id), the same message under a new Graph id after a folder move (migration
+    // 0032) — surfaces as a unique violation. Either way the message is already ingested.
+    if (error && (error as { code?: string }).code === "23505") return null;
     if (error) throw error;
     const first = data?.[0];
     return first ? (first.id as string) : null;

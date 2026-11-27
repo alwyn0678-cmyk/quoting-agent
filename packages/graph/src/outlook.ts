@@ -33,10 +33,14 @@ export interface InboundMessage {
   subject: string;
   body: string;
   receivedDateTime: string; // ISO; doubles as the poll cursor
+  /** RFC 5322 Message-ID. Unlike the Graph REST id it survives folder moves — the second dedup key
+   *  (review R2 #8, migration 0032). null/absent when Graph has none. */
+  internetMessageId?: string | null;
 }
 
 interface GraphMessage {
   id: string;
+  internetMessageId?: string | null;
   subject: string | null;
   from?: { emailAddress?: { address?: string; name?: string } };
   body?: { content?: string };
@@ -75,6 +79,7 @@ function toInbound(m: GraphMessage): InboundMessage {
     subject: m.subject ?? "",
     body: m.body?.content ?? "",
     receivedDateTime: m.receivedDateTime,
+    internetMessageId: m.internetMessageId ?? null,
   };
 }
 
@@ -109,7 +114,7 @@ export class OutlookMailbox {
       `?$filter=receivedDateTime ge ${encodeURIComponent(cursor)}` +
       (before === undefined ? "" : ` and receivedDateTime lt ${encodeURIComponent(before)}`) +
       `&$orderby=receivedDateTime asc` +
-      `&$select=id,subject,from,body,receivedDateTime&$top=50`;
+      `&$select=id,internetMessageId,subject,from,body,receivedDateTime&$top=50`;
     const messages: InboundMessage[] = [];
     for (let page = 0; path !== null && page < MAX_PAGES; page += 1) {
       const res = (await this.transport.get(path)) as {
