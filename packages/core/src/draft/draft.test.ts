@@ -5,7 +5,8 @@ import { normalizeCargo } from "../request/normalize.js";
 import type { ShipmentRequest } from "../request/schema.js";
 import { price, type PricingContext } from "../pricing/engine.js";
 import { renderQuoteEmail, safeName, sanitizeLine, draftLocale, DraftChoiceSchema, type DraftChoice, type TenantPresentation } from "./render.js";
-import { LANGUAGES, PHRASES } from "./phrasebook.js";
+import { LANGUAGES, PHRASES, chargeKey } from "./phrasebook.js";
+import { assumptionLines, chargeLabel, lineQuantityText } from "./present.js";
 
 const tw: TariffWire = {
   id: "T1", tenant_id: "linkport", version: "v1", source: { kind: "mock", ref: "x" }, valid_from: "2026-10-01", valid_to: "2026-12-31", port_groups: {},
@@ -114,5 +115,115 @@ describe("review R1 — carrier labels are own properties only", () => {
     const odd = { ...result, candidates: result.candidates.map((c) => ({ ...c, carrier: "toString" })) };
     const d = renderQuoteEmail({ choice, tenant, request, result: odd, trusted_name: null });
     expect(d.body).not.toMatch(/function|native code|toString/);
+  });
+});
+
+// Fixture-01-style data: the legacy Linkport demo card as the legacy adapter converts it (SELL, EUR,
+// per-container surcharges incl. two port-coded THC lines, per-shipment fees), NLRTM → USNYC.
+const legacyTariff = (() => {
+  const charge = (id: string, code: string, rate: string, basis: "PER_CONTAINER" | "PER_SHIPMENT" = "PER_CONTAINER") =>
+    ({ id, code, description: code, category: basis === "PER_SHIPMENT" ? "LOCAL" : "SURCHARGE", basis, rate, currency: "EUR" }) as const;
+  const r = loadTariff({
+    id: "legacy:linkport:FCL:NLRTM-USNYC:2026-10-v1", tenant_id: "linkport", version: "2026-10-v1", source: { kind: "legacy_rate_card", ref: "FCL:NLRTM-USNYC" },
+    valid_from: "2000-01-01", valid_to: "2026-12-31", port_groups: {},
+    lines: [{
+      id: "legacy:FCL:NLRTM-USNYC:2026-10-v1:40HC", offer_id: "legacy-card", mode: "FCL", carrier: "Rate card", origin: { unlocode: "NLRTM" }, destination: { unlocode: "USNYC" },
+      equipment: "45G1", priority: 0, price_kind: "SELL", source_ref: "rate_cards:FCL:NLRTM-USNYC:2026-10-v1:40HC",
+      charges: [
+        { id: "BASE_40HC", code: "BASE_40HC", description: "Base freight", category: "FREIGHT", basis: "PER_CONTAINER", rate: "2550", currency: "EUR" },
+        charge("S1", "BAF", "320"), charge("S2", "THC_RTM", "225"), charge("S3", "THC_NYC", "290"), charge("S4", "ISPS", "25"),
+        charge("F1", "DOC", "65", "PER_SHIPMENT"), charge("F2", "EXPORT_CUSTOMS", "45", "PER_SHIPMENT"),
+      ],
+    }],
+  });
+  if (!r.ok) throw new Error(r.errors.join());
+  return r.tariff;
+})();
+const legacyRequest: ShipmentRequest = {
+  ...request,
+  origin: { raw: "Rotterdam", unlocode: "NLRTM", iata: null, country: "NL", postcode: null },
+  destination: { raw: "New York", unlocode: "USNYC", iata: null, country: "US", postcode: null },
+  cargo: { ...request.cargo, containers: [{ type_raw: "40HC", qty: 2 }], dangerous_goods: false, temperature_controlled: false },
+};
+const legacyCtx: PricingContext = { as_of: "2026-06-01", quote_currency: "EUR", max_options: 3, quote_validity_days: 14, fx: null, margin_rules: [], port_groups: {} };
+const legacyResult = price({ mode: "FCL", origin: "NLRTM", destination: "USNYC", cargo: normalizeCargo(legacyRequest.cargo), ready_date: null }, [legacyTariff], legacyCtx);
+const renderLegacy = (language: DraftChoice["language"] = "en") => {
+  if (legacyResult.kind !== "priced") throw new Error("legacy card not priced");
+  return renderQuoteEmail({ choice: { ...choice, language }, tenant: { ...tenant, terms_ref: null }, request: legacyRequest, result: legacyResult });
+};
+
+describe("P1a close-out D3 — one presentation source for the email and the dashboard view", () => {
+  it("the email states the shared helper's text verbatim: line labels, quantities and assumption lines", () => {
+    if (legacyResult.kind !== "priced") throw new Error("not priced");
+    const { body } = renderLegacy();
+    const leg = legacyResult.candidates[0]!.legs[0]!;
+    for (const l of leg.lines) expect(body).toContain(`  - ${chargeLabel(l, "en", leg)} (${lineQuantityText(l, "en", "en-GB")}): `);
+    expect(body).toContain(assumptionLines("en", legacyRequest).map((a) => `• ${a}`).join("\n"));
+  });
+
+  it("legacy port-coded THC lines read as origin / destination handling (THC_RTM ⊂ NLRTM, THC_NYC ⊂ USNYC)", () => {
+    const { body } = renderLegacy();
+    expect(body).toContain("  - Origin terminal handling (2 × 40' high cube): EUR 450.00");
+    expect(body).toContain("  - Destination terminal handling (2 × 40' high cube): EUR 580.00");
+    expect(body).not.toContain("  - Terminal handling");
+    expect(renderLegacy("de").body).toContain("Terminal Handling Abgang");
+  });
+
+  it("THC codes: a token equal to a lane port (LOCODE or its location part) picks the side; else neutral", () => {
+    const rtmNyc = { origin: "NLRTM", destination: "USNYC" };
+    expect(chargeKey("THC_RTM", rtmNyc)).toBe("ch_THC_O");
+    expect(chargeKey("thc rtm", rtmNyc)).toBe("ch_THC_O");
+    expect(chargeKey("THC_USNYC", rtmNyc)).toBe("ch_THC_D");
+    expect(chargeKey("THC_RTM_BARGE", { origin: "NLRTM", destination: "DEDUI" })).toBe("ch_THC_O");
+    expect(chargeKey("THC_DUI", { origin: "NLRTM", destination: "DEDUI" })).toBe("ch_THC_D");
+    for (const neutral of ["THC", "THC_XYZ", "THC_NL", "THC_RTM_NYC"]) expect(chargeKey(neutral, rtmNyc)).toBe("ch_THC");
+    expect(chargeKey("THC_RTM")).toBe("ch_THC"); // no lane known: neutral
+    expect(chargeKey("THC_O", rtmNyc)).toBe("ch_THC_O");
+  });
+});
+
+describe("P1a close-out D3 — LCL figures are rounded for display only", () => {
+  const lclTariff = (() => {
+    const c = (id: string, code: string, basis: "PER_WM" | "PER_CBM" | "PER_TON", rate: string) =>
+      ({ id, code, description: code, category: "FREIGHT", basis, rate, currency: "EUR" }) as const;
+    const r = loadTariff({
+      id: "LCL1", tenant_id: "linkport", version: "v1", source: { kind: "mock", ref: "x" }, valid_from: "2026-10-01", valid_to: "2026-12-31", port_groups: {},
+      lines: [{
+        id: "LCL1:1", offer_id: "O", mode: "LCL", carrier: "Northwind Lines", origin: { unlocode: "CNSHA" }, destination: { unlocode: "NLRTM" },
+        priority: 0, price_kind: "SELL", source_ref: "x!2",
+        charges: [c("OF", "OF", "PER_WM", "30"), c("CFS", "CFS", "PER_CBM", "10"), c("LSS", "LSS", "PER_TON", "20")],
+      }],
+    });
+    if (!r.ok) throw new Error(r.errors.join());
+    return r.tariff;
+  })();
+  const lclRequest: ShipmentRequest = {
+    ...request, mode: "LCL",
+    cargo: { ...request.cargo, containers: [], stated_total_weight: { value: "1995.806", unit: "kg" }, stated_total_volume: { value: "5.097032", unit: "cbm" }, dangerous_goods: false, temperature_controlled: false },
+  };
+  const lcl = price({ mode: "LCL", origin: "CNSHA", destination: "NLRTM", cargo: normalizeCargo(lclRequest.cargo), ready_date: null }, [lclTariff], { ...legacyCtx, as_of: "2026-10-21" });
+  const renderLcl = (language: DraftChoice["language"]) => {
+    if (lcl.kind !== "priced") throw new Error(`LCL not priced: ${JSON.stringify(lcl)}`);
+    return renderQuoteEmail({ choice: { ...choice, language }, tenant, request: lclRequest, result: lcl }).body;
+  };
+
+  it("cargo shows whole kg and m³ to 3 dp, locale-formatted; line quantities to 3 dp", () => {
+    const en = renderLcl("en");
+    expect(en).toContain("Cargo: 1,996 kg / 5.097 m³ (5.098 W/M)");
+    expect(en).toContain("  - Ocean freight (5.098 W/M): EUR 152.94");
+    expect(en).toContain("  - CFS handling (5.097 m³): EUR 50.97");
+    expect(en).toContain("  - Low-sulphur surcharge (1.996 t): EUR 39.92");
+    expect(en).not.toContain("1.995806");
+    expect(en).not.toContain("5.097032");
+    expect(renderLcl("de")).toContain("1.996 kg / 5,097 m³ (5,098 W/M)");
+  });
+
+  it("pricing keeps the exact quantities (display rounding never reaches a price)", () => {
+    if (lcl.kind !== "priced") throw new Error("not priced");
+    const leg = lcl.candidates[0]!.legs[0]!;
+    expect(leg.quantities.weight_tonnes!.toString()).toBe("1.995806");
+    expect(leg.quantities.volume_cbm!.toString()).toBe("5.097032");
+    expect(leg.quantities.revenue_tons!.toString()).toBe("5.098");
+    expect(leg.lines.map((l) => `${l.code}:${l.qty.toString()}:${l.sell.minor}`)).toEqual(["OF:5.098:15294", "CFS:5.097032:5097", "LSS:1.995806:3992"]);
   });
 });

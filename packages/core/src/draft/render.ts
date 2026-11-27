@@ -1,10 +1,12 @@
 import { z } from "zod";
-import { EQUIPMENT } from "../places/equipment.js";
 import { portLabel } from "../places/ports.js";
 import { exponentOf, toMajorString, type Money } from "../money/money.js";
 import type { ShipmentRequest } from "../request/schema.js";
-import type { ChargeLine, PricingResult, RouteOption } from "../pricing/types.js";
-import { LANGUAGES, chargeKey, phrase, type Language } from "./phrasebook.js";
+import type { PricingResult, RouteOption } from "../pricing/types.js";
+import { LANGUAGES, phrase, type Language } from "./phrasebook.js";
+import { assumptionLines, cargoText, chargeLabel, intlLocale, lineQuantityText } from "./present.js";
+
+export { SUPPORTED_LOCALES } from "./present.js";
 
 /**
  * Quote drafts are written ENTIRELY by code (spec §17.6). The model's only drafting output is a closed
@@ -26,9 +28,6 @@ export const DraftChoiceSchema = z
   })
   .strict();
 export type DraftChoice = z.infer<typeof DraftChoiceSchema>;
-
-/** Locales supported for number/date formatting (Gregorian calendar, Latin digits are forced). */
-export const SUPPORTED_LOCALES = ["en-GB", "en-US", "nl-NL", "de-DE", "es-ES", "pt-BR", "pt-PT", "zh-CN", "en-SG", "en-ZA"] as const;
 
 export interface TenantPresentation {
   name: string;
@@ -79,11 +78,6 @@ export function safeName(s: string | null | undefined): string | null {
   return /^[\p{L}][\p{L} .'-]{0,39}$/u.test(t) ? t : null;
 }
 
-const intlLocale = (locale: string): string => {
-  if (!(SUPPORTED_LOCALES as readonly string[]).includes(locale)) throw new Error(`unsupported locale '${locale}'`);
-  return `${locale}-u-ca-gregory-nu-latn`;
-};
-
 export function formatMoney(m: Money, locale: string): string {
   const exp = exponentOf(m.currency);
   const nf = new Intl.NumberFormat(intlLocale(locale), { minimumFractionDigits: exp, maximumFractionDigits: exp });
@@ -93,28 +87,6 @@ export function formatMoney(m: Money, locale: string): string {
 
 function formatDate(iso: string, locale: string): string {
   return new Intl.DateTimeFormat(intlLocale(locale), { dateStyle: "medium", timeZone: "UTC" }).format(new Date(`${iso}T00:00:00Z`));
-}
-
-function qtyText(l: ChargeLine, lang: Language): string {
-  const q = l.qty.toString();
-  switch (l.basis) {
-    case "PER_CONTAINER":
-      return l.equipment ? `${q} × ${EQUIPMENT[l.equipment].label}` : q;
-    case "PER_TEU":
-      return `${q} TEU`;
-    case "PER_WM":
-      return `${q} W/M`;
-    case "PER_CBM":
-      return `${q} m³`;
-    case "PER_TON":
-      return `${q} t`;
-    case "PER_SHIPMENT":
-      return phrase(lang, "per_shipment");
-    case "PER_BL":
-      return phrase(lang, "per_bl");
-    default:
-      return "";
-  }
 }
 
 function optionBlock(o: RouteOption, n: number, lang: Language, tenant: TenantPresentation, locale: string, quoteCurrency: string): string {
@@ -127,13 +99,13 @@ function optionBlock(o: RouteOption, n: number, lang: Language, tenant: TenantPr
   ]
     .filter(Boolean)
     .join(" · ");
-  const all = [...o.legs.flatMap((leg) => leg.lines), ...o.adjustments];
+  const all = [...o.legs.flatMap((leg) => leg.lines.map((l) => ({ l, label: chargeLabel(l, lang, leg) }))), ...o.adjustments.map((l) => ({ l, label: chargeLabel(l, lang) }))];
   const lines = isItemized(o, tenant)
-    ? all.map((l) => {
-        const q = qtyText(l, lang);
-        return `  - ${phrase(lang, chargeKey(l.code))}${q ? ` (${q})` : ""}: ${formatMoney(l.sell, locale)}`;
+    ? all.map(({ l, label }) => {
+        const q = lineQuantityText(l, lang, locale);
+        return `  - ${label}${q ? ` (${q})` : ""}: ${formatMoney(l.sell, locale)}`;
       })
-    : [`  ${phrase(lang, "includes")}: ${[...new Set(all.map((l) => phrase(lang, chargeKey(l.code))))].join(", ")}`];
+    : [`  ${phrase(lang, "includes")}: ${[...new Set(all.map(({ label }) => label))].join(", ")}`];
   const total = `  ${phrase(lang, "total")}: ${formatMoney(o.totals.quote, locale)}`;
   const fx = o.fx_conversions
     .filter((r) => r.kind === "SELL")
@@ -169,26 +141,13 @@ export function renderQuoteEmail(args: {
     throw new Error("render: presented options are missing or malformed");
   }
   const options0 = presented as RouteOption[];
-  const q = options0[0]!.legs[0]!.quantities;
-  let cargoText: string;
-  if (Object.keys(q.containers).length > 0) {
-    cargoText = Object.entries(q.containers)
-      .map(([iso, n]) => {
-        const eq = EQUIPMENT[iso as keyof typeof EQUIPMENT];
-        if (!eq) throw new Error(`render: unknown equipment '${iso}'`);
-        return `${n} × ${eq.label}`;
-      })
-      .join(", ");
-  } else {
-    if (!q.weight_tonnes || !q.volume_cbm || !q.revenue_tons) throw new Error("render: LCL quantities missing");
-    cargoText = `${q.weight_tonnes.toString()} t / ${q.volume_cbm.toString()} m³ (${q.revenue_tons.toString()} W/M)`;
-  }
+  const cargo = cargoText(options0[0]!.legs[0]!.quantities, locale);
 
   const name = safeName(args.trusted_name ?? null);
   const greeting = phrase(lang, `greeting_${choice.formality}${name ? "_named" : ""}`, { name: name ?? "" });
   const summary = [
     `${phrase(lang, "route")}: ${route}`,
-    `${phrase(lang, "mode")}: ${request.mode} · ${phrase(lang, "cargo")}: ${cargoText}`,
+    `${phrase(lang, "mode")}: ${request.mode} · ${phrase(lang, "cargo")}: ${cargo}`,
     [
       request.incoterm ? `${phrase(lang, "incoterm")}: ${request.incoterm}` : null,
       request.ready_date ? `${phrase(lang, "ready")}: ${formatDate(request.ready_date, locale)}` : null,
@@ -199,11 +158,7 @@ export function renderQuoteEmail(args: {
     .filter(Boolean)
     .join("\n");
   const options = options0.map((o, i) => optionBlock(o, i + 1, lang, tenant, locale, result.quote_currency)).join("\n\n");
-  const notes = [
-    request.cargo.dangerous_goods === null || request.cargo.temperature_controlled === null ? phrase(lang, "assume_general") : null,
-    phrase(lang, "assume_port"),
-    tenant.terms_ref ? phrase(lang, "terms", { terms: sanitizeLine(tenant.terms_ref, 80) }) : null,
-  ]
+  const notes = [...assumptionLines(lang, request), tenant.terms_ref ? phrase(lang, "terms", { terms: sanitizeLine(tenant.terms_ref, 80) }) : null]
     .filter(Boolean)
     .map((l) => `• ${l}`)
     .join("\n");

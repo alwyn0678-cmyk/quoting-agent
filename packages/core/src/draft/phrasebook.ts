@@ -175,11 +175,25 @@ export const PHRASES: Readonly<Record<Language, Phrases>> = { en, nl, de, es, pt
 
 const KNOWN_CHARGES = new Set(["OF", "BAF", "LSS", "EBS", "THC_O", "THC_D", "ISPS", "DOC", "CFS", "PSS", "ETS", "CAF", "GRI", "CUSTOMS", "MARGIN_FLAT", "MARGIN_ADJ"]);
 
-/** Phrase key for a tariff charge code — the customer never sees tariff free text. */
-export function chargeKey(code: string): string {
+/**
+ * Phrase key for a tariff charge code — the customer never sees tariff free text. A legacy THC code
+ * that names a port of the lane ("THC_RTM" on NLRTM → USNYC: a token equal to the UN/LOCODE or its
+ * 3-letter location part) is origin or destination handling; otherwise, or if it names both ends,
+ * the neutral "Terminal handling" (ASSUMPTIONS.md H16).
+ */
+export function chargeKey(code: string, lane?: { origin: string; destination: string }): string {
   const c = code.toUpperCase();
   if (KNOWN_CHARGES.has(c)) return `ch_${c}`;
-  if (c.startsWith("THC")) return "ch_THC";
+  if (c.startsWith("THC")) {
+    if (lane) {
+      const tokens = c.slice(3).split(/[^A-Z0-9]+/).filter(Boolean);
+      const names = (locode: string) => tokens.some((t) => t === locode.toUpperCase() || (locode.length === 5 && t === locode.slice(2).toUpperCase()));
+      const atOrigin = names(lane.origin);
+      const atDestination = names(lane.destination);
+      if (atOrigin !== atDestination) return atOrigin ? "ch_THC_O" : "ch_THC_D";
+    }
+    return "ch_THC";
+  }
   if (c.startsWith("BASE")) return "ch_BASE";
   if (c.startsWith("EXPORT_CUSTOMS") || c.startsWith("CUSTOMS")) return "ch_CUSTOMS";
   return "ch_OTHER";

@@ -15,6 +15,7 @@ import { asWire } from "./testing.js";
 import { ExtractionWireSchema, extractionWireToRequest, requestToExtractionWire } from "./extraction-wire.js";
 import { ShipmentRequestSchema } from "../../../core/src/request/schema.js";
 import { toStrictJsonSchema } from "../llm/strict-json-schema.js";
+import { assumptionLines } from "../../../core/src/draft/present.js";
 
 const email: EmailInput = { from: "Maria <maria@apex.example>", subject: "Quote request", body: "2x40HC Rotterdam to New York please" };
 const AS_OF = "2026-06-01";
@@ -151,6 +152,33 @@ describe("runAgentV2 — cost confidentiality in customer text (security review 
     const out = await runAgentV2(email, { llm: llm(fcl), ...legacy() }, { asOf: AS_OF });
     expect(out.quote_view!.options[0]!.itemized).toBe(true);
     expect(out.quote_view!.assumptions.length).toBeGreaterThan(0);
+  });
+
+  it("the dashboard view states exactly the email's text: line labels, quantities, assumptions (P1a close-out D3)", async () => {
+    const out = await runAgentV2(email, { llm: llm(fcl), ...legacy() }, { asOf: AS_OF });
+    const view = out.quote_view!;
+    const body = out.draft!.body;
+    expect(view.assumptions).toEqual(assumptionLines("en", out.extraction!));
+    expect(body).toContain(view.assumptions.map((a) => `• ${a}`).join("\n"));
+    for (const l of view.options[0]!.lines) expect(body).toContain(`  - ${l.label} (${l.quantity}): `);
+    expect(view.options[0]!.lines.map((l) => l.label)).toEqual(expect.arrayContaining(["Origin terminal handling", "Destination terminal handling"]));
+  });
+
+  it("LCL view quantities are rounded for display like the email; the pricing receipt keeps them exact", async () => {
+    const lcl = {
+      ...fcl, mode: "LCL", origin: place("Shanghai", "CNSHA"), destination: place("Rotterdam", "NLRTM"), incoterm: null,
+      cargo: { ...fcl.cargo, containers: [], stated_total_weight: { value: "1995.806", unit: "kg" }, stated_total_volume: { value: "5.097032", unit: "cbm" } },
+    };
+    const tenant = mockTenantConfig("linkport");
+    tenant.presentation = { ...tenant.presentation, itemize_cost_based: true };
+    const out = await runAgentV2(email, { llm: llm(lcl), tariffs: mockWorldSource(readMockWorld()), tenant }, { asOf: "2026-10-21" });
+    expect(out.decision).toBe("quote");
+    const body = out.draft!.body;
+    expect(body).toContain("1,996 kg / 5.097 m³ (5.098 W/M)");
+    for (const l of out.quote_view!.options[0]!.lines) expect(body).toContain(`  - ${l.label}${l.quantity ? ` (${l.quantity})` : ""}: `);
+    expect(out.quote_view!.options[0]!.lines.find((l) => l.code === "OF")!.quantity).toBe("5.098 W/M");
+    const wire = out.pricing as { candidates: { legs: { quantities: { weight_tonnes: string; volume_cbm: string } }[] }[] };
+    expect(wire.candidates[0]!.legs[0]!.quantities).toMatchObject({ weight_tonnes: "1.995806", volume_cbm: "5.097032" });
   });
 });
 

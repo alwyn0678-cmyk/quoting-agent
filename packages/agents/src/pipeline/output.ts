@@ -1,12 +1,11 @@
 import { z } from "zod";
 import { toMajorString, type Money } from "../../../core/src/money/money.js";
-import { EQUIPMENT } from "../../../core/src/places/equipment.js";
 import { portLabel } from "../../../core/src/places/ports.js";
-import { chargeKey, phrase } from "../../../core/src/draft/phrasebook.js";
-import { DraftChoiceSchema, isItemized, type TenantPresentation } from "../../../core/src/draft/render.js";
+import { assumptionLines, chargeLabel, lineQuantityText } from "../../../core/src/draft/present.js";
+import { DraftChoiceSchema, draftLocale, isItemized, type TenantPresentation } from "../../../core/src/draft/render.js";
 import { ESCALATION_REASONS, type EscalationReason } from "../../../core/src/reasons.js";
 import { ShipmentRequestSchema, RequestFieldSchema, type ShipmentRequest } from "../../../core/src/request/schema.js";
-import type { ChargeLine, PricingResult, RouteOption } from "../../../core/src/pricing/types.js";
+import type { PricingResult, RouteOption } from "../../../core/src/pricing/types.js";
 import type { Wire } from "../../../core/src/pricing/wire.js";
 
 /**
@@ -75,31 +74,17 @@ export type OutcomeDetailPublic = z.infer<typeof OutcomeDetailPublicSchema>;
 /** Keys that must never appear in a browser-visible projection (checked by test). */
 export const SENSITIVE_KEYS = ["buy", "rate", "margin_rule_id", "tariff_id", "content_hash", "source_ref", "rate_line_id", "trace", "candidates_detail", "offer_key"];
 
-function quantityText(l: ChargeLine): string {
-  const q = l.qty.toString();
-  switch (l.basis) {
-    case "PER_CONTAINER":
-      return l.equipment ? `${q} × ${EQUIPMENT[l.equipment].label}` : q;
-    case "PER_TEU":
-      return `${q} TEU`;
-    case "PER_WM":
-      return `${q} W/M`;
-    case "PER_CBM":
-      return `${q} m³`;
-    case "PER_TON":
-      return `${q} t`;
-    case "PER_SHIPMENT":
-      return "per shipment";
-    case "PER_BL":
-      return "per B/L";
-    default:
-      return "";
-  }
-}
+/** The view is English (the reviewer's language); its numbers use the tenant locale when it is English. */
+const VIEW_LANGUAGE = "en";
 
 function optionView(o: RouteOption, tenant: TenantPresentation): z.infer<typeof QuoteOptionViewSchema> {
   const leg = o.legs[0]!;
-  const all = [...o.legs.flatMap((l) => l.lines), ...o.adjustments];
+  const locale = draftLocale(tenant.locale, VIEW_LANGUAGE);
+  // Labels and quantities from the same helpers the customer email uses (draft/present.ts).
+  const all = [
+    ...o.legs.flatMap((g) => g.lines.map((l) => ({ l, label: chargeLabel(l, VIEW_LANGUAGE, g) }))),
+    ...o.adjustments.map((l) => ({ l, label: chargeLabel(l, VIEW_LANGUAGE) })),
+  ];
   const itemized = isItemized(o, tenant);
   return {
     option_id: o.id,
@@ -110,9 +95,9 @@ function optionView(o: RouteOption, tenant: TenantPresentation): z.infer<typeof 
     valid_until: o.valid_until,
     itemized,
     lines: itemized
-      ? all.map((l) => ({ code: l.code, label: phrase("en", chargeKey(l.code)), quantity: quantityText(l), sell: moneyWire(l.sell) }))
+      ? all.map(({ l, label }) => ({ code: l.code, label, quantity: lineQuantityText(l, VIEW_LANGUAGE, locale), sell: moneyWire(l.sell) }))
       : [],
-    included: [...new Set(all.map((l) => phrase("en", chargeKey(l.code))))],
+    included: [...new Set(all.map(({ label }) => label))],
     total: moneyWire(o.totals.quote),
     fx_notes: o.fx_conversions
       .filter((r) => r.kind === "SELL")
@@ -122,15 +107,11 @@ function optionView(o: RouteOption, tenant: TenantPresentation): z.infer<typeof 
 
 export function buildQuoteView(result: Extract<PricingResult, { kind: "priced" }>, tenant: TenantPresentation, request: ShipmentRequest): QuoteViewV2 {
   const presented = result.presented.map((id) => result.candidates.find((c) => c.id === id)!);
-  const assumptions = [
-    request.cargo.dangerous_goods === null || request.cargo.temperature_controlled === null ? phrase("en", "assume_general") : null,
-    phrase("en", "assume_port"),
-  ].filter((a): a is string => a !== null);
   return QuoteViewV2Schema.parse({
     quote_version: 2,
     quote_currency: result.quote_currency,
     options: presented.map((o) => optionView(o, tenant)),
-    assumptions,
+    assumptions: assumptionLines(VIEW_LANGUAGE, request),
   });
 }
 
