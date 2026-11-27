@@ -15,9 +15,14 @@ const VERB: Record<ReviewerAction, string> = {
 };
 
 const STATE_CONFLICT_CODES = new Set(["23514", "P0001"]);
+/** approve_request: the request changed since the reviewer's view was rendered (migration 0031). */
+const CHANGED_SINCE_VIEWED = "QA409";
 
 export function describeMutationError(action: ReviewerAction, error: unknown): string {
   const code = (error as { code?: unknown } | null)?.code;
+  if (code === CHANGED_SINCE_VIEWED) {
+    return "This request changed since you viewed it — reload and review it again before approving.";
+  }
   if (typeof code === "string" && STATE_CONFLICT_CODES.has(code)) {
     return "This request has already been handled or changed — the list now shows its current state.";
   }

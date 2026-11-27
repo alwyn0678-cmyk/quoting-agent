@@ -53,11 +53,14 @@ export async function clearFlashAction(): Promise<void> {
 /**
  * Approve → CLAIM for send (D-27 outbox). The dashboard holds no secrets and never sends: it only
  * calls the gated approve_request RPC, which atomically moves the request awaiting_review → 'sending'
- * (exactly-once, tenant-scoped — P-APPROVE-AUTH). The trusted send-outbox worker (service_role + Graph)
+ * (exactly-once, tenant-scoped — P-APPROVE-AUTH) only if nothing changed since the reviewer's view
+ * (approval fingerprint, migration 0031). The trusted send-outbox worker (service_role + Graph)
  * then sends the reply and finalizes to 'sent' (recording the real, non-forgeable drafts.sent_at).
  */
 export async function approveAction(formData: FormData): Promise<void> {
-  await runMutation("approve", String(formData.get("requestId") ?? ""), approveRequest);
+  // the fingerprint of the exact view the reviewer approved (rendered with it; review R2 #5)
+  const fingerprint = String(formData.get("fingerprint") ?? "");
+  await runMutation("approve", String(formData.get("requestId") ?? ""), (client, id) => approveRequest(client, id, fingerprint));
 }
 
 /** Soft-archive a terminal request (sent / escalated / error). */

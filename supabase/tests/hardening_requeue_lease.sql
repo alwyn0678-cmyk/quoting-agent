@@ -32,8 +32,9 @@ insert into public.drafts (request_id, tenant_id, subject, body) values
 -- a request that will become 'sending' with a live lease, to prove requeue still refuses in-flight
 -- sends. 0024: no row can be born 'sending', so it gets there the legitimate way — the reviewer
 -- approves it, then the worker's claim_for_send takes the lease.
-insert into public.quote_requests (id, tenant_id, source, status) values
-  ('0f400000-0000-4000-8000-0000000000b1','0f400000-0000-4000-8000-000000000001','sample','awaiting_review');
+-- 0031: an approvable request needs a valid recipient (public.send_to)
+insert into public.quote_requests (id, tenant_id, source, from_email, status) values
+  ('0f400000-0000-4000-8000-0000000000b1','0f400000-0000-4000-8000-000000000001','sample','buyer@example.com','awaiting_review');
 insert into public.drafts (request_id, tenant_id, subject, body) values
   ('0f400000-0000-4000-8000-0000000000b1','0f400000-0000-4000-8000-000000000001','Re','approved draft');
 insert into public.quotes (request_id, tenant_id, rate_card_version, container_type, container_qty, all_in_total, breakdown_snapshot, validity_through) values
@@ -45,7 +46,7 @@ select set_config('request.jwt.claims', '{"sub":"1f400000-0000-4000-8000-0000000
 do $$
 begin
   perform public.requeue_request('0f400000-0000-4000-8000-0000000000a1');
-  perform public.approve_request('0f400000-0000-4000-8000-0000000000b1');
+  perform public.approve_request('0f400000-0000-4000-8000-0000000000b1', (select q.approval_fingerprint from public.quote_requests q where q.id = '0f400000-0000-4000-8000-0000000000b1'));
 end $$;
 reset role;
 

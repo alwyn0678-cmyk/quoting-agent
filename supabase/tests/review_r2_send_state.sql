@@ -50,7 +50,7 @@ exception
   when others then insert into state_failures values (format('%s — refused for another reason (%s)', p_what, sqlerrm));
 end $$;
 
--- the reviewer approves d1–d4 (fingerprint-free here; 0031 adds the fingerprint)
+-- the reviewer approves d1–d4 (with the fingerprint of what it can see, 0031)
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"1e280000-0000-4000-8000-000000000001"}', true);
 do $$
@@ -58,7 +58,7 @@ declare v uuid;
 begin
   foreach v in array array['0e280000-0000-4000-8000-0000000000d1','0e280000-0000-4000-8000-0000000000d2',
                            '0e280000-0000-4000-8000-0000000000d3','0e280000-0000-4000-8000-0000000000d4']::uuid[] loop
-    perform public.approve_request(v);
+    perform public.approve_request(v, (select q.approval_fingerprint from public.quote_requests q where q.id = v));
   end loop;
 end $$;
 reset role;

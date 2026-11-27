@@ -14,9 +14,10 @@ insert into auth.users (instance_id, id, aud, role, email, created_at, updated_a
   ('00000000-0000-0000-0000-000000000000','1a000000-0000-4000-8000-0000000000f1','authenticated','authenticated','audit-a@test.local', now(), now());
 insert into public.profiles (user_id, tenant_id) values
   ('1a000000-0000-4000-8000-0000000000f1','0a000000-0000-4000-8000-0000000000f1');
-insert into public.quote_requests (id, tenant_id, source, status) values
-  ('0c000000-0000-4000-8000-0000000000f1','0a000000-0000-4000-8000-0000000000f1','sample','processing'),
-  ('0c000000-0000-4000-8000-0000000000f2','0a000000-0000-4000-8000-0000000000f1','sample','escalated');
+-- 0031: an approvable request needs a valid recipient (public.send_to)
+insert into public.quote_requests (id, tenant_id, source, from_email, status) values
+  ('0c000000-0000-4000-8000-0000000000f1','0a000000-0000-4000-8000-0000000000f1','sample','buyer@example.com','processing'),
+  ('0c000000-0000-4000-8000-0000000000f2','0a000000-0000-4000-8000-0000000000f1','sample',null,'escalated');
 
 -- 1. worker persists a quote outcome with the extraction (runs as the privileged session, like service_role)
 -- 0022: the worker always persists under the lease owner it claimed with
@@ -54,7 +55,7 @@ select set_config('request.jwt.claims', '{"sub":"1a000000-0000-4000-8000-0000000
 
 do $$
 begin
-  perform public.approve_request('0c000000-0000-4000-8000-0000000000f1');
+  perform public.approve_request('0c000000-0000-4000-8000-0000000000f1', (select q.approval_fingerprint from public.quote_requests q where q.id = '0c000000-0000-4000-8000-0000000000f1'));
   perform public.archive_request('0c000000-0000-4000-8000-0000000000f2');  -- archive needs a terminal request
   begin
     insert into public.audit_log (tenant_id, event) values ('0a000000-0000-4000-8000-0000000000f1', 'forged');

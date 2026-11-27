@@ -23,7 +23,7 @@ set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"1e290000-0000-4000-8000-000000000001"}', true);
 do $$
 begin
-  perform public.approve_request('0e290000-0000-4000-8000-0000000000e1');
+  perform public.approve_request('0e290000-0000-4000-8000-0000000000e1', (select q.approval_fingerprint from public.quote_requests q where q.id = '0e290000-0000-4000-8000-0000000000e1'));
   perform public.archive_request('0e290000-0000-4000-8000-0000000000e2');
 end $$;
 reset role;

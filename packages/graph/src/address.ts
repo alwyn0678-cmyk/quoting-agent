@@ -5,7 +5,9 @@
  * redirect the reply (codex Gate-4 P2). Returns null if no valid address is present.
  * Fail closed (review R2 #10): an EMPTY last group (`Name <>` — toInbound's form for a message with no
  * valid sender address) or a stray `<`/`>` after it yields null — never an address found earlier in
- * the sender-controlled name. Mirrored by apps/web sendRecipient (dashboard.test.ts asserts they agree).
+ * the sender-controlled name. Mirrored by SQL public.send_to (migration 0031 — the recipient the
+ * dashboard shows, the approval binds and claim_for_send returns; supabase/tests/review_r2_fingerprint.sql
+ * checks the same input table) and apps/web sendRecipient (dashboard.test.ts asserts they agree).
  */
 export function parseEmailAddress(from: string): string | null {
   const last = [...from.matchAll(/<([^<>]*)>/g)].at(-1);

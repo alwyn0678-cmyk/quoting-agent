@@ -59,7 +59,8 @@ async function seedTenant(tenantId: string, email: string, name: string): Promis
   must(await admin.from("profiles").upsert({ user_id: created.user.id, tenant_id: tenantId }), `seed profile ${email}`);
   const { data: req, error: rErr } = await admin
     .from("quote_requests")
-    .insert({ tenant_id: tenantId, source: "sample", subject: `req for ${name}`, status: "awaiting_review" })
+    // a valid recipient: approve_request refuses a reply with nowhere to go (migration 0031)
+    .insert({ tenant_id: tenantId, source: "sample", from_email: "buyer@customer.example", subject: `req for ${name}`, status: "awaiting_review" })
     .select("id")
     .single();
   if (rErr) throw rErr;
@@ -81,6 +82,12 @@ async function seedTenant(tenantId: string, email: string, name: string): Promis
   return req.id as string;
 }
 
+/** The approval fingerprint of a request as the signed-in reviewer sees it (RLS: "" when not visible). */
+async function fingerprintAs(client: Awaited<ReturnType<typeof sessionFor>>, requestId: string): Promise<string> {
+  const { data } = await client.from("quote_requests").select("approval_fingerprint").eq("id", requestId).maybeSingle();
+  return ((data as { approval_fingerprint?: string | null } | null)?.approval_fingerprint ?? "") as string;
+}
+
 async function sessionFor(email: string) {
   const client = createClient(url, anonKey, { auth: { autoRefreshToken: false, persistSession: false } });
   const { error } = await client.auth.signInWithPassword({ email, password: PW });
@@ -96,7 +103,7 @@ async function main(): Promise<void> {
   const a = await sessionFor(EMAIL_A);
 
   // 1) A approves its OWN request → CLAIMS it to 'sending' (D-27 outbox; no real send yet, no sent_at).
-  await approveRequest(a, reqA);
+  await approveRequest(a, reqA, await fingerprintAs(a, reqA));
   const { data: rA1 } = await a.from("quote_requests").select("status").eq("id", reqA).single();
   const { data: dA1 } = await a.from("drafts").select("sent_at").eq("request_id", reqA).single();
   const claimedOk = rA1?.status === "sending" && dA1?.sent_at == null;
@@ -122,7 +129,7 @@ async function main(): Promise<void> {
   // 2) A attempts to approve B's request → must be REFUSED, and B must stay unchanged (P-APPROVE-AUTH).
   let crossRejected = false;
   try {
-    await approveRequest(a, reqB);
+    await approveRequest(a, reqB, (await fingerprintAs(a, reqB)) || "not-visible");
   } catch {
     crossRejected = true;
   }

@@ -194,6 +194,7 @@ describe("P-1C.3 — dashboard render model", () => {
       injection_flag: false,
       body: "b",
       send_to: null,
+      approval_fingerprint: null,
     };
     const quoted: RequestView = {
       id: "q1",
@@ -433,6 +434,22 @@ describe("C4 / L4 — the reviewer sees exactly what will be sent", () => {
     expect(buildRequestView(row({ from_email: "evil <evil@attacker.example> <victim@real.example>" })).send_to).toBe(
       "victim@real.example",
     );
+  });
+
+  it("the database's send_to and approval fingerprint win when selected (one source for view, approval and send — review R2 #5)", () => {
+    const view = buildRequestView(row({ send_to: "db-parsed@apex.example", approval_fingerprint: "abc123" }));
+    expect(view.send_to).toBe("db-parsed@apex.example");
+    expect(view.approval_fingerprint).toBe("abc123");
+    expect(buildRequestView(row({ send_to: null })).send_to).toBeNull();
+    expect(buildRequestView(row({})).approval_fingerprint).toBeNull();
+  });
+
+  it("the list query selects the database's send_to and approval_fingerprint with each row", async () => {
+    const { client, queries } = fakeReader(() => ({ data: [] }));
+    await listRequestsForTenant(client);
+    const columns = String(method(queries[0]!, "select")[0]![0]);
+    expect(columns).toMatch(/\bsend_to\b/);
+    expect(columns).toMatch(/\bapproval_fingerprint\b/);
   });
 
   it("send_to is null when there is no valid recipient (the worker would refuse the send)", () => {

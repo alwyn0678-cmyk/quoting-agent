@@ -24,9 +24,10 @@ insert into public.profiles (user_id, tenant_id) values
   ('1a000000-0000-4000-8000-0000000000a1','0a000000-0000-4000-8000-0000000000a1'),
   ('1b000000-0000-4000-8000-0000000000b1','0b000000-0000-4000-8000-0000000000b1');
 
-insert into public.quote_requests (id, tenant_id, source, status) values
-  ('0c000000-0000-4000-8000-0000000000a1','0a000000-0000-4000-8000-0000000000a1','sample','awaiting_review'),
-  ('0c000000-0000-4000-8000-0000000000b1','0b000000-0000-4000-8000-0000000000b1','sample','awaiting_review');
+-- 0031: an approvable request needs a valid recipient (public.send_to)
+insert into public.quote_requests (id, tenant_id, source, from_email, status) values
+  ('0c000000-0000-4000-8000-0000000000a1','0a000000-0000-4000-8000-0000000000a1','sample','buyer-a@example.com','awaiting_review'),
+  ('0c000000-0000-4000-8000-0000000000b1','0b000000-0000-4000-8000-0000000000b1','sample','buyer-b@example.com','awaiting_review');
 
 insert into public.drafts (request_id, tenant_id, subject, body) values
   ('0c000000-0000-4000-8000-0000000000a1','0a000000-0000-4000-8000-0000000000a1','Re','draft A'),
@@ -65,7 +66,7 @@ begin
 
   -- D-27 outbox: approve CLAIMS A's own request for send — awaiting_review → 'sending' (NOT 'sent';
   -- the trusted worker finalizes). approve must NOT stamp a real send.
-  perform public.approve_request('0c000000-0000-4000-8000-0000000000a1');
+  perform public.approve_request('0c000000-0000-4000-8000-0000000000a1', (select q.approval_fingerprint from public.quote_requests q where q.id = '0c000000-0000-4000-8000-0000000000a1'));
 
   select status into v_status from public.quote_requests where id = '0c000000-0000-4000-8000-0000000000a1';
   if v_status is distinct from 'sending' then
@@ -78,7 +79,7 @@ begin
 
   -- P-APPROVE-AUTH: A cannot approve tenant B's request
   begin
-    perform public.approve_request('0c000000-0000-4000-8000-0000000000b1');
+    perform public.approve_request('0c000000-0000-4000-8000-0000000000b1', (select q.approval_fingerprint from public.quote_requests q where q.id = '0c000000-0000-4000-8000-0000000000b1'));
     raise exception 'P-APPROVE-AUTH FAIL: tenant A approved a tenant B request';
   exception when check_violation then null;  -- expected: refused by the RPC's tenant/state check
   end;

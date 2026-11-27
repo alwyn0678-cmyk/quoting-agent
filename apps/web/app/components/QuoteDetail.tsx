@@ -140,11 +140,13 @@ export function QuoteDetail({ r }: { r: RequestView }) {
         </div>
       ) : null}
 
-      {/* Approve only what the reviewer can see will be sent: a readable quote, a draft, a recipient. */}
-      {r.status === "awaiting_review" && q.version !== "unreadable" && r.draft && r.send_to ? (
+      {/* Approve only what the reviewer can see will be sent: a readable quote, a draft, a recipient —
+          bound to this exact view by its fingerprint (the database refuses it if anything changed). */}
+      {r.status === "awaiting_review" && q.version !== "unreadable" && r.draft && r.send_to && r.approval_fingerprint ? (
         <div className="actions">
           <form action={approveAction}>
             <input type="hidden" name="requestId" value={r.id} />
+            <input type="hidden" name="fingerprint" value={r.approval_fingerprint} />
             <SubmitButton className="btn primary">✓ Approve &amp; send reply</SubmitButton>
           </form>
         </div>

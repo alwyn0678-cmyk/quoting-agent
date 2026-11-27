@@ -52,12 +52,12 @@ select set_config('request.jwt.claims', '{"sub":"1a000000-0000-4000-8000-0000000
 do $$
 begin
   begin
-    perform public.approve_request('0c000000-0000-4000-8000-0000000000d2');
+    perform public.approve_request('0c000000-0000-4000-8000-0000000000d2', (select q.approval_fingerprint from public.quote_requests q where q.id = '0c000000-0000-4000-8000-0000000000d2'));
     raise exception 'HARDEN FAIL: a draft with no quote was approved';
   exception when check_violation then null;
   end;
   begin
-    perform public.approve_request('0c000000-0000-4000-8000-0000000000d3');
+    perform public.approve_request('0c000000-0000-4000-8000-0000000000d3', (select q.approval_fingerprint from public.quote_requests q where q.id = '0c000000-0000-4000-8000-0000000000d3'));
     raise exception 'HARDEN FAIL: a draft whose v2 quote has no options was approved';
   exception when check_violation then null;
   end;

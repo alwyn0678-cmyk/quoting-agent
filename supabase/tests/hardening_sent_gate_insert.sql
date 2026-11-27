@@ -18,8 +18,9 @@ insert into public.profiles (user_id, tenant_id) values
   ('1f300000-0000-4000-8000-000000000001','0f300000-0000-4000-8000-000000000001');
 
 -- positive (implicit): a normal non-'sent' INSERT passes the new INSERT-time trigger
-insert into public.quote_requests (id, tenant_id, source, status) values
-  ('0f300000-0000-4000-8000-0000000000a1','0f300000-0000-4000-8000-000000000001','sample','awaiting_review');
+-- 0031: an approvable request needs a valid recipient (public.send_to)
+insert into public.quote_requests (id, tenant_id, source, from_email, status) values
+  ('0f300000-0000-4000-8000-0000000000a1','0f300000-0000-4000-8000-000000000001','sample','buyer@example.com','awaiting_review');
 insert into public.drafts (request_id, tenant_id, subject, body) values
   ('0f300000-0000-4000-8000-0000000000a1','0f300000-0000-4000-8000-000000000001','Re','draft body');
 insert into public.quotes (request_id, tenant_id, rate_card_version, container_type, container_qty, all_in_total, breakdown_snapshot, validity_through) values
@@ -42,7 +43,7 @@ select set_config('request.jwt.claims', '{"sub":"1f300000-0000-4000-8000-0000000
 do $$
 declare v_status text;
 begin
-  perform public.approve_request('0f300000-0000-4000-8000-0000000000a1');
+  perform public.approve_request('0f300000-0000-4000-8000-0000000000a1', (select q.approval_fingerprint from public.quote_requests q where q.id = '0f300000-0000-4000-8000-0000000000a1'));
   select status into v_status from public.quote_requests where id = '0f300000-0000-4000-8000-0000000000a1';
   if v_status is distinct from 'sending' then
     raise exception 'HARDENING FAIL: after approve, status = % (expected sending)', v_status;

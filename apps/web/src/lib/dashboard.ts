@@ -74,9 +74,13 @@ export interface RequestView {
   /** outcome_detail.missing_fields (v2 runs); [] for older rows or when absent. */
   missing_fields: string[];
   injection_flag: boolean;
-  /** The address the send worker will mail — parseEmailAddress over from_email (the LAST <...> group,
-   *  never the sender-controlled display name); null when there is none, so the reply cannot be sent. */
+  /** The address the send worker will mail — the database's public.send_to (the LAST <...> group, never
+   *  the sender-controlled display name; the same value the approval binds and claim_for_send hands
+   *  the worker); null when there is none, so the reply cannot be sent or approved. */
   send_to: string | null;
+  /** public.approval_fingerprint of exactly this view (recipient, reply, quote) — posted back with an
+   *  approval so the database refuses it if anything changed since the render (review R2 #5). */
+  approval_fingerprint: string | null;
   quote: QuoteView | null;
   // sent_at = a REAL Graph send happened (D-27); simulated_sent_at = the legacy simulated stamp.
   // send_body = exactly what claim_for_send hands the worker: coalesce(edited_body, body).
@@ -102,6 +106,9 @@ export interface RawRequestRow {
   escalation_reason: string | null;
   outcome_detail?: unknown;
   injection_flag: boolean;
+  /** Computed columns (migration 0031), selected with the row. */
+  send_to?: string | null;
+  approval_fingerprint?: string | null;
   quotes: RawQuote[] | RawQuote | null;
   drafts: RawDraft[] | RawDraft | null;
 }
@@ -258,7 +265,9 @@ export function buildRequestView(row: RawRequestRow): RequestView {
     escalation_reason: row.escalation_reason,
     missing_fields: missingFields(row.outcome_detail),
     injection_flag: row.injection_flag,
-    send_to: sendRecipient(row.from_email),
+    // the database's parse when selected (live reads); the local mirror only for rows without it
+    send_to: row.send_to !== undefined ? row.send_to : sendRecipient(row.from_email),
+    approval_fingerprint: row.approval_fingerprint ?? null,
     quote: quote ? buildQuoteView(quote) : null,
     draft: draft
       ? {
@@ -274,7 +283,7 @@ export function buildRequestView(row: RawRequestRow): RequestView {
 
 /** drafts.edited_body is selected because it is what gets sent (claim_for_send: coalesce(edited_body, body)). */
 const selectWith = (quotes: "quotes" | "quotes!inner") =>
-  `id, status, from_email, subject, body, created_at, archived_at, escalation_reason, outcome_detail, injection_flag, ${quotes}(quote_version, breakdown_snapshot), drafts(subject, body, edited_body, simulated_sent_at, sent_at)`;
+  `id, status, from_email, subject, body, created_at, archived_at, escalation_reason, outcome_detail, injection_flag, send_to, approval_fingerprint, ${quotes}(quote_version, breakdown_snapshot), drafts(subject, body, edited_body, simulated_sent_at, sent_at)`;
 
 /**
  * The narrow slice of a Supabase client this lib actually uses: `from(table).select(...)` plus the

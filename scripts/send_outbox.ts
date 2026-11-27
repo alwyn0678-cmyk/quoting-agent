@@ -25,7 +25,8 @@ async function main(): Promise<void> {
   // Atomic claim — only THIS worker now owns these rows for the send.
   const { data, error } = await supabase.rpc("claim_for_send", { p_tenant_id: tenantId });
   if (error) throw error;
-  const rows = (data ?? []) as { request_id: string; from_email: string | null; subject: string; body: string }[];
+  // send_to is the database's parsed recipient (public.send_to) — the one the reviewer saw and approved
+  const rows = (data ?? []) as { request_id: string; from_email: string | null; send_to: string | null; subject: string; body: string }[];
   if (rows.length === 0) {
     console.log("send-outbox: nothing claimable in 'sending'.");
     return;
@@ -34,7 +35,7 @@ async function main(): Promise<void> {
   let sent = 0;
   let stuck = 0;
   for (const row of rows) {
-    const to = row.from_email ? parseEmailAddress(row.from_email) : null;
+    const to = row.send_to ? parseEmailAddress(row.send_to) : null;
     if (!to) {
       // Nothing was sent, but the row is already CLAIMED, and a claimed send never returns to review
       // (migration 0028: the DB cannot tell a definite failure from a send that went out). Leave it

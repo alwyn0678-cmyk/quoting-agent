@@ -38,8 +38,8 @@ set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"1e270000-0000-4000-8000-000000000001"}', true);
 do $$
 begin
-  perform public.approve_request('0e270000-0000-4000-8000-0000000000c1');
-  perform public.approve_request('0e270000-0000-4000-8000-0000000000c2');
+  perform public.approve_request('0e270000-0000-4000-8000-0000000000c1', (select q.approval_fingerprint from public.quote_requests q where q.id = '0e270000-0000-4000-8000-0000000000c1'));
+  perform public.approve_request('0e270000-0000-4000-8000-0000000000c2', (select q.approval_fingerprint from public.quote_requests q where q.id = '0e270000-0000-4000-8000-0000000000c2'));
 end $$;
 reset role;
 select set_config('request.jwt.claims', '', true);

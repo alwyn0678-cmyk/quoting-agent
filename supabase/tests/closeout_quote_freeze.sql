@@ -38,9 +38,9 @@ set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"1e250000-0000-4000-8000-000000000001"}', true);
 do $$
 begin
-  perform public.approve_request('0e250000-0000-4000-8000-0000000000b1');
-  perform public.approve_request('0e250000-0000-4000-8000-0000000000b2');
-  perform public.approve_request('0e250000-0000-4000-8000-0000000000b4');
+  perform public.approve_request('0e250000-0000-4000-8000-0000000000b1', (select q.approval_fingerprint from public.quote_requests q where q.id = '0e250000-0000-4000-8000-0000000000b1'));
+  perform public.approve_request('0e250000-0000-4000-8000-0000000000b2', (select q.approval_fingerprint from public.quote_requests q where q.id = '0e250000-0000-4000-8000-0000000000b2'));
+  perform public.approve_request('0e250000-0000-4000-8000-0000000000b4', (select q.approval_fingerprint from public.quote_requests q where q.id = '0e250000-0000-4000-8000-0000000000b4'));
   -- positive: requeue of an escalated request still clears its (unfrozen) quote
   perform public.requeue_request('0e250000-0000-4000-8000-0000000000b3');
   if exists (select 1 from public.quotes where request_id = '0e250000-0000-4000-8000-0000000000b3') then

@@ -9,6 +9,11 @@ describe("P0 — reviewer actions report failures instead of swallowing them", (
   it("a check violation from the RPC's tenant/state guard reads the same way", () => {
     expect(describeMutationError("archive", { code: "23514", message: "not archivable" })).toMatch(/already been handled/i);
   });
+  it("an approval refused because the request changed since it was viewed asks the reviewer to reload (review R2 #5)", () => {
+    const msg = describeMutationError("approve", { code: "QA409", message: "approve_request: x changed since you viewed it" });
+    expect(msg).toMatch(/changed since you viewed it/i);
+    expect(msg).toMatch(/reload/i);
+  });
   it("any other failure says what failed and what to do", () => {
     const msg = describeMutationError("requeue", new Error("fetch failed"));
     expect(msg).toMatch(/couldn't re-run/i);

@@ -23,6 +23,9 @@ begin
     ('audit_log_append_only',    false, false, false),
     -- human reviewer actions: authenticated users only (a worker must never approve or requeue).
     ('approve_request',          false, true,  false),
+    -- dashboard computed columns (0031): the parsed recipient and the approval fingerprint of a view.
+    ('send_to',                  false, true,  false),
+    ('approval_fingerprint',     false, true,  false),
     ('archive_request',          false, true,  false),
     ('unarchive_request',        false, true,  false),
     ('requeue_request',          false, true,  false),
