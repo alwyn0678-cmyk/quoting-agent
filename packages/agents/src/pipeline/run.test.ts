@@ -287,6 +287,10 @@ describe("runAgentV2 — road (P1b road R4): priced, then failed closed until th
     expect([out.decision, out.escalation_reason, out.detail]).toEqual(["escalate", "out_of_scope_mode", "FTL quotes are priced but not presented yet (P1b road R7)"]);
     expect([out.draft, out.quote_view, out.outcome.candidates]).toEqual([null, null, 1]);
   });
+  it("a priced groupage quote passes the guard and then fails closed the same way (P1b road R6)", async () => {
+    const out = await runRoad(ltl(false));
+    expect([out.escalation_reason, out.detail]).toEqual(["out_of_scope_mode", "LTL quotes are priced but not presented yet (P1b road R7)"]);
+  });
   it("price-relevant fields follow the road mode: an unsure piece list on LTL is low_confidence; an unsure container line on FTL is not", async () => {
     const unsure = await runRoad(ltl(false, { field_confidence: [{ field: "pieces", confidence: 0.3 }] }));
     expect([unsure.escalation_reason, unsure.missing_fields]).toEqual(["low_confidence", ["pieces"]]);
