@@ -119,7 +119,7 @@ export function buildQuoteView(result: Extract<PricingResult, { kind: "priced" }
     quote_currency: result.quote_currency,
     cargo: cargoText(summary, VIEW_LANGUAGE, locale),
     options: presented.map((o) => optionView(o, tenant, locale, summary)),
-    assumptions: assumptionLines(VIEW_LANGUAGE, request),
+    assumptions: assumptionLines(VIEW_LANGUAGE, request, presented[0]!.legs[0]!.mode),
   });
 }
 

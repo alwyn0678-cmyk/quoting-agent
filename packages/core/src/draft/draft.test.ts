@@ -159,7 +159,7 @@ describe("P1a close-out D3 — one presentation source for the email and the das
     const { body } = renderLegacy();
     const leg = legacyResult.candidates[0]!.legs[0]!;
     for (const l of leg.lines) expect(body).toContain(`  - ${chargeLabel(l, "en", leg)} (${lineQuantityText(l, "en", "en-GB")}): `);
-    expect(body).toContain(assumptionLines("en", legacyRequest).map((a) => `• ${a}`).join("\n"));
+    expect(body).toContain(assumptionLines("en", legacyRequest, "FCL").map((a) => `• ${a}`).join("\n"));
   });
 
   it("legacy port-coded THC lines read as origin / destination handling (THC_RTM ⊂ NLRTM, THC_NYC ⊂ USNYC)", () => {
@@ -295,8 +295,8 @@ describe("P1a close-out A8 — the incoterm can say more than the priced service
   });
 
   it("the scope line is one of the quote's assumptions, so the dashboard view shows it too", () => {
-    expect(assumptionLines("en", { ...legacyRequest, incoterm: "DDP" })).toContain(PHRASES.en.incoterm_scope_delivery_duties!.replace("{incoterm}", "DDP"));
-    expect(assumptionLines("en", { ...legacyRequest, incoterm: "FOB" })).toHaveLength(1);
+    expect(assumptionLines("en", { ...legacyRequest, incoterm: "DDP" }, "FCL")).toContain(PHRASES.en.incoterm_scope_delivery_duties!.replace("{incoterm}", "DDP"));
+    expect(assumptionLines("en", { ...legacyRequest, incoterm: "FOB" }, "FCL")).toHaveLength(1);
   });
 });
 
@@ -443,5 +443,73 @@ describe("P1b air T5 — air quotes in six languages", () => {
     const [opt1, opt2] = renderAir("en", {}, two).split("\n\nOption ").slice(1);
     expect(opt1).not.toContain("Cargo:");
     expect(opt2).toContain("  Cargo: Chargeable weight 351.5 kg (gross 259.0 kg, volume 351.5 kg)");
+  });
+
+  // T5 follow-up: an air quote is airport-to-airport — the same incoterm scope as sea, in airport wording.
+  const AIR_KEYS = ["assume_airport", "incoterm_scope_air_origin", "incoterm_scope_air_delivery", "incoterm_scope_air_delivery_duties", "incoterm_scope_air_carriage"];
+  const AIRPORT_TO_AIRPORT: Record<DraftChoice["language"], RegExp> = {
+    en: /airport-to-airport/i, nl: /airport-to-airport/i, de: /Airport-to-airport|von Flughafen zu Flughafen/,
+    es: /aeropuerto a aeropuerto/i, pt: /aeroporto a aeroporto/i, zh: /机场到机场/,
+  };
+  const DEPARTURE: Record<DraftChoice["language"], string> = {
+    en: "airport of departure", nl: "luchthaven van vertrek", de: "Abgangsflughafen", es: "aeropuerto de salida", pt: "aeroporto de partida", zh: "始发机场",
+  };
+  const DESTINATION: Record<DraftChoice["language"], string> = {
+    en: "airport of destination", nl: "luchthaven van bestemming", de: "Bestimmungsflughafen", es: "aeropuerto de destino", pt: "aeroporto de destino", zh: "目的机场",
+  };
+  const PORT_WORDS: Record<DraftChoice["language"], string[]> = {
+    en: ["Port-to-port", "port-to-port", "port of loading", "port of discharge"],
+    nl: ["Port-to-port", "port-to-port", "laadhaven", "loshaven"],
+    de: ["Port-to-port", "Hafen zu Hafen", "Ladehafen", "Löschhafen"],
+    es: ["puerto a puerto", "puerto de carga", "puerto de descarga"],
+    pt: ["porto a porto", "porto de embarque", "porto de descarga"],
+    zh: ["港到港", "装货港", "卸货港"],
+  };
+  const renderAirWith = (incoterm: ShipmentRequest["incoterm"], language: DraftChoice["language"]) =>
+    renderQuoteEmail({ choice: { ...choice, language }, tenant, request: { ...airRequest, incoterm }, result: w12 }).body;
+
+  it("T5 follow-up: every locale has airport variants of the service and scope lines — airport-to-airport, never port", () => {
+    for (const language of LANGUAGES) {
+      for (const k of AIR_KEYS) {
+        const p = PHRASES[language][k]!;
+        expect(p, `${language} ${k}`).toMatch(AIRPORT_TO_AIRPORT[language]);
+        for (const w of PORT_WORDS[language]) expect(p, `${language} ${k}`).not.toContain(w);
+        if (k !== "assume_airport") expect(p, `${language} ${k}`).toContain("{incoterm}");
+      }
+      expect(PHRASES[language].incoterm_scope_air_origin).toContain(DEPARTURE[language]);
+      for (const k of ["incoterm_scope_air_delivery", "incoterm_scope_air_delivery_duties", "incoterm_scope_air_carriage"]) {
+        expect(PHRASES[language][k], `${language} ${k}`).toContain(DESTINATION[language]);
+      }
+    }
+  });
+
+  it("T5 follow-up: an AIR quote's assumption lines say airport-to-airport and never port, for every incoterm in each locale; the scope mapping is the sea one", () => {
+    for (const language of LANGUAGES) {
+      for (const incoterm of [...IncotermSchema.options, null]) {
+        const at = `${language} ${incoterm}`;
+        const lines = assumptionLines(language, { ...airRequest, incoterm }, "AIR");
+        const sea = assumptionLines(language, { ...airRequest, incoterm }, "FCL");
+        expect(lines[0], at).toBe(PHRASES[language].assume_airport);
+        expect(lines.length, at).toBe(sea.length); // same incoterm → scope mapping; only the wording follows the mode
+        const insurance = PHRASES[language].incoterm_insurance!.replace("{incoterm}", incoterm ?? "");
+        for (const l of lines) {
+          if (l !== insurance) expect(l, at).toMatch(AIRPORT_TO_AIRPORT[language]); // the insurance line names no transport ends
+          for (const w of PORT_WORDS[language]) expect(l, at).not.toContain(w);
+        }
+        const body = renderAirWith(incoterm, language);
+        expect(body, at).toContain(lines.map((a) => `• ${a}`).join("\n"));
+        expect(body, at).not.toContain(PHRASES[language].assume_port!);
+      }
+    }
+  });
+
+  it("T5 follow-up: a DDP AIR quote states the airport delivery, clearance and duties sentence in each locale", () => {
+    for (const language of LANGUAGES) {
+      const body = renderAirWith("DDP", language);
+      const line = PHRASES[language].incoterm_scope_air_delivery_duties!.replace("{incoterm}", "DDP");
+      expect(line, language).toContain(DESTINATION[language]);
+      expect(body, language).toContain(`• ${PHRASES[language].assume_airport}\n• ${line}`);
+      expect(body, language).not.toContain(PHRASES[language].incoterm_scope_delivery_duties!.replace("{incoterm}", "DDP"));
+    }
   });
 });

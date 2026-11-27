@@ -156,21 +156,33 @@ const INCOTERM_SCOPE: Readonly<Record<NonNullable<ShipmentRequest["incoterm"]>, 
 };
 
 /** The phrase keys of the scope lines, when the incoterm implies more than the priced service. Only
- *  port-to-port is priced (the gate stops door services), and every sentence says so — any other service
- *  gets none. */
+ *  port-to-port (airport-to-airport for air) is priced (the gate stops door services), and every
+ *  sentence says so — any other service gets none. */
 export function incotermScopeKeys(incoterm: ShipmentRequest["incoterm"], service: ShipmentRequest["service"]): string[] {
   if (!incoterm || service !== "PORT_TO_PORT") return [];
   const { transport, insurance } = INCOTERM_SCOPE[incoterm];
   return [transport ? `incoterm_scope_${transport}` : null, insurance ? "incoterm_insurance" : null].filter((k): k is string => k !== null);
 }
 
+/** An air quote is airport-to-airport: the same service and scope lines, worded with airports
+ *  (ASSUMPTIONS.md K31). The insurance line names no transport ends and stays as it is. */
+const AIR_WORDING: Readonly<Record<string, string>> = {
+  assume_port: "assume_airport",
+  incoterm_scope_origin: "incoterm_scope_air_origin",
+  incoterm_scope_delivery: "incoterm_scope_air_delivery",
+  incoterm_scope_delivery_duties: "incoterm_scope_air_delivery_duties",
+  incoterm_scope_carriage: "incoterm_scope_air_carriage",
+};
+const worded = (key: string, mode: Leg["mode"]): string => (mode === "AIR" ? AIR_WORDING[key] ?? key : key);
+
 /** The assumptions a quote rests on (spec §15.3), in the draft's language — the email's bullet lines
- *  before the trading-terms line, and the dashboard view's `assumptions`. */
-export function assumptionLines(lang: Language, request: Pick<ShipmentRequest, "cargo" | "incoterm" | "service">): string[] {
+ *  before the trading-terms line, and the dashboard view's `assumptions`. `mode` is the priced
+ *  option's (its first leg's): AIR words the lines with airports, every other mode with ports. */
+export function assumptionLines(lang: Language, request: Pick<ShipmentRequest, "cargo" | "incoterm" | "service">, mode: Leg["mode"]): string[] {
   const incoterm = request.incoterm;
   return [
     request.cargo.dangerous_goods === null || request.cargo.temperature_controlled === null ? phrase(lang, "assume_general") : null,
-    phrase(lang, "assume_port"),
-    ...(incoterm ? incotermScopeKeys(incoterm, request.service).map((k) => phrase(lang, k, { incoterm })) : []),
+    phrase(lang, worded("assume_port", mode)),
+    ...(incoterm ? incotermScopeKeys(incoterm, request.service).map((k) => phrase(lang, worded(k, mode), { incoterm })) : []),
   ].filter((a): a is string => a !== null);
 }

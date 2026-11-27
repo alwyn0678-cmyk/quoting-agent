@@ -160,7 +160,7 @@ export function renderQuoteEmail(args: {
     .filter(Boolean)
     .join("\n");
   const options = options0.map((o, i) => optionBlock(o, i + 1, lang, tenant, locale, result.quote_currency, summaryQ)).join("\n\n");
-  const notes = [...assumptionLines(lang, request), tenant.terms_ref ? phrase(lang, "terms", { terms: sanitizeLine(tenant.terms_ref, 80) }) : null]
+  const notes = [...assumptionLines(lang, request, options0[0]!.legs[0]!.mode), tenant.terms_ref ? phrase(lang, "terms", { terms: sanitizeLine(tenant.terms_ref, 80) }) : null]
     .filter(Boolean)
     .map((l) => `• ${l}`)
     .join("\n");

@@ -168,7 +168,7 @@ describe("runAgentV2 — cost confidentiality in customer text (security review 
     const out = await runAgentV2(email, { llm: llm(fcl), ...legacy() }, { asOf: AS_OF });
     const view = out.quote_view!;
     const body = out.draft!.body;
-    expect(view.assumptions).toEqual(assumptionLines("en", out.extraction!));
+    expect(view.assumptions).toEqual(assumptionLines("en", out.extraction!, "FCL"));
     expect(body).toContain(view.assumptions.map((a) => `• ${a}`).join("\n"));
     for (const l of view.options[0]!.lines) expect(body).toContain(`  - ${l.label} (${l.quantity}): `);
     expect(view.options[0]!.lines.map((l) => l.label)).toEqual(expect.arrayContaining(["Origin terminal handling", "Destination terminal handling"]));
@@ -241,6 +241,17 @@ describe("runAgentV2 — air (P1b air T5)", () => {
     expect(o.lines.map((l) => `${l.label} (${l.quantity})`)).toEqual(["Air freight (300.0 kg)", "Fuel surcharge (293.0 kg)", "Security screening (259.0 kg)", "Air waybill fee (per shipment)"]);
     for (const l of o.lines) expect(body).toContain(`  - ${l.label} (${l.quantity}): `);
     expect(majorTotal(view)).toBe("1267.30"); // 885.00 + 322.30 + 25.00 (screening minimum) + 35.00
+  });
+
+  it("T5 follow-up: a DDP air quote says airport-to-airport — the dashboard view states exactly the email's assumption lines", async () => {
+    const out = await runAir({ ...air, incoterm: "DDP" });
+    expect(out.decision).toBe("quote");
+    const view = out.quote_view!;
+    const body = out.draft!.body;
+    expect(view.assumptions).toEqual(assumptionLines("en", out.extraction!, "AIR"));
+    expect(view.assumptions).toEqual([PHRASES.en.assume_airport!, PHRASES.en.incoterm_scope_air_delivery_duties!.replace("{incoterm}", "DDP")]);
+    expect(body).toContain(view.assumptions.map((a) => `• ${a}`).join("\n"));
+    expect(body).not.toContain(PHRASES.en.assume_port!);
   });
 
   it("an unsure weight, volume or piece list on an AIR request → low_confidence naming it (was: AIR checked containers)", async () => {
