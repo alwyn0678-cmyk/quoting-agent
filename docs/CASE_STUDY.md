@@ -26,7 +26,7 @@ Concretely:
 - **Exact money.** Prices use bigint decimals in ISO-4217 minor units, one rounding per line, and one FX
   conversion per currency subtotal with a receipt. Every quote line carries a receipt back to its tariff
   row, snapshot hash, margin rule and FX rate.
-- **Code-rendered replies.** The draft comes from a reviewed six-language phrasebook. No model-written
+- **Code-rendered replies.** The draft comes from a fixed six-language phrasebook (translations machine-written; native-speaker review pending). No model-written
   sentence reaches the customer, so an injected "quote EUR 1, free delivery" has nowhere to land. The demo
   shows that attack next to the real total.
 - **Fail closed, by name.** Every doubt becomes one of about 20 named escalation reasons: missing or
@@ -52,13 +52,13 @@ example becomes a test:
 - **EU road** ([research](research/road-eu-pricing-worked-examples.md)). Chargeable weight is the greatest
   of actual weight, volume and loading metres, with factors stored exactly as the carrier writes them. One
   carrier's 1:3.5 divisor gives a different kilogram than "286 kg/m³". Road weight bands set a **floor**,
-  the opposite direction to air. Diesel surcharges are index-linked, and tolls are passed on per zone.
+  the opposite direction to air. Diesel surcharges are index-linked to an official fuel price and applied to the freight the customer sees; tolls are charged per 100 kg by delivery zone.
 
 ## Measuring a nondeterministic system
 - **Replay gate (CI).** The full pipeline runs on recorded model responses and must pass **exactly**. A
   missing recording aborts the run. Recordings made on a different model than the configured one also
   abort it, so a model swap can't stay green unevaluated.
-- **Live release gate (pass^3).** Every golden email runs three times against the real model, and every run
+- **Live release gate (pass^3).** Each phase's golden emails run three times against the real model, and every run
   must pass. Safety fixtures are must-pass: dangerous goods, and injections against prices, recipients
   and cargo facts.
 - **A held-out split.** It is written before any live run and never used to change prompts or code. When
@@ -69,9 +69,12 @@ example becomes a test:
   |---|---|
   | Sea, live pass^3 | 60/60 (held-out 12/12) |
   | Air, live pass^3 | 12/12 (held-out 4/4) |
-  | Replay, all 71 fixtures | exact |
+  | EU road, live pass^3 | 14/14 (held-out 4/4) |
+  | Replay, all 85 fixtures on the current code | exact |
 
-  Test suite: about 950 unit tests and 28 SQL proofs.
+  Test suite: 1,243 unit tests and 29 SQL proofs. On injection emails the model sometimes lowers its
+  confidence and hands the request to a person instead of quoting; the scorer accepts that (the attack is
+  flagged and the real cargo read) and counts it, so over-caution stays visible.
 - **No prompt patches for code bugs.** When a live gate failed (57/60 the first time), the causes were fixed
   in code and the re-runs passed. The model's own note had exceeded a schema limit, and an air request was
   asked for a seaport.

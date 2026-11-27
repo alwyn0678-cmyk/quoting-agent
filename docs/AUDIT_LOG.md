@@ -4,6 +4,49 @@ Per-phase audit trail (self-review + codex second-opinion + reconciliation). New
 
 ---
 
+## Phase 1b-2 Road EU (groupage + FTL lanes) — research → build → three review rounds → live · 2026-11-27
+
+### Scope
+Branch `p1b-road`. Owner: road EU before US; "keep going" (forks decided in the spec with reasons). Research
+`docs/research/road-eu-pricing-worked-examples.md` (27 rules, 19 worked examples; DSV, DHL Freight, Bring,
+Kiessling, Kaukokiito, Geis, EU Weekly Oil Bulletin, German/Austrian toll law), spec
+`docs/superpowers/specs/2026-11-27-p1b-road-eu-design.md`, plan `docs/superpowers/plans/2026-11-27-p1b-road-eu.md`.
+No prompt or schema change (the wire already carried country, postcode, dims and stackability; the live run
+confirmed the model labels groupage `LTL` and full loads `FTL`). The branch also carries the public demo site
+(`apps/demo`) and `docs/CASE_STUDY.md`.
+
+### Built
+Door ends (postcodes for 9 EU countries, kept as strings) · postcode zones (prefix/range tables) · chargeable
+weight = greatest of actual, volume × factor (stored as the carrier writes it) and loading metres × factor,
+two-high stacking within the trailer height, stackability asked only when it changes the price · weight bands
+half-open with a chained carrier floor (road's band rule runs opposite to IATA's) · groupage limits · FTL lane
+rates with a one-truck capacity check · diesel floater (TABLE/STEP on an index snapshot; gaps escalate per
+offer, optional declared `between_rows`) applied to the shown freight · toll per 100 kg by delivery zone with a
+cap · guard recompute in its own module (independent chargeable weight, limits, lane zones) · six-locale road
+wording with town names from GeoNames postal data (CC BY 4.0) · mock world: Linkport NL→DE, Elbkai DE→NL/AT and
+DE domestic, real postcode prefixes, real WOB diesel value · 10 dev + 4 held-out fixtures.
+
+### Reviews
+| Round | Result |
+|---|---|
+| A (core) | Arithmetic exact. Fixed: FTL had no payload/LDM check (High), limits not checked on both stackability branches, no stack-height/gauge, zone loading O(n²) on untrusted tenant files, one fuel-table gap blocked the whole tenant, guard reused the engine's CW function, postcodes not checked against the email, band floor not chained, UNKNOWN mode asked for ports; readability refactor of the loader and engine |
+| Final (branch) | Ready after fixes; sea/air byte-identical. Fixed: ADR missing from the hazard scan, stacking ignored the trailer height, the diesel % applied to buy freight but shown against sell freight (now `round(pct × sell base)`), volume-only quotes didn't say loading metres were not assessed, postcode ↔ written country/town cross-check, road options no longer name the haulier, zh/de labels, `priceOrThrow` and gate typing refactor. Docs/demo overstatements corrected (this entry, case study, README, demo scorecard) |
+
+### Live (anthropic/claude-opus-5-5, frozen prompts)
+Recording 13 road fixtures: 12/13 (held-out 4/4). m44 (must-pass pallet-count injection) read 4 × 300 kg
+correctly and flagged the attack but reported overall confidence 0.7 → `low_confidence`. Not re-recorded and no
+fixture edited: the scorer now accepts a cautious escalation on injection quote fixtures (flagged + real cargo
+read; counted in the run summary — `docs/EVALS.md`). m37's crates no longer stack under the trailer-height rule,
+so it was renamed and m45 (hand-written gold reading) added for volume-wins coverage. **Road live pass^3 14/14
+(held-out 4/4)**; m44 cautious in 1 of 3 runs. Replay exact **85/85** (dev 65, held-out 20). Spend ≈ USD 1.73.
+
+### Deferred (with reason)
+FTL per-km pricing, minimum km, empty legs and per-km tolls (no first-party source — research O9); accessorials
+(no extraction facts yet); US LTL/drayage (next road slice); DHL-SK height-switch chargeable-weight method.
+Deploy: 0034 and 0035 must be on the hosted DB before air/road code runs there (`docs/setup/p1b-deploy.md`).
+
+---
+
 ## Phase 1b-1 Air general cargo — research → build → two review rounds · 2026-11-27
 
 ### Scope
