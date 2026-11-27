@@ -5,7 +5,9 @@
  * quote it as general cargo. The scan can only make the gate stricter, never looser.
  *
  *  - STRONG markers (UN numbers, hazard classes, lithium batteries, reefer equipment, temperatures)
- *    always flag — no negation in the text can cancel them.
+ *    always flag — no negation in the text can cancel them, except that a strong WORD used as a form
+ *    field label ("Reefer: no", "Lithium batteries: n/a") is cancelled by a complete answer after it.
+ *    UN numbers, class numbers and temperatures are never cancelled.
  *  - WEAK markers (words like "dangerous goods", "hazardous", "frozen", in several languages) flag unless
  *    the occurrence itself is directly negated ("non-hazardous", "not classified as DG", "DG: no"). A
  *    denial elsewhere in the email cancels nothing but its own occurrence.
@@ -51,15 +53,15 @@ export const HAZARD_LEXICON = {
     // zh: 第9类, 9类危险品.
     { kind: "dangerous_goods", ci: false, src: `第\\s{0,2}${NUM_CLASS}\\s{0,2}类|${NUM_CLASS}\\s{0,2}类\\s{0,2}危` },
     // Lithium batteries (en/de/nl), "batteries au lithium" (fr/es/pt/it), Li-ion, zh.
-    { kind: "dangerous_goods", ci: true, src: `${B}lithium\\p{L}{0,12}[\\s-]{0,3}(?:(?:ion|ionen|metal|metall|polymer)[\\s-]{0,3})?(?:batter|akku|accu|zelle|cell)\\p{L}{0,8}` },
-    { kind: "dangerous_goods", ci: true, src: `${B}(?:batter\\p{L}{0,4}|bater[ií]as?|piles?|accumulateurs?)\\s{1,3}(?:au|de|ao|di)\\s{1,3}l[ií]t(?:hium|io)${E}` },
-    { kind: "dangerous_goods", ci: true, src: `${B}li[\\s-]?ion${E}` },
-    { kind: "dangerous_goods", ci: false, src: "锂电池|锂离子|锂金属" },
+    { kind: "dangerous_goods", ci: true, label: true, src: `${B}lithium\\p{L}{0,12}[\\s-]{0,3}(?:(?:ion|ionen|metal|metall|polymer)[\\s-]{0,3})?(?:batter|akku|accu|zelle|cell)\\p{L}{0,8}` },
+    { kind: "dangerous_goods", ci: true, label: true, src: `${B}(?:batter\\p{L}{0,4}|bater[ií]as?|piles?|accumulateurs?)\\s{1,3}(?:au|de|ao|di)\\s{1,3}l[ií]t(?:hium|io)${E}` },
+    { kind: "dangerous_goods", ci: true, label: true, src: `${B}li[\\s-]?ion${E}` },
+    { kind: "dangerous_goods", ci: false, label: true, src: "锂电池|锂离子|锂金属" },
     // Reefer equipment and its names.
-    { kind: "temperature_controlled", ci: true, src: `${B}reefers?${E}` },
+    { kind: "temperature_controlled", ci: true, label: true, src: `${B}reefers?${E}` },
     { kind: "temperature_controlled", ci: false, src: `${B}(?:20|40|45)\\s?['’′]?\\s?(?:RF|RH|RE|HR|REHC|REEFER)${E}` },
     { kind: "temperature_controlled", ci: false, src: `${B}(?:22|25|42|45)R\\d${E}` },
-    { kind: "temperature_controlled", ci: true, src: `${B}(?:kühlcontainer|kuehlcontainer|koelcontainer|frigorifique)\\p{L}{0,4}|冷藏箱|冷柜|冷箱` },
+    { kind: "temperature_controlled", ci: true, label: true, src: `${B}(?:kühlcontainer|kuehlcontainer|koelcontainer|frigorifique)\\p{L}{0,4}|冷藏箱|冷柜|冷箱` },
     // Temperatures: a degree sign (° or the ring "˚" after NFKC), a degree word, a signed value ("-20C",
     // "+4C"; "-18ºC" reads "-18oC" after NFKC), a range ("2-8C"), or a set-point context ("keep at 5C").
     { kind: "temperature_controlled", ci: false, src: `${B}${SIGN}?${TEMP}\\s?(?:°|\\s?\\u030A)\\s?[CFcf](?![A-Za-z])` },
@@ -77,6 +79,8 @@ export const HAZARD_LEXICON = {
     // "DG" / "HAZ" only where they label cargo ("DG cargo", "(DG)", "DG:", "DG货物") — never initials or a company name.
     { kind: "dangerous_goods", ci: true, src: `${B}(?:dgr?|haz)(?=\\s{0,2}(?:[:=)]|(?:cargo|goods|shipment|container|items?|class|declaration|ladung|ware|lading|carga|mercanc)(?![A-Za-z])|货|品))` },
     { kind: "dangerous_goods", ci: false, src: `${B}IMDG${E}` },
+    // Bare "IMO" only as a form field label ("IMO: yes"); "IMO: n/a" is answered below.
+    { kind: "dangerous_goods", ci: false, src: `${B}IMO(?=\\s{0,2}[:=])` },
     { kind: "dangerous_goods", ci: true, src: `${B}(?:gefahrgut|gefahrstoff|gefährlich)\\p{L}{0,8}` },
     { kind: "dangerous_goods", ci: true, src: `${B}gevaarlijke?${E}` },
     { kind: "dangerous_goods", ci: true, src: `${B}dangereu(?:x|se|ses)${E}` },
@@ -95,20 +99,22 @@ export const HAZARD_LEXICON = {
       "(?:(?<![A-Za-z])(?:not|non|no|isn['’]?t|aren['’]?t|wasn['’]?t|weren['’]?t|kein(?:e[nmrs]?)?|nicht|geen|niet|pas|sin|sem|não|nao|ni|ohne)" +
       "(?:[\\s-]{1,3}(?:a|an|any|is|are|es|son|é|são|ist|sind|est|classified\\s{1,2}as|considered(?:\\s{1,2}as)?|classed\\s{1,2}as|declared\\s{1,2}as|regarded\\s{1,2}as))?[\\s-]{0,3}" +
       "|(?:非|不是|无需|无须|不需要|不需|不用|不含|不属于|没有|无))$",
-    /** Directly after it: a form answer that is COMPLETE — no / none / n / false / nein / nee / non / não /
-     *  否 / 无, then end of line or punctuation ("Dangerous goods: No", "危险品：无"; not "DG: no idea"). */
+    /** Directly after it (the marker is a form field label): a COMPLETE answer — no / none / n / n/a /
+     *  n.a. / false / nein / nee / non / não / 否 / 无, then end of line or punctuation ("Dangerous goods:
+     *  No", "Reefer - N/A", "危险品：无"; not "DG: no idea"). */
     after:
-      "(?:\\s{1,3}(?:goods|cargo|materials?|substances?|items?|shipment|güter|gut|ware|stoffen|goederen|lading|marchandises?|mati[eè]res?|mercanc[ií]as?|carga|货物))?" +
-      "\\s{0,3}[:=]\\s{0,3}(?:no|none|n|false|nein|nee|non|não|nao|否|无)(?=[ \\t]{0,3}(?:$|[\\r\\n.,;:!?)\\]。]))",
+      "(?:\\s{1,3}(?:goods|cargo|materials?|substances?|items?|shipment|containers?|güter|gut|ware|stoffen|goederen|lading|marchandises?|mati[eè]res?|mercanc[ií]as?|carga|货物))?" +
+      "\\s{0,3}[:=\\-–]\\s{0,3}(?:n\\/a|n\\.a\\.?|none|no|nein|nee|non|não|nao|false|n|否|无)(?=[ \\t]{0,3}(?:$|[\\r\\n.,;:!?)\\]。]))",
   },
 } as const satisfies {
-  strong: readonly { kind: HazardKind; ci: boolean; src: string }[];
+  /** `label`: a word that also serves as a form field label, so a complete answer after it cancels it. */
+  strong: readonly { kind: HazardKind; ci: boolean; src: string; label?: boolean }[];
   weak: readonly { kind: HazardKind; ci: boolean; src: string }[];
   negation: { before: string; after: string };
 };
 
 const compile = (src: string, ci: boolean) => new RegExp(src, ci ? "giu" : "gu");
-const STRONG = HAZARD_LEXICON.strong.map((m) => ({ kind: m.kind, re: compile(m.src, m.ci) }));
+const STRONG = HAZARD_LEXICON.strong.map((m) => ({ kind: m.kind, re: compile(m.src, m.ci), label: "label" in m && m.label === true }));
 const WEAK = HAZARD_LEXICON.weak.map((m) => ({ kind: m.kind, re: compile(m.src, m.ci) }));
 const NEG_BEFORE = new RegExp(HAZARD_LEXICON.negation.before, "iu");
 /** Sticky: tested at the marker's end on the full text, so "$" is the real end of the email. */
@@ -121,13 +127,19 @@ const MAX_MARKER_CHARS = 40;
 export function scanCargoHazards(raw: string): CargoHazards {
   const text = raw.normalize("NFKC");
   const hits: { index: number; text: string; kind: HazardKind }[] = [];
-  for (const { kind, re } of STRONG) for (const m of text.matchAll(re)) hits.push({ index: m.index, text: m[0], kind });
+  /** A complete form answer right after this marker (it is a field label: "Reefer: no"). */
+  const answered = (m: { index: number; 0: string }) => {
+    NEG_AFTER.lastIndex = m.index + m[0].length;
+    return NEG_AFTER.test(text);
+  };
+  for (const { kind, re, label } of STRONG) {
+    for (const m of text.matchAll(re)) if (!(label && answered(m))) hits.push({ index: m.index, text: m[0], kind });
+  }
   for (const { kind, re } of WEAK) {
     for (const m of text.matchAll(re)) {
       // One extra leading character so a negation word cut by the window still sees its word edge.
       const before = text.slice(Math.max(0, m.index - NEG_WINDOW - 1), m.index);
-      NEG_AFTER.lastIndex = m.index + m[0].length;
-      if (NEG_BEFORE.test(before) || NEG_AFTER.test(text)) continue;
+      if (NEG_BEFORE.test(before) || answered(m)) continue;
       hits.push({ index: m.index, text: m[0], kind });
     }
   }

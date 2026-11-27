@@ -123,3 +123,31 @@ describe("review R1 — linear time on adversarial input (LOW 7)", () => {
     expect(performance.now() - t0).toBeLessThan(50);
   });
 });
+
+describe("review R1 follow-up — a complete form answer negates a marker used as a field label", () => {
+  it.each([
+    "Reefer: no",
+    "Reefer - N/A",
+    "DG: N/A",
+    "Hazardous: none",
+    "Temperature controlled: no",
+    "IMO: n/a",
+    "Kühlcontainer: nein",
+    "冷藏：否",
+    "Lithium batteries: no",
+    "Dangerous goods: n.a.",
+    "Reefer: N\nDG: no\nCommodity: toys",
+  ])("clean: %s", (t) => expect(clean(t)).toBe(true));
+
+  it.each([
+    "Reefer: no\nCargo: ice cream, keep at +5°C", // the label is negated; the set-point still flags
+    "UN3480: no",
+    "Class 9: n/a",
+    "Temperature: -18°C",
+    "-18°C: no",
+    "IMO: yes",
+    "Reefer: yes",
+    "Reefer: no idea",
+    "no reefer", // a strong label is negated only by a form answer after it
+  ])("flags: %s", (t) => expect(clean(t)).toBe(false));
+});
