@@ -106,3 +106,13 @@ describe("TariffSource adapters", () => {
     await expect(new SupabaseLegacyTariffSource(bad).snapshot(TENANT, { mode: "FCL", origin: "NLRTM", destination: "USNYC" })).rejects.toBeInstanceOf(TariffConfigError);
   });
 });
+
+describe("review R1 — legacy container types map through own properties only", () => {
+  it("a base row typed 'toString' / 'constructor' is skipped like any unmapped type, and the card still loads", () => {
+    const card: RateCard = { ...RATE_CARD, base_per_container: { ...RATE_CARD.base_per_container, toString: 1, constructor: 2 } as RateCard["base_per_container"] };
+    const wire = legacyCardToTariffWire(card, TENANT);
+    expect(wire.lines.map((l) => l.equipment)).not.toContain(undefined);
+    expect(wire.lines.some((l) => typeof l.equipment !== "string")).toBe(false);
+    expect(loadTariff(wire).ok).toBe(true);
+  });
+});

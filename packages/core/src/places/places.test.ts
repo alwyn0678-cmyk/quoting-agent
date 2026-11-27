@@ -96,3 +96,10 @@ describe("place cross-check (architecture review #6)", () => {
     expect(namedPorts("Antwerpse Haven")).toEqual([]);
   });
 });
+
+describe("review R1 — lane-end groups are own properties only", () => {
+  it.each(["toString", "constructor", "__proto__"])("group '%s' that the tenant does not define never matches (and never throws)", (g) => {
+    expect(laneEndScore({ group: g }, "NLRTM", {})).toBeNull();
+    expect(laneEndMatches({ group: g }, "NLRTM", { NL_PORTS: ["NLRTM"] })).toBe(false);
+  });
+});

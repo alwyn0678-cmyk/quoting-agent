@@ -304,3 +304,19 @@ describe("P1a close-out A3 follow-up — a rule that would sell at cost is rejec
     expect(r.trace.excluded).toContainEqual({ key: "T1/Northwind Lines/O1", reason: "invalid_margin_rule" });
   });
 });
+
+describe("review R1 — an unexpected throw inside pricing is a named tariff_config_error, never an escaped exception", () => {
+  it("a malformed tariff object (bypassing the loader) → unpriceable tariff_config_error", () => {
+    const t = load(tariff([fclLine("N45", "45G1", "2950", "400")]));
+    const broken = { ...t, lines: t.lines.map((l) => ({ ...l, charges: null as unknown as typeof l.charges })) };
+    const req = input("FCL", cargo({ containers: [{ type_raw: "40HC", qty: 1 }] }));
+    const r = price(req, [broken], ctx([markupFreight]));
+    expect(r).toMatchObject({ kind: "unpriceable", reason: "tariff_config_error" });
+  });
+  it("a tariff line naming an undefined port group 'toString' (bypassing the loader) does not throw", () => {
+    const t = load(tariff([fclLine("N45", "45G1", "2950", "400")]));
+    const odd = { ...t, lines: t.lines.map((l) => ({ ...l, origin: { group: "toString" } })) };
+    const req = input("FCL", cargo({ containers: [{ type_raw: "40HC", qty: 1 }] }));
+    expect(() => price(req, [odd as typeof t], ctx([markupFreight]))).not.toThrow();
+  });
+});

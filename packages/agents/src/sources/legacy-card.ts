@@ -39,8 +39,9 @@ export function legacyCardToTariffWire(card: RateCard, tenantId: string): Tariff
     rate: String(f.amount),
     currency: "EUR",
   }));
-  // Container types without an ISO mapping are skipped, as v1 ignored base rows it could not quote.
-  const lines: RateLineWire[] = Object.entries(card.base_per_container).filter(([ct]) => ISO[ct] !== undefined).map(([ct, base]) => ({
+  // Container types without an ISO mapping are skipped, as v1 ignored base rows it could not quote
+  // (own properties only: a row typed "toString" is unmapped, not a function — review R1).
+  const lines: RateLineWire[] = Object.entries(card.base_per_container).filter(([ct]) => Object.hasOwn(ISO, ct)).map(([ct, base]) => ({
     id: `legacy:${card.mode}:${card.supported_lane}:${card.version}:${ct}`,
     offer_id: "legacy-card",
     mode: card.mode as TariffMode,

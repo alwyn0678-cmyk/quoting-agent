@@ -292,7 +292,8 @@ export function loadTariff(input: unknown): LoadResult {
   }
   for (const l of w.lines) {
     for (const end of [l.origin, l.destination]) {
-      if ("group" in end && !(end.group in w.port_groups)) errors.push(`line '${l.id}': unknown port group '${end.group}'`);
+      // Own properties only: "toString" / "__proto__" are not port groups (review R1).
+      if ("group" in end && !Object.hasOwn(w.port_groups, end.group)) errors.push(`line '${l.id}': unknown port group '${end.group}'`);
     }
   }
 

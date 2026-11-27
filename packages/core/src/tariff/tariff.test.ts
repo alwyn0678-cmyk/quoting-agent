@@ -181,3 +181,11 @@ describe("P1a close-out A7 — equipment codes are own keys of the ISO table", (
     if (!r.ok) expect(r.errors.join()).toMatch(/needs a valid ISO 6346 equipment code/);
   });
 });
+
+describe("review R1 — port groups are own properties only (prototype-safe)", () => {
+  it.each(["toString", "constructor", "__proto__", "hasOwnProperty"])("a line naming undefined group '%s' is a load error, not a crash later", (g) => {
+    const r = loadTariff(tariff([line({ origin: { group: g } })], { port_groups: {} }));
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.errors.join()).toContain(`unknown port group '${g}'`);
+  });
+});

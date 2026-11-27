@@ -148,7 +148,21 @@ function subtotals(lines: readonly ChargeLine[], pick: (l: ChargeLine) => Money 
   return new Map([...m.entries()].sort(([a], [b]) => cmpStr(a, b)));
 }
 
+/**
+ * Pricing is pure code over validated tenant data: any throw inside it is bad data (or a bug), never an
+ * infrastructure fault, so retrying cannot help — it becomes a named tariff_config_error (review R1).
+ */
 export function price(input: PriceInput, tariffs: readonly Tariff[], ctx: PricingContext): PricingResult {
+  try {
+    return priceOrThrow(input, tariffs, ctx);
+  } catch (err) {
+    const detail = `pricing failed on the tenant's data: ${(err instanceof Error ? err.message : String(err)).slice(0, 200)}`;
+    const trace: PricingTrace = { as_of: ctx.as_of, pricing_date: ctx.as_of, considered: 0, excluded: [], margin_rule_ids: [], fx_age_days: null };
+    return { kind: "unpriceable", reason: "tariff_config_error", detail, trace };
+  }
+}
+
+function priceOrThrow(input: PriceInput, tariffs: readonly Tariff[], ctx: PricingContext): PricingResult {
   const pricing_date = maxDate(ctx.as_of, input.ready_date ?? ctx.as_of);
   const trace: PricingTrace = {
     as_of: ctx.as_of,

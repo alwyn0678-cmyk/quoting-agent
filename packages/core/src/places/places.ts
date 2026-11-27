@@ -23,7 +23,7 @@ export type PortGroups = Readonly<Record<string, readonly string[]>>;
 
 export function laneEndScore(end: LaneEnd, unlocode: string, groups: PortGroups): 3 | 2 | 1 | 0 | null {
   if ("unlocode" in end) return end.unlocode === unlocode ? 3 : null;
-  if ("group" in end) return groups[end.group]?.includes(unlocode) ? 2 : null;
+  if ("group" in end) return Object.hasOwn(groups, end.group) && groups[end.group]!.includes(unlocode) ? 2 : null; // own groups only
   if ("country" in end) return isUnlocode(unlocode) && countryOf(unlocode) === end.country ? 1 : null;
   return 0;
 }

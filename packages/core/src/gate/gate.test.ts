@@ -132,3 +132,11 @@ describe("gate — hazard scan backstop (P1a close-out B1)", () => {
     expect(gateWith(req({}, { dangerous_goods: null, temperature_controlled: null }), scanCargoHazards("toys, general cargo")).pass).toBe(true);
   });
 });
+
+describe("review R1 — a derived volume of 0 conflicts with a stated one", () => {
+  it("1 mm³ piece + stated 2 m³ (+ stated weight) → conflicting_cargo (volume), not missing volume", () => {
+    const mm = { value: "1", unit: "mm" as const };
+    const r = gateRequest(req({ mode: "LCL" }, { containers: [], pieces: [{ qty: 1, length: mm, width: mm, height: mm, weight_each: { value: "10", unit: "kg" }, stackable: null }], stated_total_volume: { value: "2", unit: "cbm" } }));
+    expect(r).toMatchObject({ pass: false, reason: "conflicting_cargo", missing_fields: ["volume"] });
+  });
+});

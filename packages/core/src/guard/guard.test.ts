@@ -150,3 +150,43 @@ describe("money formatting", () => {
     expect(formatMoney(money(1654n, "JPY"), "en-US")).toBe("JPY 1,654");
   });
 });
+
+describe("guard — FX receipts are recomputed from the snapshot (review R1)", () => {
+  const fx = { base: "EUR" as const, rates: { EUR: Dec.ONE, USD: Dec.parse("1.1234") }, source: "ECB", as_of: "2026-10-21" };
+  const base = setup({ rules: [] });
+  const sellTariff = loadTariff({
+    id: "TS", tenant_id: "x", version: "v", source: { kind: "k", ref: "r" }, valid_from: "2026-10-01", valid_to: "2026-12-31", port_groups: {},
+    lines: [{
+      id: "LS", offer_id: "OS", mode: "FCL", carrier: "C", origin: { unlocode: "CNSHA" }, destination: { unlocode: "NLRTM" }, equipment: "45G1",
+      priority: 0, price_kind: "SELL", source_ref: "s",
+      charges: [{ id: "OF", code: "OF", description: "Ocean freight", category: "FREIGHT", basis: "PER_CONTAINER", rate: "3000", currency: "USD" }],
+    }],
+  });
+  if (!sellTariff.ok) throw new Error(sellTariff.errors.join("; "));
+  const tariffs = [sellTariff.tariff];
+  const ctx: PricingContext = { ...base.ctx, quote_currency: "EUR", fx };
+  const priced = () => {
+    const r = price(base.input, tariffs, ctx);
+    if (r.kind !== "priced") throw new Error(JSON.stringify(r));
+    return r;
+  };
+  it("a clean USD→EUR SELL conversion passes", () => {
+    const r = priced();
+    expect(r.candidates[0]!.fx_conversions.length).toBe(1);
+    expect(checkInvariants(base.input, tariffs, ctx, r)).toEqual([]);
+  });
+  it("a SELL receipt lowered by EUR 500 with the total moved along → fx_total_mismatch", () => {
+    const r = priced();
+    const o = r.candidates[0]!;
+    const rc = o.fx_conversions[0]!;
+    o.fx_conversions = [{ ...rc, output_minor: (BigInt(rc.output_minor) - 50000n).toString() }];
+    o.totals.quote = money(o.totals.quote.minor - 50000n, "EUR");
+    expect(checkInvariants(base.input, tariffs, ctx, r)).toEqual(["fx_total_mismatch"]);
+  });
+  it("a receipt claiming a different rate than the snapshot → fx_total_mismatch", () => {
+    const r = priced();
+    const o = r.candidates[0]!;
+    o.fx_conversions = [{ ...o.fx_conversions[0]!, rate_to: "1.5" }];
+    expect(checkInvariants(base.input, tariffs, ctx, r)).toEqual(["fx_total_mismatch"]);
+  });
+});

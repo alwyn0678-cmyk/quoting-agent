@@ -107,3 +107,12 @@ describe("pricing review — numbers and dates follow the draft's language", () 
     expect(draftLocale("pt-BR", "es")).toBe("es-ES");
   });
 });
+
+describe("review R1 — carrier labels are own properties only", () => {
+  it("a carrier named like an Object.prototype key renders no label (never a function's source)", () => {
+    if (result.kind !== "priced") throw new Error("not priced");
+    const odd = { ...result, candidates: result.candidates.map((c) => ({ ...c, carrier: "toString" })) };
+    const d = renderQuoteEmail({ choice, tenant, request, result: odd, trusted_name: null });
+    expect(d.body).not.toMatch(/function|native code|toString/);
+  });
+});

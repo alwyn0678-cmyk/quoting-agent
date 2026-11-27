@@ -1,6 +1,6 @@
 import { Dec } from "../money/dec.js";
-import { chargeAmount, exponentOf, fromMajor, money, type Currency, type Money } from "../money/money.js";
-import { convert, type FxSnapshot } from "../money/fx.js";
+import { chargeAmount, exponentOf, fromMajor, isCurrency, money, type Currency, type Money } from "../money/money.js";
+import { convert, type FxReceipt, type FxSnapshot } from "../money/fx.js";
 import { teuOf, type IsoType } from "../places/equipment.js";
 import { modeModule, type Quantities } from "../modes/modes.js";
 import { appliesTo, lineSell, selectMarginRule, type MarginRule } from "../margin/margin.js";
@@ -48,7 +48,8 @@ export function guardPricing(input: PriceInput, tariffs: readonly Tariff[], ctx:
  *  - presented ⊆ candidates, at most max_options;
  *  - each currency subtotal is the exact sum of that currency's sell lines (legs + adjustments);
  *  - the quote total is the quote-currency subtotal plus, per other currency, exactly one SELL FX
- *    receipt whose input is that subtotal (its output is what is added);
+ *    receipt whose input is that subtotal (its output is what is added); every receipt is recomputed
+ *    from the context's FX snapshot, so a forged output or rate is a violation (review R1);
  *  - every line's receipt names a tariff in THIS snapshot with the same content hash (provenance);
  *  - no line is sold below its buy (all margin kinds are non-negative);
  *  - no option is valid before the as-of date;
@@ -75,7 +76,7 @@ export function checkInvariants(input: PriceInput, tariffs: readonly Tariff[], c
   const hashes = new Map(tariffs.map((t) => [t.id, t.content_hash]));
   const facts = recomputeFacts(input, tariffs, ctx);
   for (const o of result.candidates) {
-    checkOption(o, result.quote_currency, hashes, ctx.as_of, v);
+    checkOption(o, result.quote_currency, hashes, ctx.as_of, ctx.fx, v);
     checkLines(o, facts, v);
     checkLineSet(o, facts, v);
     checkAdjustments(o, facts, v);
@@ -271,7 +272,19 @@ function checkLines(o: RouteOption, f: Facts, v: Set<GuardViolation>): void {
   }
 }
 
-function checkOption(o: RouteOption, quote: string, hashes: Map<string, string>, asOf: string, v: Set<GuardViolation>): void {
+/** A receipt holds only if converting its input with THIS context's snapshot gives exactly it (review R1). */
+function fxReceiptHolds(x: FxReceipt, fx: FxSnapshot | null): boolean {
+  if (!fx || !isCurrency(x.from) || !isCurrency(x.to)) return false;
+  try {
+    const again = convert(money(BigInt(x.input_minor), x.from), x.to, fx, x.kind).receipt;
+    return again !== null && (Object.keys(again) as (keyof FxReceipt)[]).every((k) => again[k] === x[k]);
+  } catch {
+    return false; // a malformed receipt or a missing rate: fail closed, never throw
+  }
+}
+
+function checkOption(o: RouteOption, quote: string, hashes: Map<string, string>, asOf: string, fx: FxSnapshot | null, v: Set<GuardViolation>): void {
+  if (o.fx_conversions.some((x) => !fxReceiptHolds(x, fx))) v.add("fx_total_mismatch");
   const lines = [...o.legs.flatMap((l) => l.lines), ...o.adjustments];
   const sums = new Map<string, bigint>();
   for (const l of lines) {

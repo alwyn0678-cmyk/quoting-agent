@@ -118,7 +118,7 @@ function qtyText(l: ChargeLine, lang: Language): string {
 }
 
 function optionBlock(o: RouteOption, n: number, lang: Language, tenant: TenantPresentation, locale: string, quoteCurrency: string): string {
-  const label = tenant.carrier_labels[o.carrier];
+  const label = Object.hasOwn(tenant.carrier_labels, o.carrier) ? tenant.carrier_labels[o.carrier] : undefined; // own labels only
   const carrier = label ? sanitizeLine(label, 40) : null;
   const head = [
     `${phrase(lang, "option")} ${n}${carrier ? ` · ${carrier}` : ""}`,

@@ -100,7 +100,7 @@ function optionView(o: RouteOption, tenant: TenantPresentation): z.infer<typeof 
   const itemized = isItemized(o, tenant);
   return {
     option_id: o.id,
-    carrier_label: tenant.carrier_labels[o.carrier] ?? null,
+    carrier_label: Object.hasOwn(tenant.carrier_labels, o.carrier) ? tenant.carrier_labels[o.carrier]! : null,
     mode: leg.mode,
     route: `${portLabel(leg.origin)} → ${portLabel(leg.destination)}`,
     transit_days: o.transit_days,

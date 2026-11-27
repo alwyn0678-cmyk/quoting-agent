@@ -286,6 +286,16 @@ describe("runAgentV2 — escalations (one named reason each)", () => {
     expect(out.escalation_reason).toBe("tariff_config_error");
   });
 
+  it("a snapshot that throws inside pricing (malformed data past the loader) → tariff_config_error, not an escaped fault (review R1)", async () => {
+    const good = legacyStaticSource(LINKPORT_TENANT_ID);
+    const odd: TariffSource = {
+      snapshot: async (tenantId: string) => (await good.snapshot(tenantId)).map((t) => ({ ...t, lines: t.lines.map((l) => ({ ...l, charges: null as unknown as typeof l.charges })) })),
+    };
+    const out = await runAgentV2(email, { llm: llm(fcl), tariffs: odd, tenant: legacyTenantConfig() }, { asOf: AS_OF });
+    expect(out.escalation_reason).toBe("tariff_config_error");
+    expect(out.draft).toBeNull();
+  });
+
   it("an invalid tenant margin rule → tariff_config_error (P1a close-out A3; was: sold at cost)", async () => {
     const world = readMockWorld();
     const bad = { ...world, tenants: world.tenants.map((t) => (t.id === "prairiegate" ? { ...t, margin_rules: t.margin_rules.map((r) => ({ ...r, applies_to: ["FRIEGHT"] })) as unknown as MockTenant["margin_rules"] } : t)) };

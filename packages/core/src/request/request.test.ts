@@ -143,3 +143,12 @@ describe("pricing review #6 — millimetres", () => {
     expect(n.volume_cbm?.toString()).toBe("1.44");
   });
 });
+
+describe("review R1 — a derived total of 0 does not hide a stated total", () => {
+  it("a 1 mm³ piece + stated 2 m³ → a volume conflict, and the stated volume stays the effective value", () => {
+    const mm = (v: string) => ({ value: v, unit: "mm" as const });
+    const n = normalizeCargo({ ...base.cargo, containers: [], pieces: [piece({ qty: 1, length: mm("1"), width: mm("1"), height: mm("1") })], stated_total_volume: { value: "2", unit: "cbm" } });
+    expect(n.conflicts).toContain("volume");
+    expect(n.volume_cbm?.toString()).toBe("2");
+  });
+});

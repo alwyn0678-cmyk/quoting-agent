@@ -105,8 +105,10 @@ export function normalizeCargo(cargo: Cargo): NormalizedCargo {
   // A total that is 0 at the canonical scale is not a usable fact: treated as not stated, so the gate
   // asks for it (missing_required_field) instead of quoting a zero (close-out A2).
   const nonZero = (d: Dec | null): Dec | null => (d === null || d.isZero() ? null : d);
-  const weight = nonZero(derivedWeight ?? statedWeight);
-  const volume = nonZero(derivedVolume ?? statedVolume);
+  // A derived total of 0 (sub-rounding pieces) never hides a stated one: the stated total stays the
+  // effective value and the disagreement is a conflict above (review R1).
+  const weight = nonZero(derivedWeight) ?? nonZero(statedWeight);
+  const volume = nonZero(derivedVolume) ?? nonZero(statedVolume);
   const oversize: ("weight" | "volume")[] = [];
   if ([derivedWeight, statedWeight].some((w) => w && w.cmp(MAX_TOTAL_WEIGHT_KG) > 0)) oversize.push("weight");
   if ([derivedVolume, statedVolume].some((v) => v && v.cmp(MAX_TOTAL_VOLUME_CBM) > 0)) oversize.push("volume");

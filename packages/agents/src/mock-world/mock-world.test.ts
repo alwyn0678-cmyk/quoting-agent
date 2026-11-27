@@ -98,7 +98,7 @@ describe("guard invariants catch a deterministic-but-wrong result (architecture 
         const fx = o.fx_conversions.find((x) => x.kind === "SELL" && x.from === m.currency)!;
         fx.input_minor = String(BigInt(fx.input_minor) + 1n);
       }),
-    ).toEqual(["subtotal_mismatch"]);
+    ).toEqual(["fx_total_mismatch", "subtotal_mismatch"]); // the moved receipt no longer recomputes from the snapshot either (review R1)
   });
   it("a quote total that is not subtotal + converted subtotals", async () => {
     expect(await mutate((r) => { const t = r.candidates[0]!.totals; t.quote = { ...t.quote, minor: t.quote.minor + 100n }; })).toEqual(["fx_total_mismatch"]);
