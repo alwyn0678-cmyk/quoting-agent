@@ -1,10 +1,10 @@
 import { z } from "zod";
-import { portLabel } from "../places/ports.js";
 import { exponentOf, toMajorString, type Money } from "../money/money.js";
+import type { Quantities } from "../modes/modes.js";
 import type { ShipmentRequest } from "../request/schema.js";
 import type { PricingResult, RouteOption } from "../pricing/types.js";
 import { LANGUAGES, phrase, type Language } from "./phrasebook.js";
-import { assumptionLines, cargoText, chargeLabel, intlLocale, lineQuantityText } from "./present.js";
+import { assumptionLines, cargoText, chargeLabel, intlLocale, lineQuantityText, optionNotes, routeText, transitText } from "./present.js";
 
 export { SUPPORTED_LOCALES } from "./present.js";
 
@@ -12,7 +12,7 @@ export { SUPPORTED_LOCALES } from "./present.js";
  * Quote drafts are written ENTIRELY by code (spec §17.6). The model's only drafting output is a closed
  * set of choices — language, formality, intro and closing — so no model free text can state a price,
  * a quantity, a discount or a commitment, by construction rather than by denylist.
- * Inserted values are: canonical (UN/LOCODE port labels, phrasebook charge names, engine numbers),
+ * Inserted values are: canonical (UN/LOCODE port and IATA airport labels, phrasebook charge names, engine numbers),
  * TRUSTED tenant configuration (signature, terms name, carrier label registry — admin-authored), or a
  * TRUSTED contact name supplied by the caller from customer records (never email text; P3). Customer
  * text shows sell amounts per charge line and totals — never BUY costs, raw per-unit rate fields,
@@ -89,12 +89,12 @@ function formatDate(iso: string, locale: string): string {
   return new Intl.DateTimeFormat(intlLocale(locale), { dateStyle: "medium", timeZone: "UTC" }).format(new Date(`${iso}T00:00:00Z`));
 }
 
-function optionBlock(o: RouteOption, n: number, lang: Language, tenant: TenantPresentation, locale: string, quoteCurrency: string): string {
+function optionBlock(o: RouteOption, n: number, lang: Language, tenant: TenantPresentation, locale: string, quoteCurrency: string, summary: Quantities): string {
   const label = Object.hasOwn(tenant.carrier_labels, o.carrier) ? tenant.carrier_labels[o.carrier] : undefined; // own labels only
   const carrier = label ? sanitizeLine(label, 40) : null;
   const head = [
     `${phrase(lang, "option")} ${n}${carrier ? ` · ${carrier}` : ""}`,
-    o.transit_days !== null ? phrase(lang, "transit", { days: String(o.transit_days) }) : null,
+    o.transit_days !== null ? transitText(o.transit_days, lang) : null,
     phrase(lang, "valid_until", { date: formatDate(o.valid_until, locale) }),
   ]
     .filter(Boolean)
@@ -118,7 +118,8 @@ function optionBlock(o: RouteOption, n: number, lang: Language, tenant: TenantPr
           date: formatDate(r.as_of, locale),
         })})`,
     );
-  return [head, ...lines, total, ...fx].join("\n");
+  const notes = optionNotes(o, summary, lang, locale).map((t) => `  ${t}`);
+  return [head, ...notes, ...lines, total, ...fx].join("\n");
 }
 
 export function renderQuoteEmail(args: {
@@ -134,14 +135,15 @@ export function renderQuoteEmail(args: {
   intlLocale(tenant.locale);
   const lang = choice.language;
   const locale = draftLocale(tenant.locale, lang);
-  if (!request.origin.unlocode || !request.destination.unlocode) throw new Error("render: origin/destination unresolved");
-  const route = `${portLabel(request.origin.unlocode)} → ${portLabel(request.destination.unlocode)}`;
   const presented = result.presented.map((id) => result.candidates.find((c) => c.id === id));
   if (presented.length === 0 || presented.some((o) => !o || o.legs.length === 0)) {
     throw new Error("render: presented options are missing or malformed");
   }
   const options0 = presented as RouteOption[];
-  const cargo = cargoText(options0[0]!.legs[0]!.quantities, locale);
+  // The priced ends (the gate's codes: UN/LOCODEs, or IATA codes for air), never the email's text.
+  const route = routeText(options0[0]!.legs[0]!);
+  const summaryQ = options0[0]!.legs[0]!.quantities;
+  const cargo = cargoText(summaryQ, lang, locale);
 
   const name = safeName(args.trusted_name ?? null);
   const greeting = phrase(lang, `greeting_${choice.formality}${name ? "_named" : ""}`, { name: name ?? "" });
@@ -157,7 +159,7 @@ export function renderQuoteEmail(args: {
   ]
     .filter(Boolean)
     .join("\n");
-  const options = options0.map((o, i) => optionBlock(o, i + 1, lang, tenant, locale, result.quote_currency)).join("\n\n");
+  const options = options0.map((o, i) => optionBlock(o, i + 1, lang, tenant, locale, result.quote_currency, summaryQ)).join("\n\n");
   const notes = [...assumptionLines(lang, request), tenant.terms_ref ? phrase(lang, "terms", { terms: sanitizeLine(tenant.terms_ref, 80) }) : null]
     .filter(Boolean)
     .map((l) => `• ${l}`)

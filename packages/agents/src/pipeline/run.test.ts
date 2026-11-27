@@ -4,7 +4,7 @@ import type { Tariff } from "../../../core/src/tariff/model.js";
 import { RoutingMockLlmClient } from "../mock-llm.js";
 import { LlmOutputError, LlmRefusalError, type LlmClient, type StructuredCall } from "../llm.js";
 import { SYSTEM_CANARY, LINKPORT_TENANT_ID } from "../config.js";
-import { legacyStaticSource, TariffConfigError, type TariffSource } from "../sources/tariff-source.js";
+import { legacyStaticSource, StaticTariffSource, TariffConfigError, type TariffSource } from "../sources/tariff-source.js";
 import { readMockWorld, mockWorldSource, tenantRuntime } from "../mock-world/load.js";
 import type { MockTenant } from "../mock-world/build.js";
 import { runAgentV2, CONFIDENCE_THRESHOLD } from "./run.js";
@@ -189,6 +189,68 @@ describe("runAgentV2 — cost confidentiality in customer text (security review 
     expect(out.quote_view!.options[0]!.lines.find((l) => l.code === "OF")!.quantity).toBe("5.098 W/M");
     const wire = out.pricing as { candidates: { legs: { quantities: { weight_tonnes: string; volume_cbm: string } }[] }[] };
     expect(wire.candidates[0]!.legs[0]!.quantities).toMatchObject({ weight_tonnes: "1.995806", volume_cbm: "5.097032" });
+  });
+});
+
+describe("runAgentV2 — air (P1b air T5)", () => {
+  // W12 (research, INVENTED rates) on a SELL air line: CW 293.0 kg, freight rated at 300.0 kg.
+  const kg = (id: string, rate: string, over: Record<string, unknown> = {}) =>
+    ({ id, code: id, description: id, category: "SURCHARGE", basis: "PER_KG_CHARGEABLE", rate, currency: "EUR", ...over });
+  const airTariffs = new StaticTariffSource({
+    [LINKPORT_TENANT_ID]: [{
+      id: "air", tenant_id: LINKPORT_TENANT_ID, version: "v1", source: { kind: "test", ref: "air" }, valid_from: "2026-01-01", valid_to: "2026-12-31", port_groups: {},
+      lines: [{
+        id: "W12", offer_id: "AO1", mode: "AIR", carrier: "Linkair", origin: { iata: "AMS" }, destination: { iata: "JFK" }, priority: 0, price_kind: "SELL",
+        transit_days: 2, source_ref: "air!W12",
+        charges: [
+          kg("AF", "4.80", { category: "FREIGHT", min: "75.00", breaks: [{ min_kg: "45", rate: "3.90" }, { min_kg: "100", rate: "3.20" }, { min_kg: "300", rate: "2.95" }] }),
+          kg("MYC", "1.10"),
+          kg("XRC", "0.06", { category: "LOCAL", basis: "PER_KG_GROSS", min: "25.00" }),
+          kg("AWC", "35.00", { category: "DOCUMENT", basis: "PER_SHIPMENT" }),
+        ],
+      }],
+    }] as never,
+  });
+  const cm = (value: string) => ({ value, unit: "cm" });
+  const air = {
+    ...fcl, mode: "AIR", incoterm: null,
+    origin: { raw: "Amsterdam", unlocode: null, iata: "AMS", country: "NL", postcode: null },
+    destination: { raw: "New York", unlocode: null, iata: "JFK", country: "US", postcode: null },
+    cargo: {
+      ...fcl.cargo, containers: [],
+      pieces: [
+        { qty: 2, length: cm("120"), width: cm("80"), height: cm("85.3"), weight_each: { value: "118.3", unit: "kg" }, stackable: null },
+        { qty: 1, length: cm("60.4"), width: cm("40.6"), height: cm("50.5"), weight_each: { value: "22.4", unit: "kg" }, stackable: null },
+      ],
+    },
+  };
+  const runAir = (request: unknown) => runAgentV2(email, { llm: llm(request), tariffs: airTariffs, tenant: legacyTenantConfig() }, { asOf: AS_OF });
+
+  it("an air request quotes end to end, and the dashboard view states the email's cargo line, notes and lines", async () => {
+    const out = await runAir(air);
+    expect(out.decision).toBe("quote");
+    const view = out.quote_view!;
+    const body = out.draft!.body;
+    expect(view.cargo).toBe("Chargeable weight 293.0 kg (gross 259.0 kg, volume 293.0 kg)");
+    expect(body).toContain(`Cargo: ${view.cargo}`);
+    const o = view.options[0]!;
+    expect(o.route).toBe("Amsterdam (AMS) → New York (JFK)");
+    expect(body).toContain(`Route: ${o.route}`);
+    expect(o.notes).toEqual(["Rated at 300.0 kg (higher weight break)"]);
+    for (const n of o.notes) expect(body).toContain(`\n  ${n}\n`);
+    expect(o.lines.map((l) => `${l.label} (${l.quantity})`)).toEqual(["Air freight (300.0 kg)", "Fuel surcharge (293.0 kg)", "Security screening (259.0 kg)", "Air waybill fee (per shipment)"]);
+    for (const l of o.lines) expect(body).toContain(`  - ${l.label} (${l.quantity}): `);
+    expect(majorTotal(view)).toBe("1267.30"); // 885.00 + 322.30 + 25.00 (screening minimum) + 35.00
+  });
+
+  it("an unsure weight, volume or piece list on an AIR request → low_confidence naming it (was: AIR checked containers)", async () => {
+    for (const field of ["weight", "volume", "pieces"] as const) {
+      const out = await runAir({ ...air, field_confidence: [{ field, confidence: 0.3 }] });
+      expect(out.escalation_reason, field).toBe("low_confidence");
+      expect(out.missing_fields).toEqual([field]);
+    }
+    const irrelevant = await runAir({ ...air, field_confidence: [{ field: "containers", confidence: 0.1 }] });
+    expect(irrelevant.decision).toBe("quote"); // containers do not price air
   });
 });
 

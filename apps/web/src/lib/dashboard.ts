@@ -48,6 +48,8 @@ export interface QuoteOptionView {
   route: string;
   transit_days: number | null;
   valid_until: string;
+  /** The email's lines under the option heading (its own cargo line, "Rated at … kg"); [] on older rows. */
+  notes: string[];
   /** Per-line amounts; empty for a cost-based option shown as total-only (no buy prices revealed). */
   lines: { code: string; label: string; quantity: string; sell: string }[];
   /** Names of the charges an option includes (always present; the only detail when not itemised). */
@@ -55,7 +57,8 @@ export interface QuoteOptionView {
   total: string;
   fx_notes: { from: string; to: string; source: string; as_of: string }[];
 }
-export type QuoteV2View = QuoteSummaryBase & { version: 2; currency: string; options: QuoteOptionView[]; assumptions: string[] };
+/** `cargo`: the email's cargo summary; null on rows stored before it was part of the snapshot. */
+export type QuoteV2View = QuoteSummaryBase & { version: 2; currency: string; cargo: string | null; options: QuoteOptionView[]; assumptions: string[] };
 
 /** A quote row exists but its snapshot matches neither shape — render a safe notice, never crash. */
 export type QuoteUnreadableView = QuoteSummaryBase & { version: "unreadable" };
@@ -155,6 +158,8 @@ function parseOptionV2(o: unknown): QuoteOptionView | null {
   const { option_id, carrier_label, mode, route, transit_days, valid_until, lines, fx_notes } = o;
   const included = o.included ?? [];
   if (!Array.isArray(included) || !included.every(isStr)) return null;
+  const notes = o.notes ?? [];
+  if (!Array.isArray(notes) || !notes.every(isStr)) return null;
   if (!isStr(option_id) || !isStr(mode) || !isStr(route) || !isStr(valid_until)) return null;
   if (carrier_label !== null && !isStr(carrier_label)) return null;
   if (transit_days !== null && !isNum(transit_days)) return null;
@@ -174,6 +179,7 @@ function parseOptionV2(o: unknown): QuoteOptionView | null {
     route,
     transit_days,
     valid_until,
+    notes: notes as string[],
     lines: lineViews,
     included: included as string[],
     total,
@@ -188,6 +194,8 @@ function parseV2(x: unknown): QuoteV2View | null {
   if (!Array.isArray(x.options) || x.options.length === 0) return null;
   const assumptions = x.assumptions ?? [];
   if (!Array.isArray(assumptions) || !assumptions.every(isStr)) return null;
+  const cargo = x.cargo ?? null;
+  if (cargo !== null && !isStr(cargo)) return null;
   const options: QuoteOptionView[] = [];
   for (const raw of x.options) {
     const o = parseOptionV2(raw);
@@ -203,6 +211,7 @@ function parseV2(x: unknown): QuoteV2View | null {
     validity: first.valid_until,
     option_count: n,
     currency: x.quote_currency,
+    cargo,
     options,
     assumptions: assumptions as string[],
   };

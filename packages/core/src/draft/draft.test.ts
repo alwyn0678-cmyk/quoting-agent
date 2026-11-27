@@ -1,12 +1,12 @@
 import { describe, it, expect } from "vitest";
 import { Dec } from "../money/dec.js";
-import { loadTariff, type TariffWire } from "../tariff/model.js";
+import { loadTariff, type ChargeWire, type RateLineWire, type TariffWire } from "../tariff/model.js";
 import { normalizeCargo } from "../request/normalize.js";
 import type { ShipmentRequest } from "../request/schema.js";
 import { price, type PricingContext } from "../pricing/engine.js";
 import { renderQuoteEmail, safeName, sanitizeLine, draftLocale, DraftChoiceSchema, type DraftChoice, type TenantPresentation } from "./render.js";
 import { LANGUAGES, PHRASES, chargeKey } from "./phrasebook.js";
-import { assumptionLines, cargoText, chargeLabel, incotermScopeKeys, lineQuantityText } from "./present.js";
+import { assumptionLines, cargoText, chargeLabel, incotermScopeKeys, lineQuantityText, optionNotes } from "./present.js";
 import { IncotermSchema } from "../request/schema.js";
 
 const tw: TariffWire = {
@@ -237,7 +237,7 @@ describe("P1a close-out D3 — LCL figures are rounded for display only", () => 
   ])("review R3 LOW 10: a light LCL weight (%s kg) never reads '0 kg' — one decimal below 1 kg → %s", (kg, shown) => {
     const t = Dec.parse(kg).mul(Dec.parse("0.001"));
     const q = { containers: {}, teu: Dec.ZERO, weight_tonnes: t, volume_cbm: Dec.parse("0.002"), revenue_tons: Dec.parse("0.002") };
-    expect(cargoText(q, "en-GB")).toBe(`${shown} / 0.002 m³ (0.002 W/M)`);
+    expect(cargoText(q, "en", "en-GB")).toBe(`${shown} / 0.002 m³ (0.002 W/M)`);
   });
 });
 
@@ -297,5 +297,151 @@ describe("P1a close-out A8 — the incoterm can say more than the priced service
   it("the scope line is one of the quote's assumptions, so the dashboard view shows it too", () => {
     expect(assumptionLines("en", { ...legacyRequest, incoterm: "DDP" })).toContain(PHRASES.en.incoterm_scope_delivery_duties!.replace("{incoterm}", "DDP"));
     expect(assumptionLines("en", { ...legacyRequest, incoterm: "FOB" })).toHaveLength(1);
+  });
+});
+
+describe("P1b air T5 — air quotes in six languages", () => {
+  // W12 (research, INVENTED rates): 2 pallets 120 × 80 × 85.3 cm at 118.3 kg + 1 carton 60.4 × 40.6 × 50.5 cm
+  // at 22.4 kg → gross 259.0, volume 293.0 kg; Q100 937.60 vs Q300 885.00 → freight rated at 300.0 kg.
+  const airCharge = (id: string, rate: string, over: Partial<ChargeWire> = {}): ChargeWire =>
+    ({ id, code: id, description: id, category: "SURCHARGE", basis: "PER_KG_CHARGEABLE", rate, currency: "EUR", ...over });
+  const W12: ChargeWire[] = [
+    airCharge("AF", "4.80", {
+      category: "FREIGHT", min: "75.00",
+      breaks: [{ min_kg: "45", rate: "3.90" }, { min_kg: "100", rate: "3.20" }, { min_kg: "300", rate: "2.95" }, { min_kg: "500", rate: "2.70" }, { min_kg: "1000", rate: "2.50" }],
+    }),
+    airCharge("MYC", "1.10"),
+    airCharge("SCC", "0.15"),
+    airCharge("XRC", "0.06", { category: "LOCAL", basis: "PER_KG_GROSS", min: "25.00" }),
+    airCharge("AWC", "35.00", { category: "DOCUMENT", basis: "PER_SHIPMENT" }),
+  ];
+  const airLine = (over: Partial<RateLineWire> = {}): RateLineWire => ({
+    id: "W12", offer_id: "AO1", mode: "AIR", carrier: "Linkair", origin: { iata: "AMS" }, destination: { iata: "JFK" },
+    priority: 0, price_kind: "SELL", transit_days: 2, source_ref: "linkair.xlsx!W12", charges: W12, ...over,
+  });
+  const airTariff = (lines: RateLineWire[]) => {
+    const r = loadTariff({ id: "TA", tenant_id: "linkport", version: "v1", source: { kind: "mock", ref: "air" }, valid_from: "2026-10-01", valid_to: "2026-12-31", port_groups: {}, lines });
+    if (!r.ok) throw new Error(r.errors.join());
+    return r.tariff;
+  };
+  const cm = (value: string) => ({ value, unit: "cm" as const });
+  const airRequest: ShipmentRequest = {
+    ...request, mode: "AIR", incoterm: null,
+    origin: { raw: "Amsterdam Schiphol", unlocode: "NLAMS", iata: "AMS", country: "NL", postcode: null },
+    destination: { raw: "New York JFK", unlocode: "USNYC", iata: "JFK", country: "US", postcode: null },
+    cargo: {
+      ...request.cargo, containers: [], dangerous_goods: false, temperature_controlled: false,
+      pieces: [
+        { qty: 2, length: cm("120"), width: cm("80"), height: cm("85.3"), weight_each: { value: "118.3", unit: "kg" }, stackable: null },
+        { qty: 1, length: cm("60.4"), width: cm("40.6"), height: cm("50.5"), weight_each: { value: "22.4", unit: "kg" }, stackable: null },
+      ],
+    },
+  };
+  const airCtx: PricingContext = { ...legacyCtx, as_of: "2026-10-21" };
+  const priceAir = (lines: RateLineWire[], ctx2: PricingContext = airCtx) => {
+    const r = price({ mode: "AIR", origin: "AMS", destination: "JFK", cargo: normalizeCargo(airRequest.cargo), ready_date: null }, [airTariff(lines)], ctx2);
+    if (r.kind !== "priced") throw new Error(`air not priced: ${JSON.stringify(r)}`);
+    return r;
+  };
+  const w12 = priceAir([airLine()]);
+  const renderAir = (language: DraftChoice["language"], t: Partial<TenantPresentation> = {}, result = w12) =>
+    renderQuoteEmail({ choice: { ...choice, language }, tenant: { ...tenant, ...t }, request: airRequest, result }).body;
+
+  const CARGO: Record<DraftChoice["language"], string> = {
+    en: "Chargeable weight 293.0 kg (gross 259.0 kg, volume 293.0 kg)",
+    nl: "Belastbaar gewicht 293,0 kg (bruto 259,0 kg, volumegewicht 293,0 kg)",
+    de: "Frachtpflichtiges Gewicht 293,0 kg (brutto 259,0 kg, Volumengewicht 293,0 kg)",
+    es: "Peso tasable 293,0 kg (bruto 259,0 kg, peso volumétrico 293,0 kg)",
+    pt: "Peso taxável 293,0 kg (bruto 259,0 kg, peso volumétrico 293,0 kg)",
+    zh: "计费重量 293.0 kg（毛重 259.0 kg，体积重 293.0 kg）",
+  };
+  const RATED: Record<DraftChoice["language"], string> = {
+    en: "Rated at 300.0 kg (higher weight break)",
+    nl: "Berekend tegen 300,0 kg (hogere gewichtsklasse)",
+    de: "Berechnet mit 300,0 kg (höhere Gewichtsstufe)",
+    es: "Tarificado a 300,0 kg (tramo de peso superior)",
+    pt: "Tarifado a 300,0 kg (faixa de peso superior)",
+    zh: "按 300.0 kg 计费（更高重量等级）",
+  };
+  const ONE_DAY: Record<DraftChoice["language"], string> = {
+    en: "approx. 1 day transit", nl: "ca. 1 dag transit", de: "ca. 1 Tag Transitzeit",
+    es: "aprox. 1 día de tránsito", pt: "aprox. 1 dia de trânsito", zh: "运输时间约 1 天",
+  };
+
+  it("the cargo line states chargeable, gross and volume weight in each locale", () => {
+    for (const language of LANGUAGES) expect(renderAir(language), language).toContain(`${PHRASES[language].cargo}: ${CARGO[language]}`);
+    expect(cargoText(w12.candidates[0]!.legs[0]!.quantities, "en", "en-GB")).toBe(CARGO.en);
+  });
+
+  it("the route names the airports by city and IATA code", () => {
+    expect(renderAir("en")).toContain("Route: Amsterdam (AMS) → New York (JFK)");
+    expect(renderQuoteEmail({ choice, tenant, request: airRequest, result: w12 }).subject).toBe("Quotation Amsterdam (AMS) → New York (JFK)");
+  });
+
+  it("a freight line bumped to a higher weight break says so in each locale", () => {
+    for (const language of LANGUAGES) expect(renderAir(language), language).toContain(`\n  ${RATED[language]}\n`);
+    const o = w12.candidates[0]!;
+    expect(optionNotes(o, o.legs[0]!.quantities, "en", "en-GB")).toEqual([RATED.en]);
+  });
+
+  it("no rated-at line when the freight is rated at the chargeable weight itself", () => {
+    const off = priceAir([airLine({ higher_break_rule: false })]);
+    for (const language of LANGUAGES) expect(renderAir(language, {}, off)).not.toContain(RATED[language]);
+  });
+
+  it("per-kg lines show their weight to one decimal (freight: the rated weight); per-AWB fees say per shipment", () => {
+    const en = renderAir("en");
+    expect(en).toContain("  - Air freight (300.0 kg): EUR 885.00");
+    expect(en).toContain("  - Fuel surcharge (293.0 kg): EUR 322.30");
+    expect(en).toContain("  - Security surcharge (293.0 kg): EUR 43.95");
+    expect(en).toContain("  - Security screening (259.0 kg): EUR 25.00");
+    expect(en).toContain("  - Air waybill fee (per shipment): EUR 35.00");
+    expect(en).toContain("  Total: EUR 1,311.25");
+    expect(renderAir("de")).toContain("  - Luftfracht (300,0 kg): EUR 885,00");
+    expect(renderAir("zh")).toContain("  - 空运费 (300.0 kg): EUR 885.00");
+    const fuel = w12.candidates[0]!.legs[0]!.lines.find((l) => l.code === "MYC")!;
+    expect(lineQuantityText(fuel, "nl", "nl-NL")).toBe("293,0 kg");
+  });
+
+  it("every air charge code has its own label in each locale (never 'Other surcharge')", () => {
+    for (const language of LANGUAGES) {
+      for (const code of ["AF", "MYC", "SCC", "XRC", "AWC"]) {
+        expect(chargeKey(code), code).toBe(`ch_${code}`);
+        expect(PHRASES[language][`ch_${code}`], `${language} ${code}`).toBeTruthy();
+      }
+      expect(renderAir(language)).not.toContain(PHRASES[language].ch_OTHER!);
+    }
+  });
+
+  it("transit days read naturally for one day in each locale; more days keep the existing phrase", () => {
+    const oneDay = priceAir([airLine({ transit_days: 1 })]);
+    for (const language of LANGUAGES) {
+      expect(renderAir(language, {}, oneDay), language).toContain(ONE_DAY[language]);
+      expect(renderAir(language), language).toContain(PHRASES[language].transit!.replace("{days}", "2"));
+    }
+  });
+
+  it("the airline is named only when the tenant shows carriers", () => {
+    expect(renderAir("en")).not.toContain("Linkair");
+    expect(renderAir("en", { carrier_labels: { Linkair: "Linkair" } })).toContain("Option 1 · Linkair · approx. 2 days transit");
+  });
+
+  it("a cost-based air option keeps the no-itemisation rule: charge names and total only, the weights still stated", () => {
+    const buy = priceAir([airLine({ price_kind: "BUY" })], {
+      ...airCtx, margin_rules: [{ id: "AIR", match: { mode: "AIR" }, kind: "MARKUP_ON_BUY", value: Dec.parse("0.10"), applies_to: "ALL", priority: 0 }],
+    });
+    const en = renderAir("en", {}, buy);
+    expect(en).toContain("  Includes: Air freight, Fuel surcharge, Security surcharge, Security screening, Air waybill fee");
+    expect(en).not.toMatch(/ {2}- .*: EUR/);
+    expect(en).toContain(`Cargo: ${CARGO.en}`);
+    expect(en).toContain(`  ${RATED.en}`);
+  });
+
+  it("an option rated on another volume divisor states its own chargeable weight", () => {
+    // 1,757,460 cm³ ÷ 5000 = 351.492 → 351.5 kg: option 2 differs from the summary (option 1, ÷ 6000).
+    const two = priceAir([airLine(), airLine({ id: "W12b", offer_id: "AO2", carrier: "Skyhold", volume_divisor: "5000" })]);
+    const [opt1, opt2] = renderAir("en", {}, two).split("\n\nOption ").slice(1);
+    expect(opt1).not.toContain("Cargo:");
+    expect(opt2).toContain("  Cargo: Chargeable weight 351.5 kg (gross 259.0 kg, volume 351.5 kg)");
   });
 });

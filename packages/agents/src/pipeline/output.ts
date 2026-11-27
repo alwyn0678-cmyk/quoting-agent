@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { toMajorString, type Money } from "../../../core/src/money/money.js";
-import { portLabel } from "../../../core/src/places/ports.js";
-import { assumptionLines, chargeLabel, lineQuantityText } from "../../../core/src/draft/present.js";
+import type { Quantities } from "../../../core/src/modes/modes.js";
+import { assumptionLines, cargoText, chargeLabel, lineQuantityText, optionNotes, routeText } from "../../../core/src/draft/present.js";
 import { DraftChoiceSchema, draftLocale, isItemized, type TenantPresentation } from "../../../core/src/draft/render.js";
 import { ESCALATION_REASONS, type EscalationReason } from "../../../core/src/reasons.js";
 import { ShipmentRequestSchema, RequestFieldSchema, type ShipmentRequest } from "../../../core/src/request/schema.js";
@@ -37,6 +37,9 @@ export const QuoteOptionViewSchema = z
     route: z.string(),
     transit_days: z.number().int().nullable(),
     valid_until: z.string(),
+    /** The email's lines under this option's heading (present.ts optionNotes): its own cargo line when
+     *  it differs from the quote's, and "Rated at … kg (higher weight break)". */
+    notes: z.array(z.string()),
     /** false for cost-based offers unless the tenant opted in: lines is then empty (no amounts that
      *  would reveal buy prices) and `included` names the charges. Mirrors the customer email. */
     itemized: z.boolean(),
@@ -51,6 +54,8 @@ export const QuoteViewV2Schema = z
   .object({
     quote_version: z.literal(2),
     quote_currency: z.string().length(3),
+    /** The email's cargo summary (present.ts cargoText of the first presented option). */
+    cargo: z.string(),
     options: z.array(QuoteOptionViewSchema).min(1),
     /** Code-rendered assumptions the quote rests on (spec §15.3), as stated in the customer email. */
     assumptions: z.array(z.string()),
@@ -77,10 +82,9 @@ export const SENSITIVE_KEYS = ["buy", "rate", "margin_rule_id", "tariff_id", "co
 /** The view is English (the reviewer's language); its numbers use the tenant locale when it is English. */
 const VIEW_LANGUAGE = "en";
 
-function optionView(o: RouteOption, tenant: TenantPresentation): z.infer<typeof QuoteOptionViewSchema> {
+function optionView(o: RouteOption, tenant: TenantPresentation, locale: string, summary: Quantities): z.infer<typeof QuoteOptionViewSchema> {
   const leg = o.legs[0]!;
-  const locale = draftLocale(tenant.locale, VIEW_LANGUAGE);
-  // Labels and quantities from the same helpers the customer email uses (draft/present.ts).
+  // Route, notes, labels and quantities from the same helpers the customer email uses (draft/present.ts).
   const all = [
     ...o.legs.flatMap((g) => g.lines.map((l) => ({ l, label: chargeLabel(l, VIEW_LANGUAGE, g) }))),
     ...o.adjustments.map((l) => ({ l, label: chargeLabel(l, VIEW_LANGUAGE) })),
@@ -90,9 +94,10 @@ function optionView(o: RouteOption, tenant: TenantPresentation): z.infer<typeof 
     option_id: o.id,
     carrier_label: Object.hasOwn(tenant.carrier_labels, o.carrier) ? tenant.carrier_labels[o.carrier]! : null,
     mode: leg.mode,
-    route: `${portLabel(leg.origin)} → ${portLabel(leg.destination)}`,
+    route: routeText(leg),
     transit_days: o.transit_days,
     valid_until: o.valid_until,
+    notes: optionNotes(o, summary, VIEW_LANGUAGE, locale),
     itemized,
     lines: itemized
       ? all.map(({ l, label }) => ({ code: l.code, label, quantity: lineQuantityText(l, VIEW_LANGUAGE, locale), sell: moneyWire(l.sell) }))
@@ -107,10 +112,13 @@ function optionView(o: RouteOption, tenant: TenantPresentation): z.infer<typeof 
 
 export function buildQuoteView(result: Extract<PricingResult, { kind: "priced" }>, tenant: TenantPresentation, request: ShipmentRequest): QuoteViewV2 {
   const presented = result.presented.map((id) => result.candidates.find((c) => c.id === id)!);
+  const locale = draftLocale(tenant.locale, VIEW_LANGUAGE);
+  const summary = presented[0]!.legs[0]!.quantities;
   return QuoteViewV2Schema.parse({
     quote_version: 2,
     quote_currency: result.quote_currency,
-    options: presented.map((o) => optionView(o, tenant)),
+    cargo: cargoText(summary, VIEW_LANGUAGE, locale),
+    options: presented.map((o) => optionView(o, tenant, locale, summary)),
     assumptions: assumptionLines(VIEW_LANGUAGE, request),
   });
 }
