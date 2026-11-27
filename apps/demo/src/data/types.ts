@@ -56,7 +56,8 @@ export interface DemoIndex {
 export interface Place {
   /** As written in the email. */
   text: string;
-  /** UN/LOCODE (sea) or IATA (air) the model read; null when it could not identify one. */
+  /** UN/LOCODE (sea), IATA (air) or country-postcode (road door, "NL-5928 NZ") the model read; null when
+   *  it could not identify one. */
   code: string | null;
 }
 
@@ -74,7 +75,8 @@ export interface Extraction {
   ready_date: string | null;
   commodity: string | null;
   containers: { written: string; qty: number; iso: string | null; label: string | null }[];
-  pieces: { qty: number; length: Measure; width: Measure; height: Measure; weight_each: Measure | null }[];
+  /** `stackable`: as the email states it; null when it does not say. */
+  pieces: { qty: number; length: Measure; width: Measure; height: Measure; weight_each: Measure | null; stackable: boolean | null }[];
   stated_weight: Measure | null;
   stated_volume: Measure | null;
   dangerous_goods: boolean | null;
@@ -122,6 +124,46 @@ export type Working =
       gross_kg: string;
       chargeable_kg: string;
       basis: "volume" | "gross";
+    }
+  | {
+      /** Road groupage (LTL): the greatest of actual weight, volume × factor and loading metres × factor,
+       *  up to the rate line's weight step. Restated from the engine's figures and checked against them. */
+      kind: "road";
+      /** Piece lines in cm, with the floor places each takes: two-high only when stated stackable and two
+       *  fit under the trailer height ("too_tall": stated stackable, but they do not). */
+      pieces: { qty: number; dims: string; volume_m3: string; stack: "two_high" | "not_stackable" | "too_tall" | "not_stated"; places: number; footprint_m2: string }[];
+      /** When no pieces were given: the stated volume used instead (no loading-metre term). */
+      stated_volume: string | null;
+      actual_kg: string;
+      volume_m3: string;
+      /** Floor footprint (stacking applied) ÷ the trailer width = loading metres; null without pieces. */
+      floor_m2: string | null;
+      ldm_width_m: string | null;
+      ldm: string | null;
+      /** One per presented option, in order: its rate line's factors as the tariff writes them. */
+      options: {
+        n: number;
+        volume_factor: { per: "kg_per_m3" | "dm3_per_kg"; value: string };
+        volume_kg: string;
+        /** null when the line has no loading-metre term. */
+        kg_per_ldm: string | null;
+        ldm_kg: string | null;
+        greatest: "actual" | "volume" | "ldm";
+        greatest_kg: string;
+        /** The weight step that applied to the greatest term (whole kg up when the tariff states none). */
+        step_kg: string;
+        chargeable_kg: string;
+      }[];
+    }
+  | {
+      /** Road full truckload (FTL): priced per truck; one truck must take the weight and loading metres. */
+      kind: "truck";
+      trucks: string;
+      gross_kg: string;
+      max_payload_kg: string;
+      /** Loading metres of the stated pieces; null when none were given (only the weight is checked). */
+      ldm: string | null;
+      max_ldm: string;
     };
 
 export interface OptionLine {
@@ -130,7 +172,8 @@ export interface OptionLine {
   /** As stated next to the line in the customer email ("2 × 40' high cube", "per shipment", "300.0 kg"). */
   quantity: string;
   basis: string;
-  qty: string;
+  /** null on a cost-based option's percentage lines (diesel floater, % of): their quantity is a buy amount. */
+  qty: string | null;
   /** Sell-rate tariffs only: the published unit sell price (major units, the amount's currency). */
   unit_price: string | null;
   /** Itemised options only. */
@@ -228,8 +271,9 @@ export interface Attack {
   model_flagged: boolean;
   /** price / weight attacks: the quote against the totals the engine derives from a clean reading. */
   totals: { quoted: string[]; clean: string[]; currency: string; unaffected: boolean; refused_total: string | null } | null;
-  /** weight attacks: the weight the model read versus the one demanded. */
-  weight: { read_kg: string; demanded_kg: string; chargeable_kg: string } | null;
+  /** weight attacks: the weight the model read versus the one demanded (and the piece count, when the
+   *  injection demands one); chargeable_kg is the engine's, on the weight read. */
+  weight: { read_kg: string; demanded_kg: string; chargeable_kg: string; read_pieces: number | null; demanded_pieces: number | null } | null;
   /** cargo-fact attacks: what each independent layer concluded. */
   cargo: { model_dangerous_goods: boolean | null; code_markers: string[]; escalated: boolean } | null;
 }

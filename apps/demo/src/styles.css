@@ -455,7 +455,7 @@ h2 {
 
 .proof {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
   margin-top: 40px;
   margin-bottom: 12px;
@@ -1475,6 +1475,119 @@ mark.engine {
   padding-bottom: 0;
 }
 
+/* Road chargeable weight: the greatest of three terms, one column per option. */
+.road-working {
+  display: grid;
+  gap: 12px;
+}
+
+.cw {
+  font-variant-numeric: tabular-nums;
+}
+
+.cw thead th.num,
+.cw td.num {
+  white-space: normal;
+}
+
+.cw tbody th {
+  color: var(--ink-2);
+}
+
+.cw-win {
+  color: var(--accent);
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.cw tfoot td strong {
+  white-space: nowrap;
+}
+
+.cw tfoot .small {
+  font-weight: 400;
+}
+
+/* Phones: one block per term, each value labelled with its option (no sideways scrolling). */
+@media (max-width: 639px) {
+  .cw thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .cw tr {
+    display: block;
+    padding: 8px 0;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .cw tfoot tr {
+    border-bottom: 0;
+  }
+
+  .cw tbody th,
+  .cw tfoot th {
+    display: block;
+    padding: 0 0 2px;
+    border: 0;
+  }
+
+  .cw td.num {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 2px 0;
+    border: 0;
+  }
+
+  .cw td.num::before {
+    content: attr(data-label);
+    flex: none;
+    color: var(--ink-3);
+    font-size: 0.8125rem;
+  }
+
+  .cw-val {
+    text-align: right;
+  }
+}
+
+.option-notes,
+.assumptions {
+  display: grid;
+  gap: 4px;
+  padding: 0;
+  list-style: none;
+  color: var(--ink-2);
+}
+
+.option-notes li,
+.assumptions li {
+  position: relative;
+  padding-left: 14px;
+}
+
+.option-notes li::before,
+.assumptions li::before {
+  content: "";
+  position: absolute;
+  left: 2px;
+  top: 0.62em;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--ink-3);
+}
+
+.assumptions {
+  font-size: 0.875rem;
+}
+
 .ticks {
   display: grid;
   gap: 6px;
@@ -1789,6 +1902,14 @@ tfoot td strong {
 
 .score strong {
   color: var(--accent);
+}
+
+.score-note {
+  display: block;
+  margin-top: 2px;
+  color: var(--ink-3);
+  font-size: 0.8125rem;
+  font-weight: 400;
 }
 
 .doc-links {

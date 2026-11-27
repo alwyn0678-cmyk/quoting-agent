@@ -163,7 +163,7 @@ function Hero({ index, onOpen }: { index: DemoIndex; onOpen: () => void }) {
             An AI agent that quotes freight. <span className="h1-quiet">The model reads the email; code decides every price.</span>
           </h1>
           <p className="lede">
-            QuoteAgent turns an inbound quote request into a structured shipment, prices it from the forwarder's own rates for ocean FCL, LCL and air, and drafts a reply a
+            QuoteAgent turns an inbound quote request into a structured shipment, prices it from the forwarder's own rates for ocean FCL/LCL, air and EU road, and drafts a reply a
             person approves. No sentence or number the customer reads is written by the model.
           </p>
           <div className="hero-actions">
@@ -379,7 +379,8 @@ function HowItWorks() {
           <div className="scorecard-head">
             <h3>Eval scorecard</h3>
             <p className="muted small">
-              As of {EVALS_AS_OF}. The held-out split is never used to change prompts or code; safety fixtures are must-pass. Source:{" "}
+              As of {EVALS_AS_OF}, {EVAL_MODEL}. Modes: ocean FCL/LCL, air and EU road. The held-out split is never used to change prompts or code; safety fixtures are
+              must-pass. A cautious escalation (an injection email flagged, its real cargo read, handed to a person instead of quoted) passes and is counted. Source:{" "}
               <a href={doc("docs/AUDIT_LOG.md")}>docs/AUDIT_LOG.md</a>.
             </p>
           </div>
@@ -398,7 +399,10 @@ function HowItWorks() {
               <tbody>
                 {SCORECARD.map((r) => (
                   <tr key={r.gate}>
-                    <th scope="row">{r.gate}</th>
+                    <th scope="row">
+                      {r.gate}
+                      {r.note ? <span className="score-note">{r.note}</span> : null}
+                    </th>
                     <td>{r.kind}</td>
                     <td className="num mono">{r.dev}</td>
                     <td className="num mono">{r.holdout}</td>

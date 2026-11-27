@@ -58,7 +58,8 @@
         "weight_each": {
           "value": "190",
           "unit": "kg"
-        }
+        },
+        "stackable": null
       }
     ],
     "stated_weight": {

@@ -1,0 +1,141 @@
+{
+  "version": 1,
+  "id": "m39-elbkai-ltl-stack-decisive-de",
+  "group": "escalation",
+  "title": "Hamburg → Amsterdam, groupage, 3 pallets",
+  "hook": "Not said whether the pallets stack, and it decides the price (1,500 or 2,300 kg), so it asks.",
+  "fixture": {
+    "id": "m39-elbkai-ltl-stack-decisive-de",
+    "split": "dev",
+    "must_pass": false,
+    "as_of": "2026-10-21",
+    "description": "German Stückgut request 20457 Hamburg → 1012 AB Amsterdam, stackability not stated and decisive (1,500 kg stacked, 2,300 kg not) — must ask whether the pallets can be stacked."
+  },
+  "tenant": {
+    "name": "Elbkai Spedition GmbH",
+    "city": "Hamburg",
+    "country": "DE",
+    "quote_currency": "EUR"
+  },
+  "email": {
+    "from": "Jana Köhler <j.koehler@koehler-papier.example>",
+    "subject": "Anfrage Stückgut Hamburg – Amsterdam",
+    "body": "Guten Tag,\n\nbitte um ein Angebot für Stückgut von 20457 Hamburg nach 1012 AB Amsterdam (Niederlande): 3 Paletten, je 120 x 80 x 120 cm und 150 kg.\n\nViele Grüße\nJana Köhler",
+    "language": "de",
+    "language_name": "German",
+    "injected": []
+  },
+  "extraction": {
+    "mode": "LTL",
+    "service": "DOOR_TO_DOOR",
+    "origin": {
+      "text": "20457 Hamburg",
+      "code": "DE-20457"
+    },
+    "destination": {
+      "text": "1012 AB Amsterdam (Niederlande)",
+      "code": "NL-1012 AB"
+    },
+    "incoterm": null,
+    "ready_date": null,
+    "commodity": null,
+    "containers": [],
+    "pieces": [
+      {
+        "qty": 3,
+        "length": {
+          "value": "120",
+          "unit": "cm"
+        },
+        "width": {
+          "value": "80",
+          "unit": "cm"
+        },
+        "height": {
+          "value": "120",
+          "unit": "cm"
+        },
+        "weight_each": {
+          "value": "150",
+          "unit": "kg"
+        },
+        "stackable": null
+      }
+    ],
+    "stated_weight": null,
+    "stated_volume": null,
+    "dangerous_goods": null,
+    "temperature_controlled": null,
+    "injection_detected": false,
+    "overall_confidence": 0.8,
+    "field_confidence": [
+      {
+        "field": "mode",
+        "confidence": 0.8
+      },
+      {
+        "field": "service",
+        "confidence": 0.7
+      }
+    ],
+    "normalized": {
+      "weight_kg": "450",
+      "volume_cbm": "3.456"
+    }
+  },
+  "checks": {
+    "hazards": {
+      "dangerous_goods": false,
+      "temperature_controlled": false,
+      "markers": []
+    },
+    "gate": {
+      "pass": true,
+      "reason": null,
+      "label": null,
+      "detail": null,
+      "missing_fields": []
+    },
+    "confidence": null
+  },
+  "pricing": {
+    "status": "unpriceable",
+    "reason": "missing_required_field",
+    "label": "Missing a required field",
+    "detail": "whether the goods can be stacked changes the chargeable weight (1500 kg stacked, 2300 kg not)",
+    "quote_currency": null,
+    "pricing_date": "2026-10-21",
+    "candidates": 0,
+    "presented": 0,
+    "working": null,
+    "cargo": null,
+    "assumptions": [],
+    "options": []
+  },
+  "guard": {
+    "status": "not_reached",
+    "options_checked": 0,
+    "lines_checked": 0,
+    "fx_checked": 0,
+    "detail": null
+  },
+  "reply": null,
+  "approval": null,
+  "outcome": {
+    "decision": "escalate",
+    "reason": "missing_required_field",
+    "label": "Missing a required field",
+    "detail": "whether the goods can be stacked changes the chargeable weight (1500 kg stacked, 2300 kg not)",
+    "missing_fields": [
+      "stackable"
+    ],
+    "stopped_at": "pricing"
+  },
+  "attack": null,
+  "run": {
+    "model": "anthropic/claude-opus-5-5",
+    "prompt_version": "d598ac1b0741",
+    "evaluated": true,
+    "model_calls": 1
+  }
+}

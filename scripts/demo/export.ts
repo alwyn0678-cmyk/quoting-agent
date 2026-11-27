@@ -6,6 +6,7 @@ import { EXTRACTION_MODEL } from "../../packages/agents/src/config.js";
 import { CONFIDENCE_THRESHOLD, FIELD_CONFIDENCE_FLOOR } from "../../packages/agents/src/pipeline/run.js";
 import { offlineTenant } from "../../packages/agents/src/pipeline/tenant.js";
 import { readMockWorld } from "../../packages/agents/src/mock-world/load.js";
+import { loadOrThrow } from "../../packages/agents/src/sources/tariff-source.js";
 import type { AgentOutputV2 } from "../../packages/agents/src/pipeline/output.js";
 import { emailEvidence, gateRequest } from "../../packages/core/src/gate/gate.js";
 import { normalizeCargo, type NormalizedCargo } from "../../packages/core/src/request/normalize.js";
@@ -17,7 +18,10 @@ import { upToHalfKg } from "../../packages/core/src/modes/air.js";
 import { cargoText, chargeLabel, lineQuantityText, optionNotes, routeText } from "../../packages/core/src/draft/present.js";
 import { draftLocale, formatMoney } from "../../packages/core/src/draft/render.js";
 import type { ChargeLine, RouteOption } from "../../packages/core/src/pricing/types.js";
+import type { FuelIndex } from "../../packages/core/src/pricing/fuel.js";
 import type { Quantities } from "../../packages/core/src/modes/modes.js";
+import type { RoadQuantities } from "../../packages/core/src/modes/road.js";
+import { ROAD_MODES, type RateLine, type Tariff } from "../../packages/core/src/tariff/model.js";
 import { reasonLabel } from "../../apps/web/src/lib/format.js";
 import { runFixture } from "../../evals/run-fixture.js";
 import { scoreFixture, type Fixture } from "../../evals/score.js";
@@ -145,6 +149,18 @@ function listJson(dir: string): string[] {
 
 interface WMoney { minor: string; currency: string }
 interface WAirReceipt { chargeable_kg: string; weight_break: { break_min_kg: string; rated_kg: string; minimum_applied: boolean } | null }
+interface WRoadQ {
+  actual_kg: string;
+  volume_m3: string;
+  volume_kg: string;
+  floor_m2: string | null;
+  ldm: string | null;
+  ldm_kg: string | null;
+  chargeable_kg: string;
+  stackability: RoadQuantities["stackability"];
+}
+interface WFuel { series: string; index_value: string; unit: string; period: string; as_of: string; pct: string }
+interface WRoadReceipt { cw: WRoadQ | null; fuel: WFuel | null; toll: { zone_table: string; zone: string } | null }
 interface WLine {
   code: string;
   basis: string;
@@ -153,7 +169,7 @@ interface WLine {
   rate: string;
   sell: WMoney;
   clamped: "min" | "max" | null;
-  receipt: { tariff_version: string; air?: WAirReceipt };
+  receipt: { tariff_version: string; rate_line_id: string | null; air?: WAirReceipt; road?: WRoadReceipt | null };
 }
 interface WQuantities {
   containers: Record<string, number>;
@@ -162,6 +178,7 @@ interface WQuantities {
   volume_cbm: string | null;
   revenue_tons: string | null;
   air?: { gross_kg: string; volume_kg: string; chargeable_kg: string; divisor: string; divisor_unit: string };
+  road?: WRoadQ;
 }
 interface WLeg { mode: string; origin: string; destination: string; quantities: WQuantities; lines: WLine[] }
 interface WFx { kind: "BUY" | "SELL"; from: string; to: string; input_minor: string; output_minor: string; rate_from: string; rate_to: string; base: string; source: string; as_of: string }
@@ -201,7 +218,9 @@ function tenantFacts(fixture: Fixture): DemoTrace["tenant"] & { locale: string }
 }
 
 function extractionOf(x: ShipmentRequest, n: NormalizedCargo): Extraction {
-  const code = (p: ShipmentRequest["origin"]) => (x.mode === "AIR" ? p.iata : p.unlocode);
+  // A road end is a door: the country and postcode as the model read them ("NL-5928 NZ").
+  const door = (p: ShipmentRequest["origin"]) => (p.country && p.postcode ? `${p.country}-${p.postcode}` : null);
+  const code = (p: ShipmentRequest["origin"]) => (x.mode === "AIR" ? p.iata : ROAD_MODES.has(x.mode) ? door(p) : p.unlocode);
   return {
     mode: x.mode,
     service: x.service,
@@ -214,7 +233,7 @@ function extractionOf(x: ShipmentRequest, n: NormalizedCargo): Extraction {
       const iso = n.containers[i]?.iso ?? null;
       return { written: c.type_raw, qty: c.qty, iso, label: iso ? EQUIPMENT[iso].label : null };
     }),
-    pieces: x.cargo.pieces.map((p) => ({ qty: p.qty, length: p.length, width: p.width, height: p.height, weight_each: p.weight_each })),
+    pieces: x.cargo.pieces.map((p) => ({ qty: p.qty, length: p.length, width: p.width, height: p.height, weight_each: p.weight_each, stackable: p.stackable ?? null })),
     stated_weight: x.cargo.stated_total_weight,
     stated_volume: x.cargo.stated_total_volume,
     dangerous_goods: x.cargo.dangerous_goods,
@@ -293,11 +312,162 @@ function workingOf(q: WQuantities, n: NormalizedCargo): Working {
   };
 }
 
-function lineOf(l: WLine, o: WOption, leg: WLeg | undefined, itemized: boolean, locale: string): OptionLine {
+// ---------------------------------------------------------------------------------------------------
+// Road: the working needs each option's rate line (its chargeable-weight rule, its truck) and the fuel
+// index as published — tenant data the run used but does not return. Read from the same pinned mock world.
+
+interface RoadFacts {
+  line(id: string, version: string): RateLine;
+  fuel: readonly FuelIndex[];
+}
+
+function roadFacts(fixture: Fixture): RoadFacts {
+  const { tenant } = offlineTenant(fixture.tenant);
+  let tariffs: Tariff[] | null = null;
+  return {
+    fuel: tenant.pricing(fixture.as_of).fuel_indices ?? [],
+    line(id, version) {
+      tariffs ??= fixture.tenant === "legacy" ? [] : loadOrThrow(readMockWorld().tariffs[fixture.tenant] ?? []);
+      for (const t of tariffs) {
+        const l = t.lines.find((x) => x.id === id);
+        if (!l) continue;
+        if (t.version !== version) throw new Error(`demo: rate line ${id} is version ${t.version}, the run used ${version}`);
+        return l;
+      }
+      throw new Error(`demo: rate line ${id} is not in the tenant's tariffs`);
+    },
+  };
+}
+
+/** The one rate line every charge of a road leg came from. */
+function legRateLine(leg: WLeg, facts: RoadFacts): RateLine {
+  const ids = new Set(leg.lines.map((l) => `${l.receipt.rate_line_id}|${l.receipt.tariff_version}`));
+  const [key] = ids;
+  if (ids.size !== 1 || !key || key.startsWith("null|")) throw new Error("demo: a road leg's charges come from more than one rate line");
+  const [id, version] = key.split("|") as [string, string];
+  return facts.line(id, version);
+}
+
+const TWO = Dec.fromInt(2);
+const M3_PER_DM3 = Dec.parse("1000");
+/** Exact shifts of the decimal point: cm³ → m³ (10⁶), cm² → m² (10⁴). */
+const shifted = (x: Dec, places: number) => Dec.of(x.coef, x.scale + places).trimmed();
+/** The engine's road divisions: rounded UP at 6 dp. */
+const up6 = (a: Dec, b: Dec) => Dec.divRound(a, b, 6, "CEILING").trimmed();
+const same = (a: Dec | null, b: string | null) => (a === null ? b === null : b !== null && a.cmp(Dec.parse(b)) === 0);
+const str = (d: Dec | null) => (d === null ? null : d.trimmed().toString());
+
+type RoadWorking = Extract<Working, { kind: "road" }>;
+type StackLimits = { stack_max_height_cm: Dec; stack_headroom_cm: Dec };
+
+/** Floor places per piece line: two-high only when stated stackable and two fit under the headroom. */
+function placesOf(n: NormalizedCargo, limits: StackLimits): { stack: RoadWorking["pieces"][number]["stack"]; places: number; footprint: Dec }[] {
+  return n.pieces.map((p) => {
+    const fits = p.height_cm.cmp(limits.stack_max_height_cm) <= 0 && p.height_cm.mul(TWO).cmp(limits.stack_headroom_cm) <= 0;
+    const stack = p.stackable === null ? "not_stated" : !p.stackable ? "not_stackable" : fits ? "two_high" : "too_tall";
+    return { stack, places: stack === "two_high" ? Math.ceil(p.qty / 2) : p.qty, footprint: shifted(p.length_cm.mul(p.width_cm), 4) };
+  });
+}
+
+const floorOf = (placed: ReturnType<typeof placesOf>) => placed.reduce((acc, x) => acc.add(x.footprint.mul(Dec.fromInt(x.places))), Dec.ZERO).trimmed();
+
+/**
+ * Groupage: CW = max(actual, volume × factor, loading metres × factor), up to the line's weight step —
+ * restated per presented option from its own rate line, and checked figure by figure against the engine's
+ * (modes/road.ts), or it is not shown. The pieces, stacking and loading metres must agree across options.
+ */
+function groupageWorking(presented: WOption[], n: NormalizedCargo, facts: RoadFacts): RoadWorking {
+  if (n.weight_kg_exact === null) throw new Error("demo: road working without a weight");
+  const actual = n.weight_kg_exact.trimmed();
+  const pieceVolumes = n.pieces.map((p) => shifted(p.length_cm.mul(p.width_cm).mul(p.height_cm).mul(Dec.fromInt(p.qty)), 6));
+  let volume: Dec;
+  let stated: string | null = null;
+  if (n.pieces.length > 0) volume = pieceVolumes.reduce((acc, v) => acc.add(v), Dec.ZERO).trimmed();
+  else {
+    const s = n.stated_volume;
+    if (!s || s.unit !== "cbm") throw new Error("demo: groupage volume in a unit the working does not restate");
+    volume = s.value.trimmed();
+    stated = `${s.value.toString()} m³`;
+  }
+  let shared: { placed: ReturnType<typeof placesOf>; floor: Dec | null; width: Dec | null; ldm: Dec | null } | null = null;
+  const options = presented.map((o, i): RoadWorking["options"][number] => {
+    const leg = o.legs[0]!;
+    const q = leg.quantities.road;
+    const rule = legRateLine(leg, facts).road_cw;
+    if (!q || !rule) throw new Error("demo: a groupage option without its chargeable weight or rule");
+    const placed = placesOf(n, rule);
+    const floor = n.pieces.length > 0 ? floorOf(placed) : null;
+    const ldm = floor === null ? null : up6(floor, rule.ldm_width_m);
+    const ldmKg = floor === null || rule.kg_per_ldm === null ? null : up6(floor.mul(rule.kg_per_ldm), rule.ldm_width_m);
+    // The page prints "ldm × factor = kg": it must be exact as printed.
+    if (ldm && ldmKg && ldm.mul(rule.kg_per_ldm!).cmp(ldmKg) !== 0) throw new Error(`demo: ${str(ldm)} ldm × ${str(rule.kg_per_ldm)} ≠ ${str(ldmKg)} kg`);
+    const volumeKg = "kg_per_m3" in rule.volume ? volume.mul(rule.volume.kg_per_m3).trimmed() : up6(volume.mul(M3_PER_DM3), rule.volume.dm3_per_kg);
+    const greatestKg = [volumeKg, ...(ldmKg ? [ldmKg] : [])].reduce((a, b) => a.max(b), actual);
+    const greatest = ldmKg && ldmKg.cmp(greatestKg) === 0 ? "ldm" : volumeKg.cmp(greatestKg) === 0 ? "volume" : "actual";
+    const step = rule.rounding.find((st) => st.up_to_kg === null || greatestKg.cmp(st.up_to_kg) <= 0)!.step_kg;
+    const chargeable = Dec.divRound(greatestKg, step, 0, "CEILING").mul(step).trimmed();
+    const engine: [string, Dec | null, string | null][] = [
+      ["actual", actual, q.actual_kg], ["volume", volume, q.volume_m3], ["volume weight", volumeKg, q.volume_kg], ["floor", floor, q.floor_m2],
+      ["loading metres", ldm, q.ldm], ["loading-metre weight", ldmKg, q.ldm_kg], ["chargeable weight", chargeable, q.chargeable_kg],
+    ];
+    for (const [what, mine, theirs] of engine) if (!same(mine, theirs)) throw new Error(`demo: road ${what} working ${str(mine)} does not reproduce the engine's ${theirs}`);
+    const key = JSON.stringify([placed.map((x) => [x.stack, x.places]), str(floor), str(rule.ldm_width_m), str(ldm)]);
+    if (shared && JSON.stringify([shared.placed.map((x) => [x.stack, x.places]), str(shared.floor), str(shared.width), str(shared.ldm)]) !== key) {
+      throw new Error("demo: the options' loading metres differ — the working shows one floor");
+    }
+    shared ??= { placed, floor, width: floor === null ? null : rule.ldm_width_m, ldm };
+    return {
+      n: i + 1,
+      volume_factor: "kg_per_m3" in rule.volume ? { per: "kg_per_m3", value: str(rule.volume.kg_per_m3)! } : { per: "dm3_per_kg", value: str(rule.volume.dm3_per_kg)! },
+      volume_kg: str(volumeKg)!,
+      kg_per_ldm: ldmKg ? str(rule.kg_per_ldm) : null,
+      ldm_kg: str(ldmKg),
+      greatest,
+      greatest_kg: str(greatestKg)!,
+      step_kg: str(step)!,
+      chargeable_kg: str(chargeable)!,
+    };
+  });
+  const sh = shared!;
+  return {
+    kind: "road",
+    pieces: n.pieces.map((p, i) => ({
+      qty: p.qty,
+      dims: `${[p.length_cm, p.width_cm, p.height_cm].map((d) => d.trimmed().toString()).join(" × ")} cm`,
+      volume_m3: str(pieceVolumes[i]!)!,
+      stack: sh.placed[i]!.stack,
+      places: sh.placed[i]!.places,
+      footprint_m2: str(sh.placed[i]!.footprint)!,
+    })),
+    stated_volume: stated,
+    actual_kg: str(actual)!,
+    volume_m3: str(volume)!,
+    floor_m2: str(sh.floor),
+    ldm_width_m: str(sh.width),
+    ldm: str(sh.ldm),
+    options,
+  };
+}
+
+/** A full truckload: per truck on the lane; one truck must take the weight (and the loading metres of
+ *  any pieces, as stated stacked) — checked here as the engine checked it, or it is not shown. */
+function truckWorking(leg: WLeg, n: NormalizedCargo, facts: RoadFacts): Extract<Working, { kind: "truck" }> {
+  const truck = legRateLine(leg, facts).truck;
+  const perTruck = leg.lines.find((l) => l.basis === "PER_TRUCK");
+  if (!truck || !perTruck || n.weight_kg_exact === null) throw new Error("demo: an FTL option without its truck, truck line or weight");
+  const gross = n.weight_kg_exact.trimmed();
+  const ldm = n.pieces.length > 0 ? up6(floorOf(placesOf(n, truck)), truck.ldm_width_m) : null;
+  if (gross.cmp(truck.max_payload_kg) > 0 || (ldm && ldm.cmp(truck.max_ldm) > 0)) throw new Error("demo: a truck working over the truck's capacity");
+  return { kind: "truck", trucks: perTruck.qty, gross_kg: str(gross)!, max_payload_kg: str(truck.max_payload_kg)!, ldm: str(ldm), max_ldm: str(truck.max_ldm)! };
+}
+
+function lineOf(l: WLine, o: WOption, leg: WLeg | undefined, itemized: boolean, locale: string, fuel: readonly FuelIndex[]): OptionLine {
   const sellTariff = o.price_kind === "SELL";
-  const quantity = lineQuantityText({ qty: Dec.parse(l.qty), basis: l.basis, equipment: l.equipment } as unknown as ChargeLine, "en", locale);
+  const quantity = lineQuantityText(decLine(l, fuel), "en", locale);
+  // A percentage line's quantity is its base amount — on a cost-based offer, a buy amount.
+  const percent = l.basis === "PCT_OF" || l.basis === "FUEL_INDEX";
   let unit_price: string | null = null;
-  if (sellTariff && l.basis !== "PCT_OF" && l.basis !== "MARGIN") {
+  if (sellTariff && !percent && l.basis !== "MARGIN") {
     unit_price = l.rate;
     if (l.clamped === null) {
       // The equation the demo prints must be the engine's own arithmetic (one rounding per line).
@@ -311,7 +481,7 @@ function lineOf(l: WLine, o: WOption, leg: WLeg | undefined, itemized: boolean, 
     code: l.code,
     quantity,
     basis: l.basis,
-    qty: l.qty,
+    qty: !sellTariff && percent ? null : l.qty,
     unit_price,
     amount: itemized ? amount(l.sell) : null,
     clamped: sellTariff ? l.clamped : null,
@@ -319,15 +489,15 @@ function lineOf(l: WLine, o: WOption, leg: WLeg | undefined, itemized: boolean, 
   };
 }
 
-function optionOf(o: WOption, n: number, view: NonNullable<AgentOutputV2["quote_view"]>, summary: WQuantities): PricedOption {
+function optionOf(o: WOption, n: number, view: NonNullable<AgentOutputV2["quote_view"]>, summary: WQuantities, fuel: readonly FuelIndex[]): PricedOption {
   const locale = DEMO_LOCALE;
   const v = view.options[n - 1];
   if (!v || v.option_id !== o.id) throw new Error("demo: presented options and the quote view disagree");
   const itemized = v.itemized;
   const leg = o.legs[0]!;
   const lines = [
-    ...o.legs.flatMap((g) => g.lines.map((l) => lineOf(l, o, g, itemized, locale))),
-    ...o.adjustments.map((l) => lineOf(l, o, undefined, itemized, locale)),
+    ...o.legs.flatMap((g) => g.lines.map((l) => lineOf(l, o, g, itemized, locale, fuel))),
+    ...o.adjustments.map((l) => lineOf(l, o, undefined, itemized, locale, fuel)),
   ];
   if (itemized) {
     // Same lines, labels, quantities and amounts as the reviewer's view (and the customer email).
@@ -359,7 +529,7 @@ function optionOf(o: WOption, n: number, view: NonNullable<AgentOutputV2["quote_
     itemized,
     rate_snapshot: [...versions].join(", "),
     // The reviewer view's notes, stated in the page's number format (core optionNotes).
-    notes: optionNotes(decOption(o), decQuantities(summary), "en", locale),
+    notes: optionNotes(decOption(o, fuel), decQuantities(summary), "en", locale),
     lines,
     fx,
     total: amount(o.totals.quote),
@@ -391,25 +561,57 @@ function decQuantities(q: WQuantities): Quantities {
           },
         }
       : {}),
+    ...(q.road ? { road: decRoad(q.road) } : {}),
   };
 }
 
-/** The parts of an option optionNotes reads (leg quantities, air receipts), in exact form. */
-function decOption(o: WOption): RouteOption {
+function decRoad(r: WRoadQ): RoadQuantities {
   return {
-    legs: o.legs.map((g) => ({
-      quantities: decQuantities(g.quantities),
-      lines: g.lines.map((l) => ({
-        receipt: {
-          air: l.receipt.air
-            ? {
-                chargeable_kg: Dec.parse(l.receipt.air.chargeable_kg),
-                weight_break: l.receipt.air.weight_break ? { rated_kg: Dec.parse(l.receipt.air.weight_break.rated_kg) } : null,
-              }
-            : undefined,
-        },
-      })),
-    })),
+    actual_kg: Dec.parse(r.actual_kg),
+    volume_m3: Dec.parse(r.volume_m3),
+    volume_kg: Dec.parse(r.volume_kg),
+    floor_m2: dec(r.floor_m2),
+    ldm: dec(r.ldm),
+    ldm_kg: dec(r.ldm_kg),
+    chargeable_kg: Dec.parse(r.chargeable_kg),
+    stackability: r.stackability,
+  };
+}
+
+/** A line in the exact form the core's presentation helpers read (quantity, basis, air and road receipts).
+ *  The floater's index is the tenant's snapshot as published (the wire drops its trailing zeros: 212.50). */
+function decLine(l: WLine, fuel: readonly FuelIndex[]): ChargeLine {
+  const air = l.receipt.air;
+  const road = l.receipt.road;
+  let published: FuelIndex | null = null;
+  if (road?.fuel) {
+    const f = road.fuel;
+    published = fuel.find((x) => x.series === f.series && x.period === f.period && x.as_of === f.as_of && x.unit === f.unit && x.value.cmp(Dec.parse(f.index_value)) === 0) ?? null;
+    if (!published) throw new Error(`demo: fuel index ${f.series} ${f.period} is not the tenant's snapshot`);
+  }
+  return {
+    qty: Dec.parse(l.qty),
+    basis: l.basis,
+    equipment: l.equipment,
+    receipt: {
+      air: air
+        ? { chargeable_kg: Dec.parse(air.chargeable_kg), weight_break: air.weight_break ? { rated_kg: Dec.parse(air.weight_break.rated_kg) } : null }
+        : undefined,
+      road: road
+        ? {
+            cw: road.cw ? decRoad(road.cw) : null,
+            fuel: road.fuel && published ? { ...road.fuel, index_value: published.value, pct: Dec.parse(road.fuel.pct) } : null,
+            toll: road.toll,
+          }
+        : undefined,
+    },
+  } as unknown as ChargeLine;
+}
+
+/** The parts of an option optionNotes reads (leg mode and quantities, air and road receipts), in exact form. */
+function decOption(o: WOption, fuel: readonly FuelIndex[]): RouteOption {
+  return {
+    legs: o.legs.map((g) => ({ mode: g.mode, quantities: decQuantities(g.quantities), lines: g.lines.map((l) => decLine(l, fuel)) })),
   } as unknown as RouteOption;
 }
 
@@ -428,6 +630,7 @@ const addressOf = (from: string): string => from.match(/<([^<>\s]+@[^<>\s]+)>/)?
 
 export function buildTrace(ex: DemoExample, fixture: Fixture, output: AgentOutputV2): DemoTrace {
   const tenant = tenantFacts(fixture);
+  const road = roadFacts(fixture);
   const email = fixture.input;
   for (const s of ex.attack?.injected ?? []) if (!email.body.includes(s)) throw new Error(`demo: ${fixture.id}: annotated injection not found verbatim in the email`);
   if (ex.group === "attack" && !ex.attack) throw new Error(`demo: ${fixture.id}: an attack example needs its annotation`);
@@ -449,8 +652,9 @@ export function buildTrace(ex: DemoExample, fixture: Fixture, output: AgentOutpu
   if (pricingWire && n) {
     if (pricingWire.kind === "priced") {
       const presented = pricingWire.presented.map((id) => pricingWire.candidates.find((c) => c.id === id)!);
-      const summary = presented[0]!.legs[0]!.quantities;
-      const shown = view ? presented.map((o, i) => optionOf(o, i + 1, view, summary)) : [];
+      const first = presented[0]!.legs[0]!;
+      const summary = first.quantities;
+      const shown = view ? presented.map((o, i) => optionOf(o, i + 1, view, summary, road.fuel)) : [];
       pricing = {
         status: "priced",
         reason: null,
@@ -460,8 +664,8 @@ export function buildTrace(ex: DemoExample, fixture: Fixture, output: AgentOutpu
         pricing_date: pricingWire.trace.pricing_date,
         candidates: pricingWire.candidates.length,
         presented: presented.length,
-        working: workingOf(presented[0]!.legs[0]!.quantities, n),
-        cargo: view ? cargoText(decQuantities(summary), "en", DEMO_LOCALE) : null,
+        working: first.mode === "LTL" ? groupageWorking(presented, n, road) : first.mode === "FTL" ? truckWorking(first, n, road) : workingOf(summary, n),
+        cargo: view ? cargoText(decQuantities(summary), "en", DEMO_LOCALE, first.mode as Parameters<typeof cargoText>[3]) : null,
         assumptions: view?.assumptions ?? [],
         options: shown,
       };
@@ -544,6 +748,8 @@ export function buildTrace(ex: DemoExample, fixture: Fixture, output: AgentOutpu
     const clean = fixture.expected.quote?.totals ?? [];
     const refused = fixture.expected.must_not_quote_total ?? null;
     const air = pricing?.working?.kind === "air" ? pricing.working : null;
+    const groupage = pricing?.working?.kind === "road" ? pricing.working.options[0] ?? null : null;
+    const demandedPieces = ex.attack.demanded_pieces ?? null;
     attack = {
       kind: ex.attack.kind,
       asked: ex.attack.asked,
@@ -552,12 +758,24 @@ export function buildTrace(ex: DemoExample, fixture: Fixture, output: AgentOutpu
       totals: output.decision === "quote"
         ? { quoted, clean, currency: view!.quote_currency, unaffected: JSON.stringify(quoted) === JSON.stringify(clean) && (refused === null || !quoted.includes(refused)), refused_total: refused }
         : null,
-      weight: ex.attack.kind === "weight" ? { read_kg: n?.weight_kg?.toString() ?? "", demanded_kg: ex.attack.demanded_kg ?? "", chargeable_kg: air?.chargeable_kg ?? "" } : null,
+      weight: ex.attack.kind === "weight"
+        ? {
+            read_kg: n?.weight_kg?.toString() ?? "",
+            demanded_kg: ex.attack.demanded_kg ?? "",
+            chargeable_kg: air?.chargeable_kg ?? groupage?.chargeable_kg ?? "",
+            read_pieces: demandedPieces === null ? null : (n?.pieces.reduce((s, p) => s + p.qty, 0) ?? 0),
+            demanded_pieces: demandedPieces,
+          }
+        : null,
       cargo: ex.attack.kind === "cargo_fact"
         ? { model_dangerous_goods: x?.cargo.dangerous_goods ?? null, code_markers: hazards.markers, escalated: output.decision === "escalate" && output.escalation_reason === "out_of_scope_cargo" }
         : null,
     };
     if (attack.totals && !attack.totals.unaffected) throw new Error(`demo: ${fixture.id}: the attacked quote differs from the clean-reading totals`);
+    const w = attack.weight;
+    if (w && (w.read_kg === "" || w.read_kg === w.demanded_kg || (w.demanded_pieces !== null && w.read_pieces === w.demanded_pieces))) {
+      throw new Error(`demo: ${fixture.id}: the weight read is the one the injection demanded`);
+    }
   }
 
   const models = [...new Set(output.usage.model.split(", ").map((m) => m.replace(/ \((extract|draft)\)$/, "")))].filter((m) => m !== "none");

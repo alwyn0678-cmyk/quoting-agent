@@ -28,6 +28,9 @@ export function unitPrice(major: string, currency: string): string {
 /** Air weights sit on the 0.5 kg grid: always one decimal. */
 export const kg = (s: string) => `${num(s, 1)} kg`;
 
+/** Road weights as the engine states them: "1,400 kg", "1,140.48 kg" (never padded, never rounded). */
+export const wholeKg = (s: string) => `${num(s)} kg`;
+
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 /** "2026-11-04" → "4 Nov 2026" (no time zone involved). */
 export function date(iso: string): string {
@@ -57,6 +60,7 @@ const FIELDS: Record<string, string> = {
   volume: "volume",
   incoterm: "incoterm",
   ready_date: "ready date",
+  stackable: "whether the goods can be stacked",
 };
 export const field = (f: string) => FIELDS[f] ?? f.replace(/_/g, " ");
 

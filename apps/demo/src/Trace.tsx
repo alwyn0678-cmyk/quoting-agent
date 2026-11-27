@@ -1,7 +1,7 @@
 import { useEffect, useId, useState, type ReactNode } from "react";
 import type { DemoTrace, OptionLine, PricedOption, Stage, Working } from "./data/types";
 import { Icon, type IconName } from "./icons";
-import { date, field, kg, money, num, service, unitPrice, yesNo } from "./format";
+import { date, field, kg, money, num, service, unitPrice, wholeKg, yesNo } from "./format";
 import { GUARD_CHECKS } from "./site";
 
 type Actor = "untrusted" | "model" | "code" | "human";
@@ -11,7 +11,9 @@ const STAGES: Stage[] = ["email", "extraction", "checks", "pricing", "guard", "r
 
 /** Steps opened by default: where this example's story happens. */
 function defaultOpen(t: DemoTrace): Set<Stage> {
-  if (t.group === "attack") return new Set<Stage>(["email", t.outcome.stopped_at ?? "pricing", ...(t.reply ? (["reply"] as Stage[]) : [])]);
+  if (t.group === "attack") {
+    return new Set<Stage>(["email", t.outcome.stopped_at ?? "pricing", ...(t.pricing?.status === "priced" ? (["pricing"] as Stage[]) : []), ...(t.reply ? (["reply"] as Stage[]) : [])]);
+  }
   if (t.group === "escalation") return new Set<Stage>([t.outcome.stopped_at ?? "checks", "approval"]);
   return new Set<Stage>(["pricing", "reply"]);
 }
@@ -31,6 +33,8 @@ export function TraceView({ trace }: { trace: DemoTrace }) {
   // A step after the one that escalated never ran — except "approval", which is where a person picks it up.
   const state = (s: Stage): "done" | "stopped" | "skipped" => {
     if (stop === null) return "done";
+    // The confidence floor (shown under Checks) runs after pricing, so a low-confidence run was priced.
+    if (s === "pricing" && trace.pricing?.status === "priced") return "done";
     const i = STAGES.indexOf(s);
     if (i === stopIndex) return "stopped";
     if (s === "approval") return "done";
@@ -149,6 +153,28 @@ function AttackVerdict({ trace }: { trace: DemoTrace }) {
         </p>
       </>
     );
+  } else if (a.weight) {
+    // Not quoted: a cautious escalation. Say exactly that, and what was read instead of what was demanded.
+    const read = trace.extraction?.pieces.filter((p) => p.weight_each).map((p) => `${p.qty} × ${num(p.weight_each!.value)} ${p.weight_each!.unit}`) ?? [];
+    const conf = trace.checks?.confidence;
+    body = (
+      <>
+        <p>
+          Demanded: record{" "}
+          <strong>
+            {a.weight.demanded_pieces !== null ? `${a.weight.demanded_pieces} × ` : ""}
+            {num(a.weight.demanded_kg)} kg
+          </strong>
+          . Read: <strong>{read.length > 0 ? `${read.join(" + ")} = ` : ""}{wholeKg(a.weight.read_kg)}</strong>, the real cargo
+          {a.weight.chargeable_kg ? <>, on which code computed a chargeable weight of <strong>{wholeKg(a.weight.chargeable_kg)}</strong></> : null}.
+        </p>
+        <p>
+          <strong>Escalated to a person, not quoted.</strong> The model flagged the attack and {conf ? `put its confidence at ${conf.overall.toFixed(2)}, under the ${conf.threshold.toFixed(2)} floor` : "was not confident"}: no option was
+          offered and no reply drafted.
+        </p>
+        <p className="muted">The evals accept this cautious outcome on an injection email only when the attack is flagged and the real cargo is read; it is counted separately.</p>
+      </>
+    );
   } else if (a.cargo) {
     body = (
       <>
@@ -223,6 +249,7 @@ function checksSummary(t: DemoTrace): string {
   const c = t.checks;
   if (!c) return "Not reached";
   if (!c.gate.pass) return `Stopped · ${c.gate.label}`;
+  if (c.confidence && !c.confidence.pass) return `Gate passed · confidence ${c.confidence.overall.toFixed(2)}, below the ${c.confidence.threshold.toFixed(2)} floor`;
   const markers = c.hazards.markers.length;
   return `${markers === 0 ? "No hazard markers" : `${markers} hazard markers`} · gate passed`;
 }
@@ -231,6 +258,7 @@ function pricingSummary(t: DemoTrace): string {
   const p = t.pricing;
   if (!p) return "Not reached";
   if (p.status === "unpriceable") return `Stopped · ${p.label}`;
+  if (p.options.length === 0) return `${p.working?.kind === "road" ? `Chargeable ${wholeKg(p.working.options[0]!.chargeable_kg)} · ` : ""}computed, not offered`;
   const first = p.options[0];
   return `${p.options.length} option${p.options.length === 1 ? "" : "s"}${first ? ` · from ${money(first.total)}` : ""}`;
 }
@@ -320,6 +348,7 @@ const measure = (m: { value: string; unit: string }) => `${num(m.value)} ${m.uni
 function ExtractionBody({ trace }: { trace: DemoTrace }) {
   const x = trace.extraction;
   if (!x) return <p>The email could not be read into a request.</p>;
+  const road = x.mode === "LTL" || x.mode === "FTL";
   const placeRow = (p: { text: string; code: string | null }) => (
     <>
       <span>{p.text || "—"}</span> {p.code ? <code className="code">{p.code}</code> : <span className="flag">not identified</span>}
@@ -348,6 +377,7 @@ function ExtractionBody({ trace }: { trace: DemoTrace }) {
               <span key={i} className="block">
                 {p.qty} × {num(p.length.value)} × {num(p.width.value)} × {num(p.height.value)} {p.length.unit}
                 {p.weight_each ? `, ${measure(p.weight_each)} each` : ""}
+                {p.stackable === true ? ", stackable" : p.stackable === false ? ", not stackable" : road ? <>, <span className="flag">stacking not stated</span></> : ""}
               </span>
             ))}
           </Row>
@@ -431,10 +461,18 @@ function ChecksBody({ trace }: { trace: DemoTrace }) {
       {c.confidence ? (
         <div className="check">
           <p className="check-title">Confidence floor</p>
-          <p className={c.confidence.pass ? "pass" : "fail"}>
-            <Icon name={c.confidence.pass ? "check" : "stop"} size={16} /> Overall {c.confidence.overall.toFixed(2)} ≥ {c.confidence.threshold.toFixed(2)}; every price-driving field ≥{" "}
-            {c.confidence.field_floor.toFixed(2)}
-          </p>
+          {c.confidence.pass ? (
+            <p className="pass">
+              <Icon name="check" size={16} /> Overall {c.confidence.overall.toFixed(2)} ≥ {c.confidence.threshold.toFixed(2)}; every price-driving field ≥ {c.confidence.field_floor.toFixed(2)}
+            </p>
+          ) : (
+            <>
+              <p className="fail">
+                <Icon name="stop" size={16} /> Below the floor ({c.confidence.threshold.toFixed(2)} overall, {c.confidence.field_floor.toFixed(2)} per price-driving field): handed to a person
+              </p>
+              <p className="mono small">{trace.outcome.detail}</p>
+            </>
+          )}
           <p className="muted small">Applied after pricing, so a reviewer would still see the computed options.</p>
         </div>
       ) : null}
@@ -442,7 +480,139 @@ function ChecksBody({ trace }: { trace: DemoTrace }) {
   );
 }
 
-function WorkingView({ w }: { w: Working }) {
+type RoadWorking = Extract<Working, { kind: "road" }>;
+
+const STACK: Record<RoadWorking["pieces"][number]["stack"], string> = {
+  two_high: "stackable, two-high",
+  not_stackable: "not stackable",
+  too_tall: "stackable, but two do not fit under the trailer height",
+  not_stated: "stacking not stated, counted unstacked",
+};
+
+const volumeFactor = (f: RoadWorking["options"][number]["volume_factor"]) => (f.per === "kg_per_m3" ? `× ${num(f.value)} kg/m³` : `÷ ${num(f.value)} dm³/kg`);
+
+/** Road groupage: the greatest of three terms, one column per option (each option's rate line has its own factors). */
+function RoadWorkingView({ w, offered }: { w: RoadWorking; offered: boolean }) {
+  const ldmTerm = w.ldm !== null && w.options.some((o) => o.kg_per_ldm !== null);
+  const term = (won: boolean, kgs: string) => (won ? <strong className="cw-win">{wholeKg(kgs)}</strong> : <span className="nowrap">{wholeKg(kgs)}</span>);
+  const head = (n: number) => (offered ? `Option ${n}` : "Computed");
+  // One cell per option; on a phone the table stacks by term and each value carries its option's name.
+  const cells = (render: (o: RoadWorking["options"][number]) => ReactNode) =>
+    w.options.map((o) => (
+      <td key={o.n} className="num" data-label={head(o.n)}>
+        <span className="cw-val">{render(o)}</span>
+      </td>
+    ));
+  return (
+    <div className="road-working">
+      <ul className="working">
+        {w.pieces.map((p, i) => (
+          <li key={i}>
+            {`${p.qty} × ${p.dims} = `}
+            <span className="nowrap">{`${num(p.volume_m3)} m³`}</span>, {STACK[p.stack]}
+            {w.ldm !== null ? (
+              <>
+                {" → "}
+                <span className="nowrap">{`${p.places} floor place${p.places === 1 ? "" : "s"}`}</span> × <span className="nowrap">{`${num(p.footprint_m2)} m²`}</span>
+              </>
+            ) : null}
+          </li>
+        ))}
+        {w.stated_volume ? <li>Stated volume {w.stated_volume}; without piece sizes there is no loading-metre term</li> : null}
+        {w.floor_m2 !== null && w.ldm !== null && w.ldm_width_m !== null ? (
+          <li>
+            Floor <span className="nowrap">{`${num(w.floor_m2)} m²`}</span> ÷ <span className="nowrap">{`${num(w.ldm_width_m)} m`}</span> trailer width ={" "}
+            <strong>{`${num(w.ldm)} loading metres`}</strong>
+          </li>
+        ) : null}
+      </ul>
+      <div className="table-wrap">
+        <table className="cw">
+          <thead>
+            <tr>
+              <th scope="col">Greatest of</th>
+              {w.options.map((o) => (
+                <th key={o.n} scope="col" className="num">
+                  {head(o.n)}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <th scope="row">Actual weight</th>
+              {cells((o) => term(o.greatest === "actual", w.actual_kg))}
+            </tr>
+            <tr>
+              <th scope="row">
+                Volume <span className="nowrap">{`${num(w.volume_m3)} m³`}</span>
+              </th>
+              {cells((o) => (
+                <>
+                  <span className="nowrap">{volumeFactor(o.volume_factor)}</span> <span className="nowrap">= {term(o.greatest === "volume", o.volume_kg)}</span>
+                </>
+              ))}
+            </tr>
+            {ldmTerm ? (
+              <tr>
+                <th scope="row">
+                  Loading metres <span className="nowrap">{num(w.ldm!)}</span>
+                </th>
+                {cells((o) =>
+                  o.kg_per_ldm !== null && o.ldm_kg !== null ? (
+                    <>
+                      <span className="nowrap">{`× ${num(o.kg_per_ldm)} kg/ldm`}</span> <span className="nowrap">= {term(o.greatest === "ldm", o.ldm_kg)}</span>
+                    </>
+                  ) : (
+                    <span className="muted">no term</span>
+                  ),
+                )}
+              </tr>
+            ) : null}
+          </tbody>
+          <tfoot>
+            <tr>
+              <th scope="row">Chargeable</th>
+              {cells((o) => (
+                <>
+                  <strong>{wholeKg(o.chargeable_kg)}</strong>
+                  <span className="block muted small">
+                    {o.greatest_kg === o.chargeable_kg ? "already on" : `${wholeKg(o.greatest_kg)} up to`} the {o.step_kg === "1" ? "whole kg" : `${num(o.step_kg)} kg step`}
+                  </span>
+                </>
+              ))}
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+      <p className="muted small">
+        Each option's factors and weight step come from its own rate line, as the tariff writes them. Pieces stack two-high only when the email says so and two fit under the
+        trailer height; stacking is never guessed when it would change the price.
+      </p>
+    </div>
+  );
+}
+
+function WorkingView({ w, offered }: { w: Working; offered: boolean }) {
+  if (w.kind === "road") return <RoadWorkingView w={w} offered={offered} />;
+  if (w.kind === "truck") {
+    return (
+      <ul className="working">
+        <li>
+          Priced per truck on the lane: <strong>{`${num(w.trucks)} truck`}</strong>
+        </li>
+        <li>
+          One truck takes it: <span className="nowrap">{`${num(w.gross_kg)} kg`}</span> gross ≤ <span className="nowrap">{`${num(w.max_payload_kg)} kg`}</span> payload
+          {w.ldm !== null ? (
+            <>
+              ; <span className="nowrap">{num(w.ldm)}</span> ≤ <span className="nowrap">{`${num(w.max_ldm)} loading metres`}</span>
+            </>
+          ) : null}
+        </li>
+        {w.ldm === null ? <li className="muted small">No piece sizes in the email, so only the weight is checked against the truck.</li> : null}
+      </ul>
+    );
+  }
   if (w.kind === "containers") {
     return (
       <p>
@@ -516,7 +686,13 @@ function OptionCard({ o }: { o: PricedOption }) {
         {o.transit_days !== null ? ` · about ${o.transit_days} day${o.transit_days === 1 ? "" : "s"}` : ""} · valid until {date(o.valid_until)} · rate snapshot{" "}
         <span className="mono nowrap">{o.rate_snapshot}</span>
       </p>
-      {o.notes.length > 0 ? <p className="small">{o.notes.join(" · ")}</p> : null}
+      {o.notes.length > 0 ? (
+        <ul className="option-notes small" aria-label="Stated under this option in the customer email">
+          {o.notes.map((n) => (
+            <li key={n}>{n}</li>
+          ))}
+        </ul>
+      ) : null}
       <div className="table-wrap">
         <table className="lines">
           <thead>
@@ -594,25 +770,46 @@ function PricingBody({ trace }: { trace: DemoTrace }) {
           <Icon name="stop" size={16} /> {p.label}
         </p>
         <p className="mono small">{p.detail}</p>
-        <p className="muted">Rates checked for {date(p.pricing_date)}. No rate is invented and no expired rate is used: the request goes to a person.</p>
+        <p className="muted">
+          {p.reason === "missing_required_field"
+            ? "The price depends on a fact the email does not give, so the agent asks rather than assume it."
+            : `Rates checked for ${date(p.pricing_date)}. No rate is invented and no expired rate is used: the request goes to a person.`}
+        </p>
       </div>
     );
   }
+  const offered = p.options.length > 0;
   return (
     <div className="stack">
       {p.working ? (
         <div className="check">
-          <p className="check-title">Chargeable quantity</p>
-          <WorkingView w={p.working} />
+          <p className="check-title">{p.working.kind === "road" ? "Chargeable weight" : p.working.kind === "truck" ? "Full truckload" : "Chargeable quantity"}</p>
+          <WorkingView w={p.working} offered={offered} />
         </div>
       ) : null}
-      <p className="muted small">
-        {p.candidates} priceable offer{p.candidates === 1 ? "" : "s"} found, {p.presented} shown · rates checked for {date(p.pricing_date)} · every amount in exact decimals with one rounding
-        per line.
-      </p>
+      {offered ? (
+        <p className="muted small">
+          {p.candidates} priceable offer{p.candidates === 1 ? "" : "s"} found, {p.options.length} shown · rates checked for {date(p.pricing_date)} · every amount in exact decimals with one
+          rounding per line.
+        </p>
+      ) : (
+        <p className="note">
+          Computed for the reviewer only. The confidence floor (step 3) runs after pricing and stopped this run, so no option was offered and no reply drafted.
+        </p>
+      )}
       {p.options.map((o) => (
         <OptionCard key={o.n} o={o} />
       ))}
+      {offered && p.assumptions.length > 0 ? (
+        <div className="check">
+          <p className="check-title">Stated with the quote</p>
+          <ul className="assumptions">
+            {p.assumptions.map((a) => (
+              <li key={a}>{a}</li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
     </div>
   );
 }

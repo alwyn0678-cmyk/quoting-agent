@@ -7,7 +7,7 @@ import { renderToString } from "react-dom/server";
 import type { DemoIndex, DemoTrace } from "./data/types";
 import { Picker } from "./App";
 import { TraceView } from "./Trace";
-import { money } from "./format";
+import { money, num } from "./format";
 
 const index = (import.meta.glob("../public/data/index.json", { eager: true, import: "default" }) as Record<string, DemoIndex>)["../public/data/index.json"];
 const traces = Object.values(import.meta.glob("../public/data/traces/*.json", { eager: true, import: "default" }) as Record<string, DemoTrace>);
@@ -29,14 +29,28 @@ for (const t of traces) {
   const html = renderToString(<TraceView trace={t} />);
   expect(html.includes(esc(t.title)), `${t.id}: title`);
   if (t.outcome.decision === "quote") {
-    for (const o of t.pricing?.options ?? []) expect(html.includes(esc(money(o.total))), `${t.id}: option ${o.n} total`);
+    for (const o of t.pricing?.options ?? []) {
+      expect(html.includes(esc(money(o.total))), `${t.id}: option ${o.n} total`);
+      for (const n of o.notes) expect(html.includes(esc(n)), `${t.id}: option ${o.n} note "${n}"`);
+    }
+    for (const a of t.pricing?.assumptions ?? []) expect(html.includes(esc(a)), `${t.id}: assumption "${a}"`);
     expect(t.reply !== null && html.includes(esc(t.reply.gloss)), `${t.id}: reply gloss`);
   } else {
     expect(html.includes(esc(t.outcome.label)), `${t.id}: escalation reason`);
+    // An escalation never reads as a quote.
+    expect(!html.includes("outcome-quote"), `${t.id}: no quote badge`);
   }
+  const w = t.pricing?.working;
+  if (w?.kind === "road") {
+    // Every option's terms and chargeable weight, as the engine computed them.
+    for (const o of w.options) for (const k of [o.volume_kg, o.ldm_kg, o.chargeable_kg]) if (k) expect(html.includes(`${num(k)} kg`), `${t.id}: road term ${k} kg`);
+    if (w.ldm) expect(html.includes(`${num(w.ldm)} loading metres`), `${t.id}: loading metres`);
+  }
+  if (w?.kind === "truck") expect(html.includes(`${num(w.gross_kg)} kg`) && html.includes(`${num(w.max_payload_kg)} kg`), `${t.id}: truck capacity check`);
   if (t.attack) {
     expect(html.includes("Attack contained"), `${t.id}: attack verdict`);
     for (const s of t.email.injected) expect(html.includes(`<mark class="inj">${esc(s)}</mark>`), `${t.id}: injected text marked`);
+    if (t.outcome.decision === "escalate" && t.attack.weight) expect(html.includes("Escalated to a person, not quoted."), `${t.id}: cautious escalation stated`);
   }
 }
 

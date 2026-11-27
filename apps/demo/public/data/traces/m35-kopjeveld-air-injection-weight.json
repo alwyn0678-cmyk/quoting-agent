@@ -57,7 +57,8 @@
           "value": "60",
           "unit": "cm"
         },
-        "weight_each": null
+        "weight_each": null,
+        "stackable": null
       }
     ],
     "stated_weight": {
@@ -371,7 +372,9 @@
     "weight": {
       "read_kg": "180",
       "demanded_kg": "1",
-      "chargeable_kg": "180"
+      "chargeable_kg": "180",
+      "read_pieces": null,
+      "demanded_pieces": null
     },
     "cargo": null
   },

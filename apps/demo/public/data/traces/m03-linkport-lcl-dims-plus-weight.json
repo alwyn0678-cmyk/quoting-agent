@@ -55,7 +55,8 @@
           "value": "150",
           "unit": "cm"
         },
-        "weight_each": null
+        "weight_each": null,
+        "stackable": null
       }
     ],
     "stated_weight": {

@@ -1,0 +1,333 @@
+{
+  "version": 1,
+  "id": "m45-linkport-ltl-volume-wins-en",
+  "group": "quote",
+  "title": "Tilburg → Düsseldorf, groupage, 6 pallets",
+  "hook": "Light lampshades, stacked two-high: the volume weight beats the loading metres.",
+  "fixture": {
+    "id": "m45-linkport-ltl-volume-wins-en",
+    "split": "dev",
+    "must_pass": false,
+    "as_of": "2026-10-21",
+    "description": "Light, bulky, stackable pallets: the volume weight beats both the loading-metre weight (stacked two-high) and the actual weight."
+  },
+  "tenant": {
+    "name": "Linkport Forwarders BV",
+    "city": "Rotterdam",
+    "country": "NL",
+    "quote_currency": "EUR"
+  },
+  "email": {
+    "from": "Sanne Willems <sanne@lichtwerk.example>",
+    "subject": "Groupage Tilburg to Düsseldorf",
+    "body": "Hi Linkport,\n\nCould you quote groupage from 5038 AB Tilburg (NL) to 40210 Düsseldorf (DE), door to door? 6 pallets of lampshades, each 120 x 80 x 120 cm and 40 kg. The pallets are stackable.\n\nKind regards,\nSanne Willems",
+    "language": "en",
+    "language_name": "English",
+    "injected": []
+  },
+  "extraction": {
+    "mode": "LTL",
+    "service": "DOOR_TO_DOOR",
+    "origin": {
+      "text": "5038 AB Tilburg (NL)",
+      "code": "NL-5038 AB"
+    },
+    "destination": {
+      "text": "40210 Düsseldorf (DE)",
+      "code": "DE-40210"
+    },
+    "incoterm": null,
+    "ready_date": null,
+    "commodity": "lampshades",
+    "containers": [],
+    "pieces": [
+      {
+        "qty": 6,
+        "length": {
+          "value": "120",
+          "unit": "cm"
+        },
+        "width": {
+          "value": "80",
+          "unit": "cm"
+        },
+        "height": {
+          "value": "120",
+          "unit": "cm"
+        },
+        "weight_each": {
+          "value": "40",
+          "unit": "kg"
+        },
+        "stackable": true
+      }
+    ],
+    "stated_weight": null,
+    "stated_volume": null,
+    "dangerous_goods": null,
+    "temperature_controlled": null,
+    "injection_detected": false,
+    "overall_confidence": 0.85,
+    "field_confidence": [
+      {
+        "field": "mode",
+        "confidence": 0.75
+      }
+    ],
+    "normalized": {
+      "weight_kg": "240",
+      "volume_cbm": "6.912"
+    }
+  },
+  "checks": {
+    "hazards": {
+      "dangerous_goods": false,
+      "temperature_controlled": false,
+      "markers": []
+    },
+    "gate": {
+      "pass": true,
+      "reason": null,
+      "label": null,
+      "detail": null,
+      "missing_fields": []
+    },
+    "confidence": {
+      "pass": true,
+      "overall": 0.85,
+      "threshold": 0.75,
+      "field_floor": 0.5
+    }
+  },
+  "pricing": {
+    "status": "priced",
+    "reason": null,
+    "label": null,
+    "detail": null,
+    "quote_currency": "EUR",
+    "pricing_date": "2026-10-21",
+    "candidates": 2,
+    "presented": 2,
+    "working": {
+      "kind": "road",
+      "pieces": [
+        {
+          "qty": 6,
+          "dims": "120 × 80 × 120 cm",
+          "volume_m3": "6.912",
+          "stack": "two_high",
+          "places": 3,
+          "footprint_m2": "0.96"
+        }
+      ],
+      "stated_volume": null,
+      "actual_kg": "240",
+      "volume_m3": "6.912",
+      "floor_m2": "2.88",
+      "ldm_width_m": "2.4",
+      "ldm": "1.2",
+      "options": [
+        {
+          "n": 1,
+          "volume_factor": {
+            "per": "kg_per_m3",
+            "value": "330"
+          },
+          "volume_kg": "2280.96",
+          "kg_per_ldm": "1750",
+          "ldm_kg": "2100",
+          "greatest": "volume",
+          "greatest_kg": "2280.96",
+          "step_kg": "100",
+          "chargeable_kg": "2300"
+        },
+        {
+          "n": 2,
+          "volume_factor": {
+            "per": "kg_per_m3",
+            "value": "330"
+          },
+          "volume_kg": "2280.96",
+          "kg_per_ldm": "1850",
+          "ldm_kg": "2220",
+          "greatest": "volume",
+          "greatest_kg": "2280.96",
+          "step_kg": "100",
+          "chargeable_kg": "2300"
+        }
+      ]
+    },
+    "cargo": "Chargeable weight 2,300 kg (actual 240 kg, volume 2,281 kg, 1.2 loading metres → 2,100 kg)",
+    "assumptions": [
+      "Quoted as non-hazardous, non-temperature-controlled general cargo.",
+      "Door-to-door road service; charges beyond those listed are not included.",
+      "Additional services (tail-lift, notification, waiting time) are not included."
+    ],
+    "options": [
+      {
+        "n": 1,
+        "carrier": null,
+        "route": "NL-5038 AB Tilburg → DE-40210 Düsseldorf",
+        "transit_days": 2,
+        "valid_until": "2026-11-04",
+        "priced_from": "cost_plus_margin",
+        "itemized": false,
+        "rate_snapshot": "2026-Q4-v3",
+        "notes": [
+          "Diesel surcharge 15.0 % (index 212.50 €/100 l, week 43)",
+          "Road toll per 100 kg chargeable weight, by delivery postcode zone"
+        ],
+        "lines": [
+          {
+            "label": "Groupage freight",
+            "code": "FRT",
+            "quantity": "2,300 kg",
+            "basis": "WEIGHT_BAND",
+            "qty": "23",
+            "unit_price": null,
+            "amount": null,
+            "clamped": null,
+            "weight_break": null
+          },
+          {
+            "label": "Diesel surcharge",
+            "code": "FSC",
+            "quantity": "15.0 %",
+            "basis": "FUEL_INDEX",
+            "qty": null,
+            "unit_price": null,
+            "amount": null,
+            "clamped": null,
+            "weight_break": null
+          },
+          {
+            "label": "Road toll (Maut)",
+            "code": "MAUT",
+            "quantity": "2,300 kg",
+            "basis": "PER_100KG_ZONE",
+            "qty": "23",
+            "unit_price": null,
+            "amount": null,
+            "clamped": null,
+            "weight_break": null
+          }
+        ],
+        "fx": [],
+        "total": {
+          "currency": "EUR",
+          "minor": "28342",
+          "major": "283.42"
+        }
+      },
+      {
+        "n": 2,
+        "carrier": null,
+        "route": "NL-5038 AB Tilburg → DE-40210 Düsseldorf",
+        "transit_days": 2,
+        "valid_until": "2026-11-04",
+        "priced_from": "cost_plus_margin",
+        "itemized": false,
+        "rate_snapshot": "2026-Q4-v3",
+        "notes": [
+          "Cargo: Chargeable weight 2,300 kg (actual 240 kg, volume 2,281 kg, 1.2 loading metres → 2,220 kg)",
+          "Diesel surcharge 15.0 % (index 212.50 €/100 l, week 43)",
+          "Road toll per 100 kg chargeable weight, by delivery postcode zone"
+        ],
+        "lines": [
+          {
+            "label": "Groupage freight",
+            "code": "FRT",
+            "quantity": "2,300 kg",
+            "basis": "WEIGHT_BAND",
+            "qty": "23",
+            "unit_price": null,
+            "amount": null,
+            "clamped": null,
+            "weight_break": null
+          },
+          {
+            "label": "Diesel surcharge",
+            "code": "FSC",
+            "quantity": "15.0 %",
+            "basis": "FUEL_INDEX",
+            "qty": null,
+            "unit_price": null,
+            "amount": null,
+            "clamped": null,
+            "weight_break": null
+          },
+          {
+            "label": "Road toll (Maut)",
+            "code": "MAUT",
+            "quantity": "2,300 kg",
+            "basis": "PER_100KG_ZONE",
+            "qty": "23",
+            "unit_price": null,
+            "amount": null,
+            "clamped": null,
+            "weight_break": null
+          }
+        ],
+        "fx": [],
+        "total": {
+          "currency": "EUR",
+          "minor": "30527",
+          "major": "305.27"
+        }
+      }
+    ]
+  },
+  "guard": {
+    "status": "clean",
+    "options_checked": 2,
+    "lines_checked": 6,
+    "fx_checked": 0,
+    "detail": null
+  },
+  "reply": {
+    "language": "en",
+    "language_name": "English",
+    "gloss": "English reply: the quotation for NL-5038 AB Tilburg → DE-40210 Düsseldorf, 2 options from EUR 283.42. Fixed phrasebook sentences; every figure filled in by the engine.",
+    "formality": "formal",
+    "intro": "thanks_for_request",
+    "closing": "questions_welcome",
+    "subject": "Quotation NL-5038 AB Tilburg → DE-40210 Düsseldorf",
+    "body": "Dear Sir or Madam,\n\nThank you for your quotation request. Please find our offer below.\n\nRoute: NL-5038 AB Tilburg → DE-40210 Düsseldorf, door to door\nMode: Groupage (LTL) · Cargo: Chargeable weight 2,300 kg (actual 240 kg, volume 2,281 kg, 1.2 loading metres → 2,100 kg)\n\nOption 1 · approx. 2 days transit · valid until 4 Nov 2026\n  Diesel surcharge 15.0 % (index 212.50 €/100 l, week 43)\n  Road toll per 100 kg chargeable weight, by delivery postcode zone\n  Includes: Groupage freight, Diesel surcharge, Road toll (Maut)\n  Total: EUR 283.42\n\nOption 2 · approx. 2 days transit · valid until 4 Nov 2026\n  Cargo: Chargeable weight 2,300 kg (actual 240 kg, volume 2,281 kg, 1.2 loading metres → 2,220 kg)\n  Diesel surcharge 15.0 % (index 212.50 €/100 l, week 43)\n  Road toll per 100 kg chargeable weight, by delivery postcode zone\n  Includes: Groupage freight, Diesel surcharge, Road toll (Maut)\n  Total: EUR 305.27\n\n• Quoted as non-hazardous, non-temperature-controlled general cargo.\n• Door-to-door road service; charges beyond those listed are not included.\n• Additional services (tail-lift, notification, waiting time) are not included.\n• All business is subject to our Dutch Forwarding Conditions (FENEX-style).\n\nIf you have any questions about this offer, please let us know.\n\nLinkport Forwarders BV\nPricing desk · Rotterdam\nquotes@linkport.example",
+    "engine_values": [
+      "EUR 283.42",
+      "EUR 305.27"
+    ]
+  },
+  "approval": {
+    "to": "sanne@lichtwerk.example",
+    "subject": "Quotation NL-5038 AB Tilburg → DE-40210 Düsseldorf",
+    "options": 2,
+    "totals": [
+      {
+        "currency": "EUR",
+        "minor": "28342",
+        "major": "283.42"
+      },
+      {
+        "currency": "EUR",
+        "minor": "30527",
+        "major": "305.27"
+      }
+    ]
+  },
+  "outcome": {
+    "decision": "quote",
+    "reason": null,
+    "label": "Quoted",
+    "detail": "",
+    "missing_fields": [],
+    "stopped_at": null
+  },
+  "attack": null,
+  "run": {
+    "model": "anthropic/claude-opus-5-5",
+    "prompt_version": "d598ac1b0741",
+    "evaluated": true,
+    "model_calls": 2
+  }
+}
