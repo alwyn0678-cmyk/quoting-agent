@@ -15,7 +15,7 @@ import { extractShipmentRequest, RequestTooLargeError, type EmailInput } from ".
 import { chooseDraftStyle } from "./draft-choice.js";
 import { AgentOutputV2Schema, buildQuoteView, type AgentOutputV2, type QuoteViewV2 } from "./output.js";
 import type { TenantConfig } from "./tenant.js";
-import { promptVersion, PROMPT_VERSION } from "./observability.js";
+import { promptVersion, PROMPT_VERSION, internalErrorLogLine, type InternalErrorLogLine } from "./observability.js";
 
 /** Overall-confidence floor below which a priceable request goes to a human. ASSUMPTIONS.md E1. */
 export const CONFIDENCE_THRESHOLD = 0.75;
@@ -33,6 +33,8 @@ export interface AgentDeps {
   tariffs: TariffSource;
   tenant: TenantConfig;
   routing?: ModelRouting;
+  /** Receives a line (with the stack) for a bug pricing turned into tariff_config_error. Default: JSON on stderr. */
+  logInternalError?: (line: InternalErrorLogLine) => void;
 }
 
 export interface RunOptions {
@@ -127,7 +129,8 @@ export async function runAgentV2(email: EmailInput, deps: AgentDeps, options: Ru
       }
       throw err;
     }
-    pricing = price(gate.input, tariffs, ctx);
+    const logInternal = deps.logInternalError ?? ((l: InternalErrorLogLine) => console.error(JSON.stringify(l)));
+    pricing = price(gate.input, tariffs, ctx, (err) => logInternal(internalErrorLogLine("pricing", err)));
     if (pricing.kind === "unpriceable") {
       escalate(pricing.reason, pricing.detail);
       break outcome;

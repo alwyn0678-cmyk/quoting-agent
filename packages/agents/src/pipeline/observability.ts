@@ -79,6 +79,20 @@ export interface RunLogLine {
   duration_ms: number;
 }
 
+/** One structured line for a bug a run turned into a named escalation (review R3): the operator log gets
+ *  the stack; the run output only says "internal pricing error (<name>)". Internal only. */
+export interface InternalErrorLogLine {
+  event: "internal_error";
+  stage: "pricing";
+  name: string;
+  stack: string;
+}
+
+export function internalErrorLogLine(stage: InternalErrorLogLine["stage"], err: unknown): InternalErrorLogLine {
+  const e = err instanceof Error ? err : null;
+  return { event: "internal_error", stage, name: e ? e.name : typeof err, stack: e ? (e.stack ?? `${e.name}: ${e.message}`) : String(err) };
+}
+
 interface TraceWire {
   excluded?: { reason: string }[];
   fx_age_days?: number | null;

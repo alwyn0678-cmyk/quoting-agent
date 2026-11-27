@@ -31,7 +31,13 @@ export const runRequestTask = task({
     if (llm.mode === "demo") {
       throw new Error("run-request needs a live LLM provider (set ANTHROPIC_API_KEY or QUOTEAGENT_MODEL)");
     }
-    return await runAndPersist(tenantId, requestId, ctx.run.id, { ...productionRunDeps(client, tenantId, llm), log: (line) => logger.info("quote_run", { ...line }) }, new SupabaseRunStore(client));
+    return await runAndPersist(
+      tenantId,
+      requestId,
+      ctx.run.id,
+      { ...productionRunDeps(client, tenantId, llm), log: (line) => logger.info("quote_run", { ...line }), logInternalError: (line) => logger.error("internal_error", { ...line }) },
+      new SupabaseRunStore(client),
+    );
   },
   onFailure: async ({ payload, ctx }) => {
     try {

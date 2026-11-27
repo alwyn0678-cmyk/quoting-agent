@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import type { ShipmentRequest } from "../../../core/src/request/schema.js";
 import type { Tariff } from "../../../core/src/tariff/model.js";
 import { RoutingMockLlmClient } from "../mock-llm.js";
@@ -16,6 +16,7 @@ import { ExtractionWireSchema, extractionWireToRequest, requestToExtractionWire 
 import { ShipmentRequestSchema } from "../../../core/src/request/schema.js";
 import { toStrictJsonSchema } from "../llm/strict-json-schema.js";
 import { assumptionLines } from "../../../core/src/draft/present.js";
+import type { InternalErrorLogLine } from "./observability.js";
 
 const email: EmailInput = { from: "Maria <maria@apex.example>", subject: "Quote request", body: "2x40HC Rotterdam to New York please" };
 const AS_OF = "2026-06-01";
@@ -333,9 +334,30 @@ describe("runAgentV2 — escalations (one named reason each)", () => {
     const odd: TariffSource = {
       snapshot: async (tenantId: string) => (await good.snapshot(tenantId)).map((t) => ({ ...t, lines: t.lines.map((l) => ({ ...l, charges: null as unknown as typeof l.charges })) })),
     };
-    const out = await runAgentV2(email, { llm: llm(fcl), tariffs: odd, tenant: legacyTenantConfig() }, { asOf: AS_OF });
+    const logged: InternalErrorLogLine[] = [];
+    const out = await runAgentV2(email, { llm: llm(fcl), tariffs: odd, tenant: legacyTenantConfig(), logInternalError: (l) => logged.push(l) }, { asOf: AS_OF });
     expect(out.escalation_reason).toBe("tariff_config_error");
     expect(out.draft).toBeNull();
+    // review R3: a bug is labelled as one, and its stack goes to the operator log — never into the output
+    expect(out.detail).toBe("internal pricing error (TypeError)");
+    expect(logged).toEqual([expect.objectContaining({ event: "internal_error", stage: "pricing", name: "TypeError" })]);
+    expect(logged[0]!.stack).toMatch(/^TypeError: .*not iterable/);
+    expect(JSON.stringify(out)).not.toContain("not iterable");
+  });
+
+  it("review R3: with no log sink configured, the internal-error line goes to stderr as one JSON line", async () => {
+    const good = legacyStaticSource(LINKPORT_TENANT_ID);
+    const odd: TariffSource = {
+      snapshot: async (tenantId: string) => (await good.snapshot(tenantId)).map((t) => ({ ...t, lines: t.lines.map((l) => ({ ...l, charges: null as unknown as typeof l.charges })) })),
+    };
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      await runAgentV2(email, { llm: llm(fcl), tariffs: odd, tenant: legacyTenantConfig() }, { asOf: AS_OF });
+      expect(spy).toHaveBeenCalledTimes(1);
+      expect(JSON.parse(String(spy.mock.calls[0]![0]))).toMatchObject({ event: "internal_error", stage: "pricing", name: "TypeError" });
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it("an invalid tenant margin rule → tariff_config_error (P1a close-out A3; was: sold at cost)", async () => {

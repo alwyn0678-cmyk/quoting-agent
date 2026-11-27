@@ -306,12 +306,31 @@ describe("P1a close-out A3 follow-up — a rule that would sell at cost is rejec
 });
 
 describe("review R1 — an unexpected throw inside pricing is a named tariff_config_error, never an escaped exception", () => {
-  it("a malformed tariff object (bypassing the loader) → unpriceable tariff_config_error", () => {
+  const req = input("FCL", cargo({ containers: [{ type_raw: "40HC", qty: 1 }] }));
+  it("review R3: a programming error (TypeError on a malformed object past the loader) fails closed but is labelled internal, not tenant data", () => {
     const t = load(tariff([fclLine("N45", "45G1", "2950", "400")]));
     const broken = { ...t, lines: t.lines.map((l) => ({ ...l, charges: null as unknown as typeof l.charges })) };
-    const req = input("FCL", cargo({ containers: [{ type_raw: "40HC", qty: 1 }] }));
-    const r = price(req, [broken], ctx([markupFreight]));
-    expect(r).toMatchObject({ kind: "unpriceable", reason: "tariff_config_error" });
+    const seen: unknown[] = [];
+    const r = price(req, [broken], ctx([markupFreight]), (err) => seen.push(err));
+    expect(r).toMatchObject({ kind: "unpriceable", reason: "tariff_config_error", detail: "internal pricing error (TypeError)" });
+    expect(seen).toHaveLength(1);
+    expect(seen[0]).toBeInstanceOf(TypeError); // the caller gets the error itself, stack included, for its log
+  });
+  it("review R3: data a validating helper rejects (a malformed pricing date) keeps its data detail, and is not reported as internal", () => {
+    const t = load(tariff([fclLine("N45", "45G1", "2950", "400")]));
+    const seen: unknown[] = [];
+    const r = price(req, [t], ctx([markupFreight], { as_of: "2026-10-2x" }), (err) => seen.push(err));
+    expect(r).toMatchObject({ kind: "unpriceable", reason: "tariff_config_error", detail: "pricing failed on the tenant's data: not a calendar date: '2026-10-2x'" });
+    expect(seen).toEqual([]);
+  });
+  it("review R3: a broken internal invariant ('internal: …') is labelled internal too", () => {
+    const t = load(tariff([fclLine("N45", "45G1", "2950", "400")]));
+    const trap = ctx([markupFreight]);
+    Object.defineProperty(trap, "margin_rules", { get: () => { throw new Error("internal: invariant broken"); } });
+    const seen: unknown[] = [];
+    const r = price(req, [t], trap, (err) => seen.push(err));
+    expect(r).toMatchObject({ kind: "unpriceable", reason: "tariff_config_error", detail: "internal pricing error (Error)" });
+    expect(seen).toHaveLength(1);
   });
   it("a tariff line naming an undefined port group 'toString' (bypassing the loader) does not throw", () => {
     const t = load(tariff([fclLine("N45", "45G1", "2950", "400")]));
