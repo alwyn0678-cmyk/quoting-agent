@@ -5,6 +5,7 @@ import {
   getRequestForTenant,
   navCountsForTenant,
   pageIndex,
+  param,
   type ListOptions,
 } from "../../src/lib/dashboard";
 import { AppShell } from "../components/AppShell";
@@ -18,7 +19,7 @@ const TAB: ListOptions = { archived: true };
 export default async function ArchivePage({
   searchParams,
 }: {
-  searchParams: Promise<{ sel?: string | string[]; page?: string | string[] }>;
+  searchParams: Promise<{ sel?: string | string[]; page?: string | string[]; after?: string | string[]; before?: string | string[] }>;
 }) {
   const params = await searchParams;
   const selectedId = Array.isArray(params.sel) ? params.sel[0] ?? null : params.sel ?? null;
@@ -29,7 +30,7 @@ export default async function ArchivePage({
   if (!user) redirect("/login");
 
   const [page, counts] = await Promise.all([
-    listRequestsForTenant(supabase, { ...TAB, page: pageIndex(params.page) }),
+    listRequestsForTenant(supabase, { ...TAB, page: pageIndex(params.page), after: param(params.after), before: param(params.before) }),
     navCountsForTenant(supabase),
   ]);
   const archived = page.views;
@@ -53,7 +54,7 @@ export default async function ArchivePage({
       subtitle={`${counts.archive} archived request${counts.archive === 1 ? "" : "s"}`}
       counts={counts}
     >
-      <RequestList rows={rows} selectedId={selectedId} hrefBase="/archive" page={page.page} hasMore={page.hasMore} />
+      <RequestList rows={rows} selectedId={selectedId} hrefBase="/archive" page={page.page} older={page.older} newer={page.newer} at={{ after: param(params.after), before: param(params.before) }} />
       {selected ? (
         <ArchiveDetail r={selected} />
       ) : (

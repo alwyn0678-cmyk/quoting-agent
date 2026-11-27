@@ -505,6 +505,7 @@ function fakeReader(respond: (calls: Call[]) => { data?: unknown; error?: unknow
         filter: record("filter"),
         order: record("order"),
         range: record("range"),
+        or: record("or"),
         then<A, B>(ok?: (v: { data: unknown; error: unknown; count: number | null }) => A, ko?: (e: unknown) => B) {
           return Promise.resolve({ data: null, error: null, count: null, ...respond(calls) }).then(ok, ko);
         },
@@ -560,11 +561,54 @@ describe("C4 / L3 — the request list is paged and excludes archived rows unles
     expect(page.hasMore).toBe(true);
   });
 
-  it("page 2 asks for the third window of rows", async () => {
+  it("an older page is read by keyset after the previous page's last (created_at, id) — never by offset (review R2 #9)", async () => {
     const { client, queries } = fakeReader(() => ({ data: [] }));
-    const page = await listRequestsForTenant(client, { page: 2 });
-    expect(method(queries[0]!, "range")).toEqual([[2 * PAGE_SIZE, 3 * PAGE_SIZE]]);
+    const after = "2026-06-01T10:00:00.123456+00:00_0e000000-0000-4000-8000-0000000000aa";
+    const page = await listRequestsForTenant(client, { after, page: 2 });
+    expect(method(queries[0]!, "or")).toEqual([
+      ['created_at.lt."2026-06-01T10:00:00.123456+00:00",and(created_at.eq."2026-06-01T10:00:00.123456+00:00",id.lt."0e000000-0000-4000-8000-0000000000aa")'],
+    ]);
+    expect(method(queries[0]!, "range")).toEqual([[0, PAGE_SIZE]]);
     expect(page.page).toBe(2);
+  });
+
+  it("a malformed cursor is never put into a query (it reads the first page)", async () => {
+    for (const bad of ["x_y", "2026-06-01T10:00:00Z_not-a-uuid", 'a",id.gt."0_0e000000-0000-4000-8000-0000000000aa', ""]) {
+      const { client, queries } = fakeReader(() => ({ data: [] }));
+      await listRequestsForTenant(client, { after: bad, before: bad });
+      expect(method(queries[0]!, "or")).toEqual([]);
+    }
+  });
+
+  it("keyset paging neither skips nor repeats a row when a request arrives between page loads (review R2 #9)", async () => {
+    // an in-memory table that evaluates exactly the keyset filter, order and range the lib sends
+    const at = (i: number) => new Date(Date.UTC(2026, 5, 1, 0, 0, i)).toISOString().replace("Z", "+00:00");
+    const id = (i: number) => `0e000000-0000-4000-8000-${String(i).padStart(12, "0")}`;
+    const table = Array.from({ length: 2 * PAGE_SIZE + 50 }, (_, i) => rawRow(id(i), { created_at: at(Math.floor(i / 3)) })); // ties on created_at
+    const key = (r: RawRequestRow) => `${r.created_at}|${r.id}`;
+    const { client } = fakeReader((calls) => {
+      let rows = [...table];
+      for (const [f] of method(calls, "or")) {
+        const m = /^created_at\.(lt|gt)\."([^"]+)",and\(created_at\.eq\."[^"]+",id\.(?:lt|gt)\."([^"]+)"\)$/.exec(String(f))!;
+        const pivot = `${m[2]}|${m[3]}`;
+        rows = rows.filter((r) => (m[1] === "lt" ? key(r) < pivot : key(r) > pivot));
+      }
+      const asc = method(calls, "order")[0]![1] as { ascending: boolean };
+      rows.sort((a, b) => (key(a) < key(b) ? -1 : 1) * (asc.ascending ? 1 : -1));
+      const [from, to] = method(calls, "range")[0] as [number, number];
+      return { data: rows.slice(from, to + 1) };
+    });
+    const p0 = await listRequestsForTenant(client);
+    table.push(rawRow(id(999), { created_at: at(9999) })); // a new request lands between the two page loads
+    const p1 = await listRequestsForTenant(client, { after: p0.older!, page: 1 });
+    const p2 = await listRequestsForTenant(client, { after: p1.older!, page: 2 });
+    const seen = [...p0.views, ...p1.views, ...p2.views].map((v) => v.id);
+    expect(new Set(seen).size).toBe(seen.length); // no duplicates
+    expect(seen).toHaveLength(2 * PAGE_SIZE + 50); // every row that existed at the first load, none skipped
+    expect(p2.older).toBeNull();
+    // and back: the newer page from p1 is exactly p0's rows
+    const back = await listRequestsForTenant(client, { before: p1.newer!, page: 0 });
+    expect(back.views.map((v) => v.id)).toEqual(p0.views.map((v) => v.id));
   });
 
   it("archived: true selects only archived rows (the Archive tab)", async () => {

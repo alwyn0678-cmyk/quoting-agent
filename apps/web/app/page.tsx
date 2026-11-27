@@ -5,6 +5,7 @@ import {
   getRequestForTenant,
   navCountsForTenant,
   pageIndex,
+  param,
   pageSummary,
 } from "../src/lib/dashboard";
 import { AppShell } from "./components/AppShell";
@@ -16,7 +17,7 @@ export const dynamic = "force-dynamic";
 export default async function InboxPage({
   searchParams,
 }: {
-  searchParams: Promise<{ sel?: string | string[]; page?: string | string[] }>;
+  searchParams: Promise<{ sel?: string | string[]; page?: string | string[]; after?: string | string[]; before?: string | string[] }>;
 }) {
   const params = await searchParams;
   const selectedId = Array.isArray(params.sel) ? params.sel[0] ?? null : params.sel ?? null;
@@ -28,7 +29,7 @@ export default async function InboxPage({
 
   // One page of active requests (archived rows are excluded in the query) + exact sidebar counts.
   const [page, counts] = await Promise.all([
-    listRequestsForTenant(supabase, { page: pageIndex(params.page) }),
+    listRequestsForTenant(supabase, { page: pageIndex(params.page), after: param(params.after), before: param(params.before) }),
     navCountsForTenant(supabase),
   ]);
   const requests = page.views;
@@ -50,7 +51,7 @@ export default async function InboxPage({
       subtitle={`${pageSummary(page, "active request")} · ${counts.quotes} awaiting review`}
       counts={counts}
     >
-      <RequestList rows={rows} selectedId={selectedId} hrefBase="/" page={page.page} hasMore={page.hasMore} />
+      <RequestList rows={rows} selectedId={selectedId} hrefBase="/" page={page.page} older={page.older} newer={page.newer} at={{ after: param(params.after), before: param(params.before) }} />
       {selected ? (
         <EmailDetail r={selected} />
       ) : (

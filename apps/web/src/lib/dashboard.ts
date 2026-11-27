@@ -295,6 +295,8 @@ const selectWith = (quotes: "quotes" | "quotes!inner") =>
  */
 export interface RequestsQuery extends PromiseLike<{ data: unknown; error: unknown; count?: number | null }> {
   filter(column: string, operator: string, value: string | null): RequestsQuery;
+  /** PostgREST logic tree (`or=(…)`) — used only for the keyset predicate, built from a validated cursor. */
+  or(filters: string): RequestsQuery;
   order(column: string, options: { ascending: boolean }): RequestsQuery;
   range(from: number, to: number): RequestsQuery;
 }
@@ -312,8 +314,12 @@ export const PAGE_SIZE = 200;
 
 /** Which tab's rows to read. Default: active (not archived) requests of every outcome — the Inbox. */
 export interface ListOptions {
-  /** 0-based page index. */
+  /** 0-based page index — display only (the rows are chosen by the cursors below, never by offset). */
   page?: number;
+  /** Keyset cursor: rows OLDER than this (created_at, id) — the previous page's last row. */
+  after?: string;
+  /** Keyset cursor: rows NEWER than this (created_at, id) — the next page's first row. */
+  before?: string;
   /** true → only soft-archived rows (the Archive tab); otherwise only active rows. */
   archived?: boolean;
   /** true → only requests that produced a quote (the Quotations tab), filtered in the query. */
@@ -325,6 +331,27 @@ export interface RequestPage {
   page: number;
   /** A further (older) page exists. */
   hasMore: boolean;
+  /** Cursor for the next older page (this page's last row), or null. */
+  older: string | null;
+  /** Cursor for the next newer page (this page's first row), or null on the newest page. */
+  newer: string | null;
+}
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const TS_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?(Z|[+-]\d{2}:\d{2})$/;
+
+/** The keyset cursor of a row: its exact created_at (as PostgREST returned it) and id. */
+export function cursorOf(v: { created_at: string; id: string }): string {
+  return `${v.created_at}_${v.id}`;
+}
+
+/** A cursor from a URL is untrusted: only a strict timestamp + uuid ever reaches a query. */
+function parseCursor(raw: string | undefined): { ts: string; id: string } | null {
+  if (!raw) return null;
+  const i = raw.lastIndexOf("_");
+  const ts = raw.slice(0, i);
+  const id = raw.slice(i + 1);
+  return i > 0 && TS_RE.test(ts) && UUID_RE.test(id) && !Number.isNaN(Date.parse(ts)) ? { ts, id } : null;
 }
 
 /** The tab's base query: RLS scopes it to the caller's tenant; archived and quoted are filtered here. */
@@ -333,21 +360,42 @@ function tabQuery(client: RequestsReader, opts: ListOptions): RequestsQuery {
   return q.filter("archived_at", opts.archived ? "not.is" : "is", null);
 }
 
-/** One page of the caller's requests for a tab, newest first (id breaks created_at ties so pages never
- *  overlap). One probe row past the page tells whether an older page exists, without a count query. */
+/**
+ * One page of the caller's requests for a tab, newest first. Keyset paging on (created_at, id) — id
+ * breaks created_at ties — so a request that arrives (or is archived) between page loads never makes a
+ * row repeat or vanish across pages, as offset paging did (review R2 #9). `after` reads the next older
+ * page, `before` the next newer one (read ascending, then reversed). One probe row past the page tells
+ * whether a further page exists in that direction, without a count query.
+ */
 export async function listRequestsForTenant(client: RequestsReader, opts: ListOptions = {}): Promise<RequestPage> {
-  const page = Math.max(0, Math.trunc(opts.page ?? 0));
-  const from = page * PAGE_SIZE;
-  const { data, error } = await tabQuery(client, opts)
-    .order("created_at", { ascending: false })
-    .order("id", { ascending: false })
-    .range(from, from + PAGE_SIZE);
+  let page = Math.max(0, Math.trunc(opts.page ?? 0));
+  const after = parseCursor(opts.after);
+  const before = after ? null : parseCursor(opts.before);
+  let q = tabQuery(client, opts);
+  if (after) q = q.or(`created_at.lt."${after.ts}",and(created_at.eq."${after.ts}",id.lt."${after.id}")`);
+  if (before) q = q.or(`created_at.gt."${before.ts}",and(created_at.eq."${before.ts}",id.gt."${before.id}")`);
+  const ascending = before !== null;
+  const { data, error } = await q
+    .order("created_at", { ascending })
+    .order("id", { ascending })
+    .range(0, PAGE_SIZE);
   if (error) throw error;
   const rows = data as unknown as RawRequestRow[];
-  return { views: rows.slice(0, PAGE_SIZE).map(buildRequestView), page, hasMore: rows.length > PAGE_SIZE };
+  const more = rows.length > PAGE_SIZE;
+  const pageRows = rows.slice(0, PAGE_SIZE);
+  if (ascending) pageRows.reverse();
+  const views = pageRows.map(buildRequestView);
+  const firstRow = views[0];
+  const lastRow = views.at(-1);
+  if (before) {
+    if (!more) page = 0; // nothing newer than this page: it is the newest page
+    return { views, page, hasMore: lastRow !== undefined, older: lastRow ? cursorOf(lastRow) : null, newer: more && firstRow ? cursorOf(firstRow) : null };
+  }
+  const older = more && lastRow ? cursorOf(lastRow) : null;
+  return { views, page, hasMore: more, older, newer: after && firstRow ? cursorOf(firstRow) : null };
 }
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const UUID = UUID_RE;
 
 /** One request by id under the same tab filter — so a link to a request beyond the current page still
  *  opens it. null when it is not visible to the caller or not in this tab; a non-uuid is never queried. */
@@ -359,6 +407,11 @@ export async function getRequestForTenant(client: RequestsReader, id: string, op
   return row ? buildRequestView(row) : null;
 }
 
+/** One search param as a string (the first, if repeated); undefined when absent. */
+export function param(raw: string | string[] | undefined): string | undefined {
+  return Array.isArray(raw) ? raw[0] : raw;
+}
+
 /** The 1-based `?page=` search param as a 0-based page index; anything else is the first page. */
 export function pageIndex(raw: string | string[] | undefined): number {
   const s = Array.isArray(raw) ? raw[0] : raw;
@@ -366,7 +419,7 @@ export function pageIndex(raw: string | string[] | undefined): number {
 }
 
 /** Subtitle count for a list page: "3 requests" when it all fits on one page, "quotes 201–400" once paged. */
-export function pageSummary(p: RequestPage, noun: string): string {
+export function pageSummary(p: Pick<RequestPage, "views" | "page" | "hasMore">, noun: string): string {
   const n = p.views.length;
   if (p.page === 0 && !p.hasMore) return `${n} ${noun}${n === 1 ? "" : "s"}`;
   const from = p.page * PAGE_SIZE;

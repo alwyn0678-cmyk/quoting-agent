@@ -18,13 +18,23 @@ function initial(s: string): string {
   return (m ? m[0] : "?").toUpperCase();
 }
 
-/** Newer/older page links; `page` is the 0-based index, the URL's ?page= is 1-based (omitted for page 1). */
-function Pager({ hrefBase, page, hasMore }: { hrefBase: string; page: number; hasMore: boolean }) {
-  if (page === 0 && !hasMore) return null;
+/** The list position as a query string: keyset cursor (after/before) plus the 1-based display page. */
+function listQs(p: { after?: string | null; before?: string | null; page: number }): string {
+  const qs = new URLSearchParams();
+  if (p.after) qs.set("after", p.after);
+  if (p.before) qs.set("before", p.before);
+  if (p.page > 0) qs.set("page", String(p.page + 1));
+  return qs.toString();
+}
+
+/** Newer/older page links by keyset cursor (review R2 #9); `page` is the 0-based display index. */
+function Pager({ hrefBase, page, older, newer }: { hrefBase: string; page: number; older: string | null; newer: string | null }) {
+  if (!older && !newer) return null;
+  const href = (qs: string) => (qs ? `${hrefBase}?${qs}` : hrefBase);
   return (
     <div className="pager">
-      {page > 0 ? <Link href={page === 1 ? hrefBase : `${hrefBase}?page=${page}`}>← Newer</Link> : <span />}
-      {hasMore ? <Link href={`${hrefBase}?page=${page + 2}`}>Older →</Link> : <span />}
+      {newer ? <Link href={href(listQs({ before: newer, page: Math.max(0, page - 1) }))}>← Newer</Link> : <span />}
+      {older ? <Link href={href(listQs({ after: older, page: page + 1 }))}>Older →</Link> : <span />}
     </div>
   );
 }
@@ -34,23 +44,29 @@ export function RequestList({
   selectedId,
   hrefBase,
   page,
-  hasMore,
+  older,
+  newer,
+  at,
 }: {
   rows: RowItem[];
   selectedId: string | null;
   hrefBase: string;
   page: number;
-  hasMore: boolean;
+  older: string | null;
+  newer: string | null;
+  /** The cursor this page was read with, kept when a row is selected. */
+  at: { after?: string; before?: string };
 }) {
   if (rows.length === 0) {
     return (
       <div className="list">
         <div className="emptylist">Nothing here yet.</div>
-        <Pager hrefBase={hrefBase} page={page} hasMore={hasMore} />
+        <Pager hrefBase={hrefBase} page={page} older={older} newer={newer} />
       </div>
     );
   }
-  const pageQs = page > 0 ? `&page=${page + 1}` : "";
+  const position = listQs({ ...at, page });
+  const pageQs = position ? `&${position}` : "";
   return (
     <div className="list">
       {rows.map((r) => (
@@ -80,7 +96,7 @@ export function RequestList({
           </div>
         </Link>
       ))}
-      <Pager hrefBase={hrefBase} page={page} hasMore={hasMore} />
+      <Pager hrefBase={hrefBase} page={page} older={older} newer={newer} />
     </div>
   );
 }
