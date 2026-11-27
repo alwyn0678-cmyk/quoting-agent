@@ -53,16 +53,58 @@ describe("W7 — DSV-DE floater: WOB Germany 212.50 €/100 l → row 210.04–2
     expect(view(fsc(fuelOn480(W7_TABLE("groupage"), fuelIndex("116.19"))))).toEqual(["480", "0.045", "21.60", null]);
     expect(view(fsc(fuelOn480(W7_TABLE("direct"), fuelIndex("116.19"))))).toEqual(["480", "0.05", "24.00", null]);
   });
-  it("192.15 matches no row of the real table (it ends 192.14 and restarts 192.16): the gap fails the load", () => {
-    const gap = { kind: "TABLE", resolution: "0.01", rows: [{ from: "100.00", to: "192.14", pct: "9.0" }, { from: "192.16", to: "214.50", pct: "15.0" }] };
-    expect(errs(roadTariff([flat480([fuelCharge(gap)])]))).toMatch(/fuel table leaves a gap between 192.14 and 192.16/);
-    const overlap = { ...gap, rows: [{ from: "100.00", to: "192.15", pct: "9.0" }, { from: "192.15", to: "214.50", pct: "15.0" }] };
+  it("an overlap between rows still fails the load", () => {
+    const overlap = { kind: "TABLE", resolution: "0.01", rows: [{ from: "100.00", to: "192.15", pct: "9.0" }, { from: "192.15", to: "214.50", pct: "15.0" }] };
     expect(errs(roadTariff([flat480([fuelCharge(overlap)])]))).toMatch(/fuel table rows overlap at 192.15/);
   });
   it("an index outside the table → tariff_config_error naming it", () => {
     for (const v of ["99.99", "214.51"]) {
       expect(fuelOn480(W7_TABLE("groupage"), fuelIndex(v))).toMatchObject({ kind: "unpriceable", reason: "tariff_config_error", detail: `fuel index ${v} EUR/100l is outside the table of charge 'FSC'` });
     }
+  });
+});
+
+describe("fuel-table gaps load and are named at quote time (review A M4)", () => {
+  /** DSV-DE as published around its gap: rows end 192.14 and restart 192.16 (the percentages are FILLER). */
+  const dsvDe = (between_rows?: "LOWER" | "UPPER") => ({
+    kind: "TABLE", resolution: "0.01", ...(between_rows ? { between_rows } : {}),
+    rows: [
+      { from: "100.00", to: "116.18", pct: "4.0" }, { from: "116.19", to: "192.14", pct: "9.0" },
+      { from: "192.16", to: "210.03", pct: "9.5" }, { from: "210.04", to: "214.50", pct: "15.0" },
+    ],
+  });
+  it("the published table loads; 212.50 → 15.0 % as before", () => {
+    expect(errs(roadTariff([flat480([fuelCharge(dsvDe())])]))).toBe("");
+    const l = fsc(fuelOn480(dsvDe()));
+    expect([l.rate.toString(), l.receipt.road!.fuel!.between_rows]).toEqual(["0.15", null]);
+  });
+  it("192.15 sits in the gap → tariff_config_error naming it, when the table states no rule", () => {
+    expect(fuelOn480(dsvDe(), fuelIndex("192.15"))).toMatchObject({ kind: "unpriceable", reason: "tariff_config_error", detail: "fuel index 192.15 EUR/100l falls between rows 192.14 and 192.16 of charge 'FSC', and the table states no rule for it" });
+  });
+  it("with between_rows the gap prices per the declared rule, and the receipt says so", () => {
+    const lower = fsc(fuelOn480(dsvDe("LOWER"), fuelIndex("192.15")));
+    expect([lower.rate.toString(), lower.receipt.road!.fuel!.between_rows, String(lower.receipt.road!.fuel!.row!.to)]).toEqual(["0.09", "LOWER", "192.14"]);
+    const upper = fsc(fuelOn480(dsvDe("UPPER"), fuelIndex("192.15")));
+    expect([upper.rate.toString(), upper.receipt.road!.fuel!.between_rows, String(upper.receipt.road!.fuel!.row!.from)]).toEqual(["0.095", "UPPER", "192.16"]);
+  });
+  it("DSV-PL's 'more than 2 %' is UPPER on its integer rows: 5,100.00 → 0.00 %; 5,100.01 → 0.60 %; 7,129.48 → 12.60 %", () => {
+    const rows = [{ from: "0", to: "5100", pct: "0" }, ...Array.from({ length: 21 }, (_, i) => ({ from: String(5101 + 100 * i), to: String(5200 + 100 * i), pct: (0.6 * (i + 1)).toFixed(2) }))];
+    const table = { kind: "TABLE", resolution: "0.01", between_rows: "UPPER", rows };
+    const at = (p: string) => fsc(fuelOn480(table, fuelIndex(p, { series: "ORLEN-ON", unit: "PLN/m3" }), { fuel: { series: "ORLEN-ON", unit: "PLN/m3", rule: table } as never }));
+    expect([at("5100.00"), at("5100.01"), at("7129.48"), at("7100.50")].map((l) => toMajorString(l.sell))).toEqual(["0.00", "2.88", "60.48", "60.48"]);
+    expect([at("5100.00").receipt.road!.fuel!.between_rows, at("5100.01").receipt.road!.fuel!.between_rows]).toEqual([null, "UPPER"]);
+  });
+  it("an index in one offer's gap excludes that offer only; another carrier still quotes", () => {
+    const two = [load(roadTariff([
+      flat480([fuelCharge(dsvDe())]),
+      { ...flat480([fuelCharge(W7_TABLE("groupage"))]), id: "G2", offer_id: "G2", carrier: "Elbroad" },
+    ]))];
+    const r = price(roadInput(statedKg("500")), two, roadCtx({ fuel_indices: [fuelIndex("192.15")] }));
+    expect(r.kind === "priced" && r.candidates.map((c) => c.carrier)).toEqual(["Elbroad"]);
+    expect(r.trace.excluded).toContainEqual({ key: "TR/Linkroad/G1", reason: "fuel_index_between_rows" });
+  });
+  it("between_rows is a TABLE field with LOWER or UPPER", () => {
+    expect(errs(roadTariff([flat480([fuelCharge({ ...dsvDe(), between_rows: "NEAREST" })])]))).toMatch(/between_rows/);
   });
 });
 
@@ -119,9 +161,10 @@ describe("W11 — GEIS international: whole-number index bands", () => {
     const r = fuelOn480(geis(rows), fuelIndex("1345.72", { series: "WOB-EU27", unit: "EUR/1000l", period: "2026-10" }), { fuel: { series: "WOB-EU27", unit: "EUR/1000l", rule: geis(rows) } as never });
     expect(view(fsc(r))).toEqual(["480", "0.28", "134.40", null]);
   });
-  it("520.00 has no row (501–550 is missing): the gap fails the load", () => {
+  it("520.00 has no row (501–550 is missing): the table loads, and that index → tariff_config_error naming the gap", () => {
     const holed = geis([{ from: "451", to: "500", pct: "10" }, { from: "551", to: "600", pct: "11" }]);
-    expect(errs(roadTariff([flat480([fuelCharge(holed)])]))).toMatch(/fuel table leaves a gap between 500 and 551/);
+    const r = fuelOn480(holed, fuelIndex("520.00", { series: "WOB-EU27", unit: "EUR/1000l", period: "2026-10" }), { fuel: { series: "WOB-EU27", unit: "EUR/1000l", rule: holed } as never });
+    expect(r).toMatchObject({ kind: "unpriceable", reason: "tariff_config_error", detail: "fuel index 520 EUR/1000l falls between rows 500 and 551 of charge 'FSC', and the table states no rule for it" });
   });
 });
 

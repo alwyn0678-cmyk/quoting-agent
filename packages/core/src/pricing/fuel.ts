@@ -7,7 +7,10 @@ import { dayNumber, isIsoDate } from "../time/dates.js";
  * A tariff's fuel rule turns the tenant's index snapshot for one series into a surcharge percentage:
  *   TABLE — index bands → %, written as the source writes them (inclusive from–to at the table's
  *           `resolution`, e.g. 0.01 €/100 l or 1 €/1000 l) and held half-open [from, to + resolution);
- *           a gap or an overlap fails the load (D5) — never a nearest-row guess;
+ *           an overlap fails the load (D5). A gap loads (published tables have them, R27): an index in
+ *           it prices only by the table's declared `between_rows` rule (LOWER: the row below the gap,
+ *           UPPER: the row above, e.g. DSV-PL's "more than 2 %"), else that offer cannot price — never a
+ *           nearest-row guess (review A M4);
  *   STEP  — start % + steps × step %, where a step is `increment_pct` % of the base index: INCLUSIVE
  *           counts every increment reached (⌊Δ ÷ inc⌋, W8), EXCLUSIVE only those exceeded ("more than
  *           2 %", ⌈Δ ÷ inc⌉ − 1, W10); never below 0 steps. Both are exact rational roundings.
@@ -25,10 +28,11 @@ export const FuelRuleWireSchema = z.object({
   series: z.string().min(1).max(60),
   unit: z.string().min(1).max(30),
   max_age_days: z.number().int().min(0).max(120).optional(),
-  rule: z.union([
+  rule: z.discriminatedUnion("kind", [
     z.object({
       kind: z.literal("TABLE"),
       resolution: dec,
+      between_rows: z.enum(["LOWER", "UPPER"]).optional(),
       rows: z.array(z.object({ from: dec, to: dec.optional(), pct: dec }).strict()).min(1).max(MAX_FUEL_ROWS),
     }).strict(),
     z.object({
@@ -52,8 +56,10 @@ export interface FuelRow {
   pct: Dec;
 }
 
+export type BetweenRows = "LOWER" | "UPPER";
+
 export type FuelRule = { series: string; unit: string; max_age_days: number } & (
-  | { kind: "TABLE"; rows: FuelRow[] }
+  | { kind: "TABLE"; rows: FuelRow[]; between_rows: BetweenRows | null }
   | { kind: "STEP"; base_index: Dec; increment_pct: Dec; start_pct: Dec; step_pct: Dec; boundary: "INCLUSIVE" | "EXCLUSIVE" }
 );
 
@@ -87,14 +93,10 @@ export function loadFuelRule(at: string, w: FuelRuleWire, errors: string[]): Fue
     if (to && to.cmp(from) < 0) errors.push(`${at}: fuel table row ${r.from}–${r.to} ends before it starts`);
     if (to === null && i < w.rule.rows.length - 1) errors.push(`${at}: only the last fuel table row may be open-ended`);
     const prev = rows[i - 1];
-    if (prev?.below && prev.to) {
-      const c = from.cmp(prev.below);
-      if (c > 0) errors.push(`${at}: fuel table leaves a gap between ${prev.to} and ${from}`);
-      if (c < 0) errors.push(`${at}: fuel table rows overlap at ${from}`);
-    }
+    if (prev?.below && from.cmp(prev.below) < 0) errors.push(`${at}: fuel table rows overlap at ${from}`);
     rows.push({ from, to, below: to ? to.add(resolution) : null, pct: Dec.parse(r.pct) });
   }
-  return { ...base, kind: "TABLE", rows };
+  return { ...base, kind: "TABLE", rows, between_rows: w.rule.between_rows ?? null };
 }
 
 /** Why a snapshot cannot be used for `rule` on `asOf`; null when it can. */
@@ -108,19 +110,29 @@ export function fuelIndexProblem(rule: FuelRule, index: FuelIndex | undefined, c
 }
 
 export type FuelRate =
-  | { pct: Dec; row: { from: Dec; to: Dec | null }; steps: null }
-  | { pct: Dec; row: null; steps: number };
+  | { kind: "rate"; pct: Dec; row: { from: Dec; to: Dec | null }; steps: null; between_rows: BetweenRows | null }
+  | { kind: "rate"; pct: Dec; row: null; steps: number; between_rows: null }
+  /** A TABLE with no row for the index: in a gap without a declared rule, or outside the table. */
+  | { kind: "no_row"; gap: { after: Dec; before: Dec } | null };
 
-/** The surcharge % for an index value; null when a table has no row for it. */
-export function fuelRate(rule: FuelRule, value: Dec): FuelRate | null {
+const rateOf = (row: FuelRow, between_rows: BetweenRows | null): FuelRate =>
+  ({ kind: "rate", pct: row.pct, row: { from: row.from, to: row.to }, steps: null, between_rows });
+
+/** The surcharge % for an index value. */
+export function fuelRate(rule: FuelRule, value: Dec): FuelRate {
   if (rule.kind === "TABLE") {
-    const row = rule.rows.find((r) => value.cmp(r.from) >= 0 && (r.below === null || value.cmp(r.below) < 0));
-    return row ? { pct: row.pct, row: { from: row.from, to: row.to }, steps: null } : null;
+    const i = rule.rows.findIndex((r) => value.cmp(r.from) < 0 || r.below === null || value.cmp(r.below) < 0);
+    const row = rule.rows[i];
+    if (row && value.cmp(row.from) >= 0) return rateOf(row, null);
+    const below = rule.rows[i - 1];
+    if (!row || !below?.to) return { kind: "no_row", gap: null }; // below the first row, or above the last
+    if (rule.between_rows) return rateOf(rule.between_rows === "LOWER" ? below : row, rule.between_rows);
+    return { kind: "no_row", gap: { after: below.to, before: row.from } };
   }
   // steps = (P − base) ÷ (base × increment% ÷ 100), rounded once, exactly.
   const over = value.sub(rule.base_index).mul(Dec.fromInt(100));
   const increment = rule.base_index.mul(rule.increment_pct);
   const counted = rule.boundary === "INCLUSIVE" ? Dec.divRound(over, increment, 0, "FLOOR") : Dec.divRound(over, increment, 0, "CEILING").sub(Dec.ONE);
   const steps = counted.isNegative() ? 0 : Number(counted.coef);
-  return { pct: rule.start_pct.add(rule.step_pct.mul(Dec.fromInt(steps))).trimmed(), row: null, steps };
+  return { kind: "rate", pct: rule.start_pct.add(rule.step_pct.mul(Dec.fromInt(steps))).trimmed(), row: null, steps, between_rows: null };
 }

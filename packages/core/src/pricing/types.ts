@@ -46,6 +46,8 @@ export interface RoadLineReceipt {
     rule: "TABLE" | "STEP";
     row: { from: Dec; to: Dec | null } | null;
     steps: number | null;
+    /** The table's gap rule, when the index fell in a gap and the rule placed it in `row`; else null. */
+    between_rows: "LOWER" | "UPPER" | null;
     pct: Dec;
   } | null;
   /** A toll by destination zone: the zone table and the destination door's zone. */

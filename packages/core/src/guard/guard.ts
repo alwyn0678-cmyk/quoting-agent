@@ -405,11 +405,18 @@ function floaterByScan(ch: ChargeDef, rl: RateLine, l: ChargeLine, option: reado
   let pct: Dec;
   let row: { from: Dec; to: Dec | null } | null = null;
   let steps: number | null = null;
+  let between_rows: "LOWER" | "UPPER" | null = null;
   if (rule.kind === "TABLE") {
-    const rows = rule.rows.filter((r) => index.value.cmp(r.from) >= 0 && (r.below === null || index.value.cmp(r.below) < 0));
-    if (rows.length !== 1) throw new Error("fuel index outside the table");
-    pct = rows[0]!.pct;
-    row = { from: rows[0]!.from, to: rows[0]!.to };
+    const v = index.value;
+    const holding = rule.rows.filter((r) => v.cmp(r.from) >= 0 && (r.below === null || v.cmp(r.below) < 0));
+    // In a gap: the last row ending below the index and the first row starting above it, by the declared rule.
+    const lower = rule.rows.filter((r) => r.below !== null && r.below.cmp(v) <= 0).at(-1);
+    const upper = rule.rows.find((r) => r.from.cmp(v) > 0);
+    const chosen = holding.length === 1 ? holding[0] : lower && upper && rule.between_rows ? (rule.between_rows === "LOWER" ? lower : upper) : undefined;
+    if (!chosen) throw new Error("no fuel table row for the index");
+    if (holding.length !== 1) between_rows = rule.between_rows;
+    pct = chosen.pct;
+    row = { from: chosen.from, to: chosen.to };
   } else {
     steps = countSteps(rule, index.value);
     pct = rule.start_pct.add(rule.step_pct.mul(Dec.fromInt(steps))).trimmed();
@@ -420,7 +427,7 @@ function floaterByScan(ch: ChargeDef, rl: RateLine, l: ChargeLine, option: reado
   const qty = Dec.of(base, exponentOf(ch.currency));
   const rate = Dec.of(pct.coef, pct.scale + 2).trimmed();
   const c = clampMinor(chargeAmount(rate, qty, ch.currency).minor, ch);
-  const fuel = { series: rule.series, index_value: index.value, unit: index.unit, period: index.period, as_of: index.as_of, rule: rule.kind, row, steps, pct };
+  const fuel = { series: rule.series, index_value: index.value, unit: index.unit, period: index.period, as_of: index.as_of, rule: rule.kind, row, steps, between_rows, pct };
   return { rate, qty, ...c, facts: { band: null, fuel, toll: null } };
 }
 

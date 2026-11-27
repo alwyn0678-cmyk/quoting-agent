@@ -71,7 +71,16 @@ class Unpriceable extends Error {
   }
 }
 
-class OfferRejected extends Error {}
+/** One offer cannot be priced (the others still may): a named reason, and a detail for the escalation
+ *  when no offer prices. */
+class OfferRejected extends Error {
+  constructor(
+    reason: string,
+    readonly detail: string | null = null,
+  ) {
+    super(reason);
+  }
+}
 
 const cmpStr = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
@@ -150,12 +159,19 @@ function floater(ch: ChargeDef, line: RateLine, amounts: ReadonlyMap<string, Mon
   const problem = fuelIndexProblem(rule, index, ch.id, env.as_of);
   if (problem || !index) throw new Unpriceable("tariff_config_error", problem ?? "internal: no fuel index");
   const r = fuelRate(rule, index.value);
-  if (!r) throw new Unpriceable("tariff_config_error", `fuel index ${index.value} ${index.unit} is outside the table of charge '${ch.id}'`);
+  // A row the table does not have is this tariff's gap or edge: only this offer is refused (review A M4).
+  if (r.kind === "no_row") {
+    const where = r.gap ? `falls between rows ${r.gap.after} and ${r.gap.before} of charge '${ch.id}', and the table states no rule for it` : `is outside the table of charge '${ch.id}'`;
+    throw new OfferRejected(r.gap ? "fuel_index_between_rows" : "fuel_index_outside_table", `fuel index ${index.value} ${index.unit} ${where}`);
+  }
   const base = line.charges.filter((c) => c.fuel_bearing).reduce((acc, c) => acc + (amounts.get(c.id)?.minor ?? 0n), 0n);
   return {
     qty: Dec.of(base, exponentOf(ch.currency)),
     rate: Dec.of(r.pct.coef, r.pct.scale + 2).trimmed(), // % → fraction
-    fuel: { series: rule.series, index_value: index.value, unit: index.unit, period: index.period, as_of: index.as_of, rule: rule.kind, row: r.row, steps: r.steps, pct: r.pct },
+    fuel: {
+      series: rule.series, index_value: index.value, unit: index.unit, period: index.period, as_of: index.as_of,
+      rule: rule.kind, row: r.row, steps: r.steps, between_rows: r.between_rows, pct: r.pct,
+    },
   };
 }
 
@@ -374,6 +390,8 @@ function priceOrThrow(input: PriceInput, tariffs: readonly Tariff[], ctx: Pricin
   const marginRuleIds = new Set<string>();
   /** Road offers refused before rating (gauge, groupage limits, truck capacity, a stackability question). */
   const refusals: RoadRefusal[] = [];
+  /** Offers refused while rating, with a detail (a fuel index the table has no row for). */
+  const rejections: { reason: string; detail: string }[] = [];
   try {
     for (const offer of match.offers) {
       try {
@@ -394,6 +412,7 @@ function priceOrThrow(input: PriceInput, tariffs: readonly Tariff[], ctx: Pricin
       } catch (e) {
         if (e instanceof OfferRejected) {
           trace.excluded.push({ key: offer.key, reason: e.message });
+          if (e.detail) rejections.push({ reason: e.message, detail: e.detail });
           continue;
         }
         throw e;
@@ -525,6 +544,9 @@ function priceOrThrow(input: PriceInput, tariffs: readonly Tariff[], ctx: Pricin
   }
   if (candidates.length === 0 && offerFailures.length > 0 && offerFailures.every((x) => x.reason === "amount_out_of_bound")) {
     return fail("pricing_capacity_exceeded", "an amount exceeds the supported maximum");
+  }
+  if (candidates.length === 0 && rejections.length > 0 && offerFailures.every((x) => rejections.some((r) => r.reason === x.reason))) {
+    return fail("tariff_config_error", [...new Set(rejections.map((r) => r.detail))].join("; "));
   }
   if (candidates.length === 0) {
     return fail("tariff_config_error", `rates matched but every offer was invalid: ${trace.excluded.map((x) => `${x.key}=${x.reason}`).join(", ")}`);

@@ -71,6 +71,13 @@ describe("a clean road quote passes the guard", () => {
     expect(guardPricing(input, tariffs, roadCtx(), r)).toEqual([]);
     expect(mutate((o) => { const l = lineOf(o, "FRT"); l.sell = money(18000n, "EUR"); }, true)).toEqual(["line_recompute"]); // the unchained floor
   });
+  it("a fuel index in a gap closed by between_rows: UPPER → []; the receipt naming LOWER → line_recompute", () => {
+    const gapped = { kind: "TABLE", resolution: "0.01", between_rows: "UPPER", rows: [{ from: "100.00", to: "192.14", pct: "9.0" }, { from: "192.16", to: "214.50", pct: "15.0" }] };
+    const ctx = roadCtx({ fuel_indices: [fuelIndex("192.15")] });
+    const { tariffs, r, mutate } = setup(roadInput(W1_CARGO), roadTariff([ltlLine({ charges: [W6_FREIGHT, fuelCharge(gapped)] })]), ctx);
+    expect(guardPricing(roadInput(W1_CARGO), tariffs, ctx, r)).toEqual([]);
+    expect(mutate((o) => { lineOf(o, "FSC").receipt.road!.fuel!.between_rows = "LOWER"; })).toEqual(["line_recompute"]);
+  });
   it("an FTL lane with a direct floater, a W8 step floater and a W15 zone toll → []", () => {
     const ftl = roadInput(statedKg("500"), "FTL");
     const t1 = setup(ftl, roadTariff([ftlLine({ charges: [...ftlLine().charges, fuelCharge(W7_TABLE("direct"))] })]), W18_CTX);
