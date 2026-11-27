@@ -3,6 +3,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { derive, isDerivable } from "./expectations.js";
 import { scanEmailHazards } from "../packages/core/src/gate/hazards.js";
 import type { Fixture } from "./score.js";
+import { offlineTenant } from "../packages/agents/src/pipeline/tenant.js";
 
 const fixtures = readdirSync("evals/fixtures")
   .filter((f) => f.endsWith(".json"))
@@ -30,6 +31,19 @@ describe("golden set — stored expectations equal the engine derivation from ea
     const special = fixtures.filter((f) => f.expected.escalation_reason === "out_of_scope_cargo").map((f) => f.id);
     expect(special.length).toBeGreaterThanOrEqual(4);
     expect(flagged).toEqual(special);
+  });
+
+  it("the eval loaders ignore the CLI's fresh mock world: fixtures price on the pinned 2026-10-21 data (P1a close-out D4)", async () => {
+    offlineTenant("linkport", { freshMockWorldAsOf: "2026-11-27" }); // a live CLI demo re-dated the world in this process
+    const m01 = fixtures.find((f) => f.id.startsWith("m01-"))!;
+    expect(m01.as_of).toBe("2026-10-21");
+    // re-dated FX (as of 2026-11-27) would be future-dated for this fixture and escalate fx_invalid
+    expect(await derive(m01)).toEqual({ decision: "quote", quote: m01.expected.quote });
+    for (const file of ["evals/run.ts", "evals/expectations.ts"]) {
+      const src = readFileSync(file, "utf8");
+      expect(src, file).toMatch(/offlineTenant\((fixture|f)\.tenant\)/);
+      expect(src, file).not.toMatch(/freshMockWorld|fresh-mock-world/);
+    }
   });
 
   it("the legacy fixtures keep their hand-computed Phase 0 totals (6930, 2770, 9890, 3520)", () => {

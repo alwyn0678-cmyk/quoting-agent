@@ -1,16 +1,18 @@
 import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { createLlmFromEnv } from "../../../packages/agents/src/index.js";
-import { runAgentV2 } from "../../../packages/agents/src/pipeline/run.js";
+import { runAgentV2, todayIso } from "../../../packages/agents/src/pipeline/run.js";
 import { offlineTenant } from "../../../packages/agents/src/pipeline/tenant.js";
 import type { EmailInput } from "../../../packages/agents/src/pipeline/extract.js";
 import { formatAgentOutput } from "./format.js";
 
-const USAGE = `usage: quoteagent <email.json> [--tenant <id>] [--as-of YYYY-MM-DD]
+const USAGE = `usage: quoteagent <email.json> [--tenant <id>] [--as-of YYYY-MM-DD] [--fresh-mock-world]
 
-  --tenant   legacy (default: the Linkport demo rate card, EUR) or a mock-world forwarder:
-             linkport, elbkai, prairiegate, lumenstrait, kopjeveld, ventoleste
-  --as-of    pricing date (default: today, UTC)`;
+  --tenant            legacy (default: the Linkport demo rate card, EUR) or a mock-world forwarder:
+                      linkport, elbkai, prairiegate, lumenstrait, kopjeveld, ventoleste
+  --as-of             pricing date (default: the fixture's as_of, else today, UTC)
+  --fresh-mock-world  live demos: re-date the mock world (FX snapshot, tariff validity) to the pricing
+                      date — --as-of or today, ignoring a fixture's pinned as_of. Evals never do this.`;
 
 /**
  * CLI: the JSON may be a plain {from,subject,body} or a golden-set fixture (which nests those under
@@ -34,19 +36,35 @@ function loadEmail(path: string): { email: EmailInput; tenant?: string; asOf?: s
 async function main(): Promise<void> {
   const { values, positionals } = parseArgs({
     allowPositionals: true,
-    options: { tenant: { type: "string" }, "as-of": { type: "string" }, help: { type: "boolean", short: "h" } },
+    options: {
+      tenant: { type: "string" },
+      "as-of": { type: "string" },
+      "fresh-mock-world": { type: "boolean" },
+      help: { type: "boolean", short: "h" },
+    },
   });
   if (values.help || positionals.length !== 1) {
     console.error(USAGE);
     process.exit(values.help ? 0 : 1);
   }
   const file = loadEmail(positionals[0]!);
-  const { tenant, tariffs } = offlineTenant(values.tenant ?? file.tenant ?? "legacy");
+  const freshWorld = values["fresh-mock-world"] === true;
+  const asOf = values["as-of"] ?? (freshWorld ? todayIso() : file.asOf);
+  const tenantName = values.tenant ?? file.tenant ?? "legacy";
+  const { tenant, tariffs, fresh } = offlineTenant(tenantName, freshWorld ? { freshMockWorldAsOf: asOf } : {});
   const llm = createLlmFromEnv();
   if (llm.mode === "demo") {
     console.log("DEMO MODE — replaying recorded model responses (no API key set). Gate, pricing, guard and rendering run live.\n");
   }
-  const output = await runAgentV2(file.email, { llm: llm.client, routing: llm.routing, tariffs, tenant }, { asOf: values["as-of"] ?? file.asOf });
+  if (fresh) {
+    console.log(
+      `FRESH MOCK WORLD — mock FX snapshot and tariff validity re-dated ${fresh.shift_days >= 0 ? "+" : ""}${fresh.shift_days} days ` +
+        `(${fresh.from} → ${fresh.to}) for this run only; same rates. Evals and replay keep the pinned ${fresh.from} data.\n`,
+    );
+  } else if (freshWorld) {
+    console.log(`(--fresh-mock-world: '${tenantName}' is not a mock-world tenant — nothing re-dated)\n`);
+  }
+  const output = await runAgentV2(file.email, { llm: llm.client, routing: llm.routing, tariffs, tenant }, { asOf });
   console.log(formatAgentOutput(output));
   if (llm.mode === "demo") {
     console.log("[demo] usage above is from the recorded run — no tokens were spent now.");

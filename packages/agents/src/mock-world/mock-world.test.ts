@@ -2,7 +2,9 @@ import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { buildMockWorld, type MockTenant, type MockWorld } from "./build.js";
-import { MOCK_WORLD_DIR, readMockWorld, tenantRuntime, mockWorldSource } from "./load.js";
+import { MOCK_WORLD_DIR, readMockWorld, redateMockWorld, tenantRuntime, mockWorldSource } from "./load.js";
+import { MOCK_WORLD_AS_OF } from "./build.js";
+import { offlineTenant } from "../pipeline/tenant.js";
 import { price } from "../../../core/src/pricing/engine.js";
 import { Dec } from "../../../core/src/money/dec.js";
 import { checkInvariants } from "../../../core/src/guard/guard.js";
@@ -139,5 +141,47 @@ describe("tenant margin rules load strictly (P1a close-out A3)", () => {
       const rt = tenantRuntime(withRules([bad]), "prairiegate");
       expect(() => rt.context("2026-10-21")).toThrow(TariffConfigError);
     }
+  });
+});
+
+describe("P1a close-out D4 — fresh mock world for live CLI demos only", () => {
+  const TODAY = "2026-11-27";
+
+  it("re-dates the FX snapshot to the run's date and moves every tariff date by the same days", () => {
+    const pinned = readMockWorld();
+    const { world, shift_days } = redateMockWorld(pinned, TODAY);
+    expect(shift_days).toBe(37);
+    expect(world.fx.as_of).toBe(TODAY);
+    expect(world.fx.rates).toEqual(pinned.fx.rates); // same rates, re-dated — never invented ones
+    expect(world.fx.source.startsWith("ECB")).toBe(false); // the email never says "ECB rates of <today>"
+    for (const [id, tariffs] of Object.entries(world.tariffs)) {
+      const t = tariffs[0]!;
+      expect(t.valid_from, id).toBe("2026-11-07");
+      expect(t.valid_to, id).toBe("2027-02-06");
+      expect(t.version).toBe(`${pinned.tariffs[id]![0]!.version}+redated-${TODAY}`); // a different snapshot, versioned
+      expect(t.lines.filter((l) => l.valid_to).map((l) => l.valid_to)).toEqual(pinned.tariffs[id]![0]!.lines.filter((l) => l.valid_to).map(() => "2026-12-22")); // early expiry kept (11-15 + 37)
+    }
+    // pure: the committed world is untouched
+    expect(pinned.fx.as_of).toBe(MOCK_WORLD_AS_OF);
+    expect(readMockWorld().fx.as_of).toBe(MOCK_WORLD_AS_OF);
+  });
+
+  it("a live run today escalates fx_invalid on the pinned world and prices on the fresh one", async () => {
+    const quote = async (setup: ReturnType<typeof offlineTenant>) => {
+      const tariffs = await setup.tariffs.snapshot(setup.tenant.id, { mode: "FCL", origin: "CNSHA", destination: "NLRTM" });
+      const c = normalizeCargo(cargo({ containers: [{ type_raw: "40HC", qty: 1 }], dangerous_goods: false, temperature_controlled: false }));
+      return price({ mode: "FCL", origin: "CNSHA", destination: "NLRTM", cargo: c, ready_date: null }, tariffs, setup.tenant.pricing(TODAY));
+    };
+    const pinned = await quote(offlineTenant("linkport"));
+    expect(pinned.kind === "unpriceable" && pinned.reason).toBe("fx_invalid");
+    expect((await quote(offlineTenant("linkport", { freshMockWorldAsOf: TODAY }))).kind).toBe("priced");
+  });
+
+  it("the legacy demo card is not part of the mock world: the option changes nothing there", () => {
+    const legacy = offlineTenant("legacy", { freshMockWorldAsOf: TODAY });
+    expect(legacy.tenant.pricing(TODAY).fx).toBeNull();
+    expect(legacy.fresh).toBeNull();
+    expect(offlineTenant("linkport", { freshMockWorldAsOf: TODAY }).fresh).toEqual({ from: MOCK_WORLD_AS_OF, to: TODAY, shift_days: 37 });
+    expect(offlineTenant("linkport").fresh).toBeNull();
   });
 });

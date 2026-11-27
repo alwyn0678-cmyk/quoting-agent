@@ -1,6 +1,6 @@
 import type { PricingContext } from "../../../core/src/pricing/engine.js";
 import type { TenantPresentation } from "../../../core/src/draft/render.js";
-import { readMockWorld, tenantRuntime, mockWorldSource, type TenantRuntime } from "../mock-world/load.js";
+import { readMockWorld, redateMockWorld, tenantRuntime, mockWorldSource, type TenantRuntime } from "../mock-world/load.js";
 import { legacyStaticSource, type TariffSource } from "../sources/tariff-source.js";
 import { LINKPORT_TENANT_ID } from "../config.js";
 
@@ -52,10 +52,23 @@ export function mockTenantConfig(id: string): TenantConfig {
   return fromMockRuntime(tenantRuntime(readMockWorld(), id));
 }
 
+export interface OfflineOptions {
+  /** CLI `--fresh-mock-world` only: re-date the mock world to this pricing date (live demos). Evals
+   *  never pass it — they price on the pinned data. No effect on the legacy demo card. */
+  freshMockWorldAsOf?: string;
+}
+
 /** Offline setups by name (CLI, evals): "legacy" = the Linkport demo rate card; otherwise a mock-world
- *  forwarder priced from the committed mock-world tariffs. */
-export function offlineTenant(name: string): { tenant: TenantConfig; tariffs: TariffSource } {
-  if (name === "legacy") return { tenant: legacyTenantConfig(), tariffs: legacyStaticSource(LINKPORT_TENANT_ID) };
-  const world = readMockWorld();
-  return { tenant: fromMockRuntime(tenantRuntime(world, name)), tariffs: mockWorldSource(world) };
+ *  forwarder priced from the committed mock-world tariffs. `fresh` reports a re-dating, null if none. */
+export function offlineTenant(
+  name: string,
+  options: OfflineOptions = {},
+): { tenant: TenantConfig; tariffs: TariffSource; fresh: { from: string; to: string; shift_days: number } | null } {
+  if (name === "legacy") return { tenant: legacyTenantConfig(), tariffs: legacyStaticSource(LINKPORT_TENANT_ID), fresh: null };
+  const pinned = readMockWorld();
+  const asOf = options.freshMockWorldAsOf;
+  const redated = asOf ? redateMockWorld(pinned, asOf) : null;
+  const world = redated?.world ?? pinned;
+  const fresh = redated && asOf ? { from: pinned.fx.as_of, to: asOf, shift_days: redated.shift_days } : null;
+  return { tenant: fromMockRuntime(tenantRuntime(world, name)), tariffs: mockWorldSource(world), fresh };
 }

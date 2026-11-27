@@ -8,6 +8,7 @@ import { loadMarginRules, type MarginRulesLoadResult } from "../../../core/src/m
 import type { PricingContext } from "../../../core/src/pricing/engine.js";
 import type { TenantPresentation } from "../../../core/src/draft/render.js";
 import type { TariffWire } from "../../../core/src/tariff/model.js";
+import { addDays, dayNumber, isIsoDate } from "../../../core/src/time/dates.js";
 import { StaticTariffSource, TariffConfigError } from "../sources/tariff-source.js";
 import type { MockTenant, MockWorld } from "./build.js";
 
@@ -21,6 +22,36 @@ export function readMockWorld(dir = MOCK_WORLD_DIR): MockWorld {
   const tariffs: Record<string, TariffWire[]> = {};
   for (const t of tenants) tariffs[t.id] = read(`tariffs/${t.id}.json`) as TariffWire[];
   return { readme: "", tenants, tariffs, fx: read("fx.json") };
+}
+
+/**
+ * LIVE CLI demos only (`--fresh-mock-world`): the committed world re-dated so its FX snapshot is as of
+ * `asOf` and every tariff date moves by the same number of days — validity windows, the early-expiring
+ * carrier and quote validity keep their shape (ASSUMPTIONS.md I11). Same rates, never new ones. The
+ * re-dated tariffs carry a new version (a different snapshot), and the FX source no longer reads as an
+ * ECB fixing of that date. Pure: the committed world is untouched. Evals and replay never call this —
+ * they price on the pinned MOCK_WORLD_AS_OF data (evals/expectations.test.ts).
+ */
+export function redateMockWorld(world: MockWorld, asOf: string): { world: MockWorld; shift_days: number } {
+  if (!isIsoDate(asOf)) throw new Error(`as-of '${asOf}' is not a real calendar date (YYYY-MM-DD)`);
+  const days = dayNumber(asOf) - dayNumber(world.fx.as_of);
+  const shift = (iso: string | undefined) => (iso === undefined ? undefined : addDays(iso, days));
+  const tariffs: Record<string, TariffWire[]> = {};
+  for (const [id, list] of Object.entries(world.tariffs)) {
+    tariffs[id] = list.map((t) => ({
+      ...t,
+      version: `${t.version}+redated-${asOf}`,
+      valid_from: addDays(t.valid_from, days),
+      valid_to: addDays(t.valid_to, days),
+      lines: t.lines.map((l) => ({
+        ...l,
+        ...(l.valid_from !== undefined ? { valid_from: shift(l.valid_from) } : {}),
+        ...(l.valid_to !== undefined ? { valid_to: shift(l.valid_to) } : {}),
+      })),
+    }));
+  }
+  const fx = { ...world.fx, as_of: asOf, source: `Mock FX: ${world.fx.source} of ${world.fx.as_of}, re-dated to ${asOf} (demo)` };
+  return { world: { ...world, tariffs, fx }, shift_days: days };
 }
 
 export function fxSnapshot(world: MockWorld): FxSnapshot {
