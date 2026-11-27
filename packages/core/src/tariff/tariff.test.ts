@@ -290,6 +290,11 @@ describe("AIR tariffs (P1b air T3) — airport ends, volume divisor, weight brea
     expect(errs(tariff([line({ destination: { iata: "JFK" } })]))).toMatch(/FCL line 'L1': airport ends are only valid on AIR lines/);
     expect(loadTariff(tariff([airLine({ origin: { iata: "ams" } })])).ok).toBe(false);
   });
+  it("an AIR end must be a listed airport, since the gate accepts no other (P1b air final review L1)", () => {
+    expect(errs(tariff([airLine({ origin: { iata: "XYZ" } })]))).toMatch(/AIR line 'A1': origin airport 'XYZ' is not a listed airport/);
+    expect(errs(tariff([airLine({ destination: { iata: "QQQ" } })]))).toMatch(/AIR line 'A1': destination airport 'QQQ' is not a listed airport/);
+    expect(errs(tariff([airLine({ destination: { iata: "LHR" } })]))).toBe("");
+  });
   it("the hash is semantic for AIR fields: decimal spelling and explicit defaults do not move it; values do", () => {
     const h = ok(tariff([airLine()])).content_hash;
     expect(ok(tariff([airLine({ volume_divisor: "6000.0", higher_break_rule: true })])).content_hash).toBe(h);

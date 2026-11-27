@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 import { Dec } from "../money/dec.js";
 import { CURRENCIES, fromMajor, isCurrency, type Currency, type Money } from "../money/money.js";
+import { isKnownAirport } from "../places/airports.js";
 import { isIsoType, type IsoType } from "../places/equipment.js";
 import type { LaneEnd, PortGroups } from "../places/places.js";
 import { IsoDateSchema } from "../time/dates.js";
@@ -12,8 +13,9 @@ import { IsoDateSchema } from "../time/dates.js";
  * charge definitions with an explicit basis. Wire form = JSON with decimal strings; `loadTariff`
  * validates it completely (fail closed, every error named) and returns the in-memory form with exact
  * decimals, money clamps and a content hash over the canonical serialisation.
- * AIR lines (P1b) have airport ends, a volume divisor and per-kg charges; a weight-break freight charge
- * holds N as its own rate, M as its min and Q-breaks in `breaks` (research D1, D5, D6).
+ * AIR lines (P1b) have airport ends (listed airports only, places/airports.ts), a volume divisor and
+ * per-kg charges; a weight-break freight charge holds N as its own rate, M as its min and Q-breaks in
+ * `breaks` (research D1, D5, D6).
  */
 
 export const MAX_LINES_PER_TARIFF = 5000;
@@ -255,6 +257,11 @@ export function loadTariff(input: unknown): LoadResult {
     const air = l.mode === "AIR";
     const airportEnds = ["iata" in l.origin, "iata" in l.destination];
     if (air && !airportEnds.every(Boolean)) errors.push(`AIR line '${l.id}' needs airport ends ({ iata })`);
+    // The gate accepts listed airports only, so a line naming another code could never be quoted: it
+    // fails at load (tariff_config_error) instead of asking customers for an airport (final review L1).
+    for (const [side, end] of [["origin", l.origin], ["destination", l.destination]] as const) {
+      if (air && "iata" in end && !isKnownAirport(end.iata)) errors.push(`AIR line '${l.id}': ${side} airport '${end.iata}' is not a listed airport`);
+    }
     if (!air && airportEnds.some(Boolean)) errors.push(`${l.mode} line '${l.id}': airport ends are only valid on AIR lines`);
     let volume_divisor: Dec | null = null;
     if (air) {
