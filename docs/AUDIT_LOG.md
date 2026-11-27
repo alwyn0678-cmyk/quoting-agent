@@ -37,24 +37,31 @@ every commit's tests, and independent read-only review agents after each group.
 | R1 | Tasks 1–5 (core, safety, evals) | Pricing fixes held; **High**: hazard scan missed common marker forms (colon/"#" UN numbers, CJK-adjacent markers, full-width digits, temperatures without °) — reproduced end to end as quotes. All 10 findings fixed |
 | R2 | Tasks 6–8 (DB, ingest, web) | **High**: leaving `sending` was ungated (freeze bypass + evidence erasure via `finalize_send(false)` + requeue); **High (deferred)**: the service key can mint a reviewer through the GoTrue admin API. 9 of 10 fixed (0028–0032); the service-key finding needs a dedicated worker DB role → P3, recorded in 0028 and ASSUMPTIONS J1 |
 | R3 | Hazard fixes + cleanup | **High**: the new form-answer rule read "N.W."/next-line "No." as a negative answer and cancelled lithium markers. Fixed with the remaining lexicon gaps, CIF/CIP/CPT scope lines, internal-error labelling. Lexicon declared a best-effort backstop (the quote's "priced as non-hazardous" line stays the contractual safety); further tuning on real mail in P4 |
-| R4 | Whole branch | pending at the time of writing |
+| R4 | Whole branch (integration, deploy safety, doc truthfulness, eval integrity) | Merge after small fixes; no critical. Fixed: a sent draft's `sent_at`/`status` and late receipt inserts were still writable by service_role (0033 — the send record and receipts are final); the deploy order was wrong (pushing `main` redeploys the dashboard before 0031 exists; new workers before 0026/0031/0032 strand claims) → `docs/setup/p1a-closeout-deploy.md`; README/comment claims narrowed to what the code guarantees (owner exempt; injection can still try to mislead extraction). Confirmed: fixtures committed (11:50:12) before the first live recording (11:50:32); nothing in the golden set changed afterwards |
 
 ### Verification
 - Unit tests 748/748 (hermetic); root, worker and web typechecks; web production build (Next 16.4.6).
-- 26/26 SQL proofs on a fresh local Supabase (`supabase db reset`); all five hosted-style web/live-store evals
+- 27/27 SQL proofs on a fresh local Supabase (`supabase db reset`); all five hosted-style web/live-store evals
   pass against the local stack.
 - Live, `anthropic/claude-opus-5-5`, frozen prompts: recording pass 60/60 (dev 48/48, held-out 12/12, USD 1.55);
   release gate pass^3 **57/60 → FAIL** (held-out 12/12 on every run; must-pass m27/m28 escalated `model_output_invalid` once each — the model's own conflict note exceeded the request schema's 200-char limit, which the provider schema cannot carry; m20 asked for a port once because places were checked before the mode). Fixed in code (`b4e72df`: notes cut to the schema limits — no decision reads them; a stated unpriced mode is decided before ports), not in the prompt; targeted live re-run: m27 pass^5, m28 pass^5, m20 pass^3. Live spend for the close-out ≈ USD 6.75 (one accidental USD 0.03 call by an audit agent included).
 - Replay of the new recordings: exact 60/60.
 - Residual (fail-closed, logged): other customer text fields (commodity, requester names, place text) also have
   schema length limits the provider schema cannot carry; an over-long value escalates `model_output_invalid`.
+- Residual (logged): the full live pass^3 gate has not been re-run on HEAD after `b4e72df` — replay of every
+  recording is exact 60/60 and the three affected fixtures passed live re-runs; a full live gate (~USD 4.6) is
+  the owner's call. SQL `send_to` and TS `parseEmailAddress` differ on 3 exotic control characters (the worker
+  re-parses, so the shown and sent address differ by at most an invisible character). The held-out set was
+  written by the implementer, who knew the gate's semantics — it guards regressions more than it measures
+  generalisation. Hosted live evals now leave their tenants and audit trail in place (evidence cannot be deleted).
 - `npm audit` 0 (root and web). Not fixed: `packages/trigger` advisories inherited through `@trigger.dev/*`.
 
 ### Owner actions before merge/deploy
-Sign off P1a; merge `p1a-closeout` → `main` and push; apply 0023–0032 to the hosted project (0031 drops the
-old `approve_request(uuid)`, so ship the web app with it; check for pre-0019 `sending` rows first); turn off
-"Allow new users to sign up" in the hosted Supabase dashboard; decide on rewriting git history to remove the
-personal addresses before a public launch.
+Sign off P1a, then follow `docs/setup/p1a-closeout-deploy.md` exactly: pause schedules and back up; run the
+two read-only checks; apply 0023–0033 in order; push `main` straight after (Vercel ships the matching
+dashboard); deploy the Trigger.dev worker; only then resume sending; turn off sign-ups in the hosted
+Supabase dashboard. Separately: decide on rewriting git history to remove the personal addresses before a
+public launch, and whether to run the full live gate on HEAD.
 
 ---
 

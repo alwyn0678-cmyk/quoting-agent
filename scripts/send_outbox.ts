@@ -10,7 +10,8 @@ import { LINKPORT_TENANT_ID } from "../packages/agents/src/index.js";
  *     (FOR UPDATE SKIP LOCKED), so two workers never send the same row.
  *   - SAFE on crash: a claimed row is never auto-reclaimed; a crash after the Graph send leaves it
  *     claimed-'sending' for manual reconciliation rather than risking a re-send (at-most-once on crash).
- *   - finalize_send (service_role ONLY) records the real, non-forgeable drafts.sent_at on success, or
+ *   - finalize_send (service_role ONLY) records the real drafts.sent_at on success (final once 'sent' —
+ *     0033; only the database owner can change it), or
  *     leaves every failure claimed: a claimed row never returns to review (migration 0028 — only an
  *     unclaimed approval can go back, via finalize_send(false)). An AMBIGUOUS send failure (the Graph call
  *     threw — it may have gone through) is NOT requeued; it is left claimed + logged loudly.

@@ -1,8 +1,8 @@
 # QuoteAgent
 
 [![CI](https://github.com/alwyn0678-cmyk/quoting-agent/actions/workflows/ci.yml/badge.svg)](https://github.com/alwyn0678-cmyk/quoting-agent/actions/workflows/ci.yml)
-![tests](https://img.shields.io/badge/tests-748%20unit%20%2B%2026%20SQL-2ea44f?style=flat-square)
-![vulnerabilities](https://img.shields.io/badge/npm%20audit-0%20vulnerabilities-2ea44f?style=flat-square)
+![tests](https://img.shields.io/badge/tests-748%20unit%20%2B%2027%20SQL-2ea44f?style=flat-square)
+![vulnerabilities](https://img.shields.io/badge/npm%20audit%20%28app%20%2B%20web%29-0%20vulnerabilities-2ea44f?style=flat-square)
 ![TypeScript](https://img.shields.io/badge/TypeScript-strict%20ESM-3178c6?style=flat-square&logo=typescript&logoColor=white)
 ![LLM](https://img.shields.io/badge/LLM-any%20provider%20%C2%B7%20Claude%20Opus%205.5%20default-d97757?style=flat-square)
 ![Supabase](https://img.shields.io/badge/Supabase-Postgres%20%2B%20RLS-3ecf8e?style=flat-square&logo=supabase&logoColor=white)
@@ -24,7 +24,10 @@ before anything is sent. You run your own copy: one company per install, your ra
 The LLM does two narrow things: it turns the email into a structured request, and it picks the reply's
 language and tone from a fixed list. Everything else — whether to quote at all, every price, every word
 the customer reads, and every outbound action — is deterministic TypeScript and database rules. A
-prompt-injected email can change neither a price, a recipient, nor a sentence of the reply.
+prompt-injected email cannot rewrite the pricing, the recipient rules or a sentence of the reply; what it
+can attempt is to mislead the extraction (e.g. a false weight) or the tone choice, which is why
+extracted facts are cross-checked in code where possible, tested against injection fixtures, and always
+approved by a human.
 
 ```mermaid
 flowchart LR
@@ -94,15 +97,17 @@ A run on a model other than the one the golden set was recorded on is stamped `e
   temperature-controlled cargo (the model's flag *and* a code scan of the email), unknown lanes, expired or
   not-yet-valid rates, stale FX, tenant-config errors and model failures all escalate — never guess.
 - **A human approves exactly what is sent.** The reviewer sees the exact body and the recipient address;
-  the approval is bound to a fingerprint of that view. The database refuses any other path into
-  `sending`, freezes drafts, quotes and receipts once approved, and keeps the audit trail append-only.
+  the approval is bound to a fingerprint of that view. For every role except the database owner, the
+  database refuses any other path into `sending`, freezes the draft, quote and receipts once approved and
+  the send record once sent, and keeps the audit trail append-only.
 - **Tenant isolation in the database** (RLS on every table, explicit grant matrices linted in CI).
 
 Known limits are written down, not hidden: [`docs/ASSUMPTIONS.md`](docs/ASSUMPTIONS.md) (every invented
 rate, rule and lexicon — the dangerous-goods scan is a best-effort backstop) and
 [`docs/AUDIT_LOG.md`](docs/AUDIT_LOG.md) (every review, finding and fix). One worth stating here: the worker
-still uses Supabase's service key, which can mint users; a dedicated least-privilege worker role is
-planned for Phase 3.
+still uses Supabase's service key, which can mint users (and so a "reviewer"); a dedicated least-privilege
+worker role is planned for Phase 3. `npm audit` is clean for the app and dashboard; the Trigger.dev worker
+inherits open advisories through `@trigger.dev/*`.
 
 ## Tests and evals
 
@@ -110,7 +115,7 @@ planned for Phase 3.
 npm test               # 748 hermetic unit tests — no keys, no network
 npm run eval:replay    # full pipeline over the golden set on recorded responses (what CI runs; exact)
 npm run eval:gate      # release gate: live, pass^3 — every must-pass fixture must pass all 3 runs
-supabase start && npm run db:test   # 26 SQL proofs on a fresh local database (Docker)
+supabase start && npm run db:test   # 27 SQL proofs on a fresh local database (Docker)
 ```
 
 The golden set has a dev split and a held-out split that is never used to change prompts or code; the

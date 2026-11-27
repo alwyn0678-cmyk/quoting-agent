@@ -10,8 +10,8 @@ import type { CargoHazards } from "./hazards.js";
 
 /**
  * Gate v2 — deterministic and ordered (first failing check wins), run BEFORE pricing:
- *   special cargo → door service → identity (incl. code ↔ place-text check) → mode → module exists → service → plausibility bounds →
- *   completeness → conflicts.
+ *   special cargo → door service → stated-but-unpriced mode → identity (incl. code ↔ place-text check) → unknown mode →
+ *   service → plausibility bounds → completeness → conflicts.
  * Pricing outcomes (lane, expiry, ambiguity, FX) and the confidence floor are applied after pricing
  * by the orchestrator. Every escalation names the fields involved so a clarification (P4) can ask.
  * P1a deviation from spec §9, logged: an UNKNOWN service is asked for (missing_required_field) rather
