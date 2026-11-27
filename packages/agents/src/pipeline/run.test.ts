@@ -337,8 +337,8 @@ describe("runAgentV2 — escalations (one named reason each)", () => {
     expect(out.draft).toBeNull();
   });
 
-  it("an unpriced mode (FTL) → out_of_scope_mode", async () => {
-    const out = await runAgentV2(email, { llm: llm({ ...fcl, mode: "FTL" }), ...legacy() }, { asOf: AS_OF });
+  it("an unpriced mode (EXPRESS) → out_of_scope_mode", async () => {
+    const out = await runAgentV2(email, { llm: llm({ ...fcl, mode: "EXPRESS" }), ...legacy() }, { asOf: AS_OF });
     expect(out.escalation_reason).toBe("out_of_scope_mode");
   });
 

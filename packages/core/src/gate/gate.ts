@@ -3,10 +3,11 @@ import { airOversize } from "../modes/air.js";
 import { modeModule } from "../modes/modes.js";
 import { isKnownAirport } from "../places/airports.js";
 import { checkPlace } from "../places/resolve.js";
+import { doorKey, isRoadCountry, normalizePostcode, ROAD_COUNTRIES } from "../places/postcodes.js";
 import { normalizeCargo, type NormalizedCargo } from "../request/normalize.js";
 import type { RequestField, ShipmentRequest } from "../request/schema.js";
 import type { PriceInput } from "../pricing/engine.js";
-import { CONTAINER_MODES, type TariffMode } from "../tariff/model.js";
+import { CONTAINER_MODES, ROAD_MODES, type TariffMode } from "../tariff/model.js";
 import type { EscalationReason } from "../reasons.js";
 import type { CargoHazards } from "./hazards.js";
 
@@ -20,8 +21,11 @@ import type { CargoHazards } from "./hazards.js";
  * than rejected, because most emails between two ports never state a service type.
  * Special cargo is decided on the model's facts OR the code scan of the email text (hazards.ts): the
  * scan is required so no caller can skip it, and it can only make the gate stricter.
- * Air ends are airports (P1b): identified by a listed IATA code, never by a UN/LOCODE; every other mode
- * identifies ends by UN/LOCODE.
+ * Air ends are airports (P1b): identified by a listed IATA code, never by a UN/LOCODE; sea modes
+ * identify ends by UN/LOCODE. Road ends (LTL, FTL; P1b road) are doors: a road country + a valid
+ * postcode (places/postcodes.ts), priced as the door key "DE-60311". Road is door to door by nature, so
+ * the sea/air door-service stop does not apply to it; an unstated service is read as door to door, and a
+ * port-based service contradicts the mode (ASSUMPTIONS.md L5).
  */
 
 export type GateOutcome =
@@ -46,37 +50,29 @@ export function gateRequest(req: ShipmentRequest, hazards: CargoHazards): GateOu
     return stop("out_of_scope_cargo", [], `temperature-controlled cargo is quoted by a specialist${named}`);
   }
 
+  const road = ROAD_MODES.has(req.mode);
+  if (road && req.service !== "DOOR_TO_DOOR" && req.service !== "UNKNOWN") {
+    return stop("ambiguous_request", ["service"], `${req.mode} is door to door, but the request states ${req.service}`);
+  }
   // A stated door service is decided next: a door end is an address, not a port, so asking for its
-  // "port" would be the wrong question (held-out fixture h09). Door legs are not priced yet.
-  if (req.service === "DOOR_TO_PORT" || req.service === "PORT_TO_DOOR" || req.service === "DOOR_TO_DOOR") {
+  // "port" would be the wrong question (held-out fixture h09). Sea and air door legs are not priced yet.
+  if (!road && (req.service === "DOOR_TO_PORT" || req.service === "PORT_TO_DOOR" || req.service === "DOOR_TO_DOOR")) {
     return stop("out_of_scope_service", [], `${req.service} is not quoted yet (port-to-port only)`);
   }
   // Likewise a stated mode that is not priced: its ends may have no seaport code, so asking for the
   // "port" would be the wrong question (live gate m20). An UNKNOWN mode is still asked after the places.
-  if (req.mode !== "UNKNOWN" && !modeModule(req.mode)) return stop("out_of_scope_mode", [], `${req.mode} is not priced yet`);
-  const air = req.mode === "AIR";
-  const end = air ? "airport" : "port";
-  const codeOf = (p: ShipmentRequest["origin"]): string | null => (air ? (p.iata && isKnownAirport(p.iata) ? p.iata : null) : p.unlocode);
-  const origin = codeOf(req.origin);
-  const destination = codeOf(req.destination);
-  const missingPlaces: RequestField[] = [];
-  if (!origin) missingPlaces.push("origin");
-  if (!destination) missingPlaces.push("destination");
-  if (missingPlaces.length > 0) return stop("missing_required_field", missingPlaces, `origin/destination ${end} not identified`);
-  if (origin === destination) return stop("ambiguous_request", ["origin", "destination"], "origin and destination are the same place");
-  // The model's codes must agree with the place text wherever code can check it (places/resolve.ts).
-  const contradicted: RequestField[] = [];
-  if (checkPlace(req.origin.raw, origin!) === "contradicts") contradicted.push("origin");
-  if (checkPlace(req.destination.raw, destination!) === "contradicts") contradicted.push("destination");
-  if (contradicted.length > 0) return stop("ambiguous_request", contradicted, `${end} code does not match the named place (${contradicted.join(", ")})`);
+  if (req.mode !== "UNKNOWN" && !road && !modeModule(req.mode)) return stop("out_of_scope_mode", [], `${req.mode} is not priced yet`);
+  const ends = road ? doorEnds(req) : codedEnds(req);
+  if ("pass" in ends) return ends;
+  const { origin, destination } = ends;
 
   if (req.mode === "UNKNOWN") return stop("missing_required_field", ["mode"], "transport mode not stated");
   const mod = modeModule(req.mode);
   if (!mod) return stop("out_of_scope_mode", [], `${req.mode} is not priced yet`);
 
-  if (req.service === "UNKNOWN") return stop("missing_required_field", ["service"], "service (port/door) not clear");
+  if (req.service === "UNKNOWN" && !road) return stop("missing_required_field", ["service"], "service (port/door) not clear");
 
-  const oversize = air ? [...new Set([...cargo.oversize, ...airOversize(cargo)])] : cargo.oversize;
+  const oversize = req.mode === "AIR" ? [...new Set([...cargo.oversize, ...airOversize(cargo)])] : cargo.oversize;
   if (oversize.length > 0) return stop("request_too_large", [], `implausible total ${oversize.join(" and ")}`);
   // Loose-cargo modes price weight and volume only: a container or ULD line ("40HC", "AKE") is equipment
   // they do not price, so it escalates rather than being dropped (review A).
@@ -93,10 +89,56 @@ export function gateRequest(req: ShipmentRequest, hazards: CargoHazards): GateOu
     cargo,
     input: {
       mode: req.mode as TariffMode,
-      origin: origin!,
-      destination: destination!,
+      origin,
+      destination,
       cargo,
       ready_date: req.ready_date,
     },
   };
+}
+
+type Ends = { origin: string; destination: string } | Extract<GateOutcome, { pass: false }>;
+
+/** Port (UN/LOCODE) or, for air, listed-airport (IATA) ends, cross-checked against the place text. */
+function codedEnds(req: ShipmentRequest): Ends {
+  const air = req.mode === "AIR";
+  const end = air ? "airport" : "port";
+  const codeOf = (p: ShipmentRequest["origin"]): string | null => (air ? (p.iata && isKnownAirport(p.iata) ? p.iata : null) : p.unlocode);
+  const origin = codeOf(req.origin);
+  const destination = codeOf(req.destination);
+  const missingPlaces: RequestField[] = [];
+  if (!origin) missingPlaces.push("origin");
+  if (!destination) missingPlaces.push("destination");
+  if (!origin || !destination) return stop("missing_required_field", missingPlaces, `origin/destination ${end} not identified`) as Ends;
+  if (origin === destination) return stop("ambiguous_request", ["origin", "destination"], "origin and destination are the same place") as Ends;
+  // The model's codes must agree with the place text wherever code can check it (places/resolve.ts).
+  const contradicted: RequestField[] = [];
+  if (checkPlace(req.origin.raw, origin) === "contradicts") contradicted.push("origin");
+  if (checkPlace(req.destination.raw, destination) === "contradicts") contradicted.push("destination");
+  if (contradicted.length > 0) return stop("ambiguous_request", contradicted, `${end} code does not match the named place (${contradicted.join(", ")})`) as Ends;
+  return { origin, destination };
+}
+
+/**
+ * Road ends: each needs a road country and a postcode valid for it (ASSUMPTIONS.md L1–L4, L6). A country
+ * outside the road countries makes the lane out of scope, decided before asking for a missing end (asking
+ * would not help); a missing or malformed postcode is asked for as the end itself (origin/destination).
+ */
+function doorEnds(req: ShipmentRequest): Ends {
+  const sides = [["origin", req.origin], ["destination", req.destination]] as const;
+  const foreign = sides.filter(([, p]) => p.country !== null && !isRoadCountry(p.country));
+  if (foreign.length > 0) {
+    const named = foreign.map(([side, p]) => `${side} ${p.country}`).join(", ");
+    return stop("out_of_scope_lane", [], `road freight is quoted between ${ROAD_COUNTRIES.join(", ")} only (${named})`) as Ends;
+  }
+  const keys: Partial<Record<"origin" | "destination", string>> = {};
+  const missing: RequestField[] = [];
+  for (const [side, p] of sides) {
+    const postcode = p.country && p.postcode ? normalizePostcode(p.country, p.postcode) : null;
+    if (postcode && isRoadCountry(p.country)) keys[side] = doorKey({ country: p.country, postcode });
+    else missing.push(side);
+  }
+  if (!keys.origin || !keys.destination) return stop("missing_required_field", missing, "origin/destination address (country and postcode) not identified") as Ends;
+  if (keys.origin === keys.destination) return stop("ambiguous_request", ["origin", "destination"], "origin and destination are the same address") as Ends;
+  return { origin: keys.origin, destination: keys.destination };
 }

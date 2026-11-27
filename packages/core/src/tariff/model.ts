@@ -33,6 +33,8 @@ export const ChargeCategorySchema = z.enum(["FREIGHT", "SURCHARGE", "LOCAL", "DO
 export const TariffModeSchema = z.enum(["FCL", "LCL", "BARGE", "RAIL", "AIR"]);
 /** Modes priced per container/unit (equipment required on every line). */
 export const CONTAINER_MODES = new Set(["FCL", "BARGE", "RAIL"]);
+/** Road modes (P1b road): door-to-door, ends are addresses (places/postcodes.ts). */
+export const ROAD_MODES: ReadonlySet<string> = new Set(["LTL", "FTL"]);
 
 const nonNegDecimal = z.string().max(16).regex(/^\d{1,12}(\.\d{1,8})?$/, "non-negative decimal string (≤ 16 chars)");
 const isoDate = IsoDateSchema;
