@@ -4,6 +4,60 @@ Per-phase audit trail (self-review + codex second-opinion + reconciliation). New
 
 ---
 
+## Phase 1a close-out — independent audit → fixes → three review rounds · 2026-11-27
+
+### Scope
+Branch `p1a-closeout` (spec `docs/superpowers/specs/2026-11-27-p1a-closeout-design.md`, plan
+`docs/superpowers/plans/2026-11-27-p1a-closeout.md`). Trigger: an owner-requested status check on 2026-11-27
+ran three parallel read-only audits (pricing core; security/data layer; agent pipeline/evals) on top of the
+2026-11-24 demo check. Owner decisions the same day: fix first, then 1b, then 1c; self-hosted, one company per
+install; ~USD 5 of live calls for re-recording and a fresh held-out set. Work ran supervised: implementer
+agents one task at a time (two in separate git worktrees where files were disjoint), the coordinator checking
+every commit's tests, and independent read-only review agents after each group.
+
+### Audit findings → fixes
+| Area | Finding (severity) | Fix |
+|---|---|---|
+| Pricing | Partly weighed pieces + an impossible stated total priced on the impossible weight (High; USD 93.50 vs 375.87) | Weighed pieces are a lower bound → `conflicting_cargo` |
+| Pricing | Cargo rounding to 0 quoted at 0; FLAT margin converted twice (guard always failed); bad `applies_to` sold at cost; margin rule depended on the tariff's port groups (Med) | Zero = not stated + `zero_total` invariant; one FX conversion per subtotal; strict `loadMarginRules` + `validateMarginRule`; tenant port groups |
+| Pricing | Guard only re-ran `price()` (Low) | Guard recomputes every line, margin adjustment and FX receipt, and checks the option's charge set (`line_recompute`, `line_set_mismatch`, `container_count`, `fx_total_mismatch`) |
+| Pricing | Prototype lookups (`in`), not-yet-valid reported as expired, `max_options` disagreement (Low) | `Object.hasOwn`/`isIsoType`; `rate_not_yet_valid` (0023); context validation |
+| Safety | DG/reefer relied only on the model flag — `unknown` on "UN3480 class 9" quoted (Med) | Code scan `scanCargoHazards` of subject + body; any flag escalates `out_of_scope_cargo` whatever the model says; checked first in the gate |
+| Evals | Replay ignored the configured model; `prompt_version` omitted model + params; pass^k off; safety fixtures not must-pass; scorer missed incoterm/ready date/other options; held-out contaminated (Med/Low) | Cassette-model check aborts the run; fingerprint covers templates, schemas, models, params (canary-independent); runs off the evaluated setup stamped `evaluated: false`; `eval:gate` = pass^3; must-pass safety fixtures; stricter scorer; fresh held-out x01–x12 |
+| DB | service_role could start a send without a human, edit approved drafts, erase receipts (Med) | 0024–0028: only `approve_request` (authenticated) enters `sending`; leaving `sending` only via `finalize_send`; send lease, drafts, quotes, sent rows frozen; deletes of sent requests refused; approved requests never requeued; evidence append-only |
+| DB | New tables browser-writable by default; no table lint (Med) | Default write privileges revoked; table, RLS-enabled and sequence grant matrices linted (0024, 0030) |
+| Ingest | Poll cursor missed mail moved in late; requeue reused the run key (Med/Low) | 24 h lookback window; requeue generation in the key (0026); dedup on `internetMessageId` (0032) |
+| Web | Approval not tied to what was sent; 1000-row cap; signup open in config (Med/Low) | Reviewer sees the exact body + parsed recipient; approval bound to a DB-computed fingerprint (0031); keyset paging; `usage_summary()` RPC; `enable_signup=false`; seed script refuses pre-existing accounts |
+| Hygiene | Personal emails in tracked files; CI tag pins; no security headers; zod (High), Next, vitest advisories | Redacted (git history still contains them — owner decision); SHA pins; headers; Next 16.4.6, vitest 4.1.12, zod 4.6.7 → `npm audit` 0 |
+| Output | Duplicate THC labels; raw LCL figures; incoterm without scope; frozen demo dates; v1 leftovers | Origin/destination THC labels; display rounding; incoterm scope sentences (EXW/FCA/CPT/CIP/CIF/DAP/DPU/DDP, 6 locales); `--fresh-mock-world`; v1 chain deleted |
+
+### Review rounds (independent, read-only agents)
+| Round | Scope | Result |
+|---|---|---|
+| R1 | Tasks 1–5 (core, safety, evals) | Pricing fixes held; **High**: hazard scan missed common marker forms (colon/"#" UN numbers, CJK-adjacent markers, full-width digits, temperatures without °) — reproduced end to end as quotes. All 10 findings fixed |
+| R2 | Tasks 6–8 (DB, ingest, web) | **High**: leaving `sending` was ungated (freeze bypass + evidence erasure via `finalize_send(false)` + requeue); **High (deferred)**: the service key can mint a reviewer through the GoTrue admin API. 9 of 10 fixed (0028–0032); the service-key finding needs a dedicated worker DB role → P3, recorded in 0028 and ASSUMPTIONS J1 |
+| R3 | Hazard fixes + cleanup | **High**: the new form-answer rule read "N.W."/next-line "No." as a negative answer and cancelled lithium markers. Fixed with the remaining lexicon gaps, CIF/CIP/CPT scope lines, internal-error labelling. Lexicon declared a best-effort backstop (the quote's "priced as non-hazardous" line stays the contractual safety); further tuning on real mail in P4 |
+| R4 | Whole branch | pending at the time of writing |
+
+### Verification
+- Unit tests 748/748 (hermetic); root, worker and web typechecks; web production build (Next 16.4.6).
+- 26/26 SQL proofs on a fresh local Supabase (`supabase db reset`); all five hosted-style web/live-store evals
+  pass against the local stack.
+- Live, `anthropic/claude-opus-5-5`, frozen prompts: recording pass 60/60 (dev 48/48, held-out 12/12, USD 1.55);
+  release gate pass^3 **57/60 → FAIL** (held-out 12/12 on every run; must-pass m27/m28 escalated `model_output_invalid` once each — the model's own conflict note exceeded the request schema's 200-char limit, which the provider schema cannot carry; m20 asked for a port once because places were checked before the mode). Fixed in code (`b4e72df`: notes cut to the schema limits — no decision reads them; a stated unpriced mode is decided before ports), not in the prompt; targeted live re-run: m27 pass^5, m28 pass^5, m20 pass^3. Live spend for the close-out ≈ USD 6.75 (one accidental USD 0.03 call by an audit agent included).
+- Replay of the new recordings: exact 60/60.
+- Residual (fail-closed, logged): other customer text fields (commodity, requester names, place text) also have
+  schema length limits the provider schema cannot carry; an over-long value escalates `model_output_invalid`.
+- `npm audit` 0 (root and web). Not fixed: `packages/trigger` advisories inherited through `@trigger.dev/*`.
+
+### Owner actions before merge/deploy
+Sign off P1a; merge `p1a-closeout` → `main` and push; apply 0023–0032 to the hosted project (0031 drops the
+old `approve_request(uuid)`, so ship the web app with it; check for pre-0019 `sending` rows first); turn off
+"Allow new users to sign up" in the hosted Supabase dashboard; decide on rewriting git history to remove the
+personal addresses before a public launch.
+
+---
+
 ## Phase 1a — multimodal pricing core + the v2 switch · Codex + three independent reviews · 2026-10-21
 
 ### Scope
