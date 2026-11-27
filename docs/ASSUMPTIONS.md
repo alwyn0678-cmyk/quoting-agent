@@ -197,3 +197,18 @@ Incoterms 2020 reference; the lane/port operational notes (routing/transit) are 
 | # | Limit | Why it is accepted now | Fix |
 |---|---|---|---|
 | J1 | "Only a reviewer's approval starts a send" (migrations 0024–0028) holds only while the Supabase service_role key stays with the owner: the key can mint a "reviewer" through the GoTrue admin API (create a user and a profile, sign in, call approve_request), which the database cannot tell apart from a real person (review R2 #2) | The worker needs a server-side credential today and only the owner holds it | A dedicated least-privilege worker database role / tenant-scoped worker tokens instead of the service key (roadmap P3) |
+
+## K. Air general cargo (P1b) — rules from `docs/research/air-pricing-worked-examples.md`
+
+Status column: **VERIFIED** = first-party text read (IATA, airline, regulator) · **SECONDARY** = quotes a
+primary we could not read · **INVENTED** = our own choice or data. R/D/O/W numbers refer to the research
+note. Every row is still an assumption until a forwarder confirms it.
+
+| # | Claim | Status | Source | How to verify |
+|---|---|---|---|---|
+| K1 | Airport list (`packages/core/src/places/airports.ts`, 46 major airports and cargo hubs): IATA code, official name and country | VERIFIED (data) | OurAirports `airports.csv`, public domain, retrieved 2026-11-27 (NOTICE) | Re-check against a fresh OurAirports file or the IATA airport code search before adding codes |
+| K2 | Each airport's served city (e.g. NRT and HND → Tokyo; EWR → New York) and the multilingual city names and aliases (en/nl/de/es/pt/zh) | INVENTED (machine-written, no native review — as H11) | Written by the builder; OurAirports municipality differs for some airports | Native-speaker review per language; a forwarder confirms which airports customers mean by a city name |
+| K3 | Air ends are identified by a listed IATA code only: a missing or unlisted code → `missing_required_field` (origin/destination), never a UN/LOCODE fallback; a code that contradicts the place text, or the same airport at both ends → `ambiguous_request` | INVENTED policy (design spec §1) | P1b design 2026-11-27 | Reviewer feedback on real air requests (how often a valid but unlisted airport is asked for) |
+| K4 | A city name in the place text is consistent with every listed airport of that city ("London" → LHR or LGW); naming an airport itself ("Heathrow", or the code in capitals) narrows it to that airport ("London Heathrow" + LGW contradicts) | INVENTED (structural) | Design choice | Forwarder: do customers who write a city accept any of its airports? |
+| K5 | Air is quoted airport-to-airport, which is the existing `PORT_TO_PORT` service; door services stay out of scope | INVENTED (structural, design spec §1) | P1b design 2026-11-27 | Forwarder: confirm customers read "port-to-port" as airport-to-airport on an air quote |
+

@@ -1,3 +1,5 @@
+import { AIRPORTS, airportNameIndex, isKnownAirport } from "./airports.js";
+import { isIata } from "./places.js";
 import { PORT_LABELS } from "./ports.js";
 
 /**
@@ -5,7 +7,7 @@ import { PORT_LABELS } from "./ports.js";
  * maps "Rotterdam" → NLRTM; code verifies the mapping wherever it can, so a wrong but well-formed code
  * ("Antwerp" → NLRTM) is caught instead of silently pricing the wrong lane. The index covers the
  * canonical labels plus common local-language names; a place it does not know is left to the model
- * (unrecognised), never rejected.
+ * (unrecognised), never rejected. An IATA code (air, P1b) is checked against the airport list instead.
  */
 
 /** Local-language and common alternative names → UN/LOCODE (canonical English labels are added below). */
@@ -47,10 +49,55 @@ export function namedPorts(raw: string): string[] {
   return [...found].sort();
 }
 
+/** Airport names, longest first, so a longer name is consumed before a name inside it (马德里 before 德里). */
+const AIRPORT_INDEX = airportNameIndex()
+  .map((e) => ({ ...e, folded: fold(e.name) }))
+  .sort((x, y) => y.folded.length - x.folded.length || (x.folded < y.folded ? -1 : x.folded > y.folded ? 1 : 0));
+
+/**
+ * Listed airports named in a place text: by an airport's own name or its code in capitals ("Heathrow",
+ * "LHR"), or by its city ("London" → LHR and LGW). A city counts only when the text names none of that
+ * city's airports itself, so "London Heathrow" is LHR alone.
+ */
+export function namedAirports(raw: string): string[] {
+  let text = ` ${fold(raw)} `;
+  const specific = new Set<string>();
+  const byCity = new Map<string, string[]>();
+  for (const e of AIRPORT_INDEX) {
+    let hit = false;
+    if (hasCjk(e.folded)) {
+      if (text.includes(e.folded)) {
+        hit = true;
+        text = text.split(e.folded).join(" ");
+      }
+    } else {
+      const word = ` ${e.folded} `;
+      while (text.includes(word)) {
+        hit = true;
+        text = text.replace(word, "  ");
+      }
+    }
+    if (!hit) continue;
+    if (e.specific) for (const c of e.codes) specific.add(c);
+    else byCity.set(e.city, e.codes);
+  }
+  for (const m of raw.matchAll(/\b[A-Z]{3}\b/g)) if (isKnownAirport(m[0])) specific.add(m[0]);
+  const named = new Set(specific);
+  const namedCities = new Set([...specific].map((c) => AIRPORTS[c]!.city));
+  for (const [city, codes] of byCity) if (!namedCities.has(city)) for (const c of codes) named.add(c);
+  return [...named].sort();
+}
+
 export type PlaceCheck = "consistent" | "contradicts" | "unrecognised";
 
-export function checkPlace(raw: string, unlocode: string): PlaceCheck {
+/** `code` is a UN/LOCODE (sea, rail, barge) or an IATA airport code (air). */
+export function checkPlace(raw: string, code: string): PlaceCheck {
+  if (isIata(code)) {
+    const named = namedAirports(raw);
+    if (named.length === 0 || !isKnownAirport(code)) return "unrecognised";
+    return named.includes(code) ? "consistent" : "contradicts";
+  }
   const named = namedPorts(raw);
-  if (named.length === 0 || !PORT_LABELS[unlocode]) return "unrecognised";
-  return named.includes(unlocode) ? "consistent" : "contradicts";
+  if (named.length === 0 || !PORT_LABELS[code]) return "unrecognised";
+  return named.includes(code) ? "consistent" : "contradicts";
 }

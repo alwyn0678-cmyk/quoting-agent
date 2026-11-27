@@ -4,7 +4,8 @@ import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isUnlocode, isIata, countryOf, laneEndScore, laneEndMatches } from "./places.js";
 import { normalizeEquipment, EQUIPMENT, teuOf } from "./equipment.js";
-import { checkPlace, namedPorts } from "./resolve.js";
+import { checkPlace, namedAirports, namedPorts } from "./resolve.js";
+import { AIRPORTS, airportNames, isKnownAirport } from "./airports.js";
 
 describe("places — codes and lane-end matching", () => {
   it("validates UN/LOCODE (digits 2–9 only) and IATA codes", () => {
@@ -101,5 +102,69 @@ describe("review R1 — lane-end groups are own properties only", () => {
   it.each(["toString", "constructor", "__proto__"])("group '%s' that the tenant does not define never matches (and never throws)", (g) => {
     expect(laneEndScore({ group: g }, "NLRTM", {})).toBeNull();
     expect(laneEndMatches({ group: g }, "NLRTM", { NL_PORTS: ["NLRTM"] })).toBe(false);
+  });
+});
+
+describe("airports (P1b air T1) — curated list, OurAirports-checked, multilingual names", () => {
+  it("holds the major airports and hubs, each with a valid IATA code and country", () => {
+    for (const code of ["AMS", "JFK", "SIN", "JNB", "LHR", "ORD", "FRA", "LAX", "NRT", "HKG", "DXB", "PVG", "LEJ", "LGG", "ANC"]) {
+      expect(AIRPORTS[code]?.iata).toBe(code);
+    }
+    const all = Object.entries(AIRPORTS);
+    expect(all.length).toBeGreaterThanOrEqual(40);
+    for (const [code, a] of all) {
+      expect(a.iata).toBe(code);
+      expect(isIata(a.iata)).toBe(true);
+      expect(a.country).toMatch(/^[A-Z]{2}$/);
+    }
+  });
+  it("every airport can be named in Chinese as well as Latin script", () => {
+    for (const code of Object.keys(AIRPORTS)) {
+      const names = airportNames(code);
+      expect(names.some((n) => /\p{Script=Han}/u.test(n)), code).toBe(true);
+      expect(names.some((n) => /^[\p{Script=Latin}\s.'-]+$/u.test(n)), code).toBe(true);
+    }
+  });
+  it("only listed codes are known", () => {
+    expect(isKnownAirport("LHR")).toBe(true);
+    expect(isKnownAirport("XYZ")).toBe(false);
+    expect(isKnownAirport("toString")).toBe(false);
+  });
+});
+
+describe("place cross-check covers airports (P1b air T1)", () => {
+  it("agrees when the text names the coded airport, its city, or the code, in the six languages", () => {
+    expect(checkPlace("London Heathrow", "LHR")).toBe("consistent");
+    expect(checkPlace("Heathrow", "LHR")).toBe("consistent");
+    expect(checkPlace("London Heathrow (LHR)", "LHR")).toBe("consistent");
+    expect(checkPlace("Johannesburg (JNB)", "JNB")).toBe("consistent");
+    expect(checkPlace("Londres", "LHR")).toBe("consistent");
+    expect(checkPlace("Nueva York", "JFK")).toBe("consistent");
+    expect(checkPlace("Tóquio", "NRT")).toBe("consistent");
+    expect(checkPlace("Frankfurt am Main", "FRA")).toBe("consistent");
+    expect(checkPlace("Schiphol", "AMS")).toBe("consistent");
+    expect(checkPlace("伦敦希思罗机场", "LHR")).toBe("consistent");
+    expect(checkPlace("上海浦东", "PVG")).toBe("consistent");
+  });
+  it("a city with several listed airports is consistent with each of them, unless the text names one", () => {
+    expect(checkPlace("London", "LGW")).toBe("consistent");
+    expect(checkPlace("Tokyo", "HND")).toBe("consistent");
+    expect(checkPlace("London Heathrow", "LGW")).toBe("contradicts");
+    expect(checkPlace("Tokyo Narita", "HND")).toBe("contradicts");
+  });
+  it("contradicts a well-formed but wrong airport code", () => {
+    expect(checkPlace("Heathrow", "JFK")).toBe("contradicts");
+    expect(checkPlace("Amsterdam", "FRA")).toBe("contradicts");
+    expect(checkPlace("马德里", "DEL")).toBe("contradicts"); // 德里 (Delhi) inside 马德里 (Madrid) is not Delhi
+  });
+  it("defers to the model for places it cannot check", () => {
+    expect(checkPlace("our warehouse", "AMS")).toBe("unrecognised");
+    expect(checkPlace("Can you collect it", "CAN")).toBe("unrecognised"); // codes count only in capitals
+    expect(checkPlace("Heathrow", "XYZ")).toBe("unrecognised"); // code not in the list
+    expect(namedAirports("Amsterdamse bos")).toEqual([]);
+  });
+  it("seaport codes keep the port index (FCL/LCL unchanged)", () => {
+    expect(checkPlace("Rotterdam", "NLRTM")).toBe("consistent");
+    expect(checkPlace("London Heathrow", "NLRTM")).toBe("unrecognised");
   });
 });

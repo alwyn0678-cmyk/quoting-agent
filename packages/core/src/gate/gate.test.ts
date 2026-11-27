@@ -28,7 +28,7 @@ describe("gate v2 — ordered, deterministic, named fields", () => {
   });
   it("mode unknown → missing; mode without a module → out_of_scope_mode", () => {
     expect(gateRequest(req({ mode: "UNKNOWN" }))).toMatchObject({ reason: "missing_required_field", missing_fields: ["mode"] });
-    expect(gateRequest(req({ mode: "AIR" }))).toMatchObject({ reason: "out_of_scope_mode" });
+    expect(gateRequest(req({ mode: "FTL" }))).toMatchObject({ reason: "out_of_scope_mode" });
   });
   it("door services are out of scope in P1a; an unstated service is asked for", () => {
     expect(gateRequest(req({ service: "DOOR_TO_DOOR" }))).toMatchObject({ reason: "out_of_scope_service" });
@@ -99,9 +99,13 @@ describe("P1a close-out A1/A2 — partly weighed pieces and zero quantities", ()
 });
 
 describe("gate — a stated mode that is not priced is decided before port identity (live gate m20)", () => {
-  it("air freight to an airport with no seaport code escalates out_of_scope_mode, not 'ask for the port'", () => {
-    const r = gateRequest(req({ mode: "AIR", destination: { raw: "London Heathrow (LHR)", unlocode: null, iata: "LHR", country: "GB", postcode: null } }));
+  it("road freight to a place with no seaport code escalates out_of_scope_mode, not 'ask for the port'", () => {
+    const r = gateRequest(req({ mode: "FTL", destination: { raw: "Lyon", unlocode: null, iata: null, country: "FR", postcode: "69001" } }));
     expect(r).toMatchObject({ pass: false, reason: "out_of_scope_mode" });
+  });
+  it("air freight is identified by airport, never asked for a seaport code (P1b air T1)", () => {
+    const r = gateRequest(req({ mode: "AIR", origin: { raw: "Johannesburg (JNB)", unlocode: null, iata: "JNB", country: "ZA", postcode: null }, destination: { raw: "London Heathrow (LHR)", unlocode: null, iata: "LHR", country: "GB", postcode: null } }));
+    expect(r.pass || r.reason).not.toBe("missing_required_field");
   });
   it("an unknown mode with a missing port still asks for the port first", () => {
     const r = gateRequest(req({ mode: "UNKNOWN", destination: { raw: "", unlocode: null, iata: null, country: null, postcode: null } }));
@@ -149,5 +153,33 @@ describe("review R1 — a derived volume of 0 conflicts with a stated one", () =
     const mm = { value: "1", unit: "mm" as const };
     const r = gateRequest(req({ mode: "LCL" }, { containers: [], pieces: [{ qty: 1, length: mm, width: mm, height: mm, weight_each: { value: "10", unit: "kg" }, stackable: null }], stated_total_volume: { value: "2", unit: "cbm" } }));
     expect(r).toMatchObject({ pass: false, reason: "conflicting_cargo", missing_fields: ["volume"] });
+  });
+});
+
+describe("gate — AIR ends are airports, identified by IATA code (P1b air T1)", () => {
+  const airport = (raw: string, iata: string | null, unlocode: string | null = null) => ({ raw, unlocode, iata, country: null, postcode: null });
+  const air = (over: Partial<ShipmentRequest> = {}) =>
+    req({ mode: "AIR", origin: airport("Johannesburg (JNB)", "JNB"), destination: airport("London Heathrow", "LHR"), ...over }, {
+      containers: [], stated_total_weight: { value: "300", unit: "kg" },
+      pieces: [{ qty: 2, length: { value: "120", unit: "cm" }, width: { value: "80", unit: "cm" }, height: { value: "100", unit: "cm" }, weight_each: null, stackable: null }],
+    });
+  it("'London Heathrow' + LHR is a consistent airport pair (identity passes; air is not priced yet)", () => {
+    expect(gateRequest(air())).toMatchObject({ pass: false, reason: "out_of_scope_mode" });
+  });
+  it("'Heathrow' + JFK contradicts → ambiguous_request naming the end", () => {
+    expect(gateRequest(air({ destination: airport("Heathrow", "JFK") }))).toMatchObject({ pass: false, reason: "ambiguous_request", missing_fields: ["destination"] });
+  });
+  it("AIR without an IATA code → missing_required_field, even when a seaport code is present", () => {
+    expect(gateRequest(air({ destination: airport("London", null, "GBLON") }))).toMatchObject({ pass: false, reason: "missing_required_field", missing_fields: ["destination"] });
+    expect(gateRequest(air({ origin: airport("Johannesburg", null), destination: airport("London", null) }))).toMatchObject({ reason: "missing_required_field", missing_fields: ["origin", "destination"] });
+  });
+  it("an IATA code that is not in the airport list → missing_required_field", () => {
+    expect(gateRequest(air({ origin: airport("Somewhere", "XYZ") }))).toMatchObject({ pass: false, reason: "missing_required_field", missing_fields: ["origin"] });
+  });
+  it("the same airport at both ends → ambiguous_request", () => {
+    expect(gateRequest(air({ origin: airport("Heathrow", "LHR") }))).toMatchObject({ pass: false, reason: "ambiguous_request", missing_fields: ["origin", "destination"] });
+  });
+  it("sea modes still identify ends by UN/LOCODE (an IATA code alone is not a port)", () => {
+    expect(gateRequest(req({ destination: airport("Rotterdam", "AMS") }))).toMatchObject({ pass: false, reason: "missing_required_field", missing_fields: ["destination"] });
   });
 });

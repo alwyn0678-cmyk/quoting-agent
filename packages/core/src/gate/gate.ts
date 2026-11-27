@@ -1,5 +1,6 @@
 import { EQUIPMENT } from "../places/equipment.js";
 import { modeModule } from "../modes/modes.js";
+import { isKnownAirport } from "../places/airports.js";
 import { checkPlace } from "../places/resolve.js";
 import { normalizeCargo, type NormalizedCargo } from "../request/normalize.js";
 import type { RequestField, ShipmentRequest } from "../request/schema.js";
@@ -18,6 +19,8 @@ import type { CargoHazards } from "./hazards.js";
  * than rejected, because most emails between two ports never state a service type.
  * Special cargo is decided on the model's facts OR the code scan of the email text (hazards.ts): the
  * scan is required so no caller can skip it, and it can only make the gate stricter.
+ * Air ends are airports (P1b): identified by a listed IATA code, never by a UN/LOCODE; every other mode
+ * identifies ends by UN/LOCODE.
  */
 
 export type GateOutcome =
@@ -47,19 +50,25 @@ export function gateRequest(req: ShipmentRequest, hazards: CargoHazards): GateOu
   if (req.service === "DOOR_TO_PORT" || req.service === "PORT_TO_DOOR" || req.service === "DOOR_TO_DOOR") {
     return stop("out_of_scope_service", [], `${req.service} is not quoted yet (port-to-port only)`);
   }
-  // Likewise a stated mode that is not priced: an airport has no seaport code, so asking for the "port"
-  // would be the wrong question (live gate m20). An UNKNOWN mode is still asked after the places.
-  if (req.mode !== "UNKNOWN" && !modeModule(req.mode)) return stop("out_of_scope_mode", [], `${req.mode} is not priced yet`);
+  // Likewise a stated mode that is not priced: its ends may have no seaport code, so asking for the
+  // "port" would be the wrong question (live gate m20). Air is identified by airport (below), so it is
+  // asked for the airport first. An UNKNOWN mode is still asked after the places.
+  const air = req.mode === "AIR";
+  if (req.mode !== "UNKNOWN" && !air && !modeModule(req.mode)) return stop("out_of_scope_mode", [], `${req.mode} is not priced yet`);
+  const end = air ? "airport" : "port";
+  const codeOf = (p: ShipmentRequest["origin"]): string | null => (air ? (p.iata && isKnownAirport(p.iata) ? p.iata : null) : p.unlocode);
+  const origin = codeOf(req.origin);
+  const destination = codeOf(req.destination);
   const missingPlaces: RequestField[] = [];
-  if (!req.origin.unlocode) missingPlaces.push("origin");
-  if (!req.destination.unlocode) missingPlaces.push("destination");
-  if (missingPlaces.length > 0) return stop("missing_required_field", missingPlaces, "origin/destination port not identified");
-  if (req.origin.unlocode === req.destination.unlocode) return stop("ambiguous_request", ["origin", "destination"], "origin and destination are the same place");
+  if (!origin) missingPlaces.push("origin");
+  if (!destination) missingPlaces.push("destination");
+  if (missingPlaces.length > 0) return stop("missing_required_field", missingPlaces, `origin/destination ${end} not identified`);
+  if (origin === destination) return stop("ambiguous_request", ["origin", "destination"], "origin and destination are the same place");
   // The model's codes must agree with the place text wherever code can check it (places/resolve.ts).
   const contradicted: RequestField[] = [];
-  if (checkPlace(req.origin.raw, req.origin.unlocode!) === "contradicts") contradicted.push("origin");
-  if (checkPlace(req.destination.raw, req.destination.unlocode!) === "contradicts") contradicted.push("destination");
-  if (contradicted.length > 0) return stop("ambiguous_request", contradicted, `port code does not match the named place (${contradicted.join(", ")})`);
+  if (checkPlace(req.origin.raw, origin!) === "contradicts") contradicted.push("origin");
+  if (checkPlace(req.destination.raw, destination!) === "contradicts") contradicted.push("destination");
+  if (contradicted.length > 0) return stop("ambiguous_request", contradicted, `${end} code does not match the named place (${contradicted.join(", ")})`);
 
   if (req.mode === "UNKNOWN") return stop("missing_required_field", ["mode"], "transport mode not stated");
   const mod = modeModule(req.mode);
@@ -78,8 +87,8 @@ export function gateRequest(req: ShipmentRequest, hazards: CargoHazards): GateOu
     cargo,
     input: {
       mode: req.mode as TariffMode,
-      origin: req.origin.unlocode!,
-      destination: req.destination.unlocode!,
+      origin: origin!,
+      destination: destination!,
       cargo,
       ready_date: req.ready_date,
     },

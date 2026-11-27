@@ -1,0 +1,12 @@
+QuoteAgent
+Copyright (c) 2026 Alwyn van Vuuren — MIT License (see LICENSE).
+
+Third-party data
+----------------
+
+OurAirports (https://ourairports.com/data/) — public domain.
+  The IATA codes, official airport names and countries in packages/core/src/places/airports.ts were
+  checked against the OurAirports airports.csv data file (retrieved 2026-11-27). OurAirports releases
+  its data into the public domain; this attribution is given as a courtesy. The served-city grouping
+  and the multilingual city names and aliases in that file were written by this project and are not
+  part of OurAirports.
