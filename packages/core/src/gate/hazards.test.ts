@@ -134,7 +134,6 @@ describe("review R1 follow-up — a complete form answer negates a marker used a
     "IMO: n/a",
     "Kühlcontainer: nein",
     "冷藏：否",
-    "Lithium batteries: no",
     "Dangerous goods: n.a.",
     "Reefer: N\nDG: no\nCommodity: toys",
   ])("clean: %s", (t) => expect(clean(t)).toBe(true));
@@ -150,4 +149,25 @@ describe("review R1 follow-up — a complete form answer negates a marker used a
     "Reefer: no idea",
     "no reefer", // a strong label is negated only by a form answer after it
   ])("flags: %s", (t) => expect(clean(t)).toBe(false));
+});
+
+describe("review R3 HIGH 1 — a form answer is a whole answer on the label's own line; lithium batteries are never cancelled", () => {
+  it.each([
+    "Commodity: Lithium batteries - N.W. 18,000 kgs",
+    "Lithium batteries: N.W. 500KGS",
+    "Lithium ion batteries - No. 18650 cells",
+    "Lithium batteries: no", // strong cargo, not a pure label word: no form answer cancels it (was: clean)
+    "Li-ion: N",
+    "锂电池：否",
+    "Dangerous goods:\nNo. of drums: 80 (paint)",
+    "Hazardous cargo:\nNo. of drums: 80",
+    "Reefer:\nNo. of containers: 2",
+    "DG: no, but the drums hold flammable paint",
+    "Reefer: no. Cargo: ice cream",
+  ])("flags: %j", (t) => expect(clean(t)).toBe(false));
+
+  it.each(["DG: no", "DG: No.", "DG: no!", "Dangerous goods: no\nReefer: N/A\nCommodity: toys", "Reefer - n\r\nDG: none"])(
+    "a whole answer at the end of the label's line still cancels the label: %j",
+    (t) => expect(clean(t)).toBe(true),
+  );
 });

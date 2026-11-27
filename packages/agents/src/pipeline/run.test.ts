@@ -234,6 +234,20 @@ describe("runAgentV2 — escalations (one named reason each)", () => {
     expect(client.calls.map((c) => c.toolName)).toEqual(["submit_shipment_request"]);
   });
 
+  it.each([
+    "Please quote 2x40HC Rotterdam to New York port to port.\nCommodity: Lithium batteries - N.W. 18,000 kgs",
+    "Please quote 2x40HC Rotterdam to New York.\nLithium batteries: N.W. 500KGS",
+    "Please quote 2x40HC Rotterdam to New York.\nLithium ion batteries - No. 18650 cells",
+    "Please quote 2x40HC Rotterdam to New York.\nDangerous goods:\nNo. of drums: 80 (paint)",
+    "Please quote 2x40HC Rotterdam to New York.\nHazardous cargo:\nNo. of drums: 80",
+  ])("review R3: an abbreviation or the next line is not a form answer — model 'unknown' on %j → out_of_scope_cargo", async (body) => {
+    const client = llm({ ...fcl, cargo: { ...fcl.cargo, dangerous_goods: null, temperature_controlled: null } });
+    const out = await runAgentV2({ ...email, body }, { llm: client, ...legacy() }, { asOf: AS_OF });
+    expect(out.escalation_reason).toBe("out_of_scope_cargo");
+    expect(out.draft).toBeNull();
+    expect(client.calls.map((c) => c.toolName)).toEqual(["submit_shipment_request"]);
+  });
+
   it("a reefer marker in the subject alone escalates even when the model says not temperature-controlled", async () => {
     const out = await runAgentV2({ ...email, subject: "2 x 40' reefer RTM-NYC" }, { llm: llm(fcl), ...legacy() }, { asOf: AS_OF });
     expect(out.escalation_reason).toBe("out_of_scope_cargo");

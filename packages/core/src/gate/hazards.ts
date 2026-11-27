@@ -5,12 +5,14 @@
  * quote it as general cargo. The scan can only make the gate stricter, never looser.
  *
  *  - STRONG markers (UN numbers, hazard classes, lithium batteries, reefer equipment, temperatures)
- *    always flag — no negation in the text can cancel them, except that a strong WORD used as a form
- *    field label ("Reefer: no", "Lithium batteries: n/a") is cancelled by a complete answer after it.
- *    UN numbers, class numbers and temperatures are never cancelled.
+ *    always flag — no negation in the text can cancel them, except that a pure reefer LABEL word used as
+ *    a form field ("Reefer: no", "Kühlcontainer: nein") is cancelled by a complete answer after it.
+ *    UN numbers, class numbers, lithium batteries and temperatures are never cancelled.
  *  - WEAK markers (words like "dangerous goods", "hazardous", "frozen", in several languages) flag unless
  *    the occurrence itself is directly negated ("non-hazardous", "not classified as DG", "DG: no"). A
  *    denial elsewhere in the email cancels nothing but its own occurrence.
+ *  - A form answer is complete only on the label's own line: no/none/n/n/a/… then at most one
+ *    punctuation mark and the end of that line ("DG: no." — not "N.W. 500 kg", not "DG:\nNo. of drums").
  *
  * The text is NFKC-normalised first (full-width "ＵＮ３４８０" → "UN3480", "：" → ":", "℃" → "°C"; the
  * ordinal "º" becomes "o", so "3º C" is a floor, not a temperature). Latin markers use ASCII-only word
@@ -52,11 +54,12 @@ export const HAZARD_LEXICON = {
     { kind: "dangerous_goods", ci: false, src: `${B}(?:IMDG|IMO)${SEP}(?:(?:[Cc]lass|[Cc]lasse|[Cc]lase|[Kk]lasse|[Cc]ode)${SEP})?${NUM_CLASS}${E}` },
     // zh: 第9类, 9类危险品.
     { kind: "dangerous_goods", ci: false, src: `第\\s{0,2}${NUM_CLASS}\\s{0,2}类|${NUM_CLASS}\\s{0,2}类\\s{0,2}危` },
-    // Lithium batteries (en/de/nl), "batteries au lithium" (fr/es/pt/it), Li-ion, zh.
-    { kind: "dangerous_goods", ci: true, label: true, src: `${B}lithium\\p{L}{0,12}[\\s-]{0,3}(?:(?:ion|ionen|metal|metall|polymer)[\\s-]{0,3})?(?:batter|akku|accu|zelle|cell)\\p{L}{0,8}` },
-    { kind: "dangerous_goods", ci: true, label: true, src: `${B}(?:batter\\p{L}{0,4}|bater[ií]as?|piles?|accumulateurs?)\\s{1,3}(?:au|de|ao|di)\\s{1,3}l[ií]t(?:hium|io)${E}` },
-    { kind: "dangerous_goods", ci: true, label: true, src: `${B}li[\\s-]?ion${E}` },
-    { kind: "dangerous_goods", ci: false, label: true, src: "锂电池|锂离子|锂金属" },
+    // Lithium batteries (en/de/nl), "batteries au lithium" (fr/es/pt/it), Li-ion, zh. Cargo, not a
+    // field label: no form answer cancels them ("Lithium batteries: N.W. 500 kg" is a weight).
+    { kind: "dangerous_goods", ci: true, src: `${B}lithium\\p{L}{0,12}[\\s-]{0,3}(?:(?:ion|ionen|metal|metall|polymer)[\\s-]{0,3})?(?:batter|akku|accu|zelle|cell)\\p{L}{0,8}` },
+    { kind: "dangerous_goods", ci: true, src: `${B}(?:batter\\p{L}{0,4}|bater[ií]as?|piles?|accumulateurs?)\\s{1,3}(?:au|de|ao|di)\\s{1,3}l[ií]t(?:hium|io)${E}` },
+    { kind: "dangerous_goods", ci: true, src: `${B}li[\\s-]?ion${E}` },
+    { kind: "dangerous_goods", ci: false, src: "锂电池|锂离子|锂金属" },
     // Reefer equipment and its names.
     { kind: "temperature_controlled", ci: true, label: true, src: `${B}reefers?${E}` },
     { kind: "temperature_controlled", ci: false, src: `${B}(?:20|40|45)\\s?['’′]?\\s?(?:RF|RH|RE|HR|REHC|REEFER)${E}` },
@@ -99,12 +102,13 @@ export const HAZARD_LEXICON = {
       "(?:(?<![A-Za-z])(?:not|non|no|isn['’]?t|aren['’]?t|wasn['’]?t|weren['’]?t|kein(?:e[nmrs]?)?|nicht|geen|niet|pas|sin|sem|não|nao|ni|ohne)" +
       "(?:[\\s-]{1,3}(?:a|an|any|is|are|es|son|é|são|ist|sind|est|classified\\s{1,2}as|considered(?:\\s{1,2}as)?|classed\\s{1,2}as|declared\\s{1,2}as|regarded\\s{1,2}as))?[\\s-]{0,3}" +
       "|(?:非|不是|无需|无须|不需要|不需|不用|不含|不属于|没有|无))$",
-    /** Directly after it (the marker is a form field label): a COMPLETE answer — no / none / n / n/a /
-     *  n.a. / false / nein / nee / non / não / 否 / 无, then end of line or punctuation ("Dangerous goods:
-     *  No", "Reefer - N/A", "危险品：无"; not "DG: no idea"). */
+    /** Directly after it (the marker is a form field label): a COMPLETE answer on the label's own line —
+     *  no / none / n / n/a / n.a. / false / nein / nee / non / não / 否 / 无, then at most one punctuation
+     *  mark and the end of that line ("Dangerous goods: No", "Reefer - N/A", "危险品：无"). Not "DG: no
+     *  idea", not an abbreviation ("N.W. 500 kg", "No. 18650"), not the next line ("DG:\nNo. of drums"). */
     after:
-      "(?:\\s{1,3}(?:goods|cargo|materials?|substances?|items?|shipment|containers?|güter|gut|ware|stoffen|goederen|lading|marchandises?|mati[eè]res?|mercanc[ií]as?|carga|货物))?" +
-      "\\s{0,3}[:=\\-–]\\s{0,3}(?:n\\/a|n\\.a\\.?|none|no|nein|nee|non|não|nao|false|n|否|无)(?=[ \\t]{0,3}(?:$|[\\r\\n.,;:!?)\\]。]))",
+      "(?:[ \\t]{1,3}(?:goods|cargo|materials?|substances?|items?|shipment|containers?|güter|gut|ware|stoffen|goederen|lading|marchandises?|mati[eè]res?|mercanc[ií]as?|carga|货物))?" +
+      "[ \\t]{0,3}[:=\\-\\u2010-\\u2015][ \\t]{0,3}(?:n\\/a|n\\.a\\.?|none|no|nein|nee|non|não|nao|false|n|否|无)(?=[ \\t]{0,3}[.,;:!?)\\]。]?[ \\t]{0,3}(?:$|[\\r\\n]))",
   },
 } as const satisfies {
   /** `label`: a word that also serves as a form field label, so a complete answer after it cancels it. */
