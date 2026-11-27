@@ -5,7 +5,9 @@ import type { ShipmentRequest } from "../request/schema.js";
 import type { PricingResult, RouteOption } from "../pricing/types.js";
 import { ROAD_MODES } from "../tariff/model.js";
 import { LANGUAGES, phrase, type Language } from "./phrasebook.js";
-import { assumptionLines, cargoText, chargeLabel, formatDate, intlLocale, lineQuantityText, modeText, optionNotes, routeLine, routeText, transitText } from "./present.js";
+import {
+  assumptionLines, cargoText, chargeLabel, formatDate, intlLocale, lineQuantityText, modeText, optionNotes, routeLine, routeText, summaryLabel, transitText,
+} from "./present.js";
 
 export { SUPPORTED_LOCALES } from "./present.js";
 
@@ -156,8 +158,8 @@ export function renderQuoteEmail(args: {
   const name = safeName(args.trusted_name ?? null);
   const greeting = phrase(lang, `greeting_${choice.formality}${name ? "_named" : ""}`, { name: name ?? "" });
   const summary = [
-    `${phrase(lang, "route")}: ${routeLine(leg0, lang)}`,
-    `${phrase(lang, "mode")}: ${modeText(request.mode, lang)} · ${phrase(lang, "cargo")}: ${cargo}`,
+    `${summaryLabel("route", leg0.mode, lang)}: ${routeLine(leg0, lang)}`,
+    `${summaryLabel("mode", leg0.mode, lang)}: ${modeText(request.mode, lang)} · ${phrase(lang, "cargo")}: ${cargo}`,
     [
       request.incoterm ? `${phrase(lang, "incoterm")}: ${request.incoterm}` : null,
       request.ready_date ? `${phrase(lang, "ready")}: ${formatDate(request.ready_date, locale)}` : null,

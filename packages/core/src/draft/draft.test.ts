@@ -557,6 +557,9 @@ describe("P1b road R7 — road quotes in six languages", () => {
     en: `${DOORS}, door to door`, nl: `${DOORS}, deur tot deur`, de: `${DOORS}, Haus zu Haus`,
     es: `${DOORS}, puerta a puerta`, pt: `${DOORS}, porta a porta`, zh: `${DOORS}，门到门`,
   };
+  // The route and mode labels of a road quote (final review): zh 路线, not the sea/air 航线; de Versandart.
+  const ROUTE_LABEL: Record<DraftChoice["language"], string> = { en: "Route", nl: "Route", de: "Route", es: "Ruta", pt: "Rota", zh: "路线" };
+  const MODE_LABEL: Record<DraftChoice["language"], string> = { en: "Mode", nl: "Modaliteit", de: "Versandart", es: "Modalidad", pt: "Modal", zh: "运输方式" };
   const MODE: Record<"LTL" | "FTL", Record<DraftChoice["language"], string>> = {
     LTL: { en: "Groupage (LTL)", nl: "Groupage (LTL)", de: "Sammelgut (LTL)", es: "Grupaje (LTL)", pt: "Carga fracionada (LTL)", zh: "零担（LTL）" },
     FTL: { en: "Full truckload (FTL)", nl: "Complete lading (FTL)", de: "Komplettladung (FTL)", es: "Camión completo (FTL)", pt: "Carga completa (FTL)", zh: "整车（FTL）" },
@@ -620,7 +623,7 @@ describe("P1b road R7 — road quotes in six languages", () => {
   it("the route names each door by its key and its town from public postcode data, door to door; the subject names the same doors", () => {
     for (const language of LANGUAGES) {
       const { subject, body } = renderRoad(language);
-      expect(body, language).toContain(`${PHRASES[language].route}: ${ROUTE[language]}`);
+      expect(body, language).toContain(`\n${ROUTE_LABEL[language]}: ${ROUTE[language]}\n`);
       expect(subject, language).toBe(phrase(language, "subject", { route: DOORS }));
     }
     expect(renderRoad("en").subject).toBe("Quotation NL-5928 Venlo → DE-60311 Frankfurt am Main");
@@ -643,10 +646,17 @@ describe("P1b road R7 — road quotes in six languages", () => {
     expect(routeLine({ ...leg, origin: "DE-00000" }, "en")).toBe("DE-00000 → PL-00-001, door to door"); // unknown postcode
   });
 
+  it("sea and air keep their route and mode labels (zh 航线, de Verkehrsträger); road has its own (final review)", () => {
+    expect([PHRASES.zh.route, PHRASES.de.mode]).toEqual(["航线", "Verkehrsträger"]);
+    expect(renderRoad("zh").body).not.toContain("航线");
+    expect(renderRoad("de").body).toContain("\nVersandart: Sammelgut (LTL) · ");
+    expect(renderRoad("de").body).not.toContain("Verkehrsträger");
+  });
+
   it("the mode line names the road service in each language (\"Groupage (LTL)\", \"Komplettladung (FTL)\"); sea and air keep their code", () => {
     for (const language of LANGUAGES) {
-      expect(renderRoad(language).body, language).toContain(`\n${PHRASES[language].mode}: ${MODE.LTL[language]} · ${PHRASES[language].cargo}: `);
-      expect(renderRoad(language, {}, ftl, { ...roadRequest, mode: "FTL" }).body, language).toContain(`\n${PHRASES[language].mode}: ${MODE.FTL[language]} · `);
+      expect(renderRoad(language).body, language).toContain(`\n${MODE_LABEL[language]}: ${MODE.LTL[language]} · ${PHRASES[language].cargo}: `);
+      expect(renderRoad(language, {}, ftl, { ...roadRequest, mode: "FTL" }).body, language).toContain(`\n${MODE_LABEL[language]}: ${MODE.FTL[language]} · `);
       expect(modeText("LTL", language)).toBe(MODE.LTL[language]);
       expect(modeText("FTL", language)).toBe(MODE.FTL[language]);
       for (const sea of ["FCL", "LCL", "AIR"]) expect(modeText(sea, language)).toBe(sea);
@@ -707,8 +717,8 @@ describe("P1b road R7 — road quotes in six languages", () => {
   it("an FTL quote's cargo line is the truck, in each locale, after the mode; its route is door to door", () => {
     for (const language of LANGUAGES) {
       const body = renderRoad(language, {}, ftl, { ...roadRequest, mode: "FTL" }).body;
-      expect(body, language).toContain(`${PHRASES[language].mode}: ${MODE.FTL[language]} · ${PHRASES[language].cargo}: ${FTL_CARGO[language]}\n`);
-      expect(body, language).toContain(`${PHRASES[language].route}: ${ROUTE[language]}`);
+      expect(body, language).toContain(`${MODE_LABEL[language]}: ${MODE.FTL[language]} · ${PHRASES[language].cargo}: ${FTL_CARGO[language]}\n`);
+      expect(body, language).toContain(`${ROUTE_LABEL[language]}: ${ROUTE[language]}`);
     }
     expect(cargoText(ftl.candidates[0]!.legs[0]!.quantities, "en", "en-GB", "FTL")).toBe(FTL_CARGO.en);
     expect(() => cargoText(ftl.candidates[0]!.legs[0]!.quantities, "en", "en-GB")).toThrow(); // no mode: fail closed

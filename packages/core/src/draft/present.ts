@@ -82,6 +82,12 @@ export function routeLine(leg: Pick<Leg, "mode" | "origin" | "destination">, lan
   return ROAD_MODES.has(leg.mode) ? phrase(lang, "route_door_to_door", { route }) : route;
 }
 
+/** The label of the summary's route or mode line. Road words them for a road service where a language
+ *  needs it — zh 路线 (航线 is a sea or air route), de Versandart — sea and air keep their labels. */
+export function summaryLabel(field: "route" | "mode", mode: Leg["mode"], lang: Language): string {
+  return phrase(lang, ROAD_MODES.has(mode) ? `road_${field}_label` : field);
+}
+
 /** The mode as the customer reads it: road by its name in the draft's language ("Groupage (LTL)",
  *  "Komplettladung (FTL)"); sea and air by their code, as before ("FCL", "AIR"). */
 export function modeText(mode: string, lang: Language): string {
