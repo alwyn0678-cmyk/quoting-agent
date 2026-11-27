@@ -93,7 +93,7 @@ describe("road content hash: semantic, and existing sea/air hashes untouched", (
     expect(ok(roadTariff([ltlLine({ chargeable_weight: { kg_per_m3: "330.0", kg_per_ldm: "1850", ldm_width_m: "2.40", rounding: [{ step_kg: "1" }] } })])).content_hash).toBe(h);
     expect(ok(roadTariff([ltlLine({ chargeable_weight: { kg_per_m3: "330", kg_per_ldm: "1850" }, charges: [freight({ band_policy: "CARRIER_FLOOR" })] })])).content_hash).toBe(h);
     expect(ok(roadTariff([ltlLine({ chargeable_weight: { kg_per_m3: "333", kg_per_ldm: "1850" } })])).content_hash).not.toBe(h);
-    const reordered = { "DE-DEST": [...roadTariff([]).zone_tables!["DE-DEST"]!].reverse(), "NL-ORIGIN": roadTariff([]).zone_tables!["NL-ORIGIN"]! };
+    const reordered = Object.fromEntries(Object.entries(roadTariff([]).zone_tables!).reverse().map(([t, zones]) => [t, [...zones].reverse()]));
     expect(ok(roadTariff([ltlLine({ chargeable_weight: { kg_per_m3: "330", kg_per_ldm: "1850" } })], { zone_tables: reordered })).content_hash).toBe(h);
   });
 });

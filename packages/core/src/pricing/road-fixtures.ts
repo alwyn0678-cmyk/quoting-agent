@@ -2,7 +2,9 @@ import type { ChargeWire, RateLineWire, TariffWire } from "../tariff/model.js";
 import type { ZoneTableWire } from "../places/zones.js";
 import { normalizeCargo } from "../request/normalize.js";
 import type { Cargo, Piece } from "../request/schema.js";
+import { Dec } from "../money/dec.js";
 import type { PriceInput, PricingContext } from "./engine.js";
+import type { FuelIndex } from "./fuel.js";
 
 /**
  * Test support for road pricing (P1b road R4–R6): the research's worked examples as tariff data
@@ -16,7 +18,10 @@ export const DE_ZONE_2 = {
 };
 export const ROAD_ZONES: Record<string, ZoneTableWire> = {
   "NL-ORIGIN": [{ id: "NL", country: "NL", prefix_len: 1, ranges: [{ from: "1", to: "9" }] }],
+  "BE-ORIGIN": [{ id: "BE", country: "BE", prefix_len: 1, ranges: [{ from: "1", to: "9" }] }],
   "DE-DEST": [{ id: "DE-2", country: "DE", prefix_len: 2, ...DE_ZONE_2 }, { id: "DE-4", country: "DE", prefix_len: 2, prefixes: ["01"] }],
+  // W15: DHL-BE's DE Maut pass-on zones (a separate table: it may overlap the freight zones).
+  "DE-MAUT": [{ id: "MAUT-2", country: "DE", prefix_len: 2, ...DE_ZONE_2 }, { id: "MAUT-4", country: "DE", prefix_len: 2, prefixes: ["01"] }],
 };
 
 export const band = (from_kg: string, to_kg: string | null, rate: string, basis: "PER_100KG" | "PER_SHIPMENT" = "PER_100KG") =>
@@ -67,4 +72,32 @@ export const W1_CARGO = roadCargo([pallet(2, "120", "80", "180", "400", false)])
 
 export const roadInput = (cargo: Cargo, mode: "LTL" | "FTL" = "LTL", origin = "NL-5928", destination = "DE-60311"): PriceInput => ({
   mode, origin, destination, cargo: normalizeCargo(cargo), ready_date: null,
+});
+
+/**
+ * W7: DSV-DE diesel floater on the WOB Germany diesel price with taxes, in €/100 l. The cited rows are
+ * 210.04–214.50 → 15.0 % groupage / 26.0 % direct, and the edge 116.18 | 116.19 (4.0 → 4.5 % groupage,
+ * 4.0 → 5.0 % direct); the other bounds and percentages here are FILLER (INVENTED) so the table is
+ * contiguous — the real table's 192.14 | 192.16 gap is its own load-error test.
+ */
+export const W7_TABLE = (product: "groupage" | "direct") => ({
+  kind: "TABLE" as const, resolution: "0.01",
+  rows: [
+    { from: "100.00", to: "116.18", pct: "4.0" },
+    { from: "116.19", to: "210.03", pct: product === "groupage" ? "4.5" : "5.0" },
+    { from: "210.04", to: "214.50", pct: product === "groupage" ? "15.0" : "26.0" },
+  ],
+});
+export const fuelCharge = (rule: unknown, over: Partial<ChargeWire> = {}): ChargeWire => ({
+  id: "FSC", code: "FSC", description: "Diesel surcharge", category: "SURCHARGE", basis: "FUEL_INDEX", currency: "EUR",
+  fuel: { series: "WOB-DE-DIESEL", unit: "EUR/100l", rule } as never, ...over,
+});
+/** W15: DE Maut pass-on, € per 100 kg chargeable weight by destination zone, capped at €79.00. */
+export const MAUT: ChargeWire = {
+  id: "MAUT", code: "MAUT", description: "DE toll", category: "SURCHARGE", basis: "PER_100KG_ZONE", currency: "EUR",
+  zone_table: "DE-MAUT", zone_rates: { "MAUT-2": "0.42", "MAUT-4": "0.75" }, max: "79.00",
+};
+/** WOB 23 Nov 2026, Germany diesel with taxes: 2,125 €/1000 l = 212.50 €/100 l, valid KW49 (W7). */
+export const fuelIndex = (value = "212.50", over: Partial<FuelIndex> = {}): FuelIndex => ({
+  series: "WOB-DE-DIESEL", value: Dec.parse(value), unit: "EUR/100l", period: "KW49 2026", as_of: "2026-11-23", ...over,
 });

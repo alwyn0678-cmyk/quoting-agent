@@ -13,9 +13,10 @@ import { modeModule, type Quantities } from "../modes/modes.js";
 import { appliesTo, lineSell, selectMarginRule, type MarginRule } from "../margin/margin.js";
 import { airFreight } from "./air-breaks.js";
 import { bandFreight } from "./road-bands.js";
+import { fuelIndexProblem, fuelRate, type FuelIndex } from "./fuel.js";
 import { roadChargeableWeight, type RoadQuantities } from "../modes/road.js";
 import { parseDoorKey } from "../places/postcodes.js";
-import { noZoneDetail, zoneContains } from "../places/zones.js";
+import { lookupZone, noZoneDetail, zoneContains } from "../places/zones.js";
 import type { RequestField } from "../request/schema.js";
 import type { AirLineReceipt, ChargeLine, PricingResult, PricingTrace, RoadLineReceipt, RouteOption, UnpriceableReason } from "./types.js";
 
@@ -33,6 +34,9 @@ import type { AirLineReceipt, ChargeLine, PricingResult, PricingTrace, RoadLineR
  * CW depends on unknown stackability makes the request ask for it, one above its groupage limits is
  * excluded (all excluded → request_too_large); banded freight is rated by road-bands.ts. FTL is a flat
  * rate per truck. A road lane with no rate names the door that has no zone ("no zone for DE 99999").
+ * The diesel floater (FUEL_INDEX) is the tenant's fuel index through the line's fuel rule (fuel.ts), as
+ * a % of the line's fuel-bearing charges; a zone toll (PER_100KG_ZONE) is the destination door's zone
+ * rate per 100 kg chargeable weight. A missing, stale or mismatched index is tariff_config_error.
  */
 
 export interface PricingContext {
@@ -45,6 +49,8 @@ export interface PricingContext {
   /** The tenant's port groups — margin rules match on these only (tariff groups are for tariff
    *  matching), so the rule an offer gets never depends on which tariff it came from. */
   port_groups: PortGroups;
+  /** Road: the tenant's fuel index snapshots, one per series (only read by a FUEL_INDEX charge). */
+  fuel_indices?: readonly FuelIndex[];
 }
 
 export interface PriceInput {
@@ -92,7 +98,9 @@ function qtyFor(basis: ChargeDef["basis"], equipment: IsoType | null, q: Quantit
     case "PER_TRUCK":
       return Dec.ONE;
     case "WEIGHT_BAND":
-      throw new Error("internal: banded freight is rated by road-bands.ts");
+    case "FUEL_INDEX":
+    case "PER_100KG_ZONE":
+      throw new Error(`internal: ${basis} is rated by its own rule`);
   }
 }
 
@@ -119,10 +127,49 @@ interface RawLine {
   clamped: "min" | "max" | null;
   weight_break: AirLineReceipt["weight_break"];
   band: RoadLineReceipt["band"];
+  fuel: RoadLineReceipt["fuel"];
+  toll: RoadLineReceipt["toll"];
+}
+
+/** What road charges read beyond the quantities: the quote date, the fuel indices, the destination. */
+interface RoadEnv {
+  as_of: string;
+  fuel_indices: readonly FuelIndex[];
+  destination: string;
+}
+
+const NO_ROAD_FACTS = { band: null, fuel: null, toll: null } as const;
+
+/** The diesel floater: the index through the fuel rule, as a % of the line's fuel-bearing amounts. */
+function floater(ch: ChargeDef, line: RateLine, amounts: ReadonlyMap<string, Money>, env: RoadEnv): { qty: Dec; rate: Dec; fuel: NonNullable<RoadLineReceipt["fuel"]> } {
+  const rule = ch.fuel!;
+  const found = env.fuel_indices.filter((x) => x.series === rule.series);
+  if (found.length > 1) throw new Unpriceable("tariff_config_error", `fuel index '${rule.series}' is configured more than once`);
+  const index = found[0];
+  const problem = fuelIndexProblem(rule, index, ch.id, env.as_of);
+  if (problem || !index) throw new Unpriceable("tariff_config_error", problem ?? "internal: no fuel index");
+  const r = fuelRate(rule, index.value);
+  if (!r) throw new Unpriceable("tariff_config_error", `fuel index ${index.value} ${index.unit} is outside the table of charge '${ch.id}'`);
+  const base = line.charges.filter((c) => c.fuel_bearing).reduce((acc, c) => acc + (amounts.get(c.id)?.minor ?? 0n), 0n);
+  return {
+    qty: Dec.of(base, exponentOf(ch.currency)),
+    rate: Dec.of(r.pct.coef, r.pct.scale + 2).trimmed(), // % → fraction
+    fuel: { series: rule.series, index_value: index.value, unit: index.unit, period: index.period, as_of: index.as_of, rule: rule.kind, row: r.row, steps: r.steps, pct: r.pct },
+  };
+}
+
+/** A zone toll: the destination door's zone in the charge's table, its rate per 100 kg CW. */
+function zoneToll(ch: ChargeDef, tariff: Tariff, road: RoadQuantities, env: RoadEnv): { qty: Dec; rate: Dec; toll: NonNullable<RoadLineReceipt["toll"]> } {
+  const zr = ch.zone_rates!;
+  const door = parseDoorKey(env.destination);
+  const found = door ? lookupZone(tariff.zone_tables[zr.table]!, door) : null;
+  if (!found || found.kind === "none") throw new Unpriceable("tariff_config_error", `toll zone table '${zr.table}' of charge '${ch.id}' has ${found ? found.detail : `no door ${env.destination}`}`);
+  const qty = Dec.of(road.chargeable_kg.coef, road.chargeable_kg.scale + 2).trimmed(); // per 100 kg, pro rata
+  return { qty, rate: zr.rates[found.zone.id]!, toll: { zone_table: zr.table, zone: found.zone.id } };
 }
 
 /** Evaluate every charge of an offer (before margin). */
-function evaluateOffer(offer: Offer, q: Quantities): RawLine[] {
+function evaluateOffer(offer: Offer, q: Quantities, env: RoadEnv): RawLine[] {
   const out: RawLine[] = [];
   for (const ml of offer.lines) {
     const amounts = new Map<string, Money>();
@@ -133,7 +180,7 @@ function evaluateOffer(offer: Offer, q: Quantities): RawLine[] {
         const f = airFreight(ch, airOf(q).chargeable_kg, ml.line.higher_break_rule ?? true);
         amounts.set(ch.id, f.amount);
         const weight_break = { break_min_kg: f.choice.break_min_kg, rated_kg: f.choice.rated_kg, minimum_applied: f.minimum_applied };
-        out.push({ ml, ch, equipment: ml.equipment, qty: f.choice.rated_kg, rate: f.choice.rate, amount: f.amount, clamped: f.minimum_applied ? "min" : null, weight_break, band: null });
+        out.push({ ml, ch, equipment: ml.equipment, qty: f.choice.rated_kg, rate: f.choice.rate, amount: f.amount, clamped: f.minimum_applied ? "min" : null, weight_break, ...NO_ROAD_FACTS });
         continue;
       }
       if (ch.bands.length > 0) {
@@ -143,7 +190,18 @@ function evaluateOffer(offer: Offer, q: Quantities): RawLine[] {
         amounts.set(ch.id, f.amount);
         const band = { from_kg: f.band.from_kg, to_kg: f.band.to_kg, basis: f.band.basis, floor_applied: f.floor_applied, minimum_applied: f.minimum_applied };
         const clamped = f.floor_applied || f.minimum_applied ? "min" : null;
-        out.push({ ml, ch, equipment: ml.equipment, qty: f.qty, rate: f.band.rate, amount: f.amount, clamped, weight_break: null, band });
+        out.push({ ml, ch, equipment: ml.equipment, qty: f.qty, rate: f.band.rate, amount: f.amount, clamped, weight_break: null, ...NO_ROAD_FACTS, band });
+        continue;
+      }
+      if (ch.fuel || ch.zone_rates) {
+        // Road surcharges: the floater on the fuel-bearing amounts (ordered before it at load), a zone toll.
+        let rated: { qty: Dec; rate: Dec; fuel?: RoadLineReceipt["fuel"]; toll?: RoadLineReceipt["toll"] };
+        if (ch.fuel) rated = floater(ch, ml.line, amounts, env);
+        else if (q.road) rated = zoneToll(ch, offer.tariff, q.road, env);
+        else throw new Error("internal: a zone toll without road quantities");
+        const c = clamp(chargeAmount(rated.rate, rated.qty, ch.currency), ch);
+        amounts.set(ch.id, c.amount);
+        out.push({ ml, ch, equipment: ml.equipment, qty: rated.qty, rate: rated.rate, amount: c.amount, clamped: c.clamped, weight_break: null, ...NO_ROAD_FACTS, fuel: rated.fuel ?? null, toll: rated.toll ?? null });
         continue;
       }
       let qty: Dec;
@@ -158,7 +216,7 @@ function evaluateOffer(offer: Offer, q: Quantities): RawLine[] {
       }
       const c = clamp(exact, ch);
       amounts.set(ch.id, c.amount);
-      out.push({ ml, ch, equipment: ml.equipment, qty, rate: ch.rate, amount: c.amount, clamped: c.clamped, weight_break: null, band: null });
+      out.push({ ml, ch, equipment: ml.equipment, qty, rate: ch.rate, amount: c.amount, clamped: c.clamped, weight_break: null, ...NO_ROAD_FACTS });
     }
   }
   // Shipment-level charges: once per offer, and only if every composed line defines them identically.
@@ -170,7 +228,7 @@ function evaluateOffer(offer: Offer, q: Quantities): RawLine[] {
   for (const ch of first.line.charges) {
     if (!SHIPMENT_LEVEL.has(ch.basis)) continue;
     const c = clamp(chargeAmount(ch.rate, Dec.ONE, ch.currency), ch);
-    out.push({ ml: first, ch, equipment: null, qty: Dec.ONE, rate: ch.rate, amount: c.amount, clamped: c.clamped, weight_break: null, band: null });
+    out.push({ ml: first, ch, equipment: null, qty: Dec.ONE, rate: ch.rate, amount: c.amount, clamped: c.clamped, weight_break: null, ...NO_ROAD_FACTS });
   }
   return out;
 }
@@ -187,8 +245,8 @@ function receiptFor(t: Tariff, rl: RawLine | null, chargeId: string, marginRuleI
     rounding: "HALF_AWAY_FROM_ZERO" as const,
     // Only air lines carry the key: sea receipts keep their exact previous shape.
     ...(rl && q?.air ? { air: { ...q.air, weight_break: rl.weight_break } } : {}),
-    // Likewise road: every LTL line (its CW), and any line with road facts.
-    ...(rl && (q?.road || rl.band) ? { road: { cw: q?.road ?? null, band: rl.band } } : {}),
+    // Likewise road: every LTL line (its CW), and any line with road facts (an FTL floater).
+    ...(rl && (q?.road || rl.band || rl.fuel || rl.toll) ? { road: { cw: q?.road ?? null, band: rl.band, fuel: rl.fuel, toll: rl.toll } } : {}),
   };
 }
 
@@ -352,7 +410,7 @@ function priceOrThrow(input: PriceInput, tariffs: readonly Tariff[], ctx: Pricin
       const q = rq ?? (divisor ? mod.quantities(input.cargo, { volume_divisor: divisor }) : quantities);
       let raw: RawLine[];
       try {
-        raw = evaluateOffer(offer, q);
+        raw = evaluateOffer(offer, q, { as_of: ctx.as_of, fuel_indices: ctx.fuel_indices ?? [], destination: input.destination });
       } catch (e) {
         if (e instanceof OfferRejected) {
           trace.excluded.push({ key: offer.key, reason: e.message });

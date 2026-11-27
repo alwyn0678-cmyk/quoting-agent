@@ -7,6 +7,7 @@ import { isIsoType, type IsoType } from "../places/equipment.js";
 import type { LaneEnd, PortGroups } from "../places/places.js";
 import { loadZoneTables, ZoneTableWireSchema, type Zone, type ZoneTable } from "../places/zones.js";
 import { DEFAULT_LDM_WIDTH_M, DEFAULT_WEIGHT_STEP_KG, type RoadCwRule, type WeightStep } from "../modes/road.js";
+import { DEFAULT_FUEL_MAX_AGE_DAYS, FuelRuleWireSchema, loadFuelRule, type FuelRule } from "../pricing/fuel.js";
 import { IsoDateSchema } from "../time/dates.js";
 
 /**
@@ -22,8 +23,10 @@ import { IsoDateSchema } from "../time/dates.js";
  * its chargeable-weight rule as written (modes/road.ts), its groupage limits and ONE WEIGHT_BAND freight
  * charge: integer source bands [from, to] become half-open [from, to + 1) — CW is whole kg, because
  * weight steps are — each with its basis (PER_100KG or PER_SHIPMENT) and the band floor policy. An FTL
- * line is a zone → zone flat rate per truck (PER_TRUCK). Road research: docs/research/road-eu-pricing-
- * worked-examples.md (D1, D4–D6, D11).
+ * line is a zone → zone flat rate per truck (PER_TRUCK). Road lines may carry a diesel floater
+ * (FUEL_INDEX: a fuel rule over the line's fuel-bearing charges — by default its FREIGHT charges) and a
+ * toll by destination zone (PER_100KG_ZONE, LTL; a toll as a % of freight is PCT_OF). Road research:
+ * docs/research/road-eu-pricing-worked-examples.md (D1, D4–D6, D8, D9, D11).
  */
 
 export const MAX_LINES_PER_TARIFF = 5000;
@@ -36,7 +39,7 @@ export const DEFAULT_VOLUME_DIVISOR = "6000";
 
 export const ChargeBasisSchema = z.enum([
   "PER_CONTAINER", "PER_TEU", "PER_SHIPMENT", "PER_BL", "PER_WM", "PER_CBM", "PER_TON", "PCT_OF",
-  "PER_KG_CHARGEABLE", "PER_KG_GROSS", "WEIGHT_BAND", "PER_TRUCK",
+  "PER_KG_CHARGEABLE", "PER_KG_GROSS", "WEIGHT_BAND", "PER_TRUCK", "FUEL_INDEX", "PER_100KG_ZONE",
 ]);
 export const ChargeCategorySchema = z.enum(["FREIGHT", "SURCHARGE", "LOCAL", "DOCUMENT"]);
 export const TariffModeSchema = z.enum(["FCL", "LCL", "BARGE", "RAIL", "AIR", "LTL", "FTL"]);
@@ -100,6 +103,13 @@ export const ChargeWireSchema = z.object({
   /** WEIGHT_BAND only (road LTL freight). */
   bands: z.array(WeightBandWireSchema).min(1).max(MAX_BANDS_PER_CHARGE).optional(),
   band_policy: BandPolicySchema.optional(),
+  /** FUEL_INDEX only: the diesel floater (pricing/fuel.ts). */
+  fuel: FuelRuleWireSchema.optional(),
+  /** Road lines only: whether the diesel floater applies to this charge (default: FREIGHT charges). */
+  fuel_bearing: z.boolean().optional(),
+  /** PER_100KG_ZONE only: the zone table the destination door is looked up in, and a rate per zone. */
+  zone_table: id.optional(),
+  zone_rates: z.record(id, nonNegDecimal).optional(),
 }).strict();
 
 export const RateLineWireSchema = z.object({
@@ -188,6 +198,12 @@ export interface ChargeDef {
   /** WEIGHT_BAND only (contiguous, from 0 kg); empty otherwise. */
   bands: WeightBand[];
   band_policy: "CARRIER_FLOOR" | null;
+  /** FUEL_INDEX only. */
+  fuel: FuelRule | null;
+  /** Road lines: whether the line's FUEL_INDEX charge applies to this one; false elsewhere. */
+  fuel_bearing: boolean;
+  /** PER_100KG_ZONE only: € (charge currency) per 100 kg chargeable weight by destination zone. */
+  zone_rates: { table: string; rates: Readonly<Record<string, Dec>> } | null;
   /** Canonical JSON of the wire charge — used for whole-definition equality across composed lines. */
   canonical: string;
 }
@@ -237,7 +253,20 @@ export type LoadResult = { ok: true; tariff: Tariff } | { ok: false; errors: str
 /** Canonical decimal spelling ("1000.00" and "001000" → "1000") so semantics, not formatting, hash. */
 const canonDec = (s: string | undefined): string | undefined => (s === undefined ? undefined : Dec.parse(s).toString());
 const byId = <T extends { id: string }>(a: T, b: T) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
-function canonicalCharge(c: ChargeWire): Record<string, unknown> {
+/** Road defaults spelt out: whether a charge is fuel-bearing (FREIGHT by default). */
+export const isFuelBearing = (c: Pick<ChargeWire, "fuel_bearing" | "category" | "basis">): boolean => c.basis !== "FUEL_INDEX" && (c.fuel_bearing ?? c.category === "FREIGHT");
+
+function canonicalFuel(f: NonNullable<ChargeWire["fuel"]>): Record<string, unknown> {
+  const r = f.rule;
+  const rule = r.kind === "TABLE"
+    ? { ...r, resolution: canonDec(r.resolution), rows: r.rows.map((x) => ({ from: canonDec(x.from), to: canonDec(x.to), pct: canonDec(x.pct) })) }
+    : { ...r, base_index: canonDec(r.base_index), increment_pct: canonDec(r.increment_pct), start_pct: canonDec(r.start_pct), step_pct: canonDec(r.step_pct) };
+  return { ...f, max_age_days: f.max_age_days ?? DEFAULT_FUEL_MAX_AGE_DAYS, rule };
+}
+
+/** `road`: the charge is on a road line, whose fuel-bearing default is spelt out (other modes carry no
+ *  road fields — validated — so their canonical form is unchanged). */
+function canonicalCharge(c: ChargeWire, road: boolean): Record<string, unknown> {
   const banded = c.bands
     ? { bands: c.bands.map((b) => ({ ...b, from_kg: canonDec(b.from_kg), to_kg: canonDec(b.to_kg), rate: canonDec(b.rate) })), band_policy: c.band_policy ?? "CARRIER_FLOOR" }
     : {};
@@ -245,6 +274,9 @@ function canonicalCharge(c: ChargeWire): Record<string, unknown> {
     ...c, rate: canonDec(c.rate), min: canonDec(c.min), max: canonDec(c.max), percent_of: c.percent_of ? [...c.percent_of].sort() : undefined,
     breaks: c.breaks?.map((b) => ({ min_kg: canonDec(b.min_kg), rate: canonDec(b.rate) })),
     ...banded,
+    fuel: c.fuel ? canonicalFuel(c.fuel) : undefined,
+    fuel_bearing: road ? isFuelBearing(c) : undefined,
+    zone_rates: c.zone_rates ? Object.fromEntries(Object.entries(c.zone_rates).map(([z, r]) => [z, canonDec(r)])) : undefined,
   };
 }
 /** AIR and road defaults are spelt out so an explicit default and an omitted one hash alike; other modes
@@ -262,7 +294,8 @@ function canonicalLine(l: RateLineWire): Record<string, unknown> {
       }
     : {};
   const limits = l.groupage_limits ? { groupage_limits: { max_cw_kg: canonDec(l.groupage_limits.max_cw_kg), max_ldm: canonDec(l.groupage_limits.max_ldm) } } : {};
-  return { ...l, ...air, ...road, ...limits, charges: [...l.charges].sort(byId).map(canonicalCharge) };
+  const onRoad = ROAD_MODES.has(l.mode);
+  return { ...l, ...air, ...road, ...limits, charges: [...l.charges].sort(byId).map((c) => canonicalCharge(c, onRoad)) };
 }
 /** Zone tables in canonical order: zones by id, prefixes and ranges sorted. */
 function canonicalZones(tables: NonNullable<TariffWire["zone_tables"]>): Record<string, unknown> {
@@ -297,9 +330,11 @@ const AIR_ONLY = new Set<ChargeBasis>(["PER_KG_CHARGEABLE", "PER_KG_GROSS"]);
 const NOT_AIR = new Set<ChargeBasis>([...FCL_ONLY, ...LCL_ONLY, "PER_BL"]);
 const NOT_ROAD = NOT_AIR;
 /** The basis valid on one mode only. */
-const ONE_MODE: Partial<Record<ChargeBasis, TariffMode>> = { WEIGHT_BAND: "LTL", PER_TRUCK: "FTL" };
-/** Bases whose rates live elsewhere on the charge: they must not set `rate`. */
-const RATELESS = new Set<ChargeBasis>(["WEIGHT_BAND"]);
+const ONE_MODE: Partial<Record<ChargeBasis, TariffMode>> = { WEIGHT_BAND: "LTL", PER_TRUCK: "FTL", PER_100KG_ZONE: "LTL" };
+/** Bases valid on road lines only. */
+const ROAD_ONLY = new Set<ChargeBasis>(["FUEL_INDEX"]);
+/** Bases whose rates live elsewhere on the charge (bands, fuel rule, zone rates): they must not set `rate`. */
+const RATELESS = new Set<ChargeBasis>(["WEIGHT_BAND", "FUEL_INDEX", "PER_100KG_ZONE"]);
 
 const isWhole = (d: Dec): boolean => d.round(0, "FLOOR").cmp(d) === 0;
 
@@ -354,9 +389,12 @@ function loadBands(at: string, wire: NonNullable<ChargeWire["bands"]>, errors: s
   return bands;
 }
 
-/** Topologically order charges so every PCT_OF follows what it references; report cycles. */
-function orderCharges(lineId: string, charges: ChargeWire[], errors: string[]): ChargeWire[] {
+/** Topologically order charges so every PCT_OF follows what it references — and a FUEL_INDEX charge
+ *  the line's fuel-bearing charges; report cycles. */
+function orderCharges(lineId: string, charges: ChargeWire[], errors: string[], road: boolean): ChargeWire[] {
   const byId = new Map(charges.map((c) => [c.id, c]));
+  const bearing = road ? charges.filter(isFuelBearing).map((c) => c.id) : [];
+  const deps = (c: ChargeWire): string[] => c.percent_of ?? (c.basis === "FUEL_INDEX" ? bearing : []);
   const ordered: ChargeWire[] = [];
   const state = new Map<string, "visiting" | "done">();
   const visit = (c: ChargeWire): void => {
@@ -366,7 +404,7 @@ function orderCharges(lineId: string, charges: ChargeWire[], errors: string[]): 
       return;
     }
     state.set(c.id, "visiting");
-    for (const ref of c.percent_of ?? []) {
+    for (const ref of deps(c)) {
       const dep = byId.get(ref);
       if (dep) visit(dep);
     }
@@ -462,7 +500,7 @@ export function loadTariff(input: unknown): LoadResult {
     }
 
     const charges: ChargeDef[] = [];
-    for (const c of orderCharges(l.id, l.charges, errors)) {
+    for (const c of orderCharges(l.id, l.charges, errors, road)) {
       if (!isCurrency(c.currency)) {
         errors.push(`line '${l.id}' charge '${c.id}': unsupported currency '${c.currency}'`);
         continue;
@@ -474,7 +512,8 @@ export function loadTariff(input: unknown): LoadResult {
       if (road && NOT_ROAD.has(c.basis)) errors.push(`line '${l.id}' charge '${c.id}': ${c.basis} is not valid for ${l.mode}`);
       const only = ONE_MODE[c.basis];
       if (only && only !== l.mode) errors.push(`line '${l.id}' charge '${c.id}': ${c.basis} is not valid for ${l.mode}`);
-      if (RATELESS.has(c.basis) && c.rate !== undefined) errors.push(`line '${l.id}' charge '${c.id}': a ${c.basis} charge must not set rate (its rates are in its bands)`);
+      if (!road && ROAD_ONLY.has(c.basis)) errors.push(`line '${l.id}' charge '${c.id}': ${c.basis} is not valid for ${l.mode}`);
+      if (RATELESS.has(c.basis) && c.rate !== undefined) errors.push(`line '${l.id}' charge '${c.id}': a ${c.basis} charge must not set rate (its rates are its bands, fuel rule or zone rates)`);
       if (!RATELESS.has(c.basis) && c.rate === undefined) errors.push(`line '${l.id}' charge '${c.id}': rate is required`);
       const at = `line '${l.id}' charge '${c.id}'`;
       let bands: WeightBand[] = [];
@@ -485,6 +524,29 @@ export function loadTariff(input: unknown): LoadResult {
         else bands = loadBands(at, c.bands, errors);
       } else if (c.bands !== undefined || c.band_policy !== undefined) {
         errors.push(`${at}: bands and band_policy are only valid on a WEIGHT_BAND charge`);
+      }
+      let fuel: FuelRule | null = null;
+      if (c.basis === "FUEL_INDEX") {
+        if (c.fuel === undefined) errors.push(`${at}: a FUEL_INDEX charge needs a fuel rule`);
+        else fuel = loadFuelRule(at, c.fuel, errors);
+        if (c.fuel_bearing === true) errors.push(`${at}: a FUEL_INDEX charge cannot be fuel-bearing itself`);
+      } else if (c.fuel !== undefined) {
+        errors.push(`${at}: fuel is only valid on a FUEL_INDEX charge`);
+      }
+      if (!road && c.fuel_bearing !== undefined) errors.push(`${at}: fuel_bearing is only valid on road lines`);
+      let zone_rates: ChargeDef["zone_rates"] = null;
+      if (c.basis === "PER_100KG_ZONE") {
+        const table = c.zone_table === undefined ? undefined : zone_tables[c.zone_table];
+        if (!c.zone_table || !c.zone_rates) errors.push(`${at}: a PER_100KG_ZONE charge needs zone_table and zone_rates`);
+        else if (!table) {
+          if (zoneTables.ok) errors.push(`${at}: unknown zone table '${c.zone_table}'`);
+        } else {
+          for (const z of table.zones) if (!Object.hasOwn(c.zone_rates, z.id)) errors.push(`${at}: no rate for zone '${z.id}' of zone table '${table.id}'`);
+          for (const z of Object.keys(c.zone_rates)) if (!table.zones.some((x) => x.id === z)) errors.push(`${at}: zone '${z}' is not in zone table '${table.id}'`);
+          zone_rates = { table: table.id, rates: Object.fromEntries(Object.entries(c.zone_rates).map(([z, r]) => [z, Dec.parse(r)])) };
+        }
+      } else if (c.zone_table !== undefined || c.zone_rates !== undefined) {
+        errors.push(`${at}: zone_table and zone_rates are only valid on a PER_100KG_ZONE charge`);
       }
       const breaks: WeightBreak[] = (c.breaks ?? []).map((b) => ({ min_kg: Dec.parse(b.min_kg), rate: Dec.parse(b.rate) }));
       if (c.breaks !== undefined && (c.basis !== "PER_KG_CHARGEABLE" || c.category !== "FREIGHT")) {
@@ -541,8 +603,25 @@ export function loadTariff(input: unknown): LoadResult {
         breaks,
         bands,
         band_policy: c.basis === "WEIGHT_BAND" ? (c.band_policy ?? "CARRIER_FLOOR") : null,
-        canonical: canonicalJson(canonicalCharge(c)),
+        fuel,
+        fuel_bearing: road && isFuelBearing(c),
+        zone_rates,
+        canonical: canonicalJson(canonicalCharge(c, road)),
       });
+    }
+
+    if (road) {
+      const floaters = l.charges.filter((c) => c.basis === "FUEL_INDEX");
+      if (floaters.length > 1) errors.push(`${l.mode} line '${l.id}' may have at most one FUEL_INDEX charge`);
+      const bearing = l.charges.filter(isFuelBearing);
+      for (const f of floaters) {
+        if (bearing.length === 0) errors.push(`line '${l.id}' charge '${f.id}': the line has no fuel-bearing charge`);
+        for (const b of bearing) {
+          if (b.currency !== f.currency) errors.push(`line '${l.id}' charge '${f.id}': fuel-bearing charge '${b.id}' must be in the same currency`);
+          // Shipment-level charges are charged once per offer, after the line's own charges (and the floater).
+          if (SHIPMENT_LEVEL.has(b.basis)) errors.push(`line '${l.id}' charge '${b.id}': a shipment-level charge cannot be fuel-bearing`);
+        }
+      }
     }
 
     if (l.mode === "LTL") {

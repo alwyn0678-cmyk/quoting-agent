@@ -20,8 +20,9 @@ export interface AirLineReceipt extends AirQuantities {
   } | null;
 }
 
-/** How a road line was rated (P1b road): the chargeable weight it rests on and, for banded freight, the
- *  band, and whether the band floor or the minimum decided the amount. */
+/** How a road line was rated (P1b road): the chargeable weight it rests on; for banded freight the band
+ *  and whether the band floor or the minimum decided the amount; for the floater its index; for a
+ *  zone toll its zone. */
 export interface RoadLineReceipt {
   /** LTL lines: the rate line's chargeable weight; null on FTL lines. */
   cw: RoadQuantities | null;
@@ -35,6 +36,20 @@ export interface RoadLineReceipt {
     /** The charge's minimum was charged. */
     minimum_applied: boolean;
   } | null;
+  /** The diesel floater line: the index snapshot it used and the row (TABLE) or step count (STEP). */
+  fuel: {
+    series: string;
+    index_value: Dec;
+    unit: string;
+    period: string;
+    as_of: string;
+    rule: "TABLE" | "STEP";
+    row: { from: Dec; to: Dec | null } | null;
+    steps: number | null;
+    pct: Dec;
+  } | null;
+  /** A toll by destination zone: the zone table and the destination door's zone. */
+  toll: { zone_table: string; zone: string } | null;
 }
 
 /** Everything needed to reproduce one line from the tariff snapshot alone. */

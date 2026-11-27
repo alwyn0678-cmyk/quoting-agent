@@ -235,7 +235,9 @@ function expectedQty(ch: ChargeDef, rl: RateLine, l: ChargeLine, option: readonl
     case "PER_TRUCK":
       return Dec.ONE;
     case "WEIGHT_BAND":
-      return null; // banded road freight is not recomputed yet: fail closed (P1b road R6)
+    case "FUEL_INDEX":
+    case "PER_100KG_ZONE":
+      return null; // road freight, floater and zone tolls are not recomputed yet: fail closed (P1b road R6)
     case "PCT_OF": {
       // The base is the sum of the referenced charges' amounts on the same rate line.
       let base = 0n;
