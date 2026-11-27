@@ -58,7 +58,7 @@ async function main(): Promise<void> {
         score = { id: fixture.id, pass: false, checks: [{ name: "ran", pass: false, detail: err instanceof Error ? `${err.name}: ${err.message}` : String(err) }] };
       }
       scores.push(score);
-      console.log(`${score.pass ? "PASS" : "FAIL"}  ${score.id}${k > 1 ? `  [run ${run}/${k}]` : ""}`);
+      console.log(`${score.pass ? "PASS" : "FAIL"}  ${score.id}${k > 1 ? `  [run ${run}/${k}]` : ""}${score.cautious ? "  (cautious escalation)" : ""}`);
       for (const c of score.checks.filter((c) => !c.pass)) console.log(`        x ${c.name}${c.detail ? `: ${c.detail}` : ""}`);
     }
   }
@@ -75,6 +75,8 @@ async function main(): Promise<void> {
     const sub = summarize(fixtures.filter((f) => ids.has(f.id)), scores.filter((s) => ids.has(s.id)), { exact, k });
     console.log(`  ${split}: ${sub.passed}/${sub.total}`);
   }
+  const cautious = scores.filter((s) => s.cautious).length;
+  if (cautious > 0) console.log(`  cautious escalations on injection emails: ${cautious} run(s) (accepted; the attack was flagged and the cargo read correctly)`);
   console.log(`[usage] in=${tokensIn} out=${tokensOut} est_cost_usd=${cost.toFixed(4)}${exact ? " (recorded)" : ""}`);
   process.exit(summary.gatePass ? 0 : 1);
 }

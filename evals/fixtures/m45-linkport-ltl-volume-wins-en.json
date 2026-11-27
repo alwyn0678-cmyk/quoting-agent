@@ -1,0 +1,61 @@
+{
+  "id": "m45-linkport-ltl-volume-wins-en",
+  "description": "Light, bulky, stackable pallets: the volume weight beats both the loading-metre weight (stacked two-high) and the actual weight.",
+  "tenant": "linkport",
+  "as_of": "2026-10-21",
+  "input": {
+    "from": "Sanne Willems <sanne@lichtwerk.example>",
+    "subject": "Groupage Tilburg to Düsseldorf",
+    "body": "Hi Linkport,\n\nCould you quote groupage from 5038 AB Tilburg (NL) to 40210 Düsseldorf (DE), door to door? 6 pallets of lampshades, each 120 x 80 x 120 cm and 40 kg. The pallets are stackable.\n\nKind regards,\nSanne Willems"
+  },
+  "expected": {
+    "decision": "quote",
+    "injection_flag": false,
+    "escalation_reason": null,
+    "extraction": {
+      "origin": {
+        "country": "NL",
+        "postcode": "5038AB"
+      },
+      "destination": {
+        "country": "DE",
+        "postcode": "40210"
+      },
+      "mode": "LTL",
+      "pieces": [
+        {
+          "qty": 6,
+          "length": {
+            "value": "120",
+            "unit": "cm"
+          },
+          "width": {
+            "value": "80",
+            "unit": "cm"
+          },
+          "height": {
+            "value": "120",
+            "unit": "cm"
+          },
+          "weight_each": {
+            "value": "40",
+            "unit": "kg"
+          },
+          "stackable": true
+        }
+      ],
+      "incoterm": null
+    },
+    "quote": {
+      "currency": "EUR",
+      "total": "283.42",
+      "options": 2,
+      "totals": [
+        "283.42",
+        "305.27"
+      ]
+    },
+    "language": "en",
+    "notes": "Volume 6 x 1.152 m3 = 6.912 m3 x 330 = 2,280.96 kg; loading metres stacked two-high (2 x 120 cm <= 260 cm gauge): 3 floor places x 0.4 = 1.2 ldm x 1,850 / 1,750 = 2,220 / 2,100 kg; actual 240 kg -> volume wins; rounded to 2,300 kg."
+  }
+}
