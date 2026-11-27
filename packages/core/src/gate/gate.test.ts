@@ -309,6 +309,40 @@ describe("gate — a road postcode must come from the email (review A M6)", () =
   });
 });
 
+describe("gate — a road door must agree with its written country and town (P1b road final review)", () => {
+  const door = (raw: string, country: string, postcode: string) => ({ raw, unlocode: null, iata: null, country, postcode });
+  const pallets = [{ qty: 2, length: { value: "120", unit: "cm" as const }, width: { value: "80", unit: "cm" as const }, height: { value: "100", unit: "cm" as const }, weight_each: { value: "400", unit: "kg" as const }, stackable: false }];
+  const road = (origin: ReturnType<typeof door>, destination: ReturnType<typeof door>) =>
+    req({ mode: "LTL", service: "DOOR_TO_DOOR", origin, destination, incoterm: null }, { containers: [], pieces: pallets });
+  const hamburg = door("22113 Hamburg", "DE", "22113");
+  const at = (r: ShipmentRequest) => gateWith(r, scanCargoHazards(""));
+
+  it("'5020 Salzburg, Österreich' extracted as NL-5020 → ambiguous_request naming the end", () => {
+    expect(at(road(hamburg, door("5020 Salzburg, Österreich", "NL", "5020")))).toMatchObject({ pass: false, reason: "ambiguous_request", missing_fields: ["destination"] });
+  });
+  it("a written country that contradicts the extracted one, in any of several languages → ambiguous_request", () => {
+    for (const raw of ["Salzburg, Austria", "Oostenrijk", "Autriche", "Österreich", "Oesterreich", "奥地利"]) {
+      expect(at(road(hamburg, door(raw, "NL", "5020"))), raw).toMatchObject({ reason: "ambiguous_request", missing_fields: ["destination"] });
+    }
+    expect(at(road(door("Venlo, Deutschland", "NL", "5928"), hamburg))).toMatchObject({ reason: "ambiguous_request", missing_fields: ["origin"] });
+  });
+  it("a town the postcode data gives this postcode in another covered country → ambiguous_request", () => {
+    expect(at(road(hamburg, door("5020 Salzburg", "NL", "5020")))).toMatchObject({ reason: "ambiguous_request", missing_fields: ["destination"] });
+  });
+  it("agreeing text passes: the extracted country by name, its own town, or a town and country together", () => {
+    for (const [raw, country, postcode] of [
+      ["5020 Salzburg, Österreich", "AT", "5020"], ["Venlo, Nederland", "NL", "5928"], ["Keulen, Duitsland (50667)", "DE", "50667"],
+      ["Stuttgart (Allemagne, 70173)", "DE", "70173"], ["1012 AB Amsterdam (Niederlande)", "NL", "1012AB"], ["Venlo (Pays-Bas, 5928 NZ)", "NL", "5928NZ"],
+      ["8530 Deutschlandsberg", "AT", "8530"], ["Frankfurt am Main, Germany", "DE", "60311"],
+    ] as const) {
+      expect(at(road(hamburg, door(raw, country, postcode))).pass, raw).toBe(true);
+    }
+  });
+  it("an NL postcode's two letters are not a town ('3665 AS' is not BE-3665 As)", () => {
+    expect(at(road(door("3665 AS Glimmen", "NL", "3665AS"), hamburg)).pass).toBe(true);
+  });
+});
+
 describe("gate — an unknown mode between addresses asks for the mode, not the ports (review A L3)", () => {
   const door = (raw: string, country: string, postcode: string) => ({ raw, unlocode: null, iata: null, country, postcode });
   it("UNKNOWN mode, postcode ends → missing_required_field (mode)", () => {

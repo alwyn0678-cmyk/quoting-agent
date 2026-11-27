@@ -1,5 +1,7 @@
 import { AIRPORTS, airportNameIndex, isKnownAirport } from "./airports.js";
 import { isIata } from "./places.js";
+import { placeName } from "./postcode-places.js";
+import { doorKey, normalizePostcode, ROAD_COUNTRIES, type DoorEnd, type RoadCountry } from "./postcodes.js";
 import { PORT_LABELS } from "./ports.js";
 
 /**
@@ -8,6 +10,7 @@ import { PORT_LABELS } from "./ports.js";
  * ("Antwerp" → NLRTM) is caught instead of silently pricing the wrong lane. The index covers the
  * canonical labels plus common local-language names; a place it does not know is left to the model
  * (unrecognised), never rejected. An IATA code (air, P1b) is checked against the airport list instead.
+ * A road door (P1b road) is checked against the country and town names its place text writes.
  */
 
 /** Local-language and common alternative names → UN/LOCODE (canonical English labels are added below). */
@@ -107,4 +110,49 @@ export function checkPlace(raw: string, code: string): PlaceCheck {
   const named = namedPorts(raw);
   if (named.length === 0 || !PORT_LABELS[code]) return "unrecognised";
   return named.includes(code) ? "consistent" : "contradicts";
+}
+
+// ── Road doors ────────────────────────────────────────────────────────────────────────────────
+
+/** The road countries by name in en, nl, de, fr, es, pt, it, pl, da and zh (ASSUMPTIONS.md L74). */
+const COUNTRY_NAMES: Readonly<Record<RoadCountry, readonly string[]>> = {
+  NL: ["Netherlands", "Holland", "Nederland", "Niederlande", "Pays-Bas", "Países Bajos", "Paesi Bassi", "Holanda", "Holandia", "荷兰"],
+  DE: ["Germany", "Deutschland", "Duitsland", "Allemagne", "Alemania", "Alemanha", "Germania", "Niemcy", "Tyskland", "德国"],
+  BE: ["Belgium", "België", "Belgien", "Belgique", "Bélgica", "Belgio", "Belgia", "比利时"],
+  AT: ["Austria", "Österreich", "Oesterreich", "Oostenrijk", "Autriche", "Áustria", "Østrig", "奥地利"],
+  DK: ["Denmark", "Danmark", "Dänemark", "Danemark", "Denemarken", "Dinamarca", "Danimarca", "Dania", "丹麦"],
+  FR: ["France", "Frankreich", "Frankrijk", "Francia", "França", "Francja", "Frankrig", "法国"],
+  IT: ["Italy", "Italien", "Italië", "Italie", "Italia", "Itália", "Włochy", "意大利"],
+  ES: ["Spain", "Spanien", "Spanje", "Espagne", "España", "Espanha", "Spagna", "Hiszpania", "西班牙"],
+  PL: ["Poland", "Polen", "Pologne", "Polonia", "Polónia", "Polska", "波兰"],
+};
+const COUNTRY_INDEX: readonly { name: string; country: RoadCountry }[] = ROAD_COUNTRIES.flatMap((country) =>
+  COUNTRY_NAMES[country].map((n) => ({ name: fold(n), country })),
+);
+
+/** A name is in folded text as whole words (alphabetic) or anywhere (Han). */
+const names = (folded: string, name: string): boolean => (hasCjk(name) ? folded.includes(name) : folded.includes(` ${name} `));
+
+/**
+ * Why a door's place text contradicts it, or null (P1b road final review): the text names another road
+ * country ("5020 Salzburg, Österreich" read as NL-5020), or a town that the public postcode data gives the
+ * same postcode in another country ("5020 Salzburg" read as NL-5020). The reason uses code-owned words
+ * only. A two-letter town is never matched: it could be an NL postcode's letters ("3665 AS" is not BE As).
+ */
+export function doorContradiction(raw: string, door: DoorEnd): string | null {
+  const text = ` ${fold(raw)} `;
+  const countries = [...new Set(COUNTRY_INDEX.filter((e) => e.country !== door.country && names(text, e.name)).map((e) => e.country))];
+  if (countries.length > 0) return `names ${countries.join(", ")}`;
+  const own = placeName(door.country, door.postcode);
+  const ownWord = own ? fold(own) : null;
+  const digits = door.country === "NL" ? door.postcode.slice(0, 4) : door.postcode;
+  for (const country of ROAD_COUNTRIES) {
+    if (country === door.country) continue;
+    const postcode = normalizePostcode(country, digits);
+    const town = postcode ? placeName(country, postcode) : null;
+    if (!postcode || !town) continue;
+    const word = fold(town);
+    if (word.length > 2 && word !== ownWord && names(text, word)) return `names ${town}, which is ${doorKey({ country, postcode })}`;
+  }
+  return null;
 }

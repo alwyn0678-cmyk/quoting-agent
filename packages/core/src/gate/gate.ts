@@ -2,7 +2,7 @@ import { EQUIPMENT } from "../places/equipment.js";
 import { airOversize } from "../modes/air.js";
 import { modeModule } from "../modes/modes.js";
 import { isKnownAirport } from "../places/airports.js";
-import { checkPlace } from "../places/resolve.js";
+import { checkPlace, doorContradiction } from "../places/resolve.js";
 import { doorKey, isRoadCountry, normalizePostcode, postcodeInText, ROAD_COUNTRIES, type DoorEnd } from "../places/postcodes.js";
 import { normalizeCargo, type NormalizedCargo } from "../request/normalize.js";
 import type { RequestField, ShipmentRequest } from "../request/schema.js";
@@ -26,7 +26,8 @@ import { scanEmailHazards, type CargoHazards } from "./hazards.js";
  * postcode (places/postcodes.ts), priced as the door key "DE-60311". Road is door to door by nature, so
  * the sea/air door-service stop does not apply to it; an unstated service is read as door to door, and a
  * port-based service contradicts the mode (ASSUMPTIONS.md L5). A road postcode must be one the email
- * itself contains (review A M6), and an unstated mode between addresses asks for the mode (L3).
+ * itself contains (review A M6) and agree with the country and town its place text names (L74), and an
+ * unstated mode between addresses asks for the mode (L3).
  * The gate is pure: what it reads of the email — the hazard scan and the text — comes in as evidence.
  */
 
@@ -150,7 +151,8 @@ function codedEnds(req: ShipmentRequest): Ends {
  * Road ends: each needs a road country and a postcode valid for it (ASSUMPTIONS.md L1–L4, L6). A country
  * outside the road countries makes the lane out of scope, decided before asking for a missing end (asking
  * would not help); a missing or malformed postcode is asked for as the end itself (origin/destination);
- * a postcode the email does not contain contradicts it (ambiguous_request, L44).
+ * a postcode the email does not contain, or one its place text contradicts (another country or that
+ * postcode's town in another country), is ambiguous_request (L44, L74).
  */
 function doorEnds(req: ShipmentRequest, text: string): Ends {
   const sides = [["origin", req.origin], ["destination", req.destination]] as const;
@@ -172,6 +174,15 @@ function doorEnds(req: ShipmentRequest, text: string): Ends {
   const unwritten = sides.filter(([side]) => !postcodeInText(doors[side]!, text)).map(([side]) => side);
   if (unwritten.length > 0) {
     return stop("ambiguous_request", unwritten, `postcode not found in the email (${unwritten.join(", ")})`) as Ends;
+  }
+  // The door must agree with the country and town its place text writes (places/resolve.ts).
+  const contradicted = sides.flatMap(([side, p]) => {
+    const why = doorContradiction(p.raw, doors[side]!);
+    return why ? [{ side, why }] : [];
+  });
+  if (contradicted.length > 0) {
+    const named = contradicted.map((c) => `${c.side} ${doorKey(doors[c.side]!)}: place text ${c.why}`).join("; ");
+    return stop("ambiguous_request", contradicted.map((c) => c.side), `postcode does not match the named place (${named})`) as Ends;
   }
   if (doorKey(origin) === doorKey(destination)) {
     return stop("ambiguous_request", ["origin", "destination"], "origin and destination are the same address") as Ends;
