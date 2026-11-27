@@ -329,4 +329,10 @@ describe("quote modes — one source of truth (P1b air final review M2)", () => 
     const listed = [...modes.matchAll(/'([A-Z]+)'/g)].map((m) => m[1]);
     expect([...listed].sort()).toEqual([...TariffModeSchema.options].sort());
   });
+  it("rate ingestion (0036) stores and accepts exactly the core tariff modes (snapshot modes check, create_rate_import)", () => {
+    const sql = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../../../../supabase/migrations/0036_rate_ingestion.sql"), "utf8");
+    const lists = [...sql.matchAll(/array\[('[A-Z]+'(?:, *'[A-Z]+')*)\]::text\[\]/g)].map((m) => [...m[1]!.matchAll(/'([A-Z]+)'/g)].map((x) => x[1]).sort());
+    expect(lists).toHaveLength(2);
+    for (const l of lists) expect(l).toEqual([...TariffModeSchema.options].sort());
+  });
 });

@@ -22,6 +22,9 @@ begin
     ('freeze_approved_internals', false, false, false),
     ('guard_request_delete',     false, false, false),
     ('audit_log_append_only',    false, false, false),
+    ('guard_rate_mapping',       false, false, false),
+    ('guard_rate_import',        false, false, false),
+    ('guard_tariff_snapshot',    false, false, false),
     -- human reviewer actions: authenticated users only (a worker must never approve or requeue).
     ('approve_request',          false, true,  false),
     -- dashboard computed columns (0031): the parsed recipient and the approval fingerprint of a view.
@@ -30,6 +33,9 @@ begin
     ('archive_request',          false, true,  false),
     ('unarchive_request',        false, true,  false),
     ('requeue_request',          false, true,  false),
+    -- rate ingestion (0036): activating or rejecting an import is a reviewer's act (auth.uid() required).
+    ('activate_rate_import',     false, true,  false),
+    ('reject_rate_import',       false, true,  false),
     -- browser read: tenant usage totals (SECURITY INVOKER; service_role would see every tenant).
     ('usage_summary',            false, true,  false),
     -- trusted worker RPCs (service_role only).
@@ -40,7 +46,10 @@ begin
     ('match_knowledge',          false, false, true),
     ('claim_request',            false, false, true),
     ('mark_run_error',           false, false, true),
-    ('get_rate_card',            false, false, true);
+    ('get_rate_card',            false, false, true),
+    -- rate ingestion (0036): the CLI/worker stores an import; the worker reads the effective snapshots.
+    ('create_rate_import',       false, false, true),
+    ('get_tariff_snapshots',     false, false, true);
 
   for r in
     select p.oid, p.proname
