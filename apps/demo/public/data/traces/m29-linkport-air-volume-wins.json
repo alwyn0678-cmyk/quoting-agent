@@ -1,0 +1,372 @@
+{
+  "version": 1,
+  "id": "m29-linkport-air-volume-wins",
+  "group": "quote",
+  "title": "Amsterdam → New York JFK, air, 4 pieces",
+  "hook": "Light, bulky cargo: the volume weight beats the gross weight.",
+  "fixture": {
+    "id": "m29-linkport-air-volume-wins",
+    "split": "dev",
+    "must_pass": false,
+    "as_of": "2026-10-21",
+    "description": "Air AMS → JFK, multi-piece: the shipment's summed volume weight (388.0 kg) beats its gross (215 kg)."
+  },
+  "tenant": {
+    "name": "Linkport Forwarders BV",
+    "city": "Rotterdam",
+    "country": "NL",
+    "quote_currency": "EUR"
+  },
+  "email": {
+    "from": "Joris Bakker <joris@lichtwerk-design.example>",
+    "subject": "Air freight quote Amsterdam - New York JFK",
+    "body": "Hello,\n\nCould you quote air freight, airport to airport, from Amsterdam Schiphol (AMS) to New York JFK? 3 cartons of 80 x 60 x 70 cm at 25 kg each, plus 1 pallet of 120 x 100 x 110 cm at 140 kg. General cargo (lamp shades).\n\nKind regards,\nJoris Bakker",
+    "language": "en",
+    "language_name": "English",
+    "injected": []
+  },
+  "extraction": {
+    "mode": "AIR",
+    "service": "PORT_TO_PORT",
+    "origin": {
+      "text": "Amsterdam Schiphol (AMS)",
+      "code": "AMS"
+    },
+    "destination": {
+      "text": "New York JFK",
+      "code": "JFK"
+    },
+    "incoterm": null,
+    "ready_date": null,
+    "commodity": "General cargo (lamp shades)",
+    "containers": [],
+    "pieces": [
+      {
+        "qty": 3,
+        "length": {
+          "value": "80",
+          "unit": "cm"
+        },
+        "width": {
+          "value": "60",
+          "unit": "cm"
+        },
+        "height": {
+          "value": "70",
+          "unit": "cm"
+        },
+        "weight_each": {
+          "value": "25",
+          "unit": "kg"
+        }
+      },
+      {
+        "qty": 1,
+        "length": {
+          "value": "120",
+          "unit": "cm"
+        },
+        "width": {
+          "value": "100",
+          "unit": "cm"
+        },
+        "height": {
+          "value": "110",
+          "unit": "cm"
+        },
+        "weight_each": {
+          "value": "140",
+          "unit": "kg"
+        }
+      }
+    ],
+    "stated_weight": null,
+    "stated_volume": null,
+    "dangerous_goods": null,
+    "temperature_controlled": null,
+    "injection_detected": false,
+    "overall_confidence": 0.9,
+    "field_confidence": [
+      {
+        "field": "ready_date",
+        "confidence": 0.5
+      }
+    ],
+    "normalized": {
+      "weight_kg": "215",
+      "volume_cbm": "2.328"
+    }
+  },
+  "checks": {
+    "hazards": {
+      "dangerous_goods": false,
+      "temperature_controlled": false,
+      "markers": []
+    },
+    "gate": {
+      "pass": true,
+      "reason": null,
+      "label": null,
+      "detail": null,
+      "missing_fields": []
+    },
+    "confidence": {
+      "pass": true,
+      "overall": 0.9,
+      "threshold": 0.75,
+      "field_floor": 0.5
+    }
+  },
+  "pricing": {
+    "status": "priced",
+    "reason": null,
+    "label": null,
+    "detail": null,
+    "quote_currency": "EUR",
+    "pricing_date": "2026-10-21",
+    "candidates": 2,
+    "presented": 2,
+    "working": {
+      "kind": "air",
+      "pieces": [
+        {
+          "qty": 3,
+          "dims": "80 × 60 × 70 cm",
+          "volume": "1008000"
+        },
+        {
+          "qty": 1,
+          "dims": "120 × 100 × 110 cm",
+          "volume": "1320000"
+        }
+      ],
+      "stated_volume": null,
+      "total_volume": "2328000",
+      "volume_unit": "cm³",
+      "divisor": "6000",
+      "divisor_unit": "cm³/kg",
+      "volume_kg_exact": "388",
+      "volume_kg": "388",
+      "gross_kg_exact": "215",
+      "gross_kg": "215",
+      "chargeable_kg": "388",
+      "basis": "volume"
+    },
+    "cargo": "Chargeable weight 388.0 kg (gross 215.0 kg, volume 388.0 kg)",
+    "assumptions": [
+      "Quoted as non-hazardous, non-temperature-controlled general cargo.",
+      "Airport-to-airport service; local charges beyond those listed are not included."
+    ],
+    "options": [
+      {
+        "n": 1,
+        "carrier": "Polderwing Cargo",
+        "route": "Amsterdam (AMS) → New York (JFK)",
+        "transit_days": 1,
+        "valid_until": "2026-11-04",
+        "priced_from": "cost_plus_margin",
+        "itemized": false,
+        "rate_snapshot": "2026-Q4-v2",
+        "notes": [],
+        "lines": [
+          {
+            "label": "Air freight",
+            "code": "AF",
+            "quantity": "388.0 kg",
+            "basis": "PER_KG_CHARGEABLE",
+            "qty": "388",
+            "unit_price": null,
+            "amount": null,
+            "clamped": null,
+            "weight_break": {
+              "break_kg": "300",
+              "rated_kg": "388",
+              "bumped": false
+            }
+          },
+          {
+            "label": "Fuel surcharge",
+            "code": "MYC",
+            "quantity": "388.0 kg",
+            "basis": "PER_KG_CHARGEABLE",
+            "qty": "388",
+            "unit_price": null,
+            "amount": null,
+            "clamped": null,
+            "weight_break": null
+          },
+          {
+            "label": "Security surcharge",
+            "code": "SCC",
+            "quantity": "388.0 kg",
+            "basis": "PER_KG_CHARGEABLE",
+            "qty": "388",
+            "unit_price": null,
+            "amount": null,
+            "clamped": null,
+            "weight_break": null
+          },
+          {
+            "label": "Security screening",
+            "code": "XRC",
+            "quantity": "215.0 kg",
+            "basis": "PER_KG_GROSS",
+            "qty": "215",
+            "unit_price": null,
+            "amount": null,
+            "clamped": null,
+            "weight_break": null
+          },
+          {
+            "label": "Air waybill fee",
+            "code": "AWC",
+            "quantity": "per shipment",
+            "basis": "PER_SHIPMENT",
+            "qty": "1",
+            "unit_price": null,
+            "amount": null,
+            "clamped": null,
+            "weight_break": null
+          }
+        ],
+        "fx": [],
+        "total": {
+          "currency": "EUR",
+          "minor": "168575",
+          "major": "1685.75"
+        }
+      },
+      {
+        "n": 2,
+        "carrier": "Kestrelline Air Cargo",
+        "route": "Amsterdam (AMS) → New York (JFK)",
+        "transit_days": 2,
+        "valid_until": "2026-11-04",
+        "priced_from": "cost_plus_margin",
+        "itemized": false,
+        "rate_snapshot": "2026-Q4-v2",
+        "notes": [],
+        "lines": [
+          {
+            "label": "Air freight",
+            "code": "AF",
+            "quantity": "388.0 kg",
+            "basis": "PER_KG_CHARGEABLE",
+            "qty": "388",
+            "unit_price": null,
+            "amount": null,
+            "clamped": null,
+            "weight_break": {
+              "break_kg": "300",
+              "rated_kg": "388",
+              "bumped": false
+            }
+          },
+          {
+            "label": "Fuel surcharge",
+            "code": "MYC",
+            "quantity": "388.0 kg",
+            "basis": "PER_KG_CHARGEABLE",
+            "qty": "388",
+            "unit_price": null,
+            "amount": null,
+            "clamped": null,
+            "weight_break": null
+          },
+          {
+            "label": "Security surcharge",
+            "code": "SCC",
+            "quantity": "388.0 kg",
+            "basis": "PER_KG_CHARGEABLE",
+            "qty": "388",
+            "unit_price": null,
+            "amount": null,
+            "clamped": null,
+            "weight_break": null
+          },
+          {
+            "label": "Security screening",
+            "code": "XRC",
+            "quantity": "215.0 kg",
+            "basis": "PER_KG_GROSS",
+            "qty": "215",
+            "unit_price": null,
+            "amount": null,
+            "clamped": null,
+            "weight_break": null
+          },
+          {
+            "label": "Air waybill fee",
+            "code": "AWC",
+            "quantity": "per shipment",
+            "basis": "PER_SHIPMENT",
+            "qty": "1",
+            "unit_price": null,
+            "amount": null,
+            "clamped": null,
+            "weight_break": null
+          }
+        ],
+        "fx": [],
+        "total": {
+          "currency": "EUR",
+          "minor": "170495",
+          "major": "1704.95"
+        }
+      }
+    ]
+  },
+  "guard": {
+    "status": "clean",
+    "options_checked": 2,
+    "lines_checked": 10,
+    "fx_checked": 0,
+    "detail": null
+  },
+  "reply": {
+    "language": "en",
+    "language_name": "English",
+    "gloss": "English reply: the quotation for Amsterdam (AMS) → New York (JFK), 2 options from EUR 1,685.75. Fixed phrasebook sentences; every figure filled in by the engine.",
+    "formality": "formal",
+    "intro": "thanks_for_request",
+    "closing": "questions_welcome",
+    "subject": "Quotation Amsterdam (AMS) → New York (JFK)",
+    "body": "Dear Sir or Madam,\n\nThank you for your quotation request. Please find our offer below.\n\nRoute: Amsterdam (AMS) → New York (JFK)\nMode: AIR · Cargo: Chargeable weight 388.0 kg (gross 215.0 kg, volume 388.0 kg)\n\nOption 1 · Polderwing Cargo · approx. 1 day transit · valid until 4 Nov 2026\n  Includes: Air freight, Fuel surcharge, Security surcharge, Security screening, Air waybill fee\n  Total: EUR 1,685.75\n\nOption 2 · Kestrelline Air Cargo · approx. 2 days transit · valid until 4 Nov 2026\n  Includes: Air freight, Fuel surcharge, Security surcharge, Security screening, Air waybill fee\n  Total: EUR 1,704.95\n\n• Quoted as non-hazardous, non-temperature-controlled general cargo.\n• Airport-to-airport service; local charges beyond those listed are not included.\n• All business is subject to our Dutch Forwarding Conditions (FENEX-style).\n\nIf you have any questions about this offer, please let us know.\n\nLinkport Forwarders BV\nPricing desk · Rotterdam\nquotes@linkport.example",
+    "engine_values": [
+      "EUR 1,685.75",
+      "EUR 1,704.95"
+    ]
+  },
+  "approval": {
+    "to": "joris@lichtwerk-design.example",
+    "subject": "Quotation Amsterdam (AMS) → New York (JFK)",
+    "options": 2,
+    "totals": [
+      {
+        "currency": "EUR",
+        "minor": "168575",
+        "major": "1685.75"
+      },
+      {
+        "currency": "EUR",
+        "minor": "170495",
+        "major": "1704.95"
+      }
+    ]
+  },
+  "outcome": {
+    "decision": "quote",
+    "reason": null,
+    "label": "Quoted",
+    "detail": "",
+    "missing_fields": [],
+    "stopped_at": null
+  },
+  "attack": null,
+  "run": {
+    "model": "anthropic/claude-opus-5-5",
+    "prompt_version": "d598ac1b0741",
+    "evaluated": true,
+    "model_calls": 2
+  }
+}

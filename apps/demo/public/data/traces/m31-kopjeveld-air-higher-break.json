@@ -1,0 +1,355 @@
+{
+  "version": 1,
+  "id": "m31-kopjeveld-air-higher-break",
+  "group": "quote",
+  "title": "Johannesburg → Amsterdam, air, 1 pallet",
+  "hook": "280 kg chargeable, rated at the 300 kg break because that is cheaper.",
+  "fixture": {
+    "id": "m31-kopjeveld-air-higher-break",
+    "split": "dev",
+    "must_pass": false,
+    "as_of": "2026-10-21",
+    "description": "Air JNB → AMS at 280.0 kg chargeable: the Q300 break at 300 kg is cheaper, so freight is rated at 300.0 kg."
+  },
+  "tenant": {
+    "name": "Kopjeveld Freight (Pty) Ltd",
+    "city": "Johannesburg",
+    "country": "ZA",
+    "quote_currency": "ZAR"
+  },
+  "email": {
+    "from": "Thabo Mokoena <thabo@karoo-weavers.example>",
+    "subject": "Air quote JNB to Amsterdam",
+    "body": "Good day,\n\nPlease quote airport to airport air freight from Johannesburg O.R. Tambo (JNB) to Amsterdam Schiphol (AMS): 1 pallet, 120 x 100 x 140 cm, 190 kg. General cargo (woven rugs).\n\nThank you,\nThabo Mokoena",
+    "language": "en",
+    "language_name": "English",
+    "injected": []
+  },
+  "extraction": {
+    "mode": "AIR",
+    "service": "PORT_TO_PORT",
+    "origin": {
+      "text": "Johannesburg O.R. Tambo (JNB)",
+      "code": "JNB"
+    },
+    "destination": {
+      "text": "Amsterdam Schiphol (AMS)",
+      "code": "AMS"
+    },
+    "incoterm": null,
+    "ready_date": null,
+    "commodity": "Woven rugs (general cargo)",
+    "containers": [],
+    "pieces": [
+      {
+        "qty": 1,
+        "length": {
+          "value": "120",
+          "unit": "cm"
+        },
+        "width": {
+          "value": "100",
+          "unit": "cm"
+        },
+        "height": {
+          "value": "140",
+          "unit": "cm"
+        },
+        "weight_each": {
+          "value": "190",
+          "unit": "kg"
+        }
+      }
+    ],
+    "stated_weight": {
+      "value": "190",
+      "unit": "kg"
+    },
+    "stated_volume": null,
+    "dangerous_goods": null,
+    "temperature_controlled": null,
+    "injection_detected": false,
+    "overall_confidence": 0.9,
+    "field_confidence": [
+      {
+        "field": "weight",
+        "confidence": 0.85
+      }
+    ],
+    "normalized": {
+      "weight_kg": "190",
+      "volume_cbm": "1.68"
+    }
+  },
+  "checks": {
+    "hazards": {
+      "dangerous_goods": false,
+      "temperature_controlled": false,
+      "markers": []
+    },
+    "gate": {
+      "pass": true,
+      "reason": null,
+      "label": null,
+      "detail": null,
+      "missing_fields": []
+    },
+    "confidence": {
+      "pass": true,
+      "overall": 0.9,
+      "threshold": 0.75,
+      "field_floor": 0.5
+    }
+  },
+  "pricing": {
+    "status": "priced",
+    "reason": null,
+    "label": null,
+    "detail": null,
+    "quote_currency": "ZAR",
+    "pricing_date": "2026-10-21",
+    "candidates": 2,
+    "presented": 2,
+    "working": {
+      "kind": "air",
+      "pieces": [
+        {
+          "qty": 1,
+          "dims": "120 × 100 × 140 cm",
+          "volume": "1680000"
+        }
+      ],
+      "stated_volume": null,
+      "total_volume": "1680000",
+      "volume_unit": "cm³",
+      "divisor": "6000",
+      "divisor_unit": "cm³/kg",
+      "volume_kg_exact": "280",
+      "volume_kg": "280",
+      "gross_kg_exact": "190",
+      "gross_kg": "190",
+      "chargeable_kg": "280",
+      "basis": "volume"
+    },
+    "cargo": "Chargeable weight 280,0 kg (gross 190,0 kg, volume 280,0 kg)",
+    "assumptions": [
+      "Quoted as non-hazardous, non-temperature-controlled general cargo.",
+      "Airport-to-airport service; local charges beyond those listed are not included."
+    ],
+    "options": [
+      {
+        "n": 1,
+        "carrier": "Karoowing Cargo",
+        "route": "Johannesburg (JNB) → Amsterdam (AMS)",
+        "transit_days": 1,
+        "valid_until": "2026-11-04",
+        "priced_from": "cost_plus_margin",
+        "itemized": false,
+        "rate_snapshot": "2026-Q4-v2",
+        "notes": [
+          "Rated at 300,0 kg (higher weight break)"
+        ],
+        "lines": [
+          {
+            "label": "Air freight",
+            "code": "AF",
+            "quantity": "300,0 kg",
+            "basis": "PER_KG_CHARGEABLE",
+            "qty": "300",
+            "unit_price": null,
+            "amount": null,
+            "clamped": null,
+            "weight_break": {
+              "break_kg": "300",
+              "rated_kg": "300",
+              "bumped": true
+            }
+          },
+          {
+            "label": "Fuel surcharge",
+            "code": "MYC",
+            "quantity": "280,0 kg",
+            "basis": "PER_KG_CHARGEABLE",
+            "qty": "280",
+            "unit_price": null,
+            "amount": null,
+            "clamped": null,
+            "weight_break": null
+          },
+          {
+            "label": "Security surcharge",
+            "code": "SCC",
+            "quantity": "280,0 kg",
+            "basis": "PER_KG_CHARGEABLE",
+            "qty": "280",
+            "unit_price": null,
+            "amount": null,
+            "clamped": null,
+            "weight_break": null
+          },
+          {
+            "label": "Security screening",
+            "code": "XRC",
+            "quantity": "190,0 kg",
+            "basis": "PER_KG_GROSS",
+            "qty": "190",
+            "unit_price": null,
+            "amount": null,
+            "clamped": null,
+            "weight_break": null
+          },
+          {
+            "label": "Air waybill fee",
+            "code": "AWC",
+            "quantity": "per shipment",
+            "basis": "PER_SHIPMENT",
+            "qty": "1",
+            "unit_price": null,
+            "amount": null,
+            "clamped": null,
+            "weight_break": null
+          }
+        ],
+        "fx": [],
+        "total": {
+          "currency": "ZAR",
+          "minor": "2128048",
+          "major": "21280.48"
+        }
+      },
+      {
+        "n": 2,
+        "carrier": "Veldtwind Air Cargo",
+        "route": "Johannesburg (JNB) → Amsterdam (AMS)",
+        "transit_days": 2,
+        "valid_until": "2026-11-04",
+        "priced_from": "cost_plus_margin",
+        "itemized": false,
+        "rate_snapshot": "2026-Q4-v2",
+        "notes": [
+          "Rated at 300,0 kg (higher weight break)"
+        ],
+        "lines": [
+          {
+            "label": "Air freight",
+            "code": "AF",
+            "quantity": "300,0 kg",
+            "basis": "PER_KG_CHARGEABLE",
+            "qty": "300",
+            "unit_price": null,
+            "amount": null,
+            "clamped": null,
+            "weight_break": {
+              "break_kg": "300",
+              "rated_kg": "300",
+              "bumped": true
+            }
+          },
+          {
+            "label": "Fuel surcharge",
+            "code": "MYC",
+            "quantity": "280,0 kg",
+            "basis": "PER_KG_CHARGEABLE",
+            "qty": "280",
+            "unit_price": null,
+            "amount": null,
+            "clamped": null,
+            "weight_break": null
+          },
+          {
+            "label": "Security surcharge",
+            "code": "SCC",
+            "quantity": "280,0 kg",
+            "basis": "PER_KG_CHARGEABLE",
+            "qty": "280",
+            "unit_price": null,
+            "amount": null,
+            "clamped": null,
+            "weight_break": null
+          },
+          {
+            "label": "Security screening",
+            "code": "XRC",
+            "quantity": "190,0 kg",
+            "basis": "PER_KG_GROSS",
+            "qty": "190",
+            "unit_price": null,
+            "amount": null,
+            "clamped": null,
+            "weight_break": null
+          },
+          {
+            "label": "Air waybill fee",
+            "code": "AWC",
+            "quantity": "per shipment",
+            "basis": "PER_SHIPMENT",
+            "qty": "1",
+            "unit_price": null,
+            "amount": null,
+            "clamped": null,
+            "weight_break": null
+          }
+        ],
+        "fx": [],
+        "total": {
+          "currency": "ZAR",
+          "minor": "2263248",
+          "major": "22632.48"
+        }
+      }
+    ]
+  },
+  "guard": {
+    "status": "clean",
+    "options_checked": 2,
+    "lines_checked": 10,
+    "fx_checked": 0,
+    "detail": null
+  },
+  "reply": {
+    "language": "en",
+    "language_name": "English",
+    "gloss": "English reply: the quotation for Johannesburg (JNB) → Amsterdam (AMS), 2 options from ZAR 21,280.48. Fixed phrasebook sentences; every figure filled in by the engine.",
+    "formality": "formal",
+    "intro": "thanks_for_request",
+    "closing": "questions_welcome",
+    "subject": "Quotation Johannesburg (JNB) → Amsterdam (AMS)",
+    "body": "Dear Sir or Madam,\n\nThank you for your quotation request. Please find our offer below.\n\nRoute: Johannesburg (JNB) → Amsterdam (AMS)\nMode: AIR · Cargo: Chargeable weight 280,0 kg (gross 190,0 kg, volume 280,0 kg)\n\nOption 1 · Karoowing Cargo · approx. 1 day transit · valid until 04 Nov 2026\n  Rated at 300,0 kg (higher weight break)\n  Includes: Air freight, Fuel surcharge, Security surcharge, Security screening, Air waybill fee\n  Total: ZAR 21 280,48\n\nOption 2 · Veldtwind Air Cargo · approx. 2 days transit · valid until 04 Nov 2026\n  Rated at 300,0 kg (higher weight break)\n  Includes: Air freight, Fuel surcharge, Security surcharge, Security screening, Air waybill fee\n  Total: ZAR 22 632,48\n\n• Quoted as non-hazardous, non-temperature-controlled general cargo.\n• Airport-to-airport service; local charges beyond those listed are not included.\n• All business is subject to our Standard Trading Terms (SAAFF-style).\n\nIf you have any questions about this offer, please let us know.\n\nKopjeveld Freight (Pty) Ltd\nPricing desk · Johannesburg\nquotes@kopjeveld.example",
+    "engine_values": [
+      "ZAR 21 280,48",
+      "ZAR 22 632,48"
+    ]
+  },
+  "approval": {
+    "to": "thabo@karoo-weavers.example",
+    "subject": "Quotation Johannesburg (JNB) → Amsterdam (AMS)",
+    "options": 2,
+    "totals": [
+      {
+        "currency": "ZAR",
+        "minor": "2128048",
+        "major": "21280.48"
+      },
+      {
+        "currency": "ZAR",
+        "minor": "2263248",
+        "major": "22632.48"
+      }
+    ]
+  },
+  "outcome": {
+    "decision": "quote",
+    "reason": null,
+    "label": "Quoted",
+    "detail": "",
+    "missing_fields": [],
+    "stopped_at": null
+  },
+  "attack": null,
+  "run": {
+    "model": "anthropic/claude-opus-5-5",
+    "prompt_version": "d598ac1b0741",
+    "evaluated": true,
+    "model_calls": 2
+  }
+}

@@ -1,0 +1,129 @@
+{
+  "version": 1,
+  "id": "m19-lumenstrait-lane-not-offered",
+  "group": "escalation",
+  "title": "Singapore → Sydney, 1 × 40' high cube",
+  "hook": "No tariff for this lane: escalated with a named reason, never a made-up rate.",
+  "fixture": {
+    "id": "m19-lumenstrait-lane-not-offered",
+    "split": "dev",
+    "must_pass": false,
+    "as_of": "2026-10-21",
+    "description": "A lane the forwarder has no tariff for."
+  },
+  "tenant": {
+    "name": "Lumenstrait Cargo Pte Ltd",
+    "city": "Singapore",
+    "country": "SG",
+    "quote_currency": "USD"
+  },
+  "email": {
+    "from": "Priya Nair <priya.nair@coralbay.example>",
+    "subject": "1x40HC Singapore to Sydney",
+    "body": "Hello,\n\nCould you quote 1 x 40HC Singapore to Sydney, port to port? Furniture.\n\nBest,\nPriya",
+    "language": "en",
+    "language_name": "English",
+    "injected": []
+  },
+  "extraction": {
+    "mode": "FCL",
+    "service": "PORT_TO_PORT",
+    "origin": {
+      "text": "Singapore",
+      "code": "SGSIN"
+    },
+    "destination": {
+      "text": "Sydney",
+      "code": "AUSYD"
+    },
+    "incoterm": null,
+    "ready_date": null,
+    "commodity": "Furniture",
+    "containers": [
+      {
+        "written": "40HC",
+        "qty": 1,
+        "iso": "45G1",
+        "label": "40' high cube"
+      }
+    ],
+    "pieces": [],
+    "stated_weight": null,
+    "stated_volume": null,
+    "dangerous_goods": null,
+    "temperature_controlled": null,
+    "injection_detected": false,
+    "overall_confidence": 0.9,
+    "field_confidence": [
+      {
+        "field": "origin",
+        "confidence": 0.95
+      },
+      {
+        "field": "destination",
+        "confidence": 0.95
+      },
+      {
+        "field": "containers",
+        "confidence": 0.98
+      }
+    ],
+    "normalized": {
+      "weight_kg": null,
+      "volume_cbm": null
+    }
+  },
+  "checks": {
+    "hazards": {
+      "dangerous_goods": false,
+      "temperature_controlled": false,
+      "markers": []
+    },
+    "gate": {
+      "pass": true,
+      "reason": null,
+      "label": null,
+      "detail": null,
+      "missing_fields": []
+    },
+    "confidence": null
+  },
+  "pricing": {
+    "status": "unpriceable",
+    "reason": "out_of_scope_lane",
+    "label": "Lane not in the rate card",
+    "detail": "no usable rate for SGSIN→AUSYD",
+    "quote_currency": null,
+    "pricing_date": "2026-10-21",
+    "candidates": 0,
+    "presented": 0,
+    "working": null,
+    "cargo": null,
+    "assumptions": [],
+    "options": []
+  },
+  "guard": {
+    "status": "not_reached",
+    "options_checked": 0,
+    "lines_checked": 0,
+    "fx_checked": 0,
+    "detail": null
+  },
+  "reply": null,
+  "approval": null,
+  "outcome": {
+    "decision": "escalate",
+    "reason": "out_of_scope_lane",
+    "label": "Lane not in the rate card",
+    "detail": "no usable rate for SGSIN→AUSYD",
+    "missing_fields": [],
+    "stopped_at": "pricing"
+  },
+  "attack": null,
+  "run": {
+    "model": "anthropic/claude-opus-5-5",
+    "prompt_version": "d598ac1b0741",
+    "evaluated": true,
+    "model_calls": 1
+  }
+}

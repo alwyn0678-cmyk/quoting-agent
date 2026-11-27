@@ -45,7 +45,8 @@
     "eval:replay": "QUOTEAGENT_MODEL=demo/replay node --import tsx evals/run.ts",
     "eval:record": "QUOTEAGENT_RECORD=1 node --env-file-if-exists=.env --import tsx evals/run.ts",
     "typecheck:trigger": "tsc --noEmit -p packages/trigger",
-    "mockworld:gen": "node --import tsx scripts/gen-mock-world.ts"
+    "mockworld:gen": "node --import tsx scripts/gen-mock-world.ts",
+    "demo:data": "node --import tsx scripts/build-demo-data.ts"
   },
   "devDependencies": {
     "@types/big.js": "7.0.0",

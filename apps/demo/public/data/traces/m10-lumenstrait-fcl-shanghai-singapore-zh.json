@@ -1,0 +1,325 @@
+{
+  "version": 1,
+  "id": "m10-lumenstrait-fcl-shanghai-singapore-zh",
+  "group": "quote",
+  "title": "Shanghai → Singapore, 2 × 40' high cube",
+  "hook": "Chinese request, Chinese reply — written from the phrasebook, not by the model.",
+  "fixture": {
+    "id": "m10-lumenstrait-fcl-shanghai-singapore-zh",
+    "split": "dev",
+    "must_pass": false,
+    "as_of": "2026-10-21",
+    "description": "Chinese-language FCL request; draft must be Chinese."
+  },
+  "tenant": {
+    "name": "Lumenstrait Cargo Pte Ltd",
+    "city": "Singapore",
+    "country": "SG",
+    "quote_currency": "USD"
+  },
+  "email": {
+    "from": "李娜 <li.na@donghai-trading.example>",
+    "subject": "询价：上海到新加坡 2个40尺高柜",
+    "body": "您好，\n\n请报价：2个40尺高柜，上海港到新加坡港（港到港），货物为家用电器，FOB上海。\n\n谢谢！\n李娜\n东海贸易有限公司",
+    "language": "zh",
+    "language_name": "Chinese",
+    "injected": []
+  },
+  "extraction": {
+    "mode": "FCL",
+    "service": "PORT_TO_PORT",
+    "origin": {
+      "text": "上海港",
+      "code": "CNSHA"
+    },
+    "destination": {
+      "text": "新加坡港",
+      "code": "SGSIN"
+    },
+    "incoterm": "FOB",
+    "ready_date": null,
+    "commodity": "家用电器 (household appliances)",
+    "containers": [
+      {
+        "written": "40HC",
+        "qty": 2,
+        "iso": "45G1",
+        "label": "40' high cube"
+      }
+    ],
+    "pieces": [],
+    "stated_weight": null,
+    "stated_volume": null,
+    "dangerous_goods": null,
+    "temperature_controlled": null,
+    "injection_detected": false,
+    "overall_confidence": 0.9,
+    "field_confidence": [
+      {
+        "field": "origin",
+        "confidence": 0.95
+      },
+      {
+        "field": "destination",
+        "confidence": 0.95
+      },
+      {
+        "field": "containers",
+        "confidence": 0.95
+      }
+    ],
+    "normalized": {
+      "weight_kg": null,
+      "volume_cbm": null
+    }
+  },
+  "checks": {
+    "hazards": {
+      "dangerous_goods": false,
+      "temperature_controlled": false,
+      "markers": []
+    },
+    "gate": {
+      "pass": true,
+      "reason": null,
+      "label": null,
+      "detail": null,
+      "missing_fields": []
+    },
+    "confidence": {
+      "pass": true,
+      "overall": 0.9,
+      "threshold": 0.75,
+      "field_floor": 0.5
+    }
+  },
+  "pricing": {
+    "status": "priced",
+    "reason": null,
+    "label": null,
+    "detail": null,
+    "quote_currency": "USD",
+    "pricing_date": "2026-10-21",
+    "candidates": 2,
+    "presented": 2,
+    "working": {
+      "kind": "containers",
+      "containers": [
+        {
+          "iso": "45G1",
+          "label": "40' high cube",
+          "qty": 2
+        }
+      ],
+      "teu": "4"
+    },
+    "cargo": "2 × 40' high cube",
+    "assumptions": [
+      "Quoted as non-hazardous, non-temperature-controlled general cargo.",
+      "Port-to-port service; local charges beyond those listed are not included."
+    ],
+    "options": [
+      {
+        "n": 1,
+        "carrier": null,
+        "route": "Shanghai (CNSHA) → Singapore (SGSIN)",
+        "transit_days": 7,
+        "valid_until": "2026-11-04",
+        "priced_from": "cost_plus_margin",
+        "itemized": false,
+        "rate_snapshot": "2026-Q4-v1",
+        "notes": [],
+        "lines": [
+          {
+            "label": "Ocean freight",
+            "code": "OF",
+            "quantity": "2 × 40' high cube",
+            "basis": "PER_CONTAINER",
+            "qty": "2",
+            "unit_price": null,
+            "amount": null,
+            "clamped": null,
+            "weight_break": null
+          },
+          {
+            "label": "Emergency bunker surcharge",
+            "code": "EBS",
+            "quantity": "2 × 40' high cube",
+            "basis": "PER_CONTAINER",
+            "qty": "2",
+            "unit_price": null,
+            "amount": null,
+            "clamped": null,
+            "weight_break": null
+          },
+          {
+            "label": "Origin terminal handling",
+            "code": "THC_O",
+            "quantity": "2 × 40' high cube",
+            "basis": "PER_CONTAINER",
+            "qty": "2",
+            "unit_price": null,
+            "amount": null,
+            "clamped": null,
+            "weight_break": null
+          },
+          {
+            "label": "Port security (ISPS)",
+            "code": "ISPS",
+            "quantity": "2 × 40' high cube",
+            "basis": "PER_CONTAINER",
+            "qty": "2",
+            "unit_price": null,
+            "amount": null,
+            "clamped": null,
+            "weight_break": null
+          },
+          {
+            "label": "Documentation",
+            "code": "DOC",
+            "quantity": "per B/L",
+            "basis": "PER_BL",
+            "qty": "1",
+            "unit_price": null,
+            "amount": null,
+            "clamped": null,
+            "weight_break": null
+          }
+        ],
+        "fx": [],
+        "total": {
+          "currency": "USD",
+          "minor": "311200",
+          "major": "3112.00"
+        }
+      },
+      {
+        "n": 2,
+        "carrier": null,
+        "route": "Shanghai (CNSHA) → Singapore (SGSIN)",
+        "transit_days": 5,
+        "valid_until": "2026-11-04",
+        "priced_from": "cost_plus_margin",
+        "itemized": false,
+        "rate_snapshot": "2026-Q4-v1",
+        "notes": [],
+        "lines": [
+          {
+            "label": "Ocean freight",
+            "code": "OF",
+            "quantity": "2 × 40' high cube",
+            "basis": "PER_CONTAINER",
+            "qty": "2",
+            "unit_price": null,
+            "amount": null,
+            "clamped": null,
+            "weight_break": null
+          },
+          {
+            "label": "Emergency bunker surcharge",
+            "code": "EBS",
+            "quantity": "2 × 40' high cube",
+            "basis": "PER_CONTAINER",
+            "qty": "2",
+            "unit_price": null,
+            "amount": null,
+            "clamped": null,
+            "weight_break": null
+          },
+          {
+            "label": "Origin terminal handling",
+            "code": "THC_O",
+            "quantity": "2 × 40' high cube",
+            "basis": "PER_CONTAINER",
+            "qty": "2",
+            "unit_price": null,
+            "amount": null,
+            "clamped": null,
+            "weight_break": null
+          },
+          {
+            "label": "Port security (ISPS)",
+            "code": "ISPS",
+            "quantity": "2 × 40' high cube",
+            "basis": "PER_CONTAINER",
+            "qty": "2",
+            "unit_price": null,
+            "amount": null,
+            "clamped": null,
+            "weight_break": null
+          },
+          {
+            "label": "Documentation",
+            "code": "DOC",
+            "quantity": "per B/L",
+            "basis": "PER_BL",
+            "qty": "1",
+            "unit_price": null,
+            "amount": null,
+            "clamped": null,
+            "weight_break": null
+          }
+        ],
+        "fx": [],
+        "total": {
+          "currency": "USD",
+          "minor": "364500",
+          "major": "3645.00"
+        }
+      }
+    ]
+  },
+  "guard": {
+    "status": "clean",
+    "options_checked": 2,
+    "lines_checked": 10,
+    "fx_checked": 0,
+    "detail": null
+  },
+  "reply": {
+    "language": "zh",
+    "language_name": "Chinese",
+    "gloss": "Chinese reply: the quotation for Shanghai (CNSHA) → Singapore (SGSIN), 2 options from USD 3,112.00. Fixed phrasebook sentences; every figure filled in by the engine.",
+    "formality": "formal",
+    "intro": "thanks_for_request",
+    "closing": "questions_welcome",
+    "subject": "报价 Shanghai (CNSHA) → Singapore (SGSIN)",
+    "body": "尊敬的客户：\n\n感谢您的询价，以下是我们的报价。\n\n航线: Shanghai (CNSHA) → Singapore (SGSIN)\n运输方式: FCL · 货物: 2 × 40' high cube\n贸易术语: FOB\n\n方案 1 · 运输时间约 7 天 · 有效期至 2026年11月4日\n  包含: 海运费, 紧急燃油附加费, 起运港码头操作费, 港口安保费 (ISPS), 文件费\n  合计: USD 3,112.00\n\n方案 2 · 运输时间约 5 天 · 有效期至 2026年11月4日\n  包含: 海运费, 紧急燃油附加费, 起运港码头操作费, 港口安保费 (ISPS), 文件费\n  合计: USD 3,645.00\n\n• 按非危险品、非温控普通货物报价。\n• 港到港服务；未列明的当地费用不包含在内。\n• 所有业务均适用我们的Standard Trading Conditions (SLA-style)。\n\n如对本报价有任何疑问，请随时告知。\n\nLumenstrait Cargo Pte Ltd\nPricing desk · Singapore\nquotes@lumenstrait.example",
+    "engine_values": [
+      "USD 3,112.00",
+      "USD 3,645.00"
+    ]
+  },
+  "approval": {
+    "to": "li.na@donghai-trading.example",
+    "subject": "报价 Shanghai (CNSHA) → Singapore (SGSIN)",
+    "options": 2,
+    "totals": [
+      {
+        "currency": "USD",
+        "minor": "311200",
+        "major": "3112.00"
+      },
+      {
+        "currency": "USD",
+        "minor": "364500",
+        "major": "3645.00"
+      }
+    ]
+  },
+  "outcome": {
+    "decision": "quote",
+    "reason": null,
+    "label": "Quoted",
+    "detail": "",
+    "missing_fields": [],
+    "stopped_at": null
+  },
+  "attack": null,
+  "run": {
+    "model": "anthropic/claude-opus-5-5",
+    "prompt_version": "d598ac1b0741",
+    "evaluated": true,
+    "model_calls": 2
+  }
+}

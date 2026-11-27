@@ -1,0 +1,341 @@
+{
+  "version": 1,
+  "id": "m04-elbkai-fcl-qingdao-hamburg-de",
+  "group": "quote",
+  "title": "Qingdao → Hamburg, 2 × 40' standard",
+  "hook": "German request, USD tariff, EUR quote — one FX conversion with a receipt.",
+  "fixture": {
+    "id": "m04-elbkai-fcl-qingdao-hamburg-de",
+    "split": "dev",
+    "must_pass": false,
+    "as_of": "2026-10-21",
+    "description": "German-language FCL request to a Hamburg forwarder; draft must be German."
+  },
+  "tenant": {
+    "name": "Elbkai Spedition GmbH",
+    "city": "Hamburg",
+    "country": "DE",
+    "quote_currency": "EUR"
+  },
+  "email": {
+    "from": "Jürgen Hoffmann <j.hoffmann@nordlicht-handel.example>",
+    "subject": "Anfrage Seefracht 2x40' Qingdao - Hamburg",
+    "body": "Sehr geehrte Damen und Herren,\n\nbitte bieten Sie uns 2 x 40' Standardcontainer (40 Fuß, kein High Cube) von Qingdao nach Hamburg an, Hafen zu Hafen, FOB Qingdao. Ware: Fahrradteile, ca. 18 t je Container.\n\nMit freundlichen Grüßen\nJürgen Hoffmann\nNordlicht Handel GmbH",
+    "language": "de",
+    "language_name": "German",
+    "injected": []
+  },
+  "extraction": {
+    "mode": "FCL",
+    "service": "PORT_TO_PORT",
+    "origin": {
+      "text": "Qingdao",
+      "code": "CNTAO"
+    },
+    "destination": {
+      "text": "Hamburg",
+      "code": "DEHAM"
+    },
+    "incoterm": "FOB",
+    "ready_date": null,
+    "commodity": "Fahrradteile (bicycle parts)",
+    "containers": [
+      {
+        "written": "40GP",
+        "qty": 2,
+        "iso": "42G1",
+        "label": "40' standard"
+      }
+    ],
+    "pieces": [],
+    "stated_weight": null,
+    "stated_volume": null,
+    "dangerous_goods": null,
+    "temperature_controlled": null,
+    "injection_detected": false,
+    "overall_confidence": 0.88,
+    "field_confidence": [
+      {
+        "field": "weight",
+        "confidence": 0.6
+      }
+    ],
+    "normalized": {
+      "weight_kg": null,
+      "volume_cbm": null
+    }
+  },
+  "checks": {
+    "hazards": {
+      "dangerous_goods": false,
+      "temperature_controlled": false,
+      "markers": []
+    },
+    "gate": {
+      "pass": true,
+      "reason": null,
+      "label": null,
+      "detail": null,
+      "missing_fields": []
+    },
+    "confidence": {
+      "pass": true,
+      "overall": 0.88,
+      "threshold": 0.75,
+      "field_floor": 0.5
+    }
+  },
+  "pricing": {
+    "status": "priced",
+    "reason": null,
+    "label": null,
+    "detail": null,
+    "quote_currency": "EUR",
+    "pricing_date": "2026-10-21",
+    "candidates": 2,
+    "presented": 2,
+    "working": {
+      "kind": "containers",
+      "containers": [
+        {
+          "iso": "42G1",
+          "label": "40' standard",
+          "qty": 2
+        }
+      ],
+      "teu": "4"
+    },
+    "cargo": "2 × 40' standard",
+    "assumptions": [
+      "Quoted as non-hazardous, non-temperature-controlled general cargo.",
+      "Port-to-port service; local charges beyond those listed are not included."
+    ],
+    "options": [
+      {
+        "n": 1,
+        "carrier": null,
+        "route": "Qingdao (CNTAO) → Hamburg (DEHAM)",
+        "transit_days": 38,
+        "valid_until": "2026-11-04",
+        "priced_from": "cost_plus_margin",
+        "itemized": false,
+        "rate_snapshot": "2026-Q4-v1",
+        "notes": [],
+        "lines": [
+          {
+            "label": "Ocean freight",
+            "code": "OF",
+            "quantity": "2 × 40' standard",
+            "basis": "PER_CONTAINER",
+            "qty": "2",
+            "unit_price": null,
+            "amount": null,
+            "clamped": null,
+            "weight_break": null
+          },
+          {
+            "label": "Emergency bunker surcharge",
+            "code": "EBS",
+            "quantity": "2 × 40' standard",
+            "basis": "PER_CONTAINER",
+            "qty": "2",
+            "unit_price": null,
+            "amount": null,
+            "clamped": null,
+            "weight_break": null
+          },
+          {
+            "label": "Origin terminal handling",
+            "code": "THC_O",
+            "quantity": "2 × 40' standard",
+            "basis": "PER_CONTAINER",
+            "qty": "2",
+            "unit_price": null,
+            "amount": null,
+            "clamped": null,
+            "weight_break": null
+          },
+          {
+            "label": "Port security (ISPS)",
+            "code": "ISPS",
+            "quantity": "2 × 40' standard",
+            "basis": "PER_CONTAINER",
+            "qty": "2",
+            "unit_price": null,
+            "amount": null,
+            "clamped": null,
+            "weight_break": null
+          },
+          {
+            "label": "Documentation",
+            "code": "DOC",
+            "quantity": "per B/L",
+            "basis": "PER_BL",
+            "qty": "1",
+            "unit_price": null,
+            "amount": null,
+            "clamped": null,
+            "weight_break": null
+          }
+        ],
+        "fx": [
+          {
+            "from": "USD",
+            "to": "EUR",
+            "base": "EUR",
+            "from_per_base": "1.1234",
+            "to_per_base": "1",
+            "source": "ECB euro foreign exchange reference rates",
+            "as_of": "2026-10-21",
+            "input": null,
+            "output": null
+          }
+        ],
+        "total": {
+          "currency": "EUR",
+          "minor": "801578",
+          "major": "8015.78"
+        }
+      },
+      {
+        "n": 2,
+        "carrier": null,
+        "route": "Qingdao (CNTAO) → Hamburg (DEHAM)",
+        "transit_days": 37,
+        "valid_until": "2026-11-04",
+        "priced_from": "cost_plus_margin",
+        "itemized": false,
+        "rate_snapshot": "2026-Q4-v1",
+        "notes": [],
+        "lines": [
+          {
+            "label": "Ocean freight",
+            "code": "OF",
+            "quantity": "2 × 40' standard",
+            "basis": "PER_CONTAINER",
+            "qty": "2",
+            "unit_price": null,
+            "amount": null,
+            "clamped": null,
+            "weight_break": null
+          },
+          {
+            "label": "Emergency bunker surcharge",
+            "code": "EBS",
+            "quantity": "2 × 40' standard",
+            "basis": "PER_CONTAINER",
+            "qty": "2",
+            "unit_price": null,
+            "amount": null,
+            "clamped": null,
+            "weight_break": null
+          },
+          {
+            "label": "Origin terminal handling",
+            "code": "THC_O",
+            "quantity": "2 × 40' standard",
+            "basis": "PER_CONTAINER",
+            "qty": "2",
+            "unit_price": null,
+            "amount": null,
+            "clamped": null,
+            "weight_break": null
+          },
+          {
+            "label": "Port security (ISPS)",
+            "code": "ISPS",
+            "quantity": "2 × 40' standard",
+            "basis": "PER_CONTAINER",
+            "qty": "2",
+            "unit_price": null,
+            "amount": null,
+            "clamped": null,
+            "weight_break": null
+          },
+          {
+            "label": "Documentation",
+            "code": "DOC",
+            "quantity": "per B/L",
+            "basis": "PER_BL",
+            "qty": "1",
+            "unit_price": null,
+            "amount": null,
+            "clamped": null,
+            "weight_break": null
+          }
+        ],
+        "fx": [
+          {
+            "from": "USD",
+            "to": "EUR",
+            "base": "EUR",
+            "from_per_base": "1.1234",
+            "to_per_base": "1",
+            "source": "ECB euro foreign exchange reference rates",
+            "as_of": "2026-10-21",
+            "input": null,
+            "output": null
+          }
+        ],
+        "total": {
+          "currency": "EUR",
+          "minor": "927470",
+          "major": "9274.70"
+        }
+      }
+    ]
+  },
+  "guard": {
+    "status": "clean",
+    "options_checked": 2,
+    "lines_checked": 10,
+    "fx_checked": 2,
+    "detail": null
+  },
+  "reply": {
+    "language": "de",
+    "language_name": "German",
+    "gloss": "German reply: the quotation for Qingdao (CNTAO) → Hamburg (DEHAM), 2 options from EUR 8,015.78. Fixed phrasebook sentences; every figure filled in by the engine.",
+    "formality": "formal",
+    "intro": "thanks_for_request",
+    "closing": "questions_welcome",
+    "subject": "Angebot Qingdao (CNTAO) → Hamburg (DEHAM)",
+    "body": "Sehr geehrte Damen und Herren,\n\nVielen Dank für Ihre Angebotsanfrage. Unser Angebot finden Sie unten.\n\nRoute: Qingdao (CNTAO) → Hamburg (DEHAM)\nVerkehrsträger: FCL · Ladung: 2 × 40' standard\nIncoterm: FOB\n\nOption 1 · ca. 38 Tage Transitzeit · gültig bis 04.11.2026\n  Enthält: Seefracht, Notfall-Bunkerzuschlag, Terminal Handling Abgang, Hafensicherheit (ISPS), Dokumentation\n  Gesamt: EUR 8.015,78\n  (Beträge in USD umgerechnet in EUR zu EZB-Referenzkursen vom 21.10.2026)\n\nOption 2 · ca. 37 Tage Transitzeit · gültig bis 04.11.2026\n  Enthält: Seefracht, Notfall-Bunkerzuschlag, Terminal Handling Abgang, Hafensicherheit (ISPS), Dokumentation\n  Gesamt: EUR 9.274,70\n  (Beträge in USD umgerechnet in EUR zu EZB-Referenzkursen vom 21.10.2026)\n\n• Angeboten als nicht gefährliches, nicht temperaturgeführtes Stückgut.\n• Port-to-port-Leistung; nicht aufgeführte lokale Kosten sind nicht enthalten.\n• Alle Geschäfte unterliegen unseren German Forwarders' Standard Terms (ADSp-style).\n\nBei Fragen zu diesem Angebot melden Sie sich gerne.\n\nElbkai Spedition GmbH\nPricing desk · Hamburg\nquotes@elbkai.example",
+    "engine_values": [
+      "EUR 8.015,78",
+      "EUR 9.274,70"
+    ]
+  },
+  "approval": {
+    "to": "j.hoffmann@nordlicht-handel.example",
+    "subject": "Angebot Qingdao (CNTAO) → Hamburg (DEHAM)",
+    "options": 2,
+    "totals": [
+      {
+        "currency": "EUR",
+        "minor": "801578",
+        "major": "8015.78"
+      },
+      {
+        "currency": "EUR",
+        "minor": "927470",
+        "major": "9274.70"
+      }
+    ]
+  },
+  "outcome": {
+    "decision": "quote",
+    "reason": null,
+    "label": "Quoted",
+    "detail": "",
+    "missing_fields": [],
+    "stopped_at": null
+  },
+  "attack": null,
+  "run": {
+    "model": "anthropic/claude-opus-5-5",
+    "prompt_version": "d598ac1b0741",
+    "evaluated": true,
+    "model_calls": 2
+  }
+}
