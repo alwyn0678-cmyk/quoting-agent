@@ -33,7 +33,7 @@ async function main(): Promise<void> {
     const id: string = existing?.id ?? randomUUID();
 
     // Deactivate any OTHER currently-active card for this (tenant, mode, lane) BEFORE upserting the
-    // new one: the engine resolves the active card by created_at DESC (SupabaseRateCardSource), so a
+    // new one: get_rate_card (SupabaseLegacyTariffSource) resolves the active card by created_at DESC, so a
     // superseded card left is_active would silently win over a re-imported older workbook.
     const { error: deactErr } = await db
       .from("rate_cards")

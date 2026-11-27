@@ -3,8 +3,8 @@ import { z } from "zod";
 /**
  * Legacy (v1) rate-quote contract — whole-EUR quotes from the original demo/Excel/Supabase rate cards.
  * Kept because the legacy rate engine is the parity ORACLE for the canonical pricing core
- * (sources/legacy-card.test.ts) and the knowledge retriever builds its query from it. The agent's
- * extraction and output contracts now live in packages/core (request/schema.ts) and pipeline/output.ts.
+ * (sources/legacy-card.test.ts). The agent's extraction and output contracts now live in
+ * packages/core (request/schema.ts) and pipeline/output.ts.
  */
 
 /** What the legacy rate engine can price. */

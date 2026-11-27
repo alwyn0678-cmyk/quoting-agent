@@ -24,6 +24,3 @@ export { ReplayLlmClient, RecordingLlmClient } from "./llm/replay.js";
 export { createLlmFromEnv, resolveLlmFromEnv, DEFAULT_MODEL, DEMO_MODEL } from "./llm/resolve.js";
 export type { CreatedLlm, ResolvedLlm } from "./llm/resolve.js";
 export { EXTRACTION_MODEL, DRAFT_MODEL, LINKPORT_TENANT_ID } from "./config.js";
-// The legacy rate engine: the parity oracle for the pricing core (sources/legacy-card.test.ts).
-export { StaticCardRateEngine } from "./rate-engine.js";
-export type { RateEngine, PriceRequest } from "./rate-engine.js";

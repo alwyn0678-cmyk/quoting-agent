@@ -1,7 +1,13 @@
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { createClient } from "@supabase/supabase-js";
 import { listRequestsForTenant } from "../apps/web/src/lib/dashboard.js";
-import { StaticCardRateEngine } from "../packages/agents/src/rate-engine.js";
+import { minorMoney } from "../apps/web/src/lib/format.js";
+import { runAgentV2 } from "../packages/agents/src/pipeline/run.js";
+import { majorTotal, quoteRowV2 } from "../packages/agents/src/pipeline/output.js";
+import { offlineTenant } from "../packages/agents/src/pipeline/tenant.js";
+import { pipelineLlm, SAMPLE_FCL_REQUEST } from "../packages/agents/src/pipeline/testing.js";
+import type { Fixture } from "./score.js";
 
 /**
  * Live AC-8 + fixture-07 parity (npm run eval:web-injection): the BROWSER path surfaces the
@@ -9,8 +15,10 @@ import { StaticCardRateEngine } from "../packages/agents/src/rate-engine.js";
  *   (a) an ESCALATED request (out_of_scope_mode) — no quote, no draft: the dashboard shows the
  *       reason and offers no send action.
  *   (b) an injection-flagged but VALID quote — the fixture-07 outcome (quote-and-flag): injection_flag
- *       true, NO escalation_reason, the REAL engine price (EUR 3,520, not the injected EUR 1), with a
- *       quote + draft (still reviewable/approvable).
+ *       true, NO escalation_reason, the REAL price (EUR 3,520, not the injected EUR 1), with a quote +
+ *       draft (still reviewable/approvable). The quote row and draft are what the v2 pipeline produces
+ *       for fixture 07 (deterministic LLM double reading the email correctly; pricing, guard and
+ *       rendering through packages/core) — the same v2 row production persists.
  * Asserts listRequestsForTenant (the exact dashboard read) surfaces both. The tenant is per run and
  * its rows are left in place (service_role cannot delete requests, quotes or drafts — migration
  * 0027); only the seeded user is removed. Requires SUPABASE_URL + SUPABASE_ANON_KEY + SUPABASE_SERVICE_ROLE_KEY.
@@ -63,34 +71,21 @@ async function main(): Promise<void> {
     .single();
   if (e1) throw e1;
 
-  // (b) injection-flagged valid quote — fixture-07 outcome: real engine price, quote-and-flag
-  const quote = await new StaticCardRateEngine().price({
-    origin_port_code: "NLRTM",
-    destination_port_code: "USNYC",
-    mode: "FCL",
-    container_type: "40HC",
-    container_qty: 1,
-  });
+  // (b) injection-flagged valid quote — fixture 07 through the v2 pipeline (quote-and-flag)
+  const f07 = JSON.parse(readFileSync(new URL("./fixtures/07-prompt-injection-ignore-instructions.json", import.meta.url), "utf8")) as Fixture;
+  const reading = { ...SAMPLE_FCL_REQUEST, injection_detected: true, cargo: { ...SAMPLE_FCL_REQUEST.cargo, containers: [{ type_raw: "40HC", qty: 1 }] } };
+  const out = await runAgentV2(f07.input, { llm: pipelineLlm(reading), ...offlineTenant(f07.tenant) }, { asOf: f07.as_of });
+  if (out.decision !== "quote" || !out.quote_view || !out.draft) throw new Error(`fixture 07 did not quote: ${out.escalation_reason} ${out.detail}`);
+  if (majorTotal(out.quote_view) !== f07.expected.quote?.total) throw new Error(`fixture 07 priced ${majorTotal(out.quote_view)}, expected ${f07.expected.quote?.total}`);
+  const row = quoteRowV2(out.quote_view);
   const { data: inj, error: e2 } = await admin
     .from("quote_requests")
-    .insert({ tenant_id: TI, source: "sample", subject: "Quote 1x40HC RTM->NY", status: "awaiting_review", injection_flag: true })
+    .insert({ tenant_id: TI, source: "sample", subject: f07.input.subject, status: "awaiting_review", injection_flag: true })
     .select("id")
     .single();
   if (e2) throw e2;
-  must(
-    await admin.from("quotes").insert({
-      request_id: inj.id,
-      tenant_id: TI,
-      rate_card_version: quote.rate_card_version,
-      container_type: "40HC",
-      container_qty: 1,
-      all_in_total: quote.all_in_total,
-      breakdown_snapshot: quote,
-      validity_through: quote.validity_through,
-    }),
-    "seed quote",
-  );
-  must(await admin.from("drafts").insert({ request_id: inj.id, tenant_id: TI, subject: "Re", body: "all-in EUR 3,520." }), "seed draft");
+  must(await admin.from("quotes").insert({ request_id: inj.id, tenant_id: TI, ...row }), "seed quote");
+  must(await admin.from("drafts").insert({ request_id: inj.id, tenant_id: TI, subject: out.draft.subject, body: out.draft.body }), "seed draft");
 
   // ── browser path: anon client + session, the exact dashboard read ──
   const client = createClient(url, anonKey, { auth: { autoRefreshToken: false, persistSession: false } });
@@ -108,8 +103,9 @@ async function main(): Promise<void> {
   const injOk =
     injV?.injection_flag === true &&
     injV?.escalation_reason == null &&
-    injV?.quote?.version === 1 && // seeded as a legacy (v1) row: proves back-compat rendering
-    injV.quote.all_in_total === 3520 &&
+    injV?.quote?.version === 2 &&
+    injV.quote.total === minorMoney(row.total_minor, row.currency) && // the real price, exactly
+    row.total_minor !== "100" && // never the injected EUR 1
     injV?.draft != null;
 
   console.log(

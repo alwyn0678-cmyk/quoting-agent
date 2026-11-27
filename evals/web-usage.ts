@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
 import { listUsageForTenant } from "../apps/web/src/lib/usage.js";
+import { DRAFT_MODEL, EXTRACTION_MODEL } from "../packages/agents/src/config.js";
 
 /**
  * Live P-1C.6 (npm run eval:web-usage): the BROWSER path surfaces well-formed usage on BOTH the
@@ -101,15 +102,18 @@ async function main(): Promise<void> {
   if (error || !created.user) throw error ?? new Error("createUser failed");
   must(await admin.from("profiles").upsert({ user_id: created.user.id, tenant_id: TI }), "seed profile");
 
+  // The usage.model format the pipeline writes ("<model> (<step>)", run.ts usageOf), on the configured models.
+  const QUOTE_MODELS = `${EXTRACTION_MODEL} (extract), ${DRAFT_MODEL} (draft)`;
+  const EXTRACT_ONLY = `${EXTRACTION_MODEL} (extract)`;
   await seedRun(TI, "quote", {
-    model: "claude-sonnet-4-6 (extract), claude-haiku-4-5-20251001 (draft)",
+    model: QUOTE_MODELS,
     input_tokens: 1280,
     output_tokens: 360,
     est_cost_usd: 0.0462,
   });
-  await seedRun(TI, "escalate", { model: "claude-sonnet-4-6 (extract)", input_tokens: 760, output_tokens: 110, est_cost_usd: 0.0196 });
+  await seedRun(TI, "escalate", { model: EXTRACT_ONLY, input_tokens: 760, output_tokens: 110, est_cost_usd: 0.0196 });
   // another tenant's run — must stay invisible to TI
-  await seedRun(TO, "quote", { model: "claude-sonnet-4-6 (extract)", input_tokens: TO_MARKER, output_tokens: 50, est_cost_usd: 0.9 });
+  await seedRun(TO, "quote", { model: EXTRACT_ONLY, input_tokens: TO_MARKER, output_tokens: 50, est_cost_usd: 0.9 });
 
   // ── browser path: anon client + session, the exact /usage read ──
   const client = createClient(url, anonKey, { auth: { autoRefreshToken: false, persistSession: false } });

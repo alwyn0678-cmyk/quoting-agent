@@ -1,10 +1,9 @@
 import type { RateCard } from "./rate-card.js";
 
 /**
- * The generic rate-card source seam, shared by every row/cell-backed RateEngine adapter
- * (SupabaseTable, ExcelOnline). A source yields the raw card + line rows for a {tenant, lane};
- * `assembleRateCard` turns them into the same in-memory RateCard the Phase 0 StaticCard uses, so
- * any adapter that delegates to `priceQuote()` produces an identical RateQuote (AC-3).
+ * Legacy rate-card rows (Supabase `rate_cards` + `rate_card_lines`, or the Excel rate sheet) and their
+ * assembly into the in-memory RateCard that the legacy adapter (sources/legacy-card.ts) converts to a
+ * canonical tariff. `assembleRateCard` orders lines exactly as the demo card, so parity holds.
  */
 
 /** Raw rows as stored by the 1B.1 schema (or read from any equivalent source, e.g. an Excel sheet). */
@@ -20,14 +19,6 @@ export interface RateCardLineRow {
   container_type: string | null;
   amount: number;
   sort_order: number;
-}
-
-export interface RateCardSource {
-  fetchActiveCard(
-    tenantId: string,
-    mode: string,
-    lane: string,
-  ): Promise<{ card: RateCardRow; lines: RateCardLineRow[] } | null>;
 }
 
 /**
