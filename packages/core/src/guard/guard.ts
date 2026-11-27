@@ -360,16 +360,16 @@ const hundredKg = (kg: Dec): Dec => Dec.of(kg.coef, kg.scale + 2).trimmed();
 const clampMinor = (exact: bigint, ch: ChargeDef): { minor: bigint; clamped: "min" | "max" | null } =>
   ch.min && exact < ch.min.minor ? { minor: ch.min.minor, clamped: "min" } : ch.max && exact > ch.max.minor ? { minor: ch.max.minor, clamped: "max" } : { minor: exact, clamped: null };
 
-/** Banded freight by a scan of the bands as written (inclusive whole-kg bounds); the floor is the band
- *  that ends one kg below the chosen band's start. */
+/** Banded freight by a scan of the bands as written (inclusive whole-kg bounds); the floor is the highest
+ *  top amount of every band that ends below the chosen one (the chained floor, review A L2). */
 function bandByScan(ch: ChargeDef, cw: Dec): RoadLineExpectation {
   const holding = ch.bands.filter((b) => cw.cmp(b.from_kg) >= 0 && (b.to_kg === null || cw.cmp(b.to_kg) <= 0));
   if (holding.length !== 1) throw new Error(`${holding.length} weight bands hold ${cw} kg`);
   const b = holding[0]!;
   const amountAt = (x: WeightBand, kg: Dec) => chargeAmount(x.rate, x.basis === "PER_100KG" ? hundredKg(kg) : Dec.ONE, ch.currency).minor;
   const own = amountAt(b, cw);
-  const below = ch.band_policy === "CARRIER_FLOOR" ? ch.bands.find((x) => x.to_kg !== null && x.to_kg.add(Dec.ONE).cmp(b.from_kg) === 0) : undefined;
-  const floor = below ? amountAt(below, below.to_kg!) : 0n;
+  const lower = ch.band_policy === "CARRIER_FLOOR" ? ch.bands.filter((x) => x.to_kg !== null && x.to_kg.cmp(b.from_kg) < 0) : [];
+  const floor = lower.map((x) => amountAt(x, x.to_kg!)).reduce((m, x) => (x > m ? x : m), 0n);
   const minimum = ch.min?.minor ?? 0n;
   const minor = [own, floor, minimum].reduce((x, y) => (y > x ? y : x));
   const floor_applied = minor > own && minor === floor;

@@ -64,6 +64,13 @@ describe("a clean road quote passes the guard", () => {
     const { tariffs, r } = setup(input, roadTariff([ltlLine()]), roadCtx());
     expect(guardPricing(input, tariffs, roadCtx(), r)).toEqual([]);
   });
+  it("a chained floor (review A L2): 2,001 kg on a steep first band stays at band A's 200.00 → []", () => {
+    const input = roadInput(statedKg("2001"));
+    const steep = roadTariff([ltlLine({ chargeable_weight: { kg_per_m3: "330" }, charges: [{ ...W6_FREIGHT, min: undefined, bands: [band("0", "1000", "20.00"), band("1001", "2000", "9.00"), band("2001", "2500", "8.00")] }] })]);
+    const { tariffs, r, mutate } = setup(input, steep, roadCtx());
+    expect(guardPricing(input, tariffs, roadCtx(), r)).toEqual([]);
+    expect(mutate((o) => { const l = lineOf(o, "FRT"); l.sell = money(18000n, "EUR"); }, true)).toEqual(["line_recompute"]); // the unchained floor
+  });
   it("an FTL lane with a direct floater, a W8 step floater and a W15 zone toll → []", () => {
     const ftl = roadInput(statedKg("500"), "FTL");
     const t1 = setup(ftl, roadTariff([ftlLine({ charges: [...ftlLine().charges, fuelCharge(W7_TABLE("direct"))] })]), W18_CTX);

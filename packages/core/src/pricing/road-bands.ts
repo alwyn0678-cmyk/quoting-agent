@@ -7,8 +7,10 @@ import type { ChargeDef, WeightBand } from "../tariff/model.js";
  * The chargeable weight (whole kg) falls in exactly one band [from, below) — the bands are contiguous
  * from 0 kg (enforced at load). The band's amount is its rate × CW ÷ 100 (PER_100KG) or its rate
  * (PER_SHIPMENT, a job rate), rounded once half away from zero. Under CARRIER_FLOOR (R12: "the
- * maximum charge for one band ... will apply as the minimum charge for the next band"):
- *   freight = max(minimum, band amount, previous band's amount at its top weight)
+ * maximum charge for one band ... will apply as the minimum charge for the next band"), chained so a
+ * charge never falls as the weight rises (review A L2):
+ *   floor₀ = 0;  floorₙ = max(floorₙ₋₁, band n−1's amount at its top weight)
+ *   freight = max(minimum, band amount, floorₙ)
  * — the opposite direction of the air higher-break rule. A tie keeps the band's own amount.
  */
 
@@ -36,8 +38,13 @@ export function bandFreight(ch: ChargeDef, cwKg: Dec): BandFreight {
   if (i < 0) throw new Error(`no weight band of charge '${ch.id}' holds ${cwKg} kg`);
   const band = ch.bands[i]!;
   const band_amount = bandAmount(ch, band, cwKg);
-  const prev = ch.bands[i - 1];
-  const floor = ch.band_policy === "CARRIER_FLOOR" && prev?.to_kg ? bandAmount(ch, prev, prev.to_kg).minor : 0n;
+  let floor = 0n;
+  if (ch.band_policy === "CARRIER_FLOOR") {
+    for (const below of ch.bands.slice(0, i)) {
+      const top = bandAmount(ch, below, below.to_kg!).minor; // every band below the last has a top
+      if (top > floor) floor = top;
+    }
+  }
   const minimum = ch.min?.minor ?? 0n;
   const minor = [band_amount.minor, floor, minimum].reduce((a, b) => (b > a ? b : a));
   const floor_applied = minor > band_amount.minor && minor === floor;

@@ -60,6 +60,24 @@ describe("W6 — band floor (CARRIER_FLOOR): never less than the top of the band
   });
 });
 
+describe("the floor chains (review A L2): a charge never falls as the weight rises", () => {
+  // A steep first band (20.00), then 9.00 and 8.00 per 100 kg: band B's top is 180.00, below band A's 200.00.
+  const steep = [load(roadTariff([ltlLine({ chargeable_weight: { kg_per_m3: "330", kg_per_ldm: "1850" }, charges: [{ ...W6_FREIGHT, min: undefined, bands: [band("0", "1000", "20.00"), band("1001", "2000", "9.00"), band("2001", "2500", "8.00")] }] })]))];
+  it("2,000 kg → 200.00 (band A's top), and 2,001 kg → still 200.00, not band B's 180.00", () => {
+    expect(view(freightAt("2000", steep))).toEqual(["20", "9", "200.00", "min"]);
+    expect(view(freightAt("2001", steep))).toEqual(["20.01", "8", "200.00", "min"]);
+    expect(freightAt("2001", steep).receipt.road!.band).toMatchObject({ floor_applied: true });
+  });
+  it("swept over every 7 kg to 2,500 kg, the freight is non-decreasing", () => {
+    let last = 0n;
+    for (let kg = 1; kg <= 2500; kg += 7) {
+      const minor = freightAt(String(kg), steep).sell.minor;
+      expect(minor >= last, `${kg} kg`).toBe(true);
+      last = minor;
+    }
+  });
+});
+
 describe("W1 on a groupage line: the chargeable weight decides the band", () => {
   it("CW 1,480 kg (LDM) → 1,500 kg → band B 15 × 9.50 = 142.50; the receipt records every CW figure", () => {
     const o = priced(price(roadInput(W1_CARGO), W6, roadCtx()));
