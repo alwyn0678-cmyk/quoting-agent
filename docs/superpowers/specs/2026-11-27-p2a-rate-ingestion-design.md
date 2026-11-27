@@ -23,7 +23,7 @@ activated snapshot prices a live request end to end in the hosted path (SQL proo
 - Activation is a human act (authenticated reviewer, idempotent, recorded); active snapshots are never edited;
   a new snapshot supersedes from its `valid_from`; nothing is purged (receipts need old snapshots).
 
-## 1. Reading files (`packages/ingest-rates/src/read/`)
+## 1. Reading files (`packages/rates/src/read/`)
 - `.xlsx` via exceljs (already a dependency) and `.csv` (declared delimiter + encoding, incl. Windows-1252).
   Output: a grid model — sheets (name, hidden), rows/cols (hidden), cells (raw text, Excel type, formula flag,
   merged-range origin). Formulas are never evaluated: a formula cell is `INGEST_FORMULA_CELL` (block) unless
