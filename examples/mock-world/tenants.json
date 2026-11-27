@@ -16,7 +16,9 @@
     "carrier_labels": {
       "Northwind Lines": "Northwind Lines",
       "Aurora Shipping": "Aurora Shipping",
-      "Meridian Container Line": "Meridian Container Line"
+      "Meridian Container Line": "Meridian Container Line",
+      "Polderwing Cargo": "Polderwing Cargo",
+      "Kestrelline Air Cargo": "Kestrelline Air Cargo"
     },
     "max_options": 3,
     "quote_validity_days": 14,
@@ -45,6 +47,23 @@
         "priority": 0,
         "min_margin": {
           "amount": "75",
+          "currency": "EUR"
+        }
+      },
+      {
+        "id": "linkport-air-default",
+        "match": {
+          "mode": "AIR"
+        },
+        "kind": "MARKUP_ON_BUY",
+        "value": "0.12",
+        "applies_to": [
+          "FREIGHT",
+          "SURCHARGE"
+        ],
+        "priority": 0,
+        "min_margin": {
+          "amount": "45",
           "currency": "EUR"
         }
       }
@@ -93,6 +112,23 @@
           "amount": "75",
           "currency": "EUR"
         }
+      },
+      {
+        "id": "elbkai-air-default",
+        "match": {
+          "mode": "AIR"
+        },
+        "kind": "MARKUP_ON_BUY",
+        "value": "0.12",
+        "applies_to": [
+          "FREIGHT",
+          "SURCHARGE"
+        ],
+        "priority": 0,
+        "min_margin": {
+          "amount": "45",
+          "currency": "EUR"
+        }
       }
     ]
   },
@@ -112,7 +148,9 @@
     "carrier_labels": {
       "Pacific Crest Lines": "Pacific Crest Lines",
       "Aurora Shipping": "Aurora Shipping",
-      "Northwind Lines": "Northwind Lines"
+      "Northwind Lines": "Northwind Lines",
+      "Bluestem Air Cargo": "Bluestem Air Cargo",
+      "Cindercrest Air Freight": "Cindercrest Air Freight"
     },
     "max_options": 3,
     "quote_validity_days": 14,
@@ -141,6 +179,23 @@
         "priority": 0,
         "min_margin": {
           "amount": "85",
+          "currency": "USD"
+        }
+      },
+      {
+        "id": "prairiegate-air-default",
+        "match": {
+          "mode": "AIR"
+        },
+        "kind": "MARKUP_ON_BUY",
+        "value": "0.12",
+        "applies_to": [
+          "FREIGHT",
+          "SURCHARGE"
+        ],
+        "priority": 0,
+        "min_margin": {
+          "amount": "50",
           "currency": "USD"
         }
       }
@@ -189,6 +244,23 @@
           "amount": "85",
           "currency": "USD"
         }
+      },
+      {
+        "id": "lumenstrait-air-default",
+        "match": {
+          "mode": "AIR"
+        },
+        "kind": "MARKUP_ON_BUY",
+        "value": "0.12",
+        "applies_to": [
+          "FREIGHT",
+          "SURCHARGE"
+        ],
+        "priority": 0,
+        "min_margin": {
+          "amount": "50",
+          "currency": "USD"
+        }
       }
     ]
   },
@@ -206,7 +278,9 @@
     "signature": "Kopjeveld Freight (Pty) Ltd\nPricing desk · Johannesburg\nquotes@kopjeveld.example",
     "carrier_labels": {
       "Cape Meridian Shipping": "Cape Meridian Shipping",
-      "Northwind Lines": "Northwind Lines"
+      "Northwind Lines": "Northwind Lines",
+      "Karoowing Cargo": "Karoowing Cargo",
+      "Veldtwind Air Cargo": "Veldtwind Air Cargo"
     },
     "max_options": 3,
     "quote_validity_days": 14,
@@ -235,6 +309,23 @@
         "priority": 0,
         "min_margin": {
           "amount": "1500",
+          "currency": "ZAR"
+        }
+      },
+      {
+        "id": "kopjeveld-air-default",
+        "match": {
+          "mode": "AIR"
+        },
+        "kind": "MARKUP_ON_BUY",
+        "value": "0.12",
+        "applies_to": [
+          "FREIGHT",
+          "SURCHARGE"
+        ],
+        "priority": 0,
+        "min_margin": {
+          "amount": "850",
           "currency": "ZAR"
         }
       }
@@ -282,6 +373,23 @@
         "priority": 0,
         "min_margin": {
           "amount": "450",
+          "currency": "BRL"
+        }
+      },
+      {
+        "id": "ventoleste-air-default",
+        "match": {
+          "mode": "AIR"
+        },
+        "kind": "MARKUP_ON_BUY",
+        "value": "0.12",
+        "applies_to": [
+          "FREIGHT",
+          "SURCHARGE"
+        ],
+        "priority": 0,
+        "min_margin": {
+          "amount": "260",
           "currency": "BRL"
         }
       }
