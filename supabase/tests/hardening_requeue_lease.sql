@@ -26,9 +26,15 @@ insert into public.quote_requests
 insert into public.drafts (request_id, tenant_id, subject, body) values
   ('0f400000-0000-4000-8000-0000000000a1','0f400000-0000-4000-8000-000000000001','Re','stale draft');
 
--- a 'sending' row with a live lease, to prove requeue still refuses in-flight sends
-insert into public.quote_requests (id, tenant_id, source, status, send_claimed_at) values
-  ('0f400000-0000-4000-8000-0000000000b1','0f400000-0000-4000-8000-000000000001','sample','sending', now());
+-- a request that will become 'sending' with a live lease, to prove requeue still refuses in-flight
+-- sends. 0024: no row can be born 'sending', so it gets there the legitimate way — the reviewer
+-- approves it, then the worker's claim_for_send takes the lease.
+insert into public.quote_requests (id, tenant_id, source, status) values
+  ('0f400000-0000-4000-8000-0000000000b1','0f400000-0000-4000-8000-000000000001','sample','awaiting_review');
+insert into public.drafts (request_id, tenant_id, subject, body) values
+  ('0f400000-0000-4000-8000-0000000000b1','0f400000-0000-4000-8000-000000000001','Re','approved draft');
+insert into public.quotes (request_id, tenant_id, rate_card_version, container_type, container_qty, all_in_total, breakdown_snapshot, validity_through) values
+  ('0f400000-0000-4000-8000-0000000000b1','0f400000-0000-4000-8000-000000000001','t','40HC',1,100,'{}'::jsonb,'2026-12-31');
 
 -- ── caller = the tenant's reviewer ──
 set local role authenticated;
@@ -36,8 +42,21 @@ select set_config('request.jwt.claims', '{"sub":"1f400000-0000-4000-8000-0000000
 do $$
 begin
   perform public.requeue_request('0f400000-0000-4000-8000-0000000000a1');
+  perform public.approve_request('0f400000-0000-4000-8000-0000000000b1');
+end $$;
+reset role;
 
-  -- negative: an in-flight 'sending' row must remain untouchable (no resend path)
+do $$
+declare n int;
+begin
+  select count(*) into n from public.claim_for_send('0f400000-0000-4000-8000-000000000001');
+  if n <> 1 then raise exception 'HARDENING FAIL: the approved request was not claimed for send (n=%)', n; end if;
+end $$;
+
+set local role authenticated;
+do $$
+begin
+  -- negative: an in-flight (claimed) 'sending' row must remain untouchable (no resend path)
   begin
     perform public.requeue_request('0f400000-0000-4000-8000-0000000000b1');
     raise exception 'HARDENING FAIL: requeued a sending (in-flight) request';

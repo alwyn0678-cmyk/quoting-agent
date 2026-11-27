@@ -17,6 +17,7 @@ begin
     ('enforce_sent_via_approve', false, false, false),
     ('log_request_transition',   false, false, false),
     ('clear_extraction_on_requeue', false, false, false),
+    ('freeze_approved_draft',    false, false, false),
     -- human reviewer actions: authenticated users only (a worker must never approve or requeue).
     ('approve_request',          false, true,  false),
     ('archive_request',          false, true,  false),
