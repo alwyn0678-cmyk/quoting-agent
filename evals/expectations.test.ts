@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync, readdirSync } from "node:fs";
 import { derive, isDerivable } from "./expectations.js";
+import { scanEmailHazards } from "../packages/core/src/gate/hazards.js";
 import type { Fixture } from "./score.js";
 
 const fixtures = readdirSync("evals/fixtures")
@@ -23,6 +24,13 @@ describe("golden set — stored expectations equal the engine derivation from ea
       else expect(d).toEqual({ decision: "escalate", escalation_reason: f.expected.escalation_reason });
     });
   }
+
+  it("the hazard scan flags exactly the special-cargo fixtures — a flag on any other email is a lexicon bug (B1)", () => {
+    const flagged = fixtures.filter((f) => scanEmailHazards(f.input).markers.length > 0).map((f) => f.id);
+    const special = fixtures.filter((f) => f.expected.escalation_reason === "out_of_scope_cargo").map((f) => f.id);
+    expect(special.length).toBeGreaterThanOrEqual(4);
+    expect(flagged).toEqual(special);
+  });
 
   it("the legacy fixtures keep their hand-computed Phase 0 totals (6930, 2770, 9890, 3520)", () => {
     const totals = fixtures.filter((f) => f.tenant === "legacy" && f.expected.quote).map((f) => f.expected.quote!.total);

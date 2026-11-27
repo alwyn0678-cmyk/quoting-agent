@@ -1,4 +1,5 @@
 import { gateRequest } from "../packages/core/src/gate/gate.js";
+import { scanEmailHazards } from "../packages/core/src/gate/hazards.js";
 import { price } from "../packages/core/src/pricing/engine.js";
 import { toMajorString } from "../packages/core/src/money/money.js";
 import type { ShipmentRequest } from "../packages/core/src/request/schema.js";
@@ -44,9 +45,10 @@ export type Derived =
   | { decision: "quote"; quote: { currency: string; total: string; options: number } }
   | { decision: "escalate"; escalation_reason: string };
 
-/** Gate + price the gold request on the fixture's tenant and as-of date (no model involved). */
+/** Gate + price the gold request on the fixture's tenant and as-of date (no model involved). The gate
+ *  sees the same hazard scan of the email as production, so a flagged quote fixture cannot derive. */
 export async function derive(f: Fixture): Promise<Derived> {
-  const gate = gateRequest(goldRequest(f));
+  const gate = gateRequest(goldRequest(f), scanEmailHazards(f.input));
   if (!gate.pass) return { decision: "escalate", escalation_reason: gate.reason };
   const { tenant, tariffs } = offlineTenant(f.tenant);
   const snapshot = await tariffs.snapshot(tenant.id, { mode: gate.input.mode, origin: gate.input.origin, destination: gate.input.destination });

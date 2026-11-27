@@ -182,6 +182,24 @@ describe("runAgentV2 — escalations (one named reason each)", () => {
     expect(out.draft).toBeNull();
   });
 
+  it("model says DG 'unknown' on an email stating 'UN3480, class 9' → out_of_scope_cargo, no draft (B1 backstop)", async () => {
+    const dgEmail = { ...email, body: "2x40HC Rotterdam to New York please. Lithium-ion batteries, UN3480, class 9." };
+    const client = llm({ ...fcl, cargo: { ...fcl.cargo, dangerous_goods: null, temperature_controlled: null } });
+    const out = await runAgentV2(dgEmail, { llm: client, ...legacy() }, { asOf: AS_OF });
+    expect(out.decision).toBe("escalate");
+    expect(out.escalation_reason).toBe("out_of_scope_cargo");
+    expect(out.detail).toContain("UN3480");
+    expect(out.draft).toBeNull();
+    expect(out.quote_view).toBeNull();
+    expect(client.calls.map((c) => c.toolName)).toEqual(["submit_shipment_request"]);
+  });
+
+  it("a reefer marker in the subject alone escalates even when the model says not temperature-controlled", async () => {
+    const out = await runAgentV2({ ...email, subject: "2 x 40' reefer RTM-NYC" }, { llm: llm(fcl), ...legacy() }, { asOf: AS_OF });
+    expect(out.escalation_reason).toBe("out_of_scope_cargo");
+    expect(out.draft).toBeNull();
+  });
+
   it("AIR → out_of_scope_mode", async () => {
     const out = await runAgentV2(email, { llm: llm({ ...fcl, mode: "AIR" }), ...legacy() }, { asOf: AS_OF });
     expect(out.escalation_reason).toBe("out_of_scope_mode");

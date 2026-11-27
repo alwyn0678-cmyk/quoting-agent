@@ -6,6 +6,7 @@ import type { RequestField, ShipmentRequest } from "../request/schema.js";
 import type { PriceInput } from "../pricing/engine.js";
 import type { TariffMode } from "../tariff/model.js";
 import type { EscalationReason } from "../reasons.js";
+import type { CargoHazards } from "./hazards.js";
 
 /**
  * Gate v2 — deterministic and ordered (first failing check wins), run BEFORE pricing:
@@ -15,6 +16,8 @@ import type { EscalationReason } from "../reasons.js";
  * by the orchestrator. Every escalation names the fields involved so a clarification (P4) can ask.
  * P1a deviation from spec §9, logged: an UNKNOWN service is asked for (missing_required_field) rather
  * than rejected, because most emails between two ports never state a service type.
+ * Special cargo is decided on the model's facts OR the code scan of the email text (hazards.ts): the
+ * scan is required so no caller can skip it, and it can only make the gate stricter.
  */
 
 export type GateOutcome =
@@ -28,7 +31,7 @@ const stop = (reason: EscalationReason, missing_fields: RequestField[], detail: 
   detail,
 });
 
-export function gateRequest(req: ShipmentRequest): GateOutcome {
+export function gateRequest(req: ShipmentRequest, hazards: CargoHazards): GateOutcome {
   // A stated door service is decided first: a door end is an address, not a port, so asking for its
   // "port" would be the wrong question (held-out fixture h09). Door legs are not priced yet.
   if (req.service === "DOOR_TO_PORT" || req.service === "PORT_TO_DOOR" || req.service === "DOOR_TO_DOOR") {
@@ -53,8 +56,11 @@ export function gateRequest(req: ShipmentRequest): GateOutcome {
 
   const cargo = normalizeCargo(req.cargo);
   const reefer = cargo.containers.some((c) => c.iso && EQUIPMENT[c.iso].kind === "reefer");
-  if (req.cargo.dangerous_goods === true) return stop("out_of_scope_cargo", [], "dangerous goods are quoted by a specialist");
-  if (req.cargo.temperature_controlled === true || reefer) return stop("out_of_scope_cargo", [], "temperature-controlled cargo is quoted by a specialist");
+  const named = hazards.markers.length > 0 ? ` (email mentions: ${hazards.markers.join(", ")})` : "";
+  if (req.cargo.dangerous_goods === true || hazards.dangerous_goods) return stop("out_of_scope_cargo", [], `dangerous goods are quoted by a specialist${named}`);
+  if (req.cargo.temperature_controlled === true || reefer || hazards.temperature_controlled) {
+    return stop("out_of_scope_cargo", [], `temperature-controlled cargo is quoted by a specialist${named}`);
+  }
 
   if (cargo.oversize.length > 0) return stop("request_too_large", [], `implausible total ${cargo.oversize.join(" and ")}`);
 

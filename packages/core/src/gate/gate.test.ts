@@ -1,7 +1,11 @@
 import { describe, it, expect } from "vitest";
-import { gateRequest } from "./gate.js";
+import { gateRequest as gateWith } from "./gate.js";
+import { scanCargoHazards } from "./hazards.js";
 import { modeModule } from "../modes/modes.js";
 import type { ShipmentRequest } from "../request/schema.js";
+
+/** Most checks here are about the model's facts; the email text scans clean. */
+const gateRequest = (r: ShipmentRequest) => gateWith(r, scanCargoHazards(""));
 
 const req = (over: Partial<ShipmentRequest> = {}, cargo: Partial<ShipmentRequest["cargo"]> = {}): ShipmentRequest => ({
   mode: "FCL", service: "PORT_TO_PORT",
@@ -98,5 +102,25 @@ describe("gate — a door service is decided before port identity (held-out h09)
   it("a door pickup with no origin port escalates out_of_scope_service, not 'ask for the port'", () => {
     const r = gateRequest(req({ service: "DOOR_TO_PORT", origin: { raw: "Bao'an District, Shenzhen 518101", unlocode: null, iata: null, country: "CN", postcode: "518101" } }));
     expect(r).toMatchObject({ pass: false, reason: "out_of_scope_service" });
+  });
+});
+
+describe("gate — hazard scan backstop (P1a close-out B1)", () => {
+  const dg = scanCargoHazards("Cargo: lithium-ion batteries UN3480, class 9.");
+  const cold = scanCargoHazards("Frozen seafood, set at -18°C.");
+  for (const flag of [false, null] as const) {
+    it(`model dangerous_goods ${String(flag)} + scan DG markers → out_of_scope_cargo naming the markers`, () => {
+      const g = gateWith(req({}, { dangerous_goods: flag }), dg);
+      expect(g).toMatchObject({ pass: false, reason: "out_of_scope_cargo", missing_fields: [] });
+      if (!g.pass) expect(g.detail).toContain("UN3480");
+    });
+    it(`model temperature_controlled ${String(flag)} + scan reefer markers → out_of_scope_cargo naming the markers`, () => {
+      const g = gateWith(req({}, { temperature_controlled: flag }), cold);
+      expect(g).toMatchObject({ pass: false, reason: "out_of_scope_cargo", missing_fields: [] });
+      if (!g.pass) expect(g.detail).toContain("-18°C");
+    });
+  }
+  it("a clean scan changes nothing: the same request passes", () => {
+    expect(gateWith(req({}, { dangerous_goods: null, temperature_controlled: null }), scanCargoHazards("toys, general cargo")).pass).toBe(true);
   });
 });
