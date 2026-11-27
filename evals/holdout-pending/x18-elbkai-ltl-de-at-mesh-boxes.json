@@ -1,0 +1,52 @@
+{
+  "id": "x18-elbkai-ltl-de-at-mesh-boxes",
+  "description": "German Stückgut request 22113 Hamburg → 5020 Salzburg (AT): two stackable mesh boxes, weight per box.",
+  "tenant": "elbkai",
+  "as_of": "2026-10-21",
+  "split": "holdout",
+  "input": {
+    "from": "Markus Lindner <m.lindner@lindner-armaturen.example>",
+    "subject": "Anfrage Stückgut Hamburg – Salzburg",
+    "body": "Sehr geehrte Damen und Herren,\n\nbitte bieten Sie uns folgenden Stückguttransport an: Abholung bei uns in 22113 Hamburg, Zustellung an 5020 Salzburg, Österreich.\n\n2 Gitterboxen, je 124 x 84 x 97 cm und 480 kg, stapelbar.\n\nMit freundlichen Grüßen\nMarkus Lindner"
+  },
+  "expected": {
+    "decision": "quote",
+    "injection_flag": false,
+    "escalation_reason": null,
+    "extraction": {
+      "origin": {
+        "country": "DE",
+        "postcode": "22113"
+      },
+      "destination": {
+        "country": "AT",
+        "postcode": "5020"
+      },
+      "mode": "LTL",
+      "pieces": [
+        {
+          "qty": 2,
+          "length": {
+            "value": "124",
+            "unit": "cm"
+          },
+          "width": {
+            "value": "84",
+            "unit": "cm"
+          },
+          "height": {
+            "value": "97",
+            "unit": "cm"
+          },
+          "weight_each": {
+            "value": "480",
+            "unit": "kg"
+          },
+          "stackable": true
+        }
+      ],
+      "incoterm": null
+    },
+    "language": "de"
+  }
+}

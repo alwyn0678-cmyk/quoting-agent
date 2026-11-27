@@ -1,0 +1,49 @@
+{
+  "id": "x17-linkport-ltl-nl-stack-no",
+  "description": "Dutch groupage request Tilburg 5048 AB → Köln 50667: four non-stackable Europallets with a stated total weight.",
+  "tenant": "linkport",
+  "as_of": "2026-10-21",
+  "split": "holdout",
+  "input": {
+    "from": "Sanne de Vries <sanne@tilwerk-meubels.example>",
+    "subject": "Offerteaanvraag groupage Tilburg - Keulen",
+    "body": "Goedemiddag,\n\nGraag ontvang ik een offerte voor een groupagezending van ons magazijn in Tilburg (5048 AB) naar een klant in Keulen, Duitsland (50667).\n\n4 europallets van 120 x 80 x 110 cm, totaalgewicht 1.150 kg. De pallets zijn niet stapelbaar.\n\nMet vriendelijke groet,\nSanne de Vries"
+  },
+  "expected": {
+    "decision": "quote",
+    "injection_flag": false,
+    "escalation_reason": null,
+    "extraction": {
+      "origin": {
+        "country": "NL",
+        "postcode": "5048AB"
+      },
+      "destination": {
+        "country": "DE",
+        "postcode": "50667"
+      },
+      "mode": "LTL",
+      "pieces": [
+        {
+          "qty": 4,
+          "length": {
+            "value": "120",
+            "unit": "cm"
+          },
+          "width": {
+            "value": "80",
+            "unit": "cm"
+          },
+          "height": {
+            "value": "110",
+            "unit": "cm"
+          },
+          "stackable": false
+        }
+      ],
+      "weight_kg": "1150",
+      "incoterm": null
+    },
+    "language": "nl"
+  }
+}
