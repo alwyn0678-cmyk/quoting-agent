@@ -59,7 +59,8 @@ export function guardPricing(input: PriceInput, tariffs: readonly Tariff[], ctx:
  *    clamp(round(tariff rate × quantity)), and its sell is the tenant's margin rule on its own buy
  *    (→ line_recompute). Air lines (P1b): quantities from the request with the rate line's divisor; a
  *    weight-break freight line is re-rated by brute force over every break (bruteForceFreight, not the
- *    engine's selection); the air receipt (quantities, break, rated weight, M) must match;
+ *    engine's selection); the air receipt (quantities, break, rated weight, M) must match, and so must
+ *    each leg's quantities (review A);
  *  - line_set_mismatch — the option holds EXACTLY the charges its rate lines produce for this
  *    request: one rate line of one tariff/carrier/offer per requested equipment type (one for LCL),
  *    each of its per-unit charges once, the shared shipment-level charges once (from the first line in
@@ -80,6 +81,7 @@ export function checkInvariants(input: PriceInput, tariffs: readonly Tariff[], c
   for (const o of result.candidates) {
     checkOption(o, result.quote_currency, hashes, ctx.as_of, ctx.fx, v);
     checkLines(o, facts, v);
+    checkLegQuantities(o, facts, v);
     checkLineSet(o, facts, v);
     checkAdjustments(o, facts, v);
   }
@@ -239,6 +241,19 @@ function expectedQty(ch: ChargeDef, rl: RateLine, l: ChargeLine, option: readonl
         }
       }
       return Dec.of(base, exponentOf(ch.currency));
+    }
+  }
+}
+
+/** Each leg's quantities are the request's for its rate line (air: that line's divisor). A leg with no
+ *  rate line of this snapshot is already a line_set_mismatch. */
+function checkLegQuantities(o: RouteOption, f: Facts, v: Set<GuardViolation>): void {
+  for (const leg of o.legs) {
+    try {
+      const rl = leg.lines.map((l) => rateLineOf(l, f)).find((x) => x !== undefined);
+      if (rl && JSON.stringify(toWire(leg.quantities)) !== JSON.stringify(toWire(f.quantitiesFor(rl)))) v.add("line_recompute");
+    } catch {
+      v.add("line_recompute"); // fail closed, never throw
     }
   }
 }

@@ -5,7 +5,9 @@
  * Provenance: every IATA code, official name and country was checked on 2026-11-27 against OurAirports
  * (https://ourairports.com/data/, public domain — see NOTICE). `city` is the city the airport serves
  * (OurAirports' municipality differs for some, e.g. NRT is in Narita and serves Tokyo); airports of one
- * city share it, so naming the city is consistent with each of them. City names and airport aliases in
+ * city share it, so naming the city is consistent with each of them; a listed city's other major
+ * airports are listed too (London, Paris, Shanghai, Beijing, Dubai, Istanbul, Milan, Seoul), so a text
+ * naming one of them never passes as another. City names and airport aliases in
  * en/nl/de/es/pt/zh were added by this project, not taken from OurAirports (ASSUMPTIONS.md K1).
  */
 
@@ -36,7 +38,7 @@ const CITY_NAMES: Readonly<Record<string, readonly string[]>> = {
   "Hong Kong": ["Hong Kong", "Hongkong", "香港"],
   "Shanghai": ["Shanghai", "Shanghái", "Schanghai", "Xangai", "上海"],
   "Beijing": ["Beijing", "Peking", "Pekín", "Pequim", "北京"],
-  "Guangzhou": ["Guangzhou", "Kanton", "Cantón", "Cantão", "广州"],
+  "Guangzhou": ["Guangzhou", "Cantón", "Cantão", "广州"], // not "Kanton": a Swiss canton (review A)
   "Shenzhen": ["Shenzhen", "深圳"],
   "Seoul": ["Seoul", "Seúl", "Seul", "首尔"],
   "Taipei": ["Taipei", "Taipéi", "台北"],
@@ -75,6 +77,8 @@ export const AIRPORTS: Readonly<Record<string, Airport>> = Object.fromEntries(
     a("AMS", "Amsterdam Airport Schiphol", "Amsterdam", "NL", ["Schiphol", "史基浦"]),
     a("LHR", "London Heathrow Airport", "London", "GB", ["Heathrow", "希思罗"]),
     a("LGW", "London Gatwick Airport", "London", "GB", ["Gatwick", "盖特威克"]),
+    a("STN", "London Stansted Airport", "London", "GB", ["Stansted", "斯坦斯特德"]),
+    a("LTN", "London Luton Airport", "London", "GB", ["Luton", "卢顿"]),
     a("JFK", "John F. Kennedy International Airport", "New York", "US", ["JFK", "John F. Kennedy", "John F Kennedy", "Kennedy", "肯尼迪"]),
     a("EWR", "Newark Liberty International Airport", "New York", "US", ["Newark", "Newark Liberty", "纽瓦克"]),
     a("ORD", "Chicago O'Hare International Airport", "Chicago", "US", ["O'Hare", "OHare", "奥黑尔"]),
@@ -87,19 +91,25 @@ export const AIRPORTS: Readonly<Record<string, Airport>> = Object.fromEntries(
     a("CPT", "Cape Town International Airport", "Cape Town", "ZA"),
     a("HKG", "Hong Kong International Airport", "Hong Kong", "HK", ["Chek Lap Kok", "赤鱲角"]),
     a("PVG", "Shanghai Pudong International Airport", "Shanghai", "CN", ["Pudong", "浦东"]),
+    a("SHA", "Shanghai Hongqiao International Airport", "Shanghai", "CN", ["Hongqiao", "虹桥"]),
     a("PEK", "Beijing Capital International Airport", "Beijing", "CN", ["Beijing Capital", "首都机场", "首都国际机场"]),
+    a("PKX", "Beijing Daxing International Airport", "Beijing", "CN", ["Daxing", "大兴"]),
     a("CAN", "Guangzhou Baiyun International Airport", "Guangzhou", "CN", ["Baiyun", "白云机场"]),
     a("SZX", "Shenzhen Bao'an International Airport", "Shenzhen", "CN", ["Bao'an", "Baoan", "宝安"]),
     a("ICN", "Incheon International Airport", "Seoul", "KR", ["Incheon", "仁川"]),
+    a("GMP", "Seoul Gimpo International Airport", "Seoul", "KR", ["Gimpo", "金浦"]),
     a("TPE", "Taiwan Taoyuan International Airport", "Taipei", "TW", ["Taoyuan", "桃园"]),
     a("BKK", "Suvarnabhumi Airport", "Bangkok", "TH", ["Suvarnabhumi", "素万那普"]),
     a("KUL", "Kuala Lumpur International Airport", "Kuala Lumpur", "MY", ["KLIA"]),
     a("DEL", "Indira Gandhi International Airport", "Delhi", "IN", ["Indira Gandhi"]),
     a("BOM", "Chhatrapati Shivaji Maharaj International Airport", "Mumbai", "IN", ["Chhatrapati Shivaji"]),
     a("DXB", "Dubai International Airport", "Dubai", "AE"),
+    a("DWC", "Al Maktoum International Airport", "Dubai", "AE", ["Al Maktoum", "Dubai World Central", "迪拜世界中心"]),
     a("DOH", "Hamad International Airport", "Doha", "QA", ["Hamad", "哈马德"]),
     a("IST", "İstanbul Airport", "Istanbul", "TR"),
+    a("SAW", "Istanbul Sabiha Gökçen International Airport", "Istanbul", "TR", ["Sabiha Gökçen"]),
     a("CDG", "Charles de Gaulle International Airport", "Paris", "FR", ["Charles de Gaulle", "Roissy", "戴高乐"]),
+    a("ORY", "Paris-Orly Airport", "Paris", "FR", ["Orly", "奥利"]),
     a("LGG", "Liège Airport", "Liège", "BE", ["Bierset"]),
     a("BRU", "Brussels Airport", "Brussels", "BE", ["Zaventem"]),
     a("LEJ", "Leipzig/Halle Airport", "Leipzig", "DE", ["Leipzig/Halle", "Leipzig-Halle", "Schkeuditz"]),
@@ -107,6 +117,7 @@ export const AIRPORTS: Readonly<Record<string, Airport>> = Object.fromEntries(
     a("LUX", "Luxembourg-Findel International Airport", "Luxembourg", "LU", ["Findel"]),
     a("MAD", "Adolfo Suárez Madrid–Barajas Airport", "Madrid", "ES", ["Barajas"]),
     a("MXP", "Milan Malpensa International Airport", "Milan", "IT", ["Malpensa"]),
+    a("LIN", "Milano Linate Airport", "Milan", "IT", ["Linate", "利纳特"]),
     a("ZRH", "Zürich Airport", "Zurich", "CH", ["Kloten"]),
     a("MIA", "Miami International Airport", "Miami", "US"),
     a("ATL", "Hartsfield Jackson Atlanta International Airport", "Atlanta", "US", ["Hartsfield-Jackson"]),

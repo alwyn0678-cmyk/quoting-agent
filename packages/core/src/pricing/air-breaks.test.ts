@@ -115,3 +115,11 @@ describe("break rules", () => {
     expect(rate("1", true, freight("6.70", null, []))).toEqual(["6.70", "0", "1.0", false]); // no M, no breaks: N alone
   });
 });
+
+describe("review A — only breaks that can win are priced", () => {
+  it("a lower break is never priced (rates are non-increasing at load), so an extreme N cannot overflow a quote it cannot win", () => {
+    const steep = freight("999999999999", null, [{ min_kg: "1000", rate: "0.01" }]);
+    expect(rate("20000", true, steep)).toEqual(["200.00", "1000", "20000.0", false]);
+  });
+});
+

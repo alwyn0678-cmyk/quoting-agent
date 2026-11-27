@@ -177,3 +177,32 @@ describe("airport lane ends (P1b air T3)", () => {
     expect(laneEndScore({ country: "NL" }, "AMS", {})).toBeNull(); // a country end never matches an airport code
   });
 });
+
+describe("review A — same-city airports and false code pick-ups (P1b air)", () => {
+  it.each([
+    ["London Stansted", "LHR"], ["Paris Orly", "CDG"], ["上海虹桥", "PVG"], ["北京大兴", "PEK"],
+    ["Dubai DWC", "DXB"], ["Istanbul Sabiha Gokcen", "IST"], ["Milano Linate", "MXP"], ["Seoul Gimpo", "ICN"],
+  ])("'%s' names another airport of the city than %s → contradicts", (raw, code) => {
+    expect(checkPlace(raw, code)).toBe("contradicts");
+  });
+  it("the city's other airports are listed (OurAirports-checked) and consistent with their own names", () => {
+    for (const [raw, code] of [["London Stansted", "STN"], ["Luton", "LTN"], ["Paris Orly", "ORY"], ["上海虹桥", "SHA"], ["北京大兴", "PKX"], ["Dubai DWC", "DWC"], ["Istanbul Sabiha Gökçen", "SAW"], ["Milano Linate", "LIN"], ["Seoul Gimpo", "GMP"]]) {
+      expect(checkPlace(raw!, code!)).toBe("consistent");
+    }
+    expect(checkPlace("London", "STN")).toBe("consistent"); // the city alone still fits any of its airports
+  });
+  it("a capitalised word inside an all-caps phrase is not a code: 'CIUDAD DEL CABO' is Cape Town, not Delhi", () => {
+    expect(namedAirports("CIUDAD DEL CABO")).toEqual(["CPT"]);
+    expect(checkPlace("CIUDAD DEL CABO", "DEL")).toBe("contradicts");
+    expect(checkPlace("PUERTO DEL REY", "DEL")).toBe("unrecognised");
+  });
+  it("a code before or after a name still counts", () => {
+    expect(checkPlace("LONDON LHR", "LGW")).toBe("contradicts");
+    expect(checkPlace("LHR LONDON", "LGW")).toBe("contradicts");
+    expect(checkPlace("NEW YORK (JFK)", "EWR")).toBe("contradicts");
+  });
+  it("'Kanton' (a Swiss canton) is not Guangzhou", () => {
+    expect(checkPlace("Kanton Zürich", "CAN")).toBe("contradicts");
+    expect(namedAirports("Kanton Zürich")).toEqual(["ZRH"]);
+  });
+});

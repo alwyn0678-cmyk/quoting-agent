@@ -104,7 +104,7 @@ describe("gate — a stated mode that is not priced is decided before port ident
     expect(r).toMatchObject({ pass: false, reason: "out_of_scope_mode" });
   });
   it("air freight is identified by airport, never asked for a seaport code (P1b air T1)", () => {
-    const r = gateRequest(req({ mode: "AIR", origin: { raw: "Johannesburg (JNB)", unlocode: null, iata: "JNB", country: "ZA", postcode: null }, destination: { raw: "London Heathrow (LHR)", unlocode: null, iata: "LHR", country: "GB", postcode: null } }));
+    const r = gateRequest(req({ mode: "AIR", origin: { raw: "Johannesburg (JNB)", unlocode: null, iata: "JNB", country: "ZA", postcode: null }, destination: { raw: "London Heathrow (LHR)", unlocode: null, iata: "LHR", country: "GB", postcode: null } }, { containers: [] }));
     expect(r).toMatchObject({ pass: false, reason: "missing_required_field", missing_fields: ["weight", "volume"] }); // asks for the cargo, not a port
   });
   it("an unknown mode with a missing port still asks for the port first", () => {
@@ -191,5 +191,31 @@ describe("gate — AIR ends are airports, identified by IATA code (P1b air T1)",
   });
   it("sea modes still identify ends by UN/LOCODE (an IATA code alone is not a port)", () => {
     expect(gateRequest(req({ destination: airport("Rotterdam", "AMS") }))).toMatchObject({ pass: false, reason: "missing_required_field", missing_fields: ["destination"] });
+  });
+});
+
+describe("review A — air and LCL do not price container or ULD lines; air has a plausibility bound (P1b air)", () => {
+  const airport = (raw: string, iata: string) => ({ raw, unlocode: null, iata, country: null, postcode: null });
+  const stated = { stated_total_weight: { value: "1500", unit: "kg" as const }, stated_total_volume: { value: "6", unit: "cbm" as const } };
+  const air = (cargo: Partial<ShipmentRequest["cargo"]>) => req({ mode: "AIR", origin: airport("Amsterdam", "AMS"), destination: airport("New York", "JFK") }, { containers: [], ...stated, ...cargo });
+  it.each([["AKE", 2], ["PMC pallet", 1], ["40HC", 1]] as const)("AIR with a container line '%s' → out_of_scope_container, never loose cargo", (type_raw, qty) => {
+    expect(gateRequest(air({ containers: [{ type_raw, qty }] }))).toMatchObject({ pass: false, reason: "out_of_scope_container", missing_fields: ["containers"] });
+  });
+  it("LCL with a container line → out_of_scope_container", () => {
+    const lcl = req({ mode: "LCL" }, { containers: [{ type_raw: "40HC", qty: 1 }], ...stated });
+    expect(gateRequest(lcl)).toMatchObject({ pass: false, reason: "out_of_scope_container", missing_fields: ["containers"] });
+  });
+  it("loose AIR and LCL cargo still pass; FCL keeps its containers", () => {
+    expect(gateRequest(air({})).pass).toBe(true);
+    expect(gateRequest(req({ mode: "LCL" }, { containers: [], ...stated })).pass).toBe(true);
+    expect(gateRequest(req()).pass).toBe(true);
+  });
+  it("AIR above 150,000 kg gross or 900 m³ → request_too_large (999,999,999 kg is not quoted)", () => {
+    expect(gateRequest(air({ stated_total_weight: { value: "999999999", unit: "kg" } }))).toMatchObject({ pass: false, reason: "request_too_large" });
+    expect(gateRequest(air({ stated_total_weight: { value: "150001", unit: "kg" } }))).toMatchObject({ pass: false, reason: "request_too_large" });
+    expect(gateRequest(air({ stated_total_volume: { value: "900.000001", unit: "cbm" } }))).toMatchObject({ pass: false, reason: "request_too_large" });
+    expect(gateRequest(air({ stated_total_weight: { value: "150000", unit: "kg" }, stated_total_volume: { value: "900", unit: "cbm" } })).pass).toBe(true);
+    // the bound is air's own: an LCL request of the same size still passes
+    expect(gateRequest(req({ mode: "LCL" }, { containers: [], stated_total_weight: { value: "150001", unit: "kg" }, stated_total_volume: { value: "6", unit: "cbm" } })).pass).toBe(true);
   });
 });

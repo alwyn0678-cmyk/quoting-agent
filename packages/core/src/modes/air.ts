@@ -57,6 +57,19 @@ function volumeOf(cargo: NormalizedCargo, cm3PerKg: Dec): { volume: Dec; divisor
   return { volume: m3.mul(CM3_PER_M3), divisor: cm3PerKg, divisor_unit: "cm3/kg" };
 }
 
+/** Plausibility ceilings for one air shipment, just above a large freighter's payload (ASSUMPTIONS.md
+ *  K23): beyond them the gate answers request_too_large instead of quoting. */
+export const AIR_MAX_WEIGHT_KG = Dec.parse("150000");
+export const AIR_MAX_VOLUME_CBM = Dec.parse("900");
+
+/** The effective totals beyond the air ceilings. */
+export function airOversize(cargo: NormalizedCargo): ("weight" | "volume")[] {
+  const out: ("weight" | "volume")[] = [];
+  if (cargo.weight_kg && cargo.weight_kg.cmp(AIR_MAX_WEIGHT_KG) > 0) out.push("weight");
+  if (cargo.volume_cbm && cargo.volume_cbm.cmp(AIR_MAX_VOLUME_CBM) > 0) out.push("volume");
+  return out;
+}
+
 export const AIR: ModeModule = {
   mode: "AIR",
   missingFields(cargo) {

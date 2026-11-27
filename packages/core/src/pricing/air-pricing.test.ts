@@ -210,6 +210,13 @@ describe("guard — an air line recomputed by brute force over every break (P1b 
     expect(mutate((o) => { lineOf(o, "MYC").qty = Dec.parse("300"); })).toEqual(["line_recompute"]);
     expect(mutate((o) => { lineOf(o, "SCR").qty = Dec.parse("293"); })).toEqual(["line_recompute"]);
   });
+  it("review A: the leg's air quantities are checked against the request (not only by re-running the engine)", () => {
+    expect(mutate((o) => {
+      const air = o.legs[0]!.quantities.air!;
+      o.legs[0]!.quantities = { ...o.legs[0]!.quantities, air: { ...air, chargeable_kg: Dec.parse("250"), gross_kg: Dec.parse("100") } };
+    })).toEqual(["line_recompute"]);
+    expect(mutate((o) => { o.legs[0]!.quantities = { ...o.legs[0]!.quantities, air: { ...o.legs[0]!.quantities.air!, divisor: Dec.parse("5000") } }; })).toEqual(["line_recompute"]);
+  });
   it("an amount → line_recompute (and the subtotal no longer adds up)", () => {
     expect(mutate((o) => { af(o).sell = { ...af(o).sell, minor: 93760n }; }).sort()).toEqual(["line_recompute", "subtotal_mismatch"]);
   });

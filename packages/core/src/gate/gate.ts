@@ -1,18 +1,19 @@
 import { EQUIPMENT } from "../places/equipment.js";
+import { airOversize } from "../modes/air.js";
 import { modeModule } from "../modes/modes.js";
 import { isKnownAirport } from "../places/airports.js";
 import { checkPlace } from "../places/resolve.js";
 import { normalizeCargo, type NormalizedCargo } from "../request/normalize.js";
 import type { RequestField, ShipmentRequest } from "../request/schema.js";
 import type { PriceInput } from "../pricing/engine.js";
-import type { TariffMode } from "../tariff/model.js";
+import { CONTAINER_MODES, type TariffMode } from "../tariff/model.js";
 import type { EscalationReason } from "../reasons.js";
 import type { CargoHazards } from "./hazards.js";
 
 /**
  * Gate v2 — deterministic and ordered (first failing check wins), run BEFORE pricing:
  *   special cargo → door service → stated-but-unpriced mode → identity (incl. code ↔ place-text check) → unknown mode →
- *   service → plausibility bounds → completeness → conflicts.
+ *   service → plausibility bounds (air: its own ceilings) → equipment the mode does not price → completeness → conflicts.
  * Pricing outcomes (lane, expiry, ambiguity, FX) and the confidence floor are applied after pricing
  * by the orchestrator. Every escalation names the fields involved so a clarification (P4) can ask.
  * P1a deviation from spec §9, logged: an UNKNOWN service is asked for (missing_required_field) rather
@@ -75,7 +76,13 @@ export function gateRequest(req: ShipmentRequest, hazards: CargoHazards): GateOu
 
   if (req.service === "UNKNOWN") return stop("missing_required_field", ["service"], "service (port/door) not clear");
 
-  if (cargo.oversize.length > 0) return stop("request_too_large", [], `implausible total ${cargo.oversize.join(" and ")}`);
+  const oversize = air ? [...new Set([...cargo.oversize, ...airOversize(cargo)])] : cargo.oversize;
+  if (oversize.length > 0) return stop("request_too_large", [], `implausible total ${oversize.join(" and ")}`);
+  // Loose-cargo modes price weight and volume only: a container or ULD line ("40HC", "AKE") is equipment
+  // they do not price, so it escalates rather than being dropped (review A).
+  if (!CONTAINER_MODES.has(req.mode) && cargo.containers.length > 0) {
+    return stop("out_of_scope_container", ["containers"], `${req.mode} does not price container or ULD lines`);
+  }
 
   const missing = mod.missingFields(cargo);
   if (missing.length > 0) return stop("missing_required_field", missing, `missing: ${missing.join(", ")}`);

@@ -56,7 +56,7 @@ const AIRPORT_INDEX = airportNameIndex()
 
 /**
  * Listed airports named in a place text: by an airport's own name or its code in capitals ("Heathrow",
- * "LHR"), or by its city ("London" → LHR and LGW). A city counts only when the text names none of that
+ * "LHR"; not mid-phrase in all-caps text), or by its city ("London" → LHR and LGW). A city counts only when the text names none of that
  * city's airports itself, so "London Heathrow" is LHR alone.
  */
 export function namedAirports(raw: string): string[] {
@@ -81,7 +81,14 @@ export function namedAirports(raw: string): string[] {
     if (e.specific) for (const c of e.codes) specific.add(c);
     else byCity.set(e.city, e.codes);
   }
-  for (const m of raw.matchAll(/\b[A-Z]{3}\b/g)) if (isKnownAirport(m[0])) specific.add(m[0]);
+  // A code is a capitalised three-letter token, but not one in the middle of an all-caps phrase: codes
+  // are written before or after a name ("LONDON LHR", "LHR London", "Dubai DWC"), while "DEL" in
+  // "CIUDAD DEL CABO" is a word of the name (review A).
+  for (const m of raw.matchAll(/\b[A-Z]{3}\b/g)) {
+    const capsBefore = /(?:^|[^\p{L}])\p{Lu}{2,}\s+$/u.test(raw.slice(0, m.index!));
+    const capsAfter = /^\s+\p{Lu}{2,}(?:[^\p{L}]|$)/u.test(raw.slice(m.index! + 3));
+    if (isKnownAirport(m[0]) && !(capsBefore && capsAfter)) specific.add(m[0]);
+  }
   const named = new Set(specific);
   const namedCities = new Set([...specific].map((c) => AIRPORTS[c]!.city));
   for (const [city, codes] of byCity) if (!namedCities.has(city)) for (const c of codes) named.add(c);
