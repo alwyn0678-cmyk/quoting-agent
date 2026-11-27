@@ -18,7 +18,7 @@ insert into expected_tbl values
   ('rate_cards',       '', 'r', 'rawdD'),
   ('rate_card_lines',  '', 'r', 'rawdD'),
   ('quote_requests',   '', 'r', 'rawdD'),   -- status/recipient guarded by triggers (0015, 0024)
-  ('quotes',           '', 'r', 'rawdD'),
+  ('quotes',           '', 'r', 'rawdD'),   -- frozen once sending/sent by trigger (0025)
   ('drafts',           '', 'r', 'rawdD'),   -- content frozen once sending/sent by trigger (0024)
   -- evidence: append-only for the worker; the browser reads its usage rows.
   ('audit_log',        '', 'r', 'ra'),
