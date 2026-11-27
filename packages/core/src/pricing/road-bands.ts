@@ -29,7 +29,8 @@ export interface BandFreight {
 }
 
 /** The quantity a band's rate applies to at `kg` (exact: kg ÷ 100 is a decimal shift). */
-export const bandQty = (band: WeightBand, kg: Dec): Dec => (band.basis === "PER_100KG" ? Dec.of(kg.coef, kg.scale + HUNDRED_KG).trimmed() : Dec.ONE);
+export const bandQty = (band: WeightBand, kg: Dec): Dec =>
+  band.basis === "PER_100KG" ? Dec.of(kg.coef, kg.scale + HUNDRED_KG).trimmed() : Dec.ONE;
 
 const bandAmount = (ch: ChargeDef, band: WeightBand, kg: Dec): Money => chargeAmount(band.rate, bandQty(band, kg), ch.currency);
 

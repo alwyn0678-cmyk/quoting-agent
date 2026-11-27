@@ -33,9 +33,16 @@ export function roadOffer(cargo: NormalizedCargo, base: Quantities, line: RateLi
 
   if (line.truck) {
     const t = truckLoad(cargo, line.truck);
-    if (t.kind === "over_truck") return { kind: "refused", refusal: { reason: "truck_capacity", gross_kg: t.gross_kg, ldm: t.ldm, truck: line.truck } };
-    if (t.kind === "ask_stackable") return { kind: "refused", refusal: ask("decides whether they fit one truck", `${t.stacked_ldm} loading metres`, `${t.not_stacked_ldm}`) };
-    return { kind: "carried", quantities: base };
+    switch (t.kind) {
+      case "over_truck":
+        return { kind: "refused", refusal: { reason: "truck_capacity", gross_kg: t.gross_kg, ldm: t.ldm, truck: line.truck } };
+      case "ask_stackable": {
+        const refusal = ask("decides whether they fit one truck", `${t.stacked_ldm} loading metres`, `${t.not_stacked_ldm}`);
+        return { kind: "refused", refusal };
+      }
+      case "fits":
+        return { kind: "carried", quantities: base };
+    }
   }
 
   if (!line.road_cw || !line.groupage_limits) return { kind: "carried", quantities: base };
@@ -46,14 +53,12 @@ export function roadOffer(cargo: NormalizedCargo, base: Quantities, line: RateLi
     case "over_limits":
       return { kind: "refused", refusal: { reason: "groupage_limit", road: g.road, limits: line.groupage_limits } };
     case "ask_stackable": {
-      const sameWeight = g.stacked.chargeable_kg.cmp(g.not_stacked.chargeable_kg) === 0;
-      if (g.because === "weight") return { kind: "refused", refusal: ask("changes the chargeable weight", `${g.stacked.chargeable_kg} kg`, `${g.not_stacked.chargeable_kg} kg`) };
-      return {
-        kind: "refused",
-        refusal: sameWeight
-          ? ask("decides whether they fit the groupage limits", `${g.stacked.ldm} loading metres`, `${g.not_stacked.ldm}`)
-          : ask("decides whether they fit the groupage limits", `${g.stacked.chargeable_kg} kg`, `${g.not_stacked.chargeable_kg} kg`),
-      };
+      const [st, ns] = [g.stacked, g.not_stacked];
+      const kg: [string, string] = [`${st.chargeable_kg} kg`, `${ns.chargeable_kg} kg`];
+      if (g.because === "weight") return { kind: "refused", refusal: ask("changes the chargeable weight", ...kg) };
+      // The limits differ but the weight does not: the loading metres are what changes.
+      const figures: [string, string] = st.chargeable_kg.cmp(ns.chargeable_kg) === 0 ? [`${st.ldm} loading metres`, `${ns.ldm}`] : kg;
+      return { kind: "refused", refusal: ask("decides whether they fit the groupage limits", ...figures) };
     }
   }
 }
@@ -71,21 +76,24 @@ export function tooLargeDetail(refusals: readonly RoadRefusal[]): string {
   const gauge = refused(refusals, "gauge");
   if (gauge.length > 0) {
     const p = gauge[0]!.piece;
-    const limits = distinct(gauge.map((r) => `${r.gauge.max_piece_length_cm} × ${r.gauge.max_piece_width_cm} × ${r.gauge.max_piece_height_cm} cm`));
-    sentences.push(`a piece of ${p.length_cm} × ${p.width_cm} × ${p.height_cm} cm is over the gauge of every ${gauge[0]!.mode} rate (${limits})`);
+    const g = (x: Gauge) => `${x.max_piece_length_cm} × ${x.max_piece_width_cm} × ${x.max_piece_height_cm} cm`;
+    const piece = `${p.length_cm} × ${p.width_cm} × ${p.height_cm} cm`;
+    sentences.push(`a piece of ${piece} is over the gauge of every ${gauge[0]!.mode} rate (${distinct(gauge.map((r) => g(r.gauge)))})`);
   }
   const groupage = refused(refusals, "groupage_limit");
   if (groupage.length > 0) {
     const r = groupage[0]!.road;
     const ldm = groupage.some((o) => o.limits.max_ldm !== null) && r.ldm ? `, ${r.ldm} loading metres` : "";
     const limits = distinct(groupage.map((o) => `${o.limits.max_cw_kg} kg${o.limits.max_ldm ? ` / ${o.limits.max_ldm} ldm` : ""}`));
-    sentences.push(`the shipment (chargeable weight ${r.chargeable_kg} kg${ldm}) is above the groupage limit of every LTL rate (${limits})`);
+    const shipment = `chargeable weight ${r.chargeable_kg} kg${ldm}`;
+    sentences.push(`the shipment (${shipment}) is above the groupage limit of every LTL rate (${limits})`);
   }
   const trucks = refused(refusals, "truck_capacity");
   if (trucks.length > 0) {
     const t = trucks[0]!;
     const limits = distinct(trucks.map((o) => `${o.truck.max_payload_kg} kg / ${o.truck.max_ldm} ldm`));
-    sentences.push(`the shipment (${t.gross_kg} kg${t.ldm ? `, ${t.ldm} loading metres` : ""}) is more than one truck on every FTL rate (${limits})`);
+    const shipment = `${t.gross_kg} kg${t.ldm ? `, ${t.ldm} loading metres` : ""}`;
+    sentences.push(`the shipment (${shipment}) is more than one truck on every FTL rate (${limits})`);
   }
   return sentences.join("; ");
 }

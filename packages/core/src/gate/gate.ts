@@ -58,7 +58,9 @@ export function gateRequest(req: ShipmentRequest, evidence: EmailEvidence): Gate
   const cargo = normalizeCargo(req.cargo);
   const reefer = cargo.containers.some((c) => c.iso && EQUIPMENT[c.iso].kind === "reefer");
   const named = hazards.markers.length > 0 ? ` (email mentions: ${hazards.markers.join(", ")})` : "";
-  if (req.cargo.dangerous_goods === true || hazards.dangerous_goods) return stop("out_of_scope_cargo", [], `dangerous goods are quoted by a specialist${named}`);
+  if (req.cargo.dangerous_goods === true || hazards.dangerous_goods) {
+    return stop("out_of_scope_cargo", [], `dangerous goods are quoted by a specialist${named}`);
+  }
   if (req.cargo.temperature_controlled === true || reefer || hazards.temperature_controlled) {
     return stop("out_of_scope_cargo", [], `temperature-controlled cargo is quoted by a specialist${named}`);
   }
@@ -101,7 +103,9 @@ export function gateRequest(req: ShipmentRequest, evidence: EmailEvidence): Gate
 
   const missing = mod.missingFields(cargo);
   if (missing.length > 0) return stop("missing_required_field", missing, `missing: ${missing.join(", ")}`);
-  if (cargo.conflicts.length > 0) return stop("conflicting_cargo", cargo.conflicts, `stated and derived ${cargo.conflicts.join(" and ")} disagree`);
+  if (cargo.conflicts.length > 0) {
+    return stop("conflicting_cargo", cargo.conflicts, `stated and derived ${cargo.conflicts.join(" and ")} disagree`);
+  }
 
   return {
     pass: true,
@@ -129,12 +133,16 @@ function codedEnds(req: ShipmentRequest): Ends {
   if (!origin) missingPlaces.push("origin");
   if (!destination) missingPlaces.push("destination");
   if (!origin || !destination) return stop("missing_required_field", missingPlaces, `origin/destination ${end} not identified`) as Ends;
-  if (origin === destination) return stop("ambiguous_request", ["origin", "destination"], "origin and destination are the same place") as Ends;
+  if (origin === destination) {
+    return stop("ambiguous_request", ["origin", "destination"], "origin and destination are the same place") as Ends;
+  }
   // The model's codes must agree with the place text wherever code can check it (places/resolve.ts).
   const contradicted: RequestField[] = [];
   if (checkPlace(req.origin.raw, origin) === "contradicts") contradicted.push("origin");
   if (checkPlace(req.destination.raw, destination) === "contradicts") contradicted.push("destination");
-  if (contradicted.length > 0) return stop("ambiguous_request", contradicted, `${end} code does not match the named place (${contradicted.join(", ")})`) as Ends;
+  if (contradicted.length > 0) {
+    return stop("ambiguous_request", contradicted, `${end} code does not match the named place (${contradicted.join(", ")})`) as Ends;
+  }
   return { origin, destination };
 }
 
@@ -162,7 +170,11 @@ function doorEnds(req: ShipmentRequest, text: string): Ends {
     return stop("missing_required_field", missing, "origin/destination address (country and postcode) not identified") as Ends;
   }
   const unwritten = sides.filter(([side]) => !postcodeInText(doors[side]!, text)).map(([side]) => side);
-  if (unwritten.length > 0) return stop("ambiguous_request", unwritten, `postcode not found in the email (${unwritten.join(", ")})`) as Ends;
-  if (doorKey(origin) === doorKey(destination)) return stop("ambiguous_request", ["origin", "destination"], "origin and destination are the same address") as Ends;
+  if (unwritten.length > 0) {
+    return stop("ambiguous_request", unwritten, `postcode not found in the email (${unwritten.join(", ")})`) as Ends;
+  }
+  if (doorKey(origin) === doorKey(destination)) {
+    return stop("ambiguous_request", ["origin", "destination"], "origin and destination are the same address") as Ends;
+  }
   return { origin: doorKey(origin), destination: doorKey(destination) };
 }

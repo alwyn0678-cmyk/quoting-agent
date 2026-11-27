@@ -115,7 +115,8 @@ export async function runAgentV2(email: EmailInput, deps: AgentDeps, options: Ru
     // 3. One validated, hashed tariff snapshot for this lane; pricing and the guard both use it.
     let tariffs;
     try {
-      tariffs = await deps.tariffs.snapshot(deps.tenant.id, { mode: gate.input.mode, origin: gate.input.origin, destination: gate.input.destination });
+      const lane = { mode: gate.input.mode, origin: gate.input.origin, destination: gate.input.destination };
+      tariffs = await deps.tariffs.snapshot(deps.tenant.id, lane);
     } catch (err) {
       if (err instanceof TariffConfigError) {
         escalate("tariff_config_error", err.message);
@@ -148,7 +149,9 @@ export async function runAgentV2(email: EmailInput, deps: AgentDeps, options: Ru
       break outcome;
     }
     const relevant = priceRelevantFields(request.mode);
-    const unsure = request.field_confidence.filter((f) => relevant.includes(f.field) && f.confidence < FIELD_CONFIDENCE_FLOOR).map((f) => f.field);
+    const unsure = request.field_confidence
+      .filter((f) => relevant.includes(f.field) && f.confidence < FIELD_CONFIDENCE_FLOOR)
+      .map((f) => f.field);
     if (unsure.length > 0) {
       escalate("low_confidence", `unsure about ${unsure.join(", ")} (< ${FIELD_CONFIDENCE_FLOOR})`, unsure);
       break outcome;

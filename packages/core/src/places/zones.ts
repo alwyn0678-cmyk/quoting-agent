@@ -152,7 +152,8 @@ export function loadZoneTables(input: unknown): ZoneTablesResult {
       if (zone) zones.push(zone);
     }
     for (const [i, j] of overlappingZones(zones)) {
-      errors.push(`zone table '${id}': zones '${zones[i]!.id}' and '${zones[j]!.id}' overlap (one ${zones[i]!.country} postcode would be in both)`);
+      const [a, b] = [zones[i]!, zones[j]!];
+      errors.push(`zone table '${id}': zones '${a.id}' and '${b.id}' overlap (one ${a.country} postcode would be in both)`);
     }
     tables.set(id, { id, zones });
   }

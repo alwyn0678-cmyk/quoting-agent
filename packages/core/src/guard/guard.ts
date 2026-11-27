@@ -78,7 +78,12 @@ export function guardPricing(input: PriceInput, tariffs: readonly Tariff[], ctx:
  *    fee; MARGIN_ADJ = min_margin − (sell − buy) of the charge lines, each converted once per currency
  *    subtotal, when that shortfall is positive.
  */
-export function checkInvariants(input: PriceInput, tariffs: readonly Tariff[], ctx: PricingContext, result: PricingResult): GuardViolation[] {
+export function checkInvariants(
+  input: PriceInput,
+  tariffs: readonly Tariff[],
+  ctx: PricingContext,
+  result: PricingResult,
+): GuardViolation[] {
   if (result.kind !== "priced") return [];
   const v = new Set<GuardViolation>();
   const ids = new Set(result.candidates.map((c) => c.id));
@@ -120,7 +125,8 @@ function recomputeFacts(input: PriceInput, tariffs: readonly Tariff[], ctx: Pric
   }
   const containers = new Map<IsoType, number>();
   for (const c of input.cargo.containers) if (c.iso) containers.set(c.iso, (containers.get(c.iso) ?? 0) + c.qty);
-  const sel = selectMarginRule(ctx.margin_rules, { mode: input.mode, origin: input.origin, destination: input.destination, groups: ctx.port_groups });
+  const lane = { mode: input.mode, origin: input.origin, destination: input.destination, groups: ctx.port_groups };
+  const sel = selectMarginRule(ctx.margin_rules, lane);
   // A priced result implies a complete request, so the mode module yields its quantities.
   const mod = modeModule(input.mode)!;
   const base = mod.quantities(input.cargo);
@@ -278,7 +284,8 @@ function expectedQty(ch: ChargeDef, rl: RateLine, l: ChargeLine, option: readonl
       // The base is the sum of the referenced charges' amounts on the same rate line.
       let base = 0n;
       for (const x of option) {
-        if (x.receipt.tariff_id === l.receipt.tariff_id && x.receipt.rate_line_id === l.receipt.rate_line_id && ch.percent_of.includes(x.receipt.charge_id)) {
+        const sameLine = x.receipt.tariff_id === l.receipt.tariff_id && x.receipt.rate_line_id === l.receipt.rate_line_id;
+        if (sameLine && ch.percent_of.includes(x.receipt.charge_id)) {
           base += rawOf(x, rl)?.minor ?? 0n;
         }
       }
@@ -312,10 +319,12 @@ function bruteForceFreight(ch: ChargeDef, cw: Dec, higherBreakRule: boolean) {
   const priced = bands
     .filter((b) => higherBreakRule || cw.cmp(b.min_kg) >= 0)
     .map((b) => ({ b, rated: cw.max(b.min_kg), minor: chargeAmount(b.rate, cw.max(b.min_kg), ch.currency).minor }))
-    .sort((x, y) => (x.minor < y.minor ? -1 : x.minor > y.minor ? 1 : 0) || Number(y.b === actual) - Number(x.b === actual) || x.b.min_kg.cmp(y.b.min_kg));
+    .sort((x, y) =>
+      (x.minor < y.minor ? -1 : x.minor > y.minor ? 1 : 0) || Number(y.b === actual) - Number(x.b === actual) || x.b.min_kg.cmp(y.b.min_kg));
   const best = priced[0]!;
   const minimum_applied = ch.min !== null && best.minor < ch.min.minor;
-  return { break_min_kg: best.b.min_kg, rate: best.b.rate, rated_kg: best.rated, minor: minimum_applied ? ch.min!.minor : best.minor, minimum_applied };
+  const minor = minimum_applied ? ch.min!.minor : best.minor;
+  return { break_min_kg: best.b.min_kg, rate: best.b.rate, rated_kg: best.rated, minor, minimum_applied };
 }
 
 /** An air line's receipt names the request's quantities for its rate line and, for weight-break
@@ -325,10 +334,12 @@ function airReceiptHolds(r: AirLineReceipt | undefined, q: Quantities, freight: 
   if (!r) return false;
   const same = (a: unknown, b: Dec) => a instanceof Dec && a.cmp(b) === 0;
   const air = q.air;
-  if (!same(r.gross_kg, air.gross_kg) || !same(r.volume_kg, air.volume_kg) || !same(r.chargeable_kg, air.chargeable_kg) || !same(r.divisor, air.divisor) || r.divisor_unit !== air.divisor_unit) return false;
+  const weights = same(r.gross_kg, air.gross_kg) && same(r.volume_kg, air.volume_kg) && same(r.chargeable_kg, air.chargeable_kg);
+  if (!weights || !same(r.divisor, air.divisor) || r.divisor_unit !== air.divisor_unit) return false;
   if (!freight) return r.weight_break === null;
   const w = r.weight_break;
-  return !!w && same(w.break_min_kg, freight.break_min_kg) && same(w.rated_kg, freight.rated_kg) && w.minimum_applied === freight.minimum_applied;
+  return !!w && same(w.break_min_kg, freight.break_min_kg) && same(w.rated_kg, freight.rated_kg)
+    && w.minimum_applied === freight.minimum_applied;
 }
 
 function checkLines(o: RouteOption, f: Facts, v: Set<GuardViolation>): void {
@@ -357,7 +368,9 @@ function checkLines(o: RouteOption, f: Facts, v: Set<GuardViolation>): void {
       // 1. Quantity from the request (weight-break freight: the recomputed rated weight; road-rated
       //    lines: CW ÷ 100, 1 for a job rate, or the fuel-bearing base).
       const want = freight ? freight.rated_kg : road ? road.qty : expectedQty(ch, rl, l, option, f, q);
-      if (want === null || l.qty.cmp(want) !== 0) v.add(ch.basis === "PER_CONTAINER" || ch.basis === "PER_TEU" ? "container_count" : "line_recompute");
+      if (want === null || l.qty.cmp(want) !== 0) {
+        v.add(ch.basis === "PER_CONTAINER" || ch.basis === "PER_TEU" ? "container_count" : "line_recompute");
+      }
       // 2. Amount = clamp(round(rate × the line's quantity)), one rounding, then the charge's min/max;
       //    weight-break freight: the brute-force amount, clamped to M exactly when M applied; road-rated
       //    lines: their recomputed amount and clamp (banded freight: "min" when the floor or minimum applied).
@@ -403,7 +416,14 @@ function fxReceiptHolds(x: FxReceipt, fx: FxSnapshot | null): boolean {
   }
 }
 
-function checkOption(o: RouteOption, quote: string, hashes: Map<string, string>, asOf: string, fx: FxSnapshot | null, v: Set<GuardViolation>): void {
+function checkOption(
+  o: RouteOption,
+  quote: string,
+  hashes: Map<string, string>,
+  asOf: string,
+  fx: FxSnapshot | null,
+  v: Set<GuardViolation>,
+): void {
   if (o.fx_conversions.some((x) => !fxReceiptHolds(x, fx))) v.add("fx_total_mismatch");
   const lines = [...o.legs.flatMap((l) => l.lines), ...o.adjustments];
   const sums = new Map<string, bigint>();

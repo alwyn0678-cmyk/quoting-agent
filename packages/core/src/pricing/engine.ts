@@ -6,7 +6,7 @@ import { teuOf, type IsoType } from "../places/equipment.js";
 import type { PortGroups } from "../places/places.js";
 import type { NormalizedCargo } from "../request/normalize.js";
 import { addDays, dayNumber, maxDate, minDate } from "../time/dates.js";
-import { ROAD_MODES, SHIPMENT_LEVEL, type ChargeDef, type GroupageLimits, type RateLine, type Tariff, type TariffMode } from "../tariff/model.js";
+import { ROAD_MODES, SHIPMENT_LEVEL, type ChargeDef, type RateLine, type Tariff, type TariffMode } from "../tariff/model.js";
 import { toWire } from "./wire.js";
 import { matchOffers, type MatchedLine, type Offer } from "../tariff/matcher.js";
 import { modeModule, type Quantities } from "../modes/modes.js";
@@ -14,7 +14,6 @@ import { appliesTo, lineSell, selectMarginRule, type MarginRule } from "../margi
 import { airFreight } from "./air-breaks.js";
 import { bandFreight } from "./road-bands.js";
 import { fuelIndexProblem, fuelRate, type FuelIndex } from "./fuel.js";
-import type { RoadQuantities } from "../modes/road.js";
 import { roadOffer, tooLargeDetail, type RoadRefusal } from "./road-offers.js";
 import { parseDoorKey } from "../places/postcodes.js";
 import { lookupZone, noZoneDetail, zoneContains } from "../places/zones.js";
@@ -126,19 +125,24 @@ function clamp(amount: Money, ch: ChargeDef): { amount: Money; clamped: "min" | 
   return { amount, clamped: null };
 }
 
-interface RawLine {
-  ml: MatchedLine;
-  ch: ChargeDef;
-  equipment: IsoType | null;
+/** One charge rated, before margin: its quantity, the rate applied, the amount (one rounding, then the
+ *  charge's own clamp or rule) and the facts that explain it. */
+interface Rated {
   qty: Dec;
-  /** The rate applied: the charge's rate, or the weight break's. */
+  /** The rate applied: the charge's rate, or the weight break's, band's, floater's or zone's. */
   rate: Dec;
   amount: Money;
   clamped: "min" | "max" | null;
+  /** Weight-break air freight only. */
   weight_break: AirLineReceipt["weight_break"];
-  band: RoadLineReceipt["band"];
-  fuel: RoadLineReceipt["fuel"];
-  toll: RoadLineReceipt["toll"];
+  /** Road-rated charges only (banded freight, the floater, a zone toll). */
+  road: Pick<RoadLineReceipt, "band" | "fuel" | "toll">;
+}
+
+interface RawLine extends Rated {
+  ml: MatchedLine;
+  ch: ChargeDef;
+  equipment: IsoType | null;
 }
 
 /** What road charges read beyond the quantities: the quote date, the fuel indices, the destination. */
@@ -148,10 +152,42 @@ interface RoadEnv {
   destination: string;
 }
 
-const NO_ROAD_FACTS = { band: null, fuel: null, toll: null } as const;
+const NO_ROAD: Rated["road"] = { band: null, fuel: null, toll: null };
 
-/** The diesel floater: the index through the fuel rule, as a % of the line's fuel-bearing amounts. */
-function floater(ch: ChargeDef, line: RateLine, amounts: ReadonlyMap<string, Money>, env: RoadEnv): { qty: Dec; rate: Dec; fuel: NonNullable<RoadLineReceipt["fuel"]> } {
+/** rate × qty, rounded once, then the charge's min/max. */
+function plain(ch: ChargeDef, qty: Dec, rate: Dec = ch.rate): Rated {
+  const c = clamp(chargeAmount(rate, qty, ch.currency), ch);
+  return { qty, rate, amount: c.amount, clamped: c.clamped, weight_break: null, road: NO_ROAD };
+}
+
+/** Weight-break air freight: the break, its rated weight and M from air-breaks.ts (no max: load). */
+function weightBreakFreight(ch: ChargeDef, line: RateLine, q: Quantities): Rated {
+  const f = airFreight(ch, airOf(q).chargeable_kg, line.higher_break_rule ?? true);
+  return {
+    qty: f.choice.rated_kg,
+    rate: f.choice.rate,
+    amount: f.amount,
+    clamped: f.minimum_applied ? "min" : null,
+    weight_break: { break_min_kg: f.choice.break_min_kg, rated_kg: f.choice.rated_kg, minimum_applied: f.minimum_applied },
+    road: NO_ROAD,
+  };
+}
+
+/** Banded groupage freight: band, chained floor and minimum from road-bands.ts (no max: load). */
+function bandedFreight(ch: ChargeDef, q: Quantities): Rated {
+  if (!q.road) throw new Error("internal: banded freight without road quantities");
+  const f = bandFreight(ch, q.road.chargeable_kg);
+  const band = {
+    from_kg: f.band.from_kg, to_kg: f.band.to_kg, basis: f.band.basis,
+    floor_applied: f.floor_applied, minimum_applied: f.minimum_applied,
+  };
+  const clamped = f.floor_applied || f.minimum_applied ? "min" : null;
+  return { qty: f.qty, rate: f.band.rate, amount: f.amount, clamped, weight_break: null, road: { ...NO_ROAD, band } };
+}
+
+/** The diesel floater: the index through the fuel rule, as a % of the line's fuel-bearing amounts
+ *  (rated before it: load order). */
+function floater(ch: ChargeDef, line: RateLine, amounts: ReadonlyMap<string, Money>, env: RoadEnv): Rated {
   const rule = ch.fuel!;
   const found = env.fuel_indices.filter((x) => x.series === rule.series);
   if (found.length > 1) throw new Unpriceable("tariff_config_error", `fuel index '${rule.series}' is configured more than once`);
@@ -161,28 +197,62 @@ function floater(ch: ChargeDef, line: RateLine, amounts: ReadonlyMap<string, Mon
   const r = fuelRate(rule, index.value);
   // A row the table does not have is this tariff's gap or edge: only this offer is refused (review A M4).
   if (r.kind === "no_row") {
-    const where = r.gap ? `falls between rows ${r.gap.after} and ${r.gap.before} of charge '${ch.id}', and the table states no rule for it` : `is outside the table of charge '${ch.id}'`;
-    throw new OfferRejected(r.gap ? "fuel_index_between_rows" : "fuel_index_outside_table", `fuel index ${index.value} ${index.unit} ${where}`);
+    const where = r.gap
+      ? `falls between rows ${r.gap.after} and ${r.gap.before} of charge '${ch.id}', and the table states no rule for it`
+      : `is outside the table of charge '${ch.id}'`;
+    const reason = r.gap ? "fuel_index_between_rows" : "fuel_index_outside_table";
+    throw new OfferRejected(reason, `fuel index ${index.value} ${index.unit} ${where}`);
   }
   const base = line.charges.filter((c) => c.fuel_bearing).reduce((acc, c) => acc + (amounts.get(c.id)?.minor ?? 0n), 0n);
-  return {
-    qty: Dec.of(base, exponentOf(ch.currency)),
-    rate: Dec.of(r.pct.coef, r.pct.scale + 2).trimmed(), // % → fraction
-    fuel: {
-      series: rule.series, index_value: index.value, unit: index.unit, period: index.period, as_of: index.as_of,
-      rule: rule.kind, row: r.row, steps: r.steps, between_rows: r.between_rows, pct: r.pct,
-    },
+  const rated = plain(ch, Dec.of(base, exponentOf(ch.currency)), Dec.of(r.pct.coef, r.pct.scale + 2).trimmed()); // % → fraction
+  const fuel = {
+    series: rule.series, index_value: index.value, unit: index.unit, period: index.period, as_of: index.as_of,
+    rule: rule.kind, row: r.row, steps: r.steps, between_rows: r.between_rows, pct: r.pct,
   };
+  return { ...rated, road: { ...NO_ROAD, fuel } };
 }
 
-/** A zone toll: the destination door's zone in the charge's table, its rate per 100 kg CW. */
-function zoneToll(ch: ChargeDef, tariff: Tariff, road: RoadQuantities, env: RoadEnv): { qty: Dec; rate: Dec; toll: NonNullable<RoadLineReceipt["toll"]> } {
+/** A zone toll: the destination door's zone in the charge's table, its rate per 100 kg CW (pro rata). */
+function zoneToll(ch: ChargeDef, tariff: Tariff, q: Quantities, env: RoadEnv): Rated {
+  if (!q.road) throw new Error("internal: a zone toll without road quantities");
   const zr = ch.zone_rates!;
   const door = parseDoorKey(env.destination);
   const found = door ? lookupZone(tariff.zone_tables[zr.table]!, door) : null;
-  if (!found || found.kind === "none") throw new Unpriceable("tariff_config_error", `toll zone table '${zr.table}' of charge '${ch.id}' has ${found ? found.detail : `no door ${env.destination}`}`);
-  const qty = Dec.of(road.chargeable_kg.coef, road.chargeable_kg.scale + 2).trimmed(); // per 100 kg, pro rata
-  return { qty, rate: zr.rates[found.zone.id]!, toll: { zone_table: zr.table, zone: found.zone.id } };
+  if (!found || found.kind === "none") {
+    const missing = found ? found.detail : `no door ${env.destination}`;
+    throw new Unpriceable("tariff_config_error", `toll zone table '${zr.table}' of charge '${ch.id}' has ${missing}`);
+  }
+  const zone = found.zone.id;
+  const perHundredKg = Dec.of(q.road.chargeable_kg.coef, q.road.chargeable_kg.scale + 2).trimmed();
+  return { ...plain(ch, perHundredKg, zr.rates[zone]!), road: { ...NO_ROAD, toll: { zone_table: zr.table, zone } } };
+}
+
+/** One per-line charge of an offer; `amounts` holds the line's charges rated so far (load order puts
+ *  every charge after the ones it is a percentage of). */
+function rateCharge(
+  ch: ChargeDef,
+  ml: MatchedLine,
+  tariff: Tariff,
+  q: Quantities,
+  amounts: ReadonlyMap<string, Money>,
+  env: RoadEnv,
+): Rated {
+  switch (ch.basis) {
+    case "PER_KG_CHARGEABLE":
+      return ch.breaks.length > 0 ? weightBreakFreight(ch, ml.line, q) : plain(ch, qtyFor(ch.basis, ml.equipment, q));
+    case "WEIGHT_BAND":
+      return bandedFreight(ch, q);
+    case "FUEL_INDEX":
+      return floater(ch, ml.line, amounts, env);
+    case "PER_100KG_ZONE":
+      return zoneToll(ch, tariff, q, env);
+    case "PCT_OF": {
+      const base = ch.percent_of.reduce((acc, id) => acc + (amounts.get(id)?.minor ?? 0n), 0n);
+      return plain(ch, Dec.of(base, exponentOf(ch.currency)));
+    }
+    default:
+      return plain(ch, qtyFor(ch.basis, ml.equipment, q));
+  }
 }
 
 /** Evaluate every charge of an offer (before margin). */
@@ -192,48 +262,9 @@ function evaluateOffer(offer: Offer, q: Quantities, env: RoadEnv): RawLine[] {
     const amounts = new Map<string, Money>();
     for (const ch of ml.line.charges) {
       if (SHIPMENT_LEVEL.has(ch.basis)) continue;
-      if (ch.breaks.length > 0) {
-        // Weight-break freight: the break, its rated weight and M come from air-breaks.ts (no max: load).
-        const f = airFreight(ch, airOf(q).chargeable_kg, ml.line.higher_break_rule ?? true);
-        amounts.set(ch.id, f.amount);
-        const weight_break = { break_min_kg: f.choice.break_min_kg, rated_kg: f.choice.rated_kg, minimum_applied: f.minimum_applied };
-        out.push({ ml, ch, equipment: ml.equipment, qty: f.choice.rated_kg, rate: f.choice.rate, amount: f.amount, clamped: f.minimum_applied ? "min" : null, weight_break, ...NO_ROAD_FACTS });
-        continue;
-      }
-      if (ch.bands.length > 0) {
-        // Banded groupage freight: band, floor and minimum from road-bands.ts (no max: load).
-        if (!q.road) throw new Error("internal: banded freight without road quantities");
-        const f = bandFreight(ch, q.road.chargeable_kg);
-        amounts.set(ch.id, f.amount);
-        const band = { from_kg: f.band.from_kg, to_kg: f.band.to_kg, basis: f.band.basis, floor_applied: f.floor_applied, minimum_applied: f.minimum_applied };
-        const clamped = f.floor_applied || f.minimum_applied ? "min" : null;
-        out.push({ ml, ch, equipment: ml.equipment, qty: f.qty, rate: f.band.rate, amount: f.amount, clamped, weight_break: null, ...NO_ROAD_FACTS, band });
-        continue;
-      }
-      if (ch.fuel || ch.zone_rates) {
-        // Road surcharges: the floater on the fuel-bearing amounts (ordered before it at load), a zone toll.
-        let rated: { qty: Dec; rate: Dec; fuel?: RoadLineReceipt["fuel"]; toll?: RoadLineReceipt["toll"] };
-        if (ch.fuel) rated = floater(ch, ml.line, amounts, env);
-        else if (q.road) rated = zoneToll(ch, offer.tariff, q.road, env);
-        else throw new Error("internal: a zone toll without road quantities");
-        const c = clamp(chargeAmount(rated.rate, rated.qty, ch.currency), ch);
-        amounts.set(ch.id, c.amount);
-        out.push({ ml, ch, equipment: ml.equipment, qty: rated.qty, rate: rated.rate, amount: c.amount, clamped: c.clamped, weight_break: null, ...NO_ROAD_FACTS, fuel: rated.fuel ?? null, toll: rated.toll ?? null });
-        continue;
-      }
-      let qty: Dec;
-      let exact: Money;
-      if (ch.basis === "PCT_OF") {
-        const base = ch.percent_of.reduce((acc, id) => acc + (amounts.get(id)?.minor ?? 0n), 0n);
-        qty = Dec.of(base, exponentOf(ch.currency));
-        exact = chargeAmount(ch.rate, qty, ch.currency);
-      } else {
-        qty = qtyFor(ch.basis, ml.equipment, q);
-        exact = chargeAmount(ch.rate, qty, ch.currency);
-      }
-      const c = clamp(exact, ch);
-      amounts.set(ch.id, c.amount);
-      out.push({ ml, ch, equipment: ml.equipment, qty, rate: ch.rate, amount: c.amount, clamped: c.clamped, weight_break: null, ...NO_ROAD_FACTS });
+      const rated = rateCharge(ch, ml, offer.tariff, q, amounts, env);
+      amounts.set(ch.id, rated.amount);
+      out.push({ ml, ch, equipment: ml.equipment, ...rated });
     }
   }
   // Shipment-level charges: once per offer, and only if every composed line defines them identically.
@@ -244,8 +275,7 @@ function evaluateOffer(offer: Offer, q: Quantities, env: RoadEnv): RawLine[] {
   const first = offer.lines[0]!;
   for (const ch of first.line.charges) {
     if (!SHIPMENT_LEVEL.has(ch.basis)) continue;
-    const c = clamp(chargeAmount(ch.rate, Dec.ONE, ch.currency), ch);
-    out.push({ ml: first, ch, equipment: null, qty: Dec.ONE, rate: ch.rate, amount: c.amount, clamped: c.clamped, weight_break: null, ...NO_ROAD_FACTS });
+    out.push({ ml: first, ch, equipment: null, ...plain(ch, Dec.ONE) });
   }
   return out;
 }
@@ -263,7 +293,7 @@ function receiptFor(t: Tariff, rl: RawLine | null, chargeId: string, marginRuleI
     // Only air lines carry the key: sea receipts keep their exact previous shape.
     ...(rl && q?.air ? { air: { ...q.air, weight_break: rl.weight_break } } : {}),
     // Likewise road: every LTL line (its CW), and any line with road facts (an FTL floater).
-    ...(rl && (q?.road || rl.band || rl.fuel || rl.toll) ? { road: { cw: q?.road ?? null, band: rl.band, fuel: rl.fuel, toll: rl.toll } } : {}),
+    ...(rl && (q?.road || rl.road.band || rl.road.fuel || rl.road.toll) ? { road: { cw: q?.road ?? null, ...rl.road } } : {}),
   };
 }
 
@@ -302,7 +332,12 @@ function isDataError(err: unknown): err is Error {
  * A bug is labelled as one ("internal pricing error (TypeError)") and handed to `onInternalError` so the
  * caller can log its stack; the detail never carries a bug's message (review R3).
  */
-export function price(input: PriceInput, tariffs: readonly Tariff[], ctx: PricingContext, onInternalError?: (err: unknown) => void): PricingResult {
+export function price(
+  input: PriceInput,
+  tariffs: readonly Tariff[],
+  ctx: PricingContext,
+  onInternalError?: (err: unknown) => void,
+): PricingResult {
   try {
     return priceOrThrow(input, tariffs, ctx);
   } catch (err) {
@@ -312,7 +347,9 @@ export function price(input: PriceInput, tariffs: readonly Tariff[], ctx: Pricin
       detail = `internal pricing error (${err instanceof Error ? err.name : typeof err})`;
       onInternalError?.(err);
     }
-    const trace: PricingTrace = { as_of: ctx.as_of, pricing_date: ctx.as_of, considered: 0, excluded: [], margin_rule_ids: [], fx_age_days: null };
+    const trace: PricingTrace = {
+      as_of: ctx.as_of, pricing_date: ctx.as_of, considered: 0, excluded: [], margin_rule_ids: [], fx_age_days: null,
+    };
     return { kind: "unpriceable", reason: "tariff_config_error", detail, trace };
   }
 }
@@ -330,7 +367,9 @@ function priceOrThrow(input: PriceInput, tariffs: readonly Tariff[], ctx: Pricin
   const fail = (reason: UnpriceableReason, detail: string): PricingResult => ({ kind: "unpriceable", reason, detail, trace });
   // Context validation: an option count below one is a tenant configuration error, never clamped
   // silently (the guard would then disagree with what is presented — close-out A7).
-  if (!Number.isInteger(ctx.max_options) || ctx.max_options < 1) return fail("tariff_config_error", `max_options must be a whole number ≥ 1 (got ${ctx.max_options})`);
+  if (!Number.isInteger(ctx.max_options) || ctx.max_options < 1) {
+    return fail("tariff_config_error", `max_options must be a whole number ≥ 1 (got ${ctx.max_options})`);
+  }
 
   const mod = modeModule(input.mode);
   if (!mod) return fail("out_of_scope_mode", `no pricing module for ${input.mode}`);
@@ -351,7 +390,9 @@ function priceOrThrow(input: PriceInput, tariffs: readonly Tariff[], ctx: Pricin
   trace.excluded = [...match.trace.excluded];
   const road = ROAD_MODES.has(input.mode);
   if (match.kind === "none") {
-    const detail = road && match.reason === "out_of_scope_lane" ? roadNoRateDetail(input, tariffs) : `no usable rate for ${input.origin}→${input.destination}`;
+    const detail = road && match.reason === "out_of_scope_lane"
+      ? roadNoRateDetail(input, tariffs)
+      : `no usable rate for ${input.origin}→${input.destination}`;
     return fail(match.reason, detail);
   }
   if (match.kind === "ambiguous") return fail("ambiguous_request", match.groups.map((g) => `${g.key}: ${g.line_ids.join("|")}`).join("; "));
@@ -431,7 +472,8 @@ function priceOrThrow(input: PriceInput, tariffs: readonly Tariff[], ctx: Pricin
           continue;
         }
         if (sel.kind !== "rule") {
-          trace.excluded.push({ key: offer.key, reason: sel.kind === "ambiguous" ? `ambiguous_margin_rule:${sel.rule_ids.join("|")}` : "invalid_margin_rule" });
+          const reason = sel.kind === "ambiguous" ? `ambiguous_margin_rule:${sel.rule_ids.join("|")}` : "invalid_margin_rule";
+          trace.excluded.push({ key: offer.key, reason });
           continue;
         }
         rule = sel.rule;
@@ -549,7 +591,8 @@ function priceOrThrow(input: PriceInput, tariffs: readonly Tariff[], ctx: Pricin
     return fail("tariff_config_error", [...new Set(rejections.map((r) => r.detail))].join("; "));
   }
   if (candidates.length === 0) {
-    return fail("tariff_config_error", `rates matched but every offer was invalid: ${trace.excluded.map((x) => `${x.key}=${x.reason}`).join(", ")}`);
+    const invalid = trace.excluded.map((x) => `${x.key}=${x.reason}`).join(", ");
+    return fail("tariff_config_error", `rates matched but every offer was invalid: ${invalid}`);
   }
   candidates.sort(
     (a, b) =>

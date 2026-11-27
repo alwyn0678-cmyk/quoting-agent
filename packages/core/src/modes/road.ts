@@ -154,9 +154,15 @@ type Branches = { kind: "one"; road: RoadQuantities } | { kind: "two"; stacked: 
 function branches(cargo: NormalizedCargo, rule: RoadCwRule): Branches {
   const usesFloor = rule.kg_per_ldm !== null && cargo.pieces.length > 0;
   if (!usesFloor) return { kind: "one", road: { ...weigh(cargo, rule, false), stackability: "NOT_USED" } };
-  if (cargo.pieces.every((p) => p.stackable !== null)) return { kind: "one", road: { ...weigh(cargo, rule, false), stackability: "STATED" } };
+  if (cargo.pieces.every((p) => p.stackable !== null)) {
+    return { kind: "one", road: { ...weigh(cargo, rule, false), stackability: "STATED" } };
+  }
   const unknown = "UNKNOWN_SAME_BOTH_WAYS" as const;
-  return { kind: "two", stacked: { ...weigh(cargo, rule, true), stackability: unknown }, not_stacked: { ...weigh(cargo, rule, false), stackability: unknown } };
+  return {
+    kind: "two",
+    stacked: { ...weigh(cargo, rule, true), stackability: unknown },
+    not_stacked: { ...weigh(cargo, rule, false), stackability: unknown },
+  };
 }
 
 export function roadChargeableWeight(cargo: NormalizedCargo, rule: RoadCwRule): RoadCw {
@@ -185,7 +191,9 @@ export function groupageLoad(cargo: NormalizedCargo, rule: RoadCwRule, limits: G
   const [st, ns] = [withinGroupage(b.stacked, limits), withinGroupage(b.not_stacked, limits)];
   if (!st && !ns) return { kind: "over_limits", road: b.stacked };
   if (st !== ns) return { kind: "ask_stackable", because: "limits", stacked: b.stacked, not_stacked: b.not_stacked };
-  if (b.stacked.chargeable_kg.cmp(b.not_stacked.chargeable_kg) !== 0) return { kind: "ask_stackable", because: "weight", stacked: b.stacked, not_stacked: b.not_stacked };
+  if (b.stacked.chargeable_kg.cmp(b.not_stacked.chargeable_kg) !== 0) {
+    return { kind: "ask_stackable", because: "weight", stacked: b.stacked, not_stacked: b.not_stacked };
+  }
   return { kind: "fits", road: b.not_stacked };
 }
 
@@ -198,10 +206,12 @@ export type TruckLoad =
 export function truckLoad(cargo: NormalizedCargo, truck: TruckCapacity): TruckLoad {
   if (cargo.weight_kg_exact === null) throw new Error("an FTL capacity check needs a weight (gate first)");
   const gross_kg = cargo.weight_kg_exact.trimmed();
-  const ldm = (unknownStacks: boolean) => (cargo.pieces.length > 0 ? ldmOf(floorM2(cargo.pieces, truck.stack_max_height_cm, unknownStacks), truck.ldm_width_m) : null);
+  const ldm = (unknownStacks: boolean) =>
+    cargo.pieces.length > 0 ? ldmOf(floorM2(cargo.pieces, truck.stack_max_height_cm, unknownStacks), truck.ldm_width_m) : null;
   const [stacked, notStacked] = [ldm(true), ldm(false)];
   const fits = (l: Dec | null) => l === null || l.cmp(truck.max_ldm) <= 0;
-  if (gross_kg.cmp(truck.max_payload_kg) > 0 || (!fits(stacked) && !fits(notStacked))) return { kind: "over_truck", gross_kg, ldm: stacked };
+  const overweight = gross_kg.cmp(truck.max_payload_kg) > 0;
+  if (overweight || (!fits(stacked) && !fits(notStacked))) return { kind: "over_truck", gross_kg, ldm: stacked };
   if (fits(stacked) !== fits(notStacked)) return { kind: "ask_stackable", stacked_ldm: stacked!, not_stacked_ldm: notStacked! };
   return { kind: "fits" };
 }
@@ -211,6 +221,8 @@ export function truckLoad(cargo: NormalizedCargo, truck: TruckCapacity): TruckLo
 export function pieceOverGauge(cargo: NormalizedCargo, gauge: Gauge): NormalizedPiece | null {
   return cargo.pieces.find((p) => {
     const [long, short] = p.length_cm.cmp(p.width_cm) >= 0 ? [p.length_cm, p.width_cm] : [p.width_cm, p.length_cm];
-    return long.cmp(gauge.max_piece_length_cm) > 0 || short.cmp(gauge.max_piece_width_cm) > 0 || p.height_cm.cmp(gauge.max_piece_height_cm) > 0;
+    return long.cmp(gauge.max_piece_length_cm) > 0
+      || short.cmp(gauge.max_piece_width_cm) > 0
+      || p.height_cm.cmp(gauge.max_piece_height_cm) > 0;
   }) ?? null;
 }

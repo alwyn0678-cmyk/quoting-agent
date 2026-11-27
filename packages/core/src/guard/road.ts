@@ -37,7 +37,7 @@ export interface RoadFacts {
 /** The rate-line amount (before margin): the buy of a BUY line, the sell of a SELL line. */
 const rawOf = (l: ChargeLine, rl: RateLine): Money | null => (rl.price_kind === "BUY" ? l.buy : l.sell);
 
-// ── Chargeable weight, on its own ──────────────────────────────────────────────────────────────────
+// ── Chargeable weight, on its own ─────────────────────────────────────────────────────────────
 
 const M3_PER_CFT = Dec.parse("0.028316846592");
 const up6 = (a: Dec, b: Dec): Dec => Dec.divRound(a, b, 6, "CEILING").trimmed();
@@ -45,8 +45,14 @@ const up6 = (a: Dec, b: Dec): Dec => Dec.divRound(a, b, 6, "CEILING").trimmed();
 const tenth = (a: Dec, n: number): Dec => Dec.divRound(a, Dec.parse(`1${"0".repeat(n)}`), a.scale + n, "FLOOR").trimmed();
 const stacks = (p: NormalizedPiece, maxCm: Dec, unknownAs: boolean): boolean => p.height_cm.cmp(maxCm) <= 0 && (p.stackable ?? unknownAs);
 /** Floor area in m²: each piece line's footprint × its floor places (⌈qty ÷ 2⌉ when it stacks). */
-const floorArea = (pieces: readonly NormalizedPiece[], maxCm: Dec, unknownAs: boolean): Dec =>
-  tenth(pieces.reduce((acc, p) => acc.add(p.length_cm.mul(p.width_cm).mul(Dec.fromInt(stacks(p, maxCm, unknownAs) ? (p.qty + 1) >> 1 : p.qty))), Dec.ZERO), 4);
+function floorArea(pieces: readonly NormalizedPiece[], maxCm: Dec, unknownAs: boolean): Dec {
+  let cm2 = Dec.ZERO;
+  for (const p of pieces) {
+    const places = stacks(p, maxCm, unknownAs) ? (p.qty + 1) >> 1 : p.qty;
+    cm2 = cm2.add(p.length_cm.mul(p.width_cm).mul(Dec.fromInt(places)));
+  }
+  return tenth(cm2, 4);
+}
 const upToStep = (kg: Dec, steps: readonly WeightStep[]): Dec => {
   const s = steps.find((x) => !x.up_to_kg || kg.cmp(x.up_to_kg) <= 0)!;
   return Dec.divRound(kg, s.step_kg, 0, "CEILING").mul(s.step_kg).trimmed();
@@ -58,7 +64,9 @@ function weighAlone(cargo: NormalizedCargo, rule: RoadCwRule, unknownAs: boolean
   const volume_m3 = cargo.pieces.length > 0
     ? tenth(cargo.pieces.reduce((acc, p) => acc.add(p.length_cm.mul(p.width_cm).mul(p.height_cm).mul(Dec.fromInt(p.qty))), Dec.ZERO), 6)
     : (stated!.unit === "cft" ? stated!.value.mul(M3_PER_CFT) : stated!.value).trimmed();
-  const volume_kg = "kg_per_m3" in rule.volume ? volume_m3.mul(rule.volume.kg_per_m3).trimmed() : up6(volume_m3.mul(Dec.fromInt(1000)), rule.volume.dm3_per_kg);
+  const volume_kg = "kg_per_m3" in rule.volume
+    ? volume_m3.mul(rule.volume.kg_per_m3).trimmed()
+    : up6(volume_m3.mul(Dec.fromInt(1000)), rule.volume.dm3_per_kg);
   const floor_m2 = cargo.pieces.length > 0 ? floorArea(cargo.pieces, rule.stack_max_height_cm, unknownAs) : null;
   const ldm = floor_m2 && up6(floor_m2, rule.ldm_width_m);
   const ldm_kg = floor_m2 && rule.kg_per_ldm ? up6(floor_m2.mul(rule.kg_per_ldm), rule.ldm_width_m) : null;
@@ -68,7 +76,9 @@ function weighAlone(cargo: NormalizedCargo, rule: RoadCwRule, unknownAs: boolean
 
 /** The branches the request leaves open: one when every piece says (or no loading-metre term), else
  *  stacked and not stacked. */
-function cwBranches(cargo: NormalizedCargo, rule: RoadCwRule): { label: RoadQuantities["stackability"]; branches: Omit<RoadQuantities, "stackability">[] } {
+type Branches = { label: RoadQuantities["stackability"]; branches: Omit<RoadQuantities, "stackability">[] };
+
+function cwBranches(cargo: NormalizedCargo, rule: RoadCwRule): Branches {
   if (rule.kg_per_ldm === null || cargo.pieces.length === 0) return { label: "NOT_USED", branches: [weighAlone(cargo, rule, false)] };
   if (cargo.pieces.every((p) => p.stackable !== null)) return { label: "STATED", branches: [weighAlone(cargo, rule, false)] };
   return { label: "UNKNOWN_SAME_BOTH_WAYS", branches: [weighAlone(cargo, rule, false), weighAlone(cargo, rule, true)] };
@@ -78,11 +88,13 @@ function cwBranches(cargo: NormalizedCargo, rule: RoadCwRule): { label: RoadQuan
  *  result implies it), and then the figures are the not-stacked ones. Throws when they disagree. */
 export function roadQuantitiesAlone(cargo: NormalizedCargo, rule: RoadCwRule): RoadQuantities {
   const { label, branches } = cwBranches(cargo, rule);
-  if (branches.some((b) => b.chargeable_kg.cmp(branches[0]!.chargeable_kg) !== 0)) throw new Error("stackability decides the chargeable weight: the request must say");
+  if (branches.some((b) => b.chargeable_kg.cmp(branches[0]!.chargeable_kg) !== 0)) {
+    throw new Error("stackability decides the chargeable weight: the request must say");
+  }
   return { ...branches[0]!, stackability: label };
 }
 
-// ── What the line may carry, and where ────────────────────────────────────────────────────────────
+// ── What the line may carry, and where ────────────────────────────────────────────────────────
 
 function endHolds(tariff: Tariff, end: RateLineEnd, place: string): boolean {
   if (!("zone" in end)) return true; // sea and air lanes are matched on codes, not checked here
@@ -107,16 +119,19 @@ function overTruck(cargo: NormalizedCargo, t: TruckCapacity): boolean {
 export function roadFitViolations(rl: RateLine, tariff: Tariff, f: RoadFacts): ("lane_mismatch" | "over_capacity")[] {
   const out: ("lane_mismatch" | "over_capacity")[] = [];
   if (!endHolds(tariff, rl.origin, f.origin) || !endHolds(tariff, rl.destination, f.destination)) out.push("lane_mismatch");
-  let over = (rl.gauge !== null && f.cargo.pieces.some((p) => overGauge(p, rl.gauge!))) || (rl.truck !== null && overTruck(f.cargo, rl.truck));
+  const gauge = rl.gauge;
+  let over = (gauge !== null && f.cargo.pieces.some((p) => overGauge(p, gauge))) || (rl.truck !== null && overTruck(f.cargo, rl.truck));
   if (rl.road_cw && rl.groupage_limits) {
-    const limits = rl.groupage_limits;
-    over ||= cwBranches(f.cargo, rl.road_cw).branches.some((b) => b.chargeable_kg.cmp(limits.max_cw_kg) > 0 || (limits.max_ldm !== null && b.ldm !== null && b.ldm.cmp(limits.max_ldm) > 0));
+    const { max_cw_kg, max_ldm } = rl.groupage_limits;
+    const overLimits = (b: Omit<RoadQuantities, "stackability">) =>
+      b.chargeable_kg.cmp(max_cw_kg) > 0 || (max_ldm !== null && b.ldm !== null && b.ldm.cmp(max_ldm) > 0);
+    over ||= cwBranches(f.cargo, rl.road_cw).branches.some(overLimits); // a priced quote fits on every open branch
   }
   if (over) out.push("over_capacity");
   return out;
 }
 
-// ── Road-rated lines, each by its own scan ────────────────────────────────────────────────────────
+// ── Road-rated lines, each by its own scan ────────────────────────────────────────────────────
 
 /** What a road-rated line (banded freight, floater, zone toll) must show: rate, quantity, amount (before
  *  margin), clamp and its receipt facts. */
@@ -129,8 +144,11 @@ export interface RoadLineExpectation {
 }
 
 const hundredKg = (kg: Dec): Dec => Dec.of(kg.coef, kg.scale + 2).trimmed();
-const clampMinor = (exact: bigint, ch: ChargeDef): { minor: bigint; clamped: "min" | "max" | null } =>
-  ch.min && exact < ch.min.minor ? { minor: ch.min.minor, clamped: "min" } : ch.max && exact > ch.max.minor ? { minor: ch.max.minor, clamped: "max" } : { minor: exact, clamped: null };
+function clampMinor(exact: bigint, ch: ChargeDef): { minor: bigint; clamped: "min" | "max" | null } {
+  if (ch.min && exact < ch.min.minor) return { minor: ch.min.minor, clamped: "min" };
+  if (ch.max && exact > ch.max.minor) return { minor: ch.max.minor, clamped: "max" };
+  return { minor: exact, clamped: null };
+}
 
 /** Banded freight by a scan of the bands as written (inclusive whole-kg bounds); the floor is the highest
  *  top amount of every band that ends below the chosen one (the chained floor, review A L2). */
@@ -184,7 +202,8 @@ function floaterByScan(ch: ChargeDef, rl: RateLine, l: ChargeLine, option: reado
     // In a gap: the last row ending below the index and the first row starting above it, by the declared rule.
     const lower = rule.rows.filter((r) => r.below !== null && r.below.cmp(v) <= 0).at(-1);
     const upper = rule.rows.find((r) => r.from.cmp(v) > 0);
-    const chosen = holding.length === 1 ? holding[0] : lower && upper && rule.between_rows ? (rule.between_rows === "LOWER" ? lower : upper) : undefined;
+    const byRule = lower && upper && rule.between_rows ? (rule.between_rows === "LOWER" ? lower : upper) : undefined;
+    const chosen = holding.length === 1 ? holding[0] : byRule;
     if (!chosen) throw new Error("no fuel table row for the index");
     if (holding.length !== 1) between_rows = rule.between_rows;
     pct = chosen.pct;
@@ -195,11 +214,17 @@ function floaterByScan(ch: ChargeDef, rl: RateLine, l: ChargeLine, option: reado
   }
   const bearing = new Set(rl.charges.filter((c) => c.fuel_bearing).map((c) => c.id));
   let base = 0n;
-  for (const x of option) if (x.receipt.tariff_id === l.receipt.tariff_id && x.receipt.rate_line_id === rl.id && bearing.has(x.receipt.charge_id)) base += rawOf(x, rl)?.minor ?? 0n;
+  for (const x of option) {
+    const sameLine = x.receipt.tariff_id === l.receipt.tariff_id && x.receipt.rate_line_id === rl.id;
+    if (sameLine && bearing.has(x.receipt.charge_id)) base += rawOf(x, rl)?.minor ?? 0n;
+  }
   const qty = Dec.of(base, exponentOf(ch.currency));
   const rate = Dec.of(pct.coef, pct.scale + 2).trimmed();
   const c = clampMinor(chargeAmount(rate, qty, ch.currency).minor, ch);
-  const fuel = { series: rule.series, index_value: index.value, unit: index.unit, period: index.period, as_of: index.as_of, rule: rule.kind, row, steps, between_rows, pct };
+  const fuel = {
+    series: rule.series, index_value: index.value, unit: index.unit, period: index.period, as_of: index.as_of,
+    rule: rule.kind, row, steps, between_rows, pct,
+  };
   return { rate, qty, ...c, facts: { band: null, fuel, toll: null } };
 }
 
@@ -216,7 +241,14 @@ function tollByScan(ch: ChargeDef, rl: RateLine, l: ChargeLine, q: Quantities, f
   return { rate, qty, ...c, facts: { band: null, fuel: null, toll: { zone_table: zr.table, zone: zones[0]!.id } } };
 }
 
-export function roadExpectation(ch: ChargeDef, rl: RateLine, l: ChargeLine, option: readonly ChargeLine[], f: RoadFacts, q: Quantities): RoadLineExpectation | null {
+export function roadExpectation(
+  ch: ChargeDef,
+  rl: RateLine,
+  l: ChargeLine,
+  option: readonly ChargeLine[],
+  f: RoadFacts,
+  q: Quantities,
+): RoadLineExpectation | null {
   if (ch.bands.length > 0) {
     if (!q.road) throw new Error("banded freight without a chargeable weight");
     return bandByScan(ch, q.road.chargeable_kg);

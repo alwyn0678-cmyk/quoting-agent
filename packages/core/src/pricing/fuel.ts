@@ -79,7 +79,15 @@ export function loadFuelRule(at: string, w: FuelRuleWire, errors: string[]): Fue
   const base = { series: w.series, unit: w.unit, max_age_days: w.max_age_days ?? DEFAULT_FUEL_MAX_AGE_DAYS };
   if (w.rule.kind === "STEP") {
     const r = w.rule;
-    const rule = { ...base, kind: "STEP" as const, base_index: Dec.parse(r.base_index), increment_pct: Dec.parse(r.increment_pct), start_pct: Dec.parse(r.start_pct), step_pct: Dec.parse(r.step_pct), boundary: r.boundary };
+    const rule = {
+      ...base,
+      kind: "STEP" as const,
+      base_index: Dec.parse(r.base_index),
+      increment_pct: Dec.parse(r.increment_pct),
+      start_pct: Dec.parse(r.start_pct),
+      step_pct: Dec.parse(r.step_pct),
+      boundary: r.boundary,
+    };
     if (rule.base_index.isZero()) errors.push(`${at}: fuel step base_index must be > 0`);
     if (rule.increment_pct.isZero()) errors.push(`${at}: fuel step increment_pct must be > 0`);
     return rule;
@@ -132,7 +140,9 @@ export function fuelRate(rule: FuelRule, value: Dec): FuelRate {
   // steps = (P − base) ÷ (base × increment% ÷ 100), rounded once, exactly.
   const over = value.sub(rule.base_index).mul(Dec.fromInt(100));
   const increment = rule.base_index.mul(rule.increment_pct);
-  const counted = rule.boundary === "INCLUSIVE" ? Dec.divRound(over, increment, 0, "FLOOR") : Dec.divRound(over, increment, 0, "CEILING").sub(Dec.ONE);
+  const counted = rule.boundary === "INCLUSIVE"
+    ? Dec.divRound(over, increment, 0, "FLOOR")
+    : Dec.divRound(over, increment, 0, "CEILING").sub(Dec.ONE);
   const steps = counted.isNegative() ? 0 : Number(counted.coef);
   return { kind: "rate", pct: rule.start_pct.add(rule.step_pct.mul(Dec.fromInt(steps))).trimmed(), row: null, steps, between_rows: null };
 }
