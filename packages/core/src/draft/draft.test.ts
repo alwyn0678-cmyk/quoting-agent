@@ -4,7 +4,7 @@ import { loadTariff, type ChargeWire, type RateLineWire, type TariffWire } from 
 import { normalizeCargo } from "../request/normalize.js";
 import type { ShipmentRequest } from "../request/schema.js";
 import { price, type PricingContext } from "../pricing/engine.js";
-import { renderQuoteEmail, safeName, sanitizeLine, draftLocale, DraftChoiceSchema, type DraftChoice, type TenantPresentation } from "./render.js";
+import { carrierLabel, renderQuoteEmail, safeName, sanitizeLine, draftLocale, DraftChoiceSchema, type DraftChoice, type TenantPresentation } from "./render.js";
 import { LANGUAGES, PHRASES, chargeKey, phrase } from "./phrasebook.js";
 import { assumptionLines, cargoText, chargeLabel, incotermScopeKeys, lineQuantityText, modeText, optionNotes, routeLine } from "./present.js";
 import { IncotermSchema } from "../request/schema.js";
@@ -761,9 +761,12 @@ describe("P1b road R7 — road quotes in six languages", () => {
     expect(en).toContain(`\n  ${FUEL.en}\n  ${TOLL.en}\n  Includes:`);
   });
 
-  it("the carrier is named only when the tenant shows carriers", () => {
+  it("a road option never names the subcontracted haulier, even when the tenant shows carriers (final review); air still does", () => {
     expect(renderRoad("en").body).not.toContain("Linkroad");
-    expect(renderRoad("en", { carrier_labels: { Linkroad: "Linkroad" } }).body).toContain("Option 1 · Linkroad · approx. 2 days transit");
+    const shown = renderRoad("en", { carrier_labels: { Linkroad: "Linkroad" } }).body;
+    expect(shown).not.toContain("Linkroad");
+    expect(shown).toContain("Option 1 · approx. 2 days transit");
+    expect(carrierLabel(w18.candidates[0]!, { carrier_labels: { Linkroad: "Linkroad" } })).toBeNull(); // air: "Option 1 · Linkair" above
   });
 
   it("an option rated on other factors states its own chargeable weight under its heading", () => {

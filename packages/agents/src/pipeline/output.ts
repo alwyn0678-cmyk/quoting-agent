@@ -2,7 +2,7 @@ import { z } from "zod";
 import { toMajorString, type Money } from "../../../core/src/money/money.js";
 import type { Quantities } from "../../../core/src/modes/modes.js";
 import { assumptionLines, cargoText, chargeLabel, lineQuantityText, optionNotes, routeLine } from "../../../core/src/draft/present.js";
-import { DraftChoiceSchema, draftLocale, isItemized, type TenantPresentation } from "../../../core/src/draft/render.js";
+import { carrierLabel, DraftChoiceSchema, draftLocale, isItemized, type TenantPresentation } from "../../../core/src/draft/render.js";
 import { ESCALATION_REASONS, type EscalationReason } from "../../../core/src/reasons.js";
 import { ShipmentRequestSchema, RequestFieldSchema, type ShipmentRequest } from "../../../core/src/request/schema.js";
 import type { PricingResult, RouteOption } from "../../../core/src/pricing/types.js";
@@ -92,7 +92,7 @@ function optionView(o: RouteOption, tenant: TenantPresentation, locale: string, 
   const itemized = isItemized(o, tenant);
   return {
     option_id: o.id,
-    carrier_label: Object.hasOwn(tenant.carrier_labels, o.carrier) ? tenant.carrier_labels[o.carrier]! : null,
+    carrier_label: carrierLabel(o, tenant),
     mode: leg.mode,
     // The email's route line (road names each door's town from postcode data and adds "door to door").
     route: routeLine(leg, VIEW_LANGUAGE),

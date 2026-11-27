@@ -3,6 +3,7 @@ import { exponentOf, toMajorString, type Money } from "../money/money.js";
 import type { Quantities } from "../modes/modes.js";
 import type { ShipmentRequest } from "../request/schema.js";
 import type { PricingResult, RouteOption } from "../pricing/types.js";
+import { ROAD_MODES } from "../tariff/model.js";
 import { LANGUAGES, phrase, type Language } from "./phrasebook.js";
 import { assumptionLines, cargoText, chargeLabel, formatDate, intlLocale, lineQuantityText, modeText, optionNotes, routeLine, routeText, transitText } from "./present.js";
 
@@ -38,7 +39,8 @@ export interface TenantPresentation {
   signature: string;
   /** Trusted, admin-authored name of the tenant's trading conditions. */
   terms_ref: string | null;
-  /** Trusted registry: tariff carrier key → display label. Carriers not listed are not named. */
+  /** Trusted registry: tariff carrier key → display label. Carriers not listed are not named; road
+   *  options name none (carrierLabel). */
   carrier_labels: Readonly<Record<string, string>>;
   /**
    * Show per-line amounts on COST-BASED (BUY) offers. Default false: a line sold at cost (e.g. a
@@ -86,8 +88,16 @@ export function formatMoney(m: Money, locale: string): string {
   return `${m.currency} ${nf.format(toMajorString(m) as unknown as number)}`;
 }
 
+/** The carrier an option names: the tenant's own label for it (trusted registry; a carrier not listed is
+ *  not named) — on sea and air options only. A road option is sold as the forwarder's own network, so the
+ *  haulier it subcontracts is never named (ASSUMPTIONS.md L75). */
+export function carrierLabel(o: Pick<RouteOption, "carrier" | "legs">, tenant: Pick<TenantPresentation, "carrier_labels">): string | null {
+  if (o.legs.some((leg) => ROAD_MODES.has(leg.mode))) return null;
+  return Object.hasOwn(tenant.carrier_labels, o.carrier) ? tenant.carrier_labels[o.carrier]! : null;
+}
+
 function optionBlock(o: RouteOption, n: number, lang: Language, tenant: TenantPresentation, locale: string, quoteCurrency: string, summary: Quantities): string {
-  const label = Object.hasOwn(tenant.carrier_labels, o.carrier) ? tenant.carrier_labels[o.carrier] : undefined; // own labels only
+  const label = carrierLabel(o, tenant);
   const carrier = label ? sanitizeLine(label, 40) : null;
   const head = [
     `${phrase(lang, "option")} ${n}${carrier ? ` · ${carrier}` : ""}`,

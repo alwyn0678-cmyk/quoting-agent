@@ -355,6 +355,14 @@ describe("runAgentV2 — road quotes end to end (P1b road R7): the email and the
     expect(majorTotal(view)).toBe("170.18");
   });
 
+  it("a tenant that shows carriers still names no road haulier, in the email or the view (final review)", async () => {
+    const shows = { ...tenant, presentation: { ...tenant.presentation, carrier_labels: { Linkroad: "Linkroad" } } };
+    for (const mode of ["LTL", "FTL"] as const) {
+      const out = await runAgentV2(mail, { llm: llm(road(mode)), tariffs, tenant: shows }, { asOf: "2026-11-27" });
+      expect([out.decision, out.quote_view!.options[0]!.carrier_label, out.draft!.body.includes("Linkroad")]).toEqual(["quote", null, false]);
+    }
+  });
+
   it("FTL: one truck at 850.00 + diesel 26.0 % = 1,071.00", async () => {
     const view = (await runRoad("FTL")).quote_view!;
     expect([view.cargo, view.options[0]!.notes]).toEqual(["1 truck", ["Diesel surcharge 26.0 % (index 212.50 €/100 l, week 49)"]]);
