@@ -1,7 +1,7 @@
 {
   "key": "eaa1bd5e719153365c7f1736",
   "toolName": "submit_draft_choice",
-  "recorded_at": "2026-10-21T19:21:07.923Z",
+  "recorded_at": "2026-11-27T10:52:25.647Z",
   "model": "anthropic/claude-opus-5-5",
   "data": {
     "language": "nl",
