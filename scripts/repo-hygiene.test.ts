@@ -18,7 +18,8 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const EMAIL = /[A-Za-z0-9._%+-]+@(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,}/g;
 
 /** Excluded from the email scan: the maintainer is cleaning this file separately. */
-const EXCLUDED = new Set(["docs/AUDIT_LOG.md"]);
+// This file itself holds sample addresses (positive and negative cases for the rule), so it is not scanned.
+const EXCLUDED = new Set(["docs/AUDIT_LOG.md", "scripts/repo-hygiene.test.ts"]);
 
 /** Fictional by construction: reserved top-level names and the reserved example domains. */
 export function isFictionalAddress(address: string): boolean {
