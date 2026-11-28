@@ -4,6 +4,7 @@ import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { createClient } from "@supabase/supabase-js";
+import { ensureLocalUnlocode } from "../../../packages/agents/src/sources/unlocode.js";
 import { isIsoDate } from "../../../packages/core/src/time/dates.js";
 import {
   importRateFile, importRecord, parseMappingYaml, recordViolations,
@@ -25,7 +26,10 @@ export const USAGE = `usage: npm run rates -- import <file> --mapping <file.yaml
                        (default: the mapping's own codes, so an unknown charge code cannot be caught)
   --upload             store the import as a draft (create_rate_import) with SUPABASE_URL and
                        SUPABASE_SERVICE_ROLE_KEY from the environment. Activation is never the CLI's:
-                       a reviewer activates in the dashboard.`;
+                       a reviewer activates in the dashboard.
+
+  A port code outside the curated list is checked against the UN/LOCODE list once \`npm run data:unlocode\`
+  has installed it; without the list it is imported with the warning INGEST_PLACE_UNVERIFIED.`;
 
 /** What `create_rate_import` is called through (a Supabase client, or a test double). */
 export interface RpcClient {
@@ -228,5 +232,6 @@ export const realDeps = (): CliDeps => ({
 });
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+  ensureLocalUnlocode(); // the downloaded UN/LOCODE port list, when present (ASSUMPTIONS.md C5)
   process.exitCode = await runRatesCli(process.argv.slice(2), realDeps());
 }

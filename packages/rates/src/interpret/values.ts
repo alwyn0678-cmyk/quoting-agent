@@ -5,7 +5,7 @@ import type { DateOrder, Source } from "../mapping.js";
 import { currencyIn, pickCurrency } from "../parse/currency.js";
 import { parseDate } from "../parse/date.js";
 import { parseMoney } from "../parse/number.js";
-import { resolvePlace, type PlaceContext } from "../parse/place.js";
+import { resolvePlace, unverifiedPlaces, type PlaceContext } from "../parse/place.js";
 import { norm } from "../parse/result.js";
 import { splitCell } from "../parse/split.js";
 import type { Ctx, ReadCell } from "./context.js";
@@ -47,7 +47,8 @@ export function carrierOf(ctx: Ctx, frame: Frame, row: number | null): Val<strin
   return { ok: true, value: text };
 }
 
-/** One end per value of the cell (split "LHR/LGW"), each resolved; the cell behind them. */
+/** One end per value of the cell (split "LHR/LGW"), each resolved; the cell behind them. A port code nothing
+ *  installed could check is said once for its cell (INGEST_PLACE_UNVERIFIED), and its row still maps. */
 export function endsOf(ctx: Ctx, frame: Frame, role: "origin" | "destination", row: number | null, places: PlaceContext): Val<{ ends: RateLineEnd[]; ref: string }> {
   const declared = frame.spec.columns[role];
   const src: Source | undefined = declared ? { column: role } : frame.tariff[role];
@@ -57,11 +58,14 @@ export function endsOf(ctx: Ctx, frame: Frame, role: "origin" | "destination", r
   const parts = declared?.split ? splitCell(v.value.text, declared.split) : { ok: true as const, value: [v.value.text] };
   if (!parts.ok) return bad(parts.code, parts.message, v.value.ref);
   const ends: RateLineEnd[] = [];
+  const unverified: string[] = [];
   for (const p of parts.value) {
     const end = resolvePlace(p, places);
     if (!end.ok) return bad(end.code, end.message, v.value.ref);
     ends.push(end.value);
+    if (end.unverified && "unlocode" in end.value) unverified.push(end.value.unlocode);
   }
+  if (unverified.length > 0) ctx.addOnce("INGEST_PLACE_UNVERIFIED", unverifiedPlaces(unverified), v.value.ref);
   return { ok: true, value: { ends, ref: v.value.ref } };
 }
 

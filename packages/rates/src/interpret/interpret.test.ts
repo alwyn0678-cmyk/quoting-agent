@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
+import { installUnlocodePorts } from "../../../core/src/places/locodes.js";
 import { interpret, reconcileTable } from "../interpret.js";
 import { parseMappingYaml } from "../mapping.js";
 import { readRateFile } from "../read/index.js";
@@ -211,6 +212,25 @@ describe("duplicates, unmapped columns, unknown codes and places", () => {
   it("a charge code outside the tenant's catalogue is INGEST_UNKNOWN_CHARGE_CODE at its first cell", async () => {
     const r = await run([ROW()], "", "", {}, { charge_codes: ["OF"] });
     expect(codesOf(r)).toEqual(["INGEST_UNKNOWN_CHARGE_CODE @Rates!G2"]);
+  });
+});
+
+describe("port codes beyond the curated list (C5): checked when the UN/LOCODE list is installed, said when not", () => {
+  afterEach(() => installUnlocodePorts(null));
+  const rows = [ROW({ 2: "SEGOT" }), ROW({ 2: "GENOA" }), ROW({ 2: "Shanghai" })];
+
+  it("with the list: a listed code maps; a code-shaped word it lacks rejects its row (INGEST_UNKNOWN_PLACE, with the cell)", async () => {
+    installUnlocodePorts([["SEGOT", "12345", "Göteborg"], ["ITGOA", "12345", "Genova"]]);
+    const r = await run(rows);
+    expect(r.rows.map((o) => o.status)).toEqual(["MAPPED", "REJECTED", "MAPPED"]);
+    expect(codesOf(r)).toEqual(["INGEST_UNKNOWN_PLACE @Rates!C3"]);
+  });
+  it("without it: a code outside the curated list maps, with an acknowledgeable INGEST_PLACE_UNVERIFIED naming the cell", async () => {
+    const r = await run(rows);
+    expect(r.rows.map((o) => o.status)).toEqual(["MAPPED", "MAPPED", "MAPPED"]);
+    expect(codesOf(r)).toEqual(["INGEST_PLACE_UNVERIFIED @Rates!C2", "INGEST_PLACE_UNVERIFIED @Rates!C3"]);
+    expect(r.issues.every((i) => i.severity === "warn" && /run `npm run data:unlocode` to verify/.test(i.message))).toBe(true);
+    expect(r.issues[1]!.message).toMatch(/^'GENOA' is not a curated port/);
   });
 });
 

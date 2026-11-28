@@ -59,6 +59,10 @@ export const ISSUE_CODES = {
   INGEST_NOTE_WITH_AMOUNT: { severity: "warn", meaning: "an ignored note states an amount" },
   INGEST_FORMULA_CACHED: { severity: "warn", meaning: "a formula cell's cached value was used (mapping: formulas: cached)" },
   INGEST_BREAK_BLANK: { severity: "warn", meaning: "a blank weight-break cell: that break is read as not offered on its line" },
+  INGEST_PLACE_UNVERIFIED: {
+    severity: "warn",
+    meaning: "a port code outside the curated list, and no UN/LOCODE list is installed to check it (npm run data:unlocode)",
+  },
 } as const satisfies Record<string, { severity: "block" | "warn"; meaning: string }>;
 
 export type IssueCode = keyof typeof ISSUE_CODES;

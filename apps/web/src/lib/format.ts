@@ -97,6 +97,7 @@ export const ISSUE_LABELS: Record<string, string> = {
   INGEST_CHARGE_REMOVED: "Charge in the active tariff is missing",
   INGEST_CURRENCY_CHANGED: "Currency changed for the same charge",
   INGEST_BREAK_BLANK: "Weight break left blank — treated as not offered",
+  INGEST_PLACE_UNVERIFIED: "Port code not verified — no UN/LOCODE list installed",
   INGEST_EXPIRED_ROWS: "Rows already expired — reported, not imported",
   INGEST_HIDDEN_COLUMN_IGNORED: "Hidden column ignored",
   INGEST_HIDDEN_ROW_IGNORED: "Hidden row ignored",

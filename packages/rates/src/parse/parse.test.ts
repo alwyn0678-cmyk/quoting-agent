@@ -1,9 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
+import { installUnlocodePorts } from "../../../core/src/places/locodes.js";
 import { parseDecimal, parseMoney, parsePercent, statesAmount, type NumberLocale } from "./number.js";
 import { currencyIn, pickCurrency } from "./currency.js";
 import { parseDate } from "./date.js";
 import { bandsFromUpperBounds, parseRange, sharedEndpoints } from "./range.js";
-import { resolvePlace, type PlaceContext } from "./place.js";
+import { resolvePlace, unverifiedPlaces, type PlaceContext } from "./place.js";
 import { parseEquipment } from "./equipment.js";
 import { splitCell } from "./split.js";
 import { valueState } from "./token.js";
@@ -164,6 +165,41 @@ describe("places: LOCODE, IATA, alias, group, zone — no fuzzy match (M9, M16)"
     expect(val(resolvePlace("EK-HH", zone))).toEqual({ zone: "EK-HH" });
     expect(val(resolvePlace("Zone 1", zone))).toEqual({ zone: "EK-DE-1" });
     expect(val(resolvePlace("Zone 9", zone))).toBe("ERR INGEST_UNKNOWN_PLACE");
+  });
+});
+
+describe("a port code as written is checked against the curated and the UN/LOCODE lists (C5)", () => {
+  const port: PlaceContext = { kind: "port", aliases: { "Hamburg Hafen": "DEHAM" }, groups: { CN_MAIN: ["CNSHA", "CNNGB"] } };
+  /** Codes and names as scripts/gen-unlocode-ports.ts writes them; the suite never reads the downloaded list. */
+  const LIST = [["SEGOT", "12345", "Göteborg"], ["ITGOA", "12345", "Genova"], ["JPTYO", "12345", "Tokyo"]];
+  const seen = (r: ReturnType<typeof resolvePlace>) => (r.ok ? [r.value, r.unverified ?? false] : `ERR ${r.code}`);
+  afterEach(() => installUnlocodePorts(null));
+
+  it("with the list installed: a listed or curated code is accepted; a code-shaped word in neither is INGEST_UNKNOWN_PLACE", () => {
+    installUnlocodePorts(LIST);
+    expect(seen(resolvePlace("SEGOT", port))).toEqual([{ unlocode: "SEGOT" }, false]);
+    expect(seen(resolvePlace("CNSHA", port))).toEqual([{ unlocode: "CNSHA" }, false]); // curated, not in this list
+    for (const t of ["GENOA", "TOKYO"]) {
+      const r = resolvePlace(t, port);
+      expect(seen(r)).toBe("ERR INGEST_UNKNOWN_PLACE");
+      expect(!r.ok && r.message).toMatch(new RegExp(`'${t}' is not a port of the UN/LOCODE list`));
+    }
+  });
+  it("without the list: a curated code is accepted; any other is accepted unverified (INGEST_PLACE_UNVERIFIED), never rejected", () => {
+    expect(seen(resolvePlace("CNSHA", port))).toEqual([{ unlocode: "CNSHA" }, false]);
+    expect(seen(resolvePlace("SEGOT", port))).toEqual([{ unlocode: "SEGOT" }, true]);
+    expect(seen(resolvePlace("GENOA", port))).toEqual([{ unlocode: "GENOA" }, true]);
+    expect(unverifiedPlaces(["SEGOT"])).toMatch(/'SEGOT' is not a curated port.*run `npm run data:unlocode` to verify/);
+    expect(unverifiedPlaces(["SEGOT", "GENOA"])).toMatch(/^'SEGOT', 'GENOA' are not curated ports/);
+  });
+  it("aliases, groups, countries and curated names resolve as before in both modes", () => {
+    for (const install of [() => installUnlocodePorts(LIST), () => installUnlocodePorts(null)]) {
+      install();
+      expect(seen(resolvePlace("Hamburg Hafen", port))).toEqual([{ unlocode: "DEHAM" }, false]);
+      expect(seen(resolvePlace("CN_MAIN", port))).toEqual([{ group: "CN_MAIN" }, false]);
+      expect(seen(resolvePlace("CN", port))).toEqual([{ country: "CN" }, false]);
+      expect(seen(resolvePlace("Ningbo", port))).toEqual([{ unlocode: "CNNGB" }, false]);
+    }
   });
 });
 
