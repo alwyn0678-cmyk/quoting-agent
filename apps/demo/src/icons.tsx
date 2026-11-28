@@ -69,6 +69,33 @@ const PATHS: Record<string, ReactElement> = {
     </>
   ),
   moon: <path d="M19.5 14.5A7.5 7.5 0 0 1 9.5 4.5a7.5 7.5 0 1 0 10 10Z" />,
+  grid: (
+    <>
+      <rect x="3.5" y="4.5" width="17" height="15" rx="2" />
+      <path d="M3.5 9.5h17M3.5 14.5h17M9.5 4.5v15" />
+    </>
+  ),
+  lock: (
+    <>
+      <rect x="5" y="10.5" width="14" height="9.5" rx="2" />
+      <path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5" />
+    </>
+  ),
+  repeat: (
+    <>
+      <path d="M4.5 11.5a7 7 0 0 1 12.4-4.4L19 9" />
+      <path d="M19 4.5V9h-4.5" />
+      <path d="M19.5 12.5a7 7 0 0 1-12.4 4.4L5 15" />
+      <path d="M5 19.5V15h4.5" />
+    </>
+  ),
+  layers: (
+    <>
+      <path d="m12 4 8.5 4.5L12 13 3.5 8.5 12 4Z" />
+      <path d="m3.5 12.5 8.5 4.5 8.5-4.5" />
+      <path d="m3.5 16 8.5 4.5 8.5-4.5" opacity="0.45" />
+    </>
+  ),
 };
 
 export type IconName = keyof typeof PATHS;

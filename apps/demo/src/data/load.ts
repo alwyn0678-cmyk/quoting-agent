@@ -38,6 +38,24 @@ export function useIndex(): Loaded<DemoIndex> {
   return s;
 }
 
+/** One static JSON file of the data directory, loaded once per path. */
+export function useJson<T>(path: string | null): Loaded<T> {
+  const [s, set] = useState<Loaded<T>>({ state: "loading" });
+  useEffect(() => {
+    if (!path) return;
+    let live = true;
+    set({ state: "loading" });
+    getJson<T>(path).then(
+      (value) => live && set({ state: "ready", value }),
+      (e: unknown) => live && set({ state: "error", message: e instanceof Error ? e.message : String(e) }),
+    );
+    return () => {
+      live = false;
+    };
+  }, [path]);
+  return s;
+}
+
 export function useTrace(id: string | null): Loaded<DemoTrace> {
   const [s, set] = useState<Loaded<DemoTrace>>({ state: "loading" });
   useEffect(() => {

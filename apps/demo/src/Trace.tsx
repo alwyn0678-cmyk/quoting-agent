@@ -671,7 +671,7 @@ function LineQuantity({ l }: { l: OptionLine }) {
   );
 }
 
-function OptionCard({ o }: { o: PricedOption }) {
+export function OptionCard({ o }: { o: PricedOption }) {
   return (
     <section className="option" aria-label={`Option ${o.n}`}>
       <header className="option-head">

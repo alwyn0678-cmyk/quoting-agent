@@ -2,6 +2,7 @@ import { describe, it, expect, beforeAll } from "vitest";
 import { SENSITIVE_KEYS } from "../packages/agents/src/pipeline/output.js";
 import { buildDemoData, checkDemoFiles, demoFiles, loadFixture, DEMO_DATA_DIR, type DemoData } from "./demo/export.js";
 import { DEMO_EXAMPLES } from "./demo/examples.js";
+import { buildIngestData, type IngestData } from "./demo/ingest.js";
 import type { DemoTrace } from "../apps/demo/src/data/types.js";
 
 /**
@@ -188,6 +189,8 @@ describe("demo exporter — confidentiality, faithfulness, freshness", () => {
     const lineSellsOf = new Map(data.runs.map(({ id, output }) => [id, costBasedLineSells(output)]));
     expect(lineSellsOf.get("m36-linkport-ltl-ldm-wins")!.has("176.43")).toBe(true);
     for (const [name, text] of Object.entries(files)) {
+      // The rate-import walkthrough has its own test below (its sheet is input data that holds buy rates).
+      if (name.startsWith("ingest/")) continue;
       // A trace is checked against its own run's buy amounts; the index (totals only) against every run's.
       const id = name.replace(/^traces\/|\.json$/g, "");
       const buys = name === "index.json" ? all : new Set([...buysOf.get(id)!, ...lineSellsOf.get(id)!]);
@@ -216,6 +219,109 @@ describe("demo exporter — confidentiality, faithfulness, freshness", () => {
 
   it("freshness: a re-export equals the committed apps/demo/public/data", () => {
     expect(checkDemoFiles(demoFiles(data), DEMO_DATA_DIR)).toEqual([]);
+  });
+});
+
+describe("demo exporter — the rate-import walkthrough (G03)", () => {
+  const g03 = () => data.ingest.walkthroughs.find((w) => w.id === "g03")!;
+
+  it("is the golden import: G03's own issues and reconciliation, its quirks found in the grid, and option 1's freight traced to FCL Q1!I9", () => {
+    const w = g03();
+    expect(data.ingest.index.walkthroughs.map((x) => x.id)).toEqual(["g03"]);
+    expect(w.golden.id).toBe("G03");
+    // eval:ingest's planted codes and counts (evals/ingest/G03/expected.json).
+    expect(w.issues.map((i) => `${i.code} @${i.cell}`).sort()).toEqual(["INGEST_HIDDEN_COLUMN_IGNORED @FCL Q1!K5", "INGEST_NOTE_WITH_AMOUNT @FCL Q1!A14"]);
+    expect(w.reconciliation).toHaveLength(1);
+    expect(w.reconciliation[0]).toMatchObject({ data_rows: 10, mapped: 9, skipped: 1, rejected: 0, lines: 25, balanced: true });
+    expect(w.reconciliation[0]!.rows.map((r) => r.lines)).toEqual([3, 3, 2, 3, 3, 2, 3, 3, 0, 3]);
+    // The sheet as read: the hidden column, the merged note row, a serial date next to a typed one.
+    expect(w.sheet).toMatchObject({ name: "FCL Q1", hidden_cols: ["K"], merges: ["A14:N14"] });
+    expect([w.sheet.rows[5]![4], w.sheet.rows[5]![5]]).toEqual([{ v: "46388", k: "number" }, { v: "31.03.2027", k: "text" }]);
+    // Each quirk's cells, as code found them; each one's mapping lines exist and are not comments.
+    expect(w.markers.map((m) => [m.n, m.catalogue, m.cells[0], m.code])).toEqual([
+      [1, "M4", "FCL Q1!B2", null], [2, "M13", "FCL Q1!K5", "INGEST_HIDDEN_COLUMN_IGNORED"], [3, "M8", "FCL Q1!E6", null], [4, "M9", "FCL Q1!C7", null],
+      [5, "M5", "FCL Q1!G7", null], [6, "M7", "FCL Q1!H8", null], [7, "M6", "FCL Q1!J9", null], [8, "M12", "FCL Q1!A14", "INGEST_NOTE_WITH_AMOUNT"],
+    ]);
+    expect(w.markers.find((m) => m.catalogue === "M7")!.cells).toEqual(["FCL Q1!H8", "FCL Q1!H11"]);
+    expect(w.markers.find((m) => m.catalogue === "M6")!.cells).toEqual(["FCL Q1!J9", "FCL Q1!L9", "FCL Q1!J10", "FCL Q1!L10", "FCL Q1!J11", "FCL Q1!L11"]);
+    const shown = new Set(w.mapping.lines.map((l) => l.n));
+    for (const m of w.markers) for (const n of m.mapping_lines) expect(shown.has(n), `quirk ${m.n}: mapping line ${n}`).toBe(true);
+    expect(w.mapping.lines.some((l) => l.text.trimStart().startsWith("#"))).toBe(false);
+    // The payoff: option 1 (Hanse, the cheapest) is priced from I9, its ETS from M9, BAF included per L9.
+    const q = w.quote!;
+    expect(q.receipt).toMatchObject({ option: 1, carrier: "Hanse Ocean Carriers", snapshot: "m2-b27da82060d5", mapping: "elbkai/fcl-wide@2", file: "elbkai-fcl-q1.xlsx" });
+    expect(q.receipt.lines.map((l) => [l.code, l.cell, l.validity.from_cell, l.validity.to_cell, l.included.map((i) => `${i.code}@${i.cell}`)])).toEqual([
+      ["OF", "FCL Q1!I9", "FCL Q1!E9", "FCL Q1!F9", ["BAF@FCL Q1!L9"]],
+      ["ETS", "FCL Q1!M9", "FCL Q1!E9", "FCL Q1!F9", []],
+    ]);
+    expect(q.pricing.options[0]).toMatchObject({ priced_from: "cost_plus_margin", itemized: false, rate_snapshot: "m2-b27da82060d5" });
+    expect(q.pricing.options.every((o) => o.lines.every((l) => l.amount === null && l.unit_price === null))).toBe(true);
+    expect(q.guard.status).toBe("clean");
+  });
+
+  it("diffs against the previous quarter (Δ% and cells, no amounts) and states the activation a reviewer can make", () => {
+    const w = g03();
+    const c = w.change!;
+    expect(c.counts).toEqual({ ADDED: 9, REMOVED: 9, CHANGED: 5, VALIDITY_ONLY: 53, UNCHANGED: 0 });
+    expect(c.rows.filter((r) => r.bucket === "CHANGED").map((r) => [r.delta_pct, r.cell])).toEqual([
+      ["+28.57", "FCL Q1!I11"], ["+4.91", "FCL Q1!I9"], ["+4.17", "FCL Q1!G7"], ["+3.1", "FCL Q1!H7"], ["+3", "FCL Q1!I7"],
+    ]);
+    expect(c.warnings.map((i) => [i.code, i.cell])).toEqual([["INGEST_RATE_JUMP", "FCL Q1!I11"], ["INGEST_LANE_DROPPED", null]]);
+    expect(w.activation).toMatchObject({
+      status: "needs_acknowledgement",
+      blocking: [],
+      after_acknowledgement: "ready",
+      supersedes: { from: "2027-01-01", cause: "same mapping, elbkai/fcl-wide" },
+      snapshot: { version: "m2-b27da82060d5", lines: 25, valid_from: "2027-01-01", valid_to: "2027-03-31" },
+    });
+    expect(w.activation.to_acknowledge.map((a) => a.code)).toEqual(["INGEST_HIDDEN_COLUMN_IGNORED", "INGEST_LANE_DROPPED", "INGEST_NOTE_WITH_AMOUNT", "INGEST_RATE_JUMP"]);
+  });
+
+  it("is deterministic: a second export is byte-identical", async () => {
+    const again = await buildIngestData();
+    const files = (d: IngestData) => demoFiles({ index: data.index, traces: [], ingest: d });
+    expect(files(again)).toEqual(files(data.ingest));
+  }, 60_000);
+
+  it("no SENSITIVE_KEYS key anywhere, and no buy amount outside the sheet: the sheet is the carrier's input, shown as sent", () => {
+    const files = Object.entries(demoFiles(data)).filter(([name]) => name.startsWith("ingest/"));
+    expect(files.map(([n]) => n).sort()).toEqual(["ingest/g03.json", "ingest/index.json"]);
+    const run = data.ingest.runs.find((r) => r.id === "g03")!;
+    // Every buy amount: both quarters' tariff rates, the sheet's hidden internal costs, and the quote run's buy
+    // amounts, line sells (a cost-based option is totals-only) and the converted subtotals of its options.
+    const buys = new Set<string>();
+    const add = (s: string) => {
+      buys.add(s);
+      buys.add(s.includes(".") ? s.replace(/\.?0+$/, "") : s);
+    };
+    for (const r of run.reports) for (const t of r.result.tariffs) for (const l of t.lines) for (const ch of l.charges) if ("rate" in ch && typeof ch.rate === "string") add(ch.rate);
+    const w = g03();
+    w.sheet.rows.slice(5).forEach((row) => row[10] && row[10].v && add(row[10].v));
+    for (const b of [...buyAmounts(run.quote!.pricing), ...costBasedLineSells(run.quote!)]) add(b);
+    for (const o of (run.quote!.pricing as { candidates: { fx_conversions: { input_minor: string; output_minor: string; from: string; to: string }[] }[] }).candidates) {
+      for (const fx of o.fx_conversions) for (const [m, c] of [[fx.input_minor, fx.from], [fx.output_minor, fx.to]] as const) (add(m), add(minorToMajor(m, c)));
+    }
+    expect(buys.has("2990")).toBe(true); // I9, the payoff cell
+    expect(buys.has("2850")).toBe(true); // I9 a quarter earlier
+    // The sheet itself holds them (as the carrier sent it): the check below is not vacuous.
+    expect(w.sheet.rows[8]![8]).toEqual({ v: "2990", k: "number" });
+    const tokens = (s: string) => [...s.matchAll(/(?<![A-Za-z0-9_.,])\d+(?:[.,]\d+)*(?![A-Za-z0-9_])/g)].map((m) => m[0].replace(/,/g, ""));
+    for (const [name, text] of files) {
+      const keys = new Set<string>();
+      const outside: string[] = [];
+      const walk = (v: unknown, inSheet: boolean): void => {
+        if (Array.isArray(v)) v.forEach((x) => walk(x, inSheet));
+        else if (v && typeof v === "object") for (const [k, x] of Object.entries(v)) (keys.add(k), walk(x, inSheet || k === "sheet"));
+        // Amounts travel as strings in this contract; JSON numbers are counts, row and line numbers.
+        else if (!inSheet && typeof v === "string") outside.push(v);
+      };
+      walk(JSON.parse(text), false);
+      for (const k of SENSITIVE_KEYS) expect(keys.has(k), `${name}: key ${k}`).toBe(false);
+      for (const s of outside) {
+        expect(buys.has(s), `${name}: buy amount "${s}"`).toBe(false);
+        for (const t of tokens(s)) expect(buys.has(t) || buys.has(t.replace(/\.?0+$/, "")), `${name}: buy amount ${t} in "${s.slice(0, 120)}"`).toBe(false);
+      }
+    }
   });
 });
 
