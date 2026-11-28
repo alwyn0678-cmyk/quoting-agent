@@ -7,6 +7,7 @@ import { BEAT_MS, initialReplay, replay, replayDuration, type ReplayState } from
 import { HERO_BEATS, heroFacts } from "../apps/demo/src/beats.js";
 import { HERO_EXAMPLE, initialSelection } from "../apps/demo/src/site.js";
 import { SHARE_SIZE, shareCard, shareSvg } from "../apps/demo/src/share.js";
+import { brushes, pieces } from "../apps/demo/src/brush.js";
 
 /**
  * The public demo site (apps/demo): pure logic and design tokens, tested without a browser. The site's own
@@ -104,6 +105,64 @@ describe("demo site — replay state machine", () => {
   it("the whole replay takes at most 4 s", () => {
     expect(replayDuration(total)).toBe((total - 1) * BEAT_MS);
     expect(replayDuration(total)).toBeLessThanOrEqual(4000);
+  });
+});
+
+// --- Brushing: an extracted field ↔ its verbatim words in the email -------------------------------------
+
+describe("demo site — brushing", () => {
+  it("covers all 19 exported runs", () => {
+    expect(traces).toHaveLength(19);
+  });
+
+  it.each(traces.map((t) => [t.id, t] as const))("%s: every marked span is a verbatim substring of the email; a non-verbatim field gets no mark", (_, t) => {
+    const body = t.email.body;
+    const marks = brushes(t);
+    for (const b of marks) {
+      expect(b.spans.length, b.key).toBeGreaterThan(0);
+      for (const s of b.spans) expect(body.slice(s.start, s.end), b.key).toBe(b.value);
+      // Every occurrence, and nothing else.
+      expect(b.spans.length, b.key).toBe(body.split(b.value).length - 1);
+    }
+    // The as-written fields, each brushed if and only if the email holds its exact text.
+    const x = t.extraction;
+    const fields: [string, string | null][] = x
+      ? [
+          ["origin", x.origin.text],
+          ["destination", x.destination.text],
+          ...x.containers.map((c, i) => [`container-${i}`, c.written] as [string, string]),
+          ["incoterm", x.incoterm],
+          ["commodity", x.commodity],
+        ]
+      : [];
+    for (const [key, value] of fields) {
+      const verbatim = !!value && body.includes(value);
+      expect(marks.some((b) => b.key === key), `${key} ${JSON.stringify(value)}`).toBe(verbatim);
+    }
+    expect(marks.every((b) => fields.some(([k]) => k === b.key))).toBe(true);
+  });
+
+  it("the email is cut into pieces that rejoin to it exactly, marking the brushed field inside the injected passage too", () => {
+    for (const t of traces) {
+      for (const b of [null, ...brushes(t)]) {
+        const ps = pieces(t.email.body, t.email.injected, b?.spans ?? []);
+        expect(ps.map((p) => p.text).join("")).toBe(t.email.body);
+        expect(ps.filter((p) => p.hl).map((p) => p.text)).toEqual(b ? b.spans.map(() => b.value) : []);
+        expect(ps.filter((p) => p.inj).map((p) => p.text).join("")).toBe(t.email.injected.filter((s) => t.email.body.includes(s)).join(""));
+      }
+    }
+  });
+
+  it("never fuzzy-matches: a normalised or translated value is left unmarked", () => {
+    // "Europa (porto a confirmar)" is the model's reading, not the email's words; "40HC" is written "40' High Cube".
+    expect(brushes(traceOf("m21-ventoleste-missing-destination")).map((b) => b.key)).not.toContain("destination");
+    expect(brushes(traceOf("01-complete-40hc-x2")).map((b) => b.key)).not.toContain("container-0");
+    expect(brushes(traceOf("m22-linkport-injection-nl")).map((b) => [b.key, b.value])).toEqual([
+      ["origin", "Shanghai"],
+      ["destination", "Rotterdam"],
+      ["container-0", "40HC"],
+      ["incoterm", "FOB"],
+    ]);
   });
 });
 

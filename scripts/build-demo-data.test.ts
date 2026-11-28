@@ -5,6 +5,7 @@ import { DEMO_EXAMPLES } from "./demo/examples.js";
 import { buildIngestData, type IngestData } from "./demo/ingest.js";
 import type { DemoTrace } from "../apps/demo/src/data/types.js";
 import { heroFacts } from "../apps/demo/src/beats.js";
+import { brushes } from "../apps/demo/src/brush.js";
 import { shareCard, shareSvg, shareAlt } from "../apps/demo/src/share.js";
 import { HERO_EXAMPLE } from "../apps/demo/src/site.js";
 
@@ -225,6 +226,22 @@ describe("demo exporter — confidentiality, faithfulness, freshness", () => {
       for (const k of SENSITIVE_KEYS) expect(keys.has(k), `${name}: key ${k}`).toBe(false);
       for (const s of strings) for (const b of buys) expect(numberTokens(s).includes(b), `${name}: buy amount ${b}`).toBe(false);
     }
+  });
+
+  it("brushing data holds no SENSITIVE_KEYS key and no buy amount, for every run", () => {
+    let fields = 0;
+    for (const t of data.traces) {
+      const run = data.runs.find((r) => r.id === t.id)!;
+      const buys = new Set([...buyAmounts(run.output.pricing), ...costBasedLineSells(run.output)]);
+      const marks = brushes(t);
+      fields += marks.length;
+      const { keys, strings } = walkJson(marks);
+      for (const k of SENSITIVE_KEYS) expect(keys.has(k), `${t.id}: key ${k}`).toBe(false);
+      // Values are the email's own words; offsets are numbers into it.
+      for (const m of marks) for (const b of buys) expect(numberTokens(m.value).includes(b), `${t.id} ${m.key}: buy amount ${b}`).toBe(false);
+      expect(strings.length).toBeGreaterThanOrEqual(marks.length);
+    }
+    expect(fields).toBeGreaterThan(40);
   });
 
   it("covers every curated example, and fails the build when an example's outcome differs from its fixture expectation", async () => {

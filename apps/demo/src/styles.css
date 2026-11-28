@@ -1304,7 +1304,7 @@ h2.tour-title {
   gap: 28px;
 }
 
-@media (min-width: 1024px) {
+@media (min-width: 1280px) {
   .examples-grid {
     grid-template-columns: 330px minmax(0, 1fr);
     gap: 32px;
@@ -1323,7 +1323,7 @@ h2.tour-title {
   min-width: 0;
 }
 
-@media (min-width: 1024px) {
+@media (min-width: 1280px) {
   .picker {
     position: sticky;
     top: 16px;
@@ -1373,7 +1373,7 @@ h2.tour-title {
   }
 }
 
-@media (min-width: 1024px) {
+@media (min-width: 1280px) {
   .picker-list {
     display: grid;
     gap: 8px;
@@ -1573,19 +1573,242 @@ h2.tour-title {
   color: var(--ink-2);
 }
 
-.trace-tools {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 4px 16px;
-  margin-top: 20px;
-  padding-top: 12px;
+/* The run's record, in mono: what was run, on what, when. Only fields the export carries. */
+.run-head {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin: 0 0 16px;
+  border-top: 1.5px solid var(--ink);
+  border-bottom: 1px solid var(--line);
+}
+
+@media (min-width: 640px) {
+  .run-head {
+    grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 1fr);
+  }
+}
+
+.run-head > div {
+  display: grid;
+  align-content: start;
+  gap: 1px;
+  min-width: 0;
+  padding: 7px 10px 8px 0;
+}
+
+.run-head > div:nth-child(n + 3) {
   border-top: 1px solid var(--line);
 }
 
-.trace-tools .muted {
+@media (min-width: 640px) {
+  .run-head > div:nth-child(n + 3) {
+    border-top: 0;
+  }
+
+  .run-head > div:nth-child(n + 4) {
+    border-top: 1px solid var(--line);
+  }
+}
+
+.run-head dt {
+  color: var(--ink-3);
+  font-family: var(--font-mono);
+  font-size: 0.625rem;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.run-head dd {
+  margin: 0;
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
   overflow-wrap: anywhere;
+}
+
+/* The step rail: seven marks in the actor colours, sticky while the run scrolls. A stop is an amber square;
+   a step not reached is an empty ring. */
+.trace-rail {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 20px -16px 0;
+  padding: 0 16px;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  background: color-mix(in srgb, var(--surface) 94%, transparent);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+}
+
+@media (min-width: 640px) {
+  .trace-rail {
+    margin-inline: -28px;
+    padding-inline: 28px;
+  }
+}
+
+.trace-rail ol {
+  position: relative;
+  display: flex;
+  flex: 1;
+  justify-content: space-between;
+  min-width: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* The line the marks sit on. */
+.trace-rail ol::before {
+  content: "";
+  position: absolute;
+  left: 22px;
+  right: 22px;
+  top: 17px;
+  height: 1px;
+  background: var(--line-2);
+}
+
+@media (min-width: 640px) {
+  .trace-rail ol::before {
+    top: 15.5px;
+  }
+}
+
+.rail-step {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  gap: 2px;
+  min-width: 44px;
+  min-height: 52px;
+  padding: 12px 2px 6px;
+  border: 0;
+  background: none;
+  color: var(--ink-3);
+  font: inherit;
+  cursor: pointer;
+}
+
+.rail-mark {
+  width: 11px;
+  height: 11px;
+  border-radius: 999px;
+  background: var(--mark, var(--ink-3));
+  box-shadow: 0 0 0 3px var(--surface);
+  transition: transform 180ms var(--ease);
+}
+
+.rail-step.actor-untrusted {
+  --mark: var(--untrusted);
+}
+
+.rail-step.actor-model {
+  --mark: var(--model);
+}
+
+.rail-step.actor-code {
+  --mark: var(--accent);
+}
+
+.rail-step.actor-human {
+  --mark: var(--human);
+}
+
+.rail-stopped .rail-mark {
+  width: 12px;
+  height: 12px;
+  border-radius: 2px;
+  background: var(--escalate);
+}
+
+.rail-skipped .rail-mark {
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1.5px var(--line-2), 0 0 0 3px var(--surface);
+}
+
+.rail-n {
+  font-family: var(--font-mono);
+  font-size: 0.6875rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.rail-t {
+  display: none;
+}
+
+@media (min-width: 640px) {
+  .rail-step {
+    grid-template-columns: auto auto;
+    grid-template-rows: 32px auto;
+    justify-items: start;
+    column-gap: 5px;
+    row-gap: 0;
+    min-height: 56px;
+    padding-top: 10px;
+  }
+
+  .rail-mark {
+    grid-column: 1 / -1;
+    justify-self: center;
+    align-self: start;
+  }
+
+  .rail-t {
+    display: block;
+    font-size: 0.75rem;
+    white-space: nowrap;
+  }
+
+  .rail-step.actor-human .rail-t {
+    max-width: 5.5em;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+
+.rail-step:hover {
+  color: var(--ink);
+}
+
+.rail-step:hover .rail-mark,
+.rail-step[aria-current="step"] .rail-mark {
+  transform: scale(1.3);
+}
+
+.rail-step[aria-current="step"] {
+  color: var(--ink);
+}
+
+.rail-step[aria-current="step"]::after {
+  content: "";
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: -1px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--mark, var(--ink));
+}
+
+.rail-stopped[aria-current="step"]::after {
+  background: var(--escalate);
+}
+
+.rail-all {
+  flex: none;
+  font-size: 0.75rem;
+}
+
+@media (max-width: 639px) {
+  .rail-all {
+    display: none;
+  }
 }
 
 /* ---- Stepper ---- */
@@ -1615,6 +1838,45 @@ h2.tour-title {
 
 .step:last-child::before {
   display: none;
+}
+
+/* A step reached from the rail stops below the sticky rail. */
+.step {
+  scroll-margin-top: 64px;
+}
+
+/* From 1024 px, with both open: the email and the extraction side by side, linked by brushing. */
+@media (min-width: 1024px) {
+  .steps[data-pair="true"] {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    column-gap: 20px;
+  }
+
+  .steps[data-pair="true"] > .step {
+    grid-column: 1 / -1;
+  }
+
+  .steps[data-pair="true"] > .step:nth-child(1) {
+    grid-column: 1;
+  }
+
+  .steps[data-pair="true"] > .step:nth-child(2) {
+    grid-column: 2;
+  }
+
+  .steps[data-pair="true"] > .step:nth-child(2)::before {
+    display: none;
+  }
+
+  .steps[data-pair="true"] > .step:nth-child(2) .kv-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+  }
+
+  .steps[data-pair="true"] > .step:nth-child(2) .kv-row dt {
+    font-size: 0.8125rem;
+  }
 }
 
 @media (max-width: 639px) {
@@ -1863,6 +2125,107 @@ mark {
 mark.inj {
   background: var(--untrusted-mark);
   box-shadow: inset 0 -1.5px 0 var(--untrusted);
+}
+
+/* Brushing: the email's own words for the field in focus, swept in with the highlighter. */
+mark.hl {
+  background: linear-gradient(var(--highlight), var(--highlight)) left / 100% 100% no-repeat;
+  box-shadow: inset 0 -1.5px 0 color-mix(in srgb, var(--escalate) 55%, transparent);
+  animation: sweep 320ms var(--ease) both;
+}
+
+mark.inj mark.hl {
+  padding: 0;
+}
+
+.brush {
+  display: inline;
+  padding: 0 1px;
+  border: 0;
+  border-radius: 3px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: inherit;
+  text-decoration: underline dotted;
+  text-decoration-color: color-mix(in srgb, var(--escalate) 70%, transparent);
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 0.22em;
+  cursor: help;
+  transition: background-color 160ms var(--ease);
+}
+
+.brush:hover,
+.brush[aria-pressed="true"] {
+  background: var(--highlight);
+  text-decoration-style: solid;
+}
+
+.brush-hint {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  color: var(--ink-3);
+  font-size: 0.8125rem;
+  line-height: 1.45;
+  text-wrap: pretty;
+}
+
+.brush-key {
+  flex: none;
+  width: 18px;
+  height: 0.75em;
+  border-radius: 2px;
+  background: var(--highlight);
+  box-shadow: inset 0 -1.5px 0 color-mix(in srgb, var(--escalate) 55%, transparent);
+}
+
+/* "Why": the reasoning behind a step, folded. */
+.why {
+  border-left: 2px solid var(--line-2);
+}
+
+.why > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 10px 0 12px;
+  color: var(--ink-3);
+  cursor: pointer;
+  list-style: none;
+}
+
+.why > summary::-webkit-details-marker {
+  display: none;
+}
+
+.why > summary:hover {
+  color: var(--ink);
+}
+
+.why-caret {
+  transition: transform 200ms var(--ease);
+}
+
+.why[open] .why-caret {
+  transform: rotate(180deg);
+}
+
+.why-body {
+  padding: 0 0 4px 12px;
+  color: var(--ink-2);
+  font-size: 0.875rem;
+  line-height: 1.55;
+  animation: reveal 320ms var(--ease) both;
+}
+
+.why-body p + p {
+  margin-top: 6px;
+}
+
+.legend {
+  color: var(--ink-2);
 }
 
 mark.engine {

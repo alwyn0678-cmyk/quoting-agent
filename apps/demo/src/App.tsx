@@ -31,7 +31,7 @@ function Page({ index }: { index: DemoIndex }) {
       /* the URL is a convenience only */
     }
     const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-    const target = scroll === "section" ? examplesRef.current : scroll === "trace" && window.matchMedia?.("(max-width: 1023px)").matches ? traceRef.current : null;
+    const target = scroll === "section" ? examplesRef.current : scroll === "trace" && window.matchMedia?.("(max-width: 1279px)").matches ? traceRef.current : null;
     target?.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "start" });
   }, []);
 

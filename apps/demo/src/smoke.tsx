@@ -6,7 +6,8 @@
 import { renderToString } from "react-dom/server";
 import type { DemoIndex, DemoTrace, IngestIndex, IngestWalkthrough } from "./data/types";
 import { HeroReplay, Picker } from "./App";
-import { TraceView } from "./Trace";
+import { EmailBody, TraceView } from "./Trace";
+import { brushes } from "./brush";
 import { Walkthrough } from "./RateImport";
 import { money, num } from "./format";
 import { HERO_BEATS, heroFacts } from "./beats";
@@ -49,6 +50,17 @@ expect(initialSelection(index, "") === HERO_EXAMPLE, `the walkthrough opens ${HE
 for (const t of traces) {
   const html = renderToString(<TraceView trace={t} />);
   expect(html.includes(esc(t.title)), `${t.id}: title`);
+  // The sticky step rail: seven steps; a run that escalated shows its stop as such; the mono run record.
+  expect((html.match(/class="rail-step /g) ?? []).length === 7 && html.includes('class="trace-rail"'), `${t.id}: step rail`);
+  expect(html.includes("rail-stopped") === (t.outcome.stopped_at !== null), `${t.id}: rail marks the stop`);
+  for (const v of [t.fixture.id, t.run.model, t.run.prompt_version]) expect(html.includes(`<dd>${esc(v)}</dd>`), `${t.id}: run head ${v}`);
+  // Brushing: each linked field is a button in the extraction, and brushing it marks exactly its words in the email.
+  const marks = brushes(t);
+  expect((html.match(/class="brush"/g) ?? []).length === marks.length, `${t.id}: ${marks.length} brushable fields`);
+  for (const b of marks) {
+    const email = renderToString(<EmailBody trace={t} brushed={b.spans} />).replace(/<!-- -->/g, "");
+    expect((email.match(new RegExp(`<mark class="hl">${esc(b.value).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}</mark>`, "g")) ?? []).length === b.spans.length, `${t.id}: brushing ${b.key} marks its words`);
+  }
   if (t.outcome.decision === "quote") {
     for (const o of t.pricing?.options ?? []) {
       expect(html.includes(esc(money(o.total))), `${t.id}: option ${o.n} total`);

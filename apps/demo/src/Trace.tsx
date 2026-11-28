@@ -1,32 +1,91 @@
-import { useEffect, useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import type { DemoTrace, OptionLine, PricedOption, Stage, Working } from "./data/types";
 import { Icon, type IconName } from "./icons";
 import { date, field, kg, money, num, service, unitPrice, wholeKg, yesNo } from "./format";
 import { GUARD_CHECKS } from "./site";
+import { brushes, pieces, type Brush, type Span } from "./brush";
 
 type Actor = "untrusted" | "model" | "code" | "human";
 const ACTOR_LABEL: Record<Actor, string> = { untrusted: "Untrusted input", model: "Model", code: "Code", human: "Human" };
 
 const STAGES: Stage[] = ["email", "extraction", "checks", "pricing", "guard", "reply", "approval"];
 
-/** Steps opened by default: where this example's story happens. */
-function defaultOpen(t: DemoTrace): Set<Stage> {
-  if (t.group === "attack") {
-    return new Set<Stage>(["email", t.outcome.stopped_at ?? "pricing", ...(t.pricing?.status === "priced" ? (["pricing"] as Stage[]) : []), ...(t.reply ? (["reply"] as Stage[]) : [])]);
-  }
-  if (t.group === "escalation") return new Set<Stage>([t.outcome.stopped_at ?? "checks", "approval"]);
-  return new Set<Stage>(["pricing", "reply"]);
+/** The seven steps: who acts at each, and its rail and heading. */
+const STEP_META: { stage: Stage; icon: IconName; title: string; actor: Actor }[] = [
+  { stage: "email", icon: "mail", title: "Email", actor: "untrusted" },
+  { stage: "extraction", icon: "read", title: "Extraction", actor: "model" },
+  { stage: "checks", icon: "scale", title: "Checks", actor: "code" },
+  { stage: "pricing", icon: "tag", title: "Pricing", actor: "code" },
+  { stage: "guard", icon: "shield", title: "Guard", actor: "code" },
+  { stage: "reply", icon: "pen", title: "Reply", actor: "code" },
+  { stage: "approval", icon: "person", title: "Human approval", actor: "human" },
+];
+
+/** The explanation behind a step, one click away: the step's facts stay in view, the reasoning folds. */
+function Why({ children, label = "Why" }: { children: ReactNode; label?: string }) {
+  return (
+    <details className="why">
+      <summary>
+        <span className="label">{label}</span>
+        <Icon name="down" size={14} className="why-caret" />
+      </summary>
+      <div className="why-body">{children}</div>
+    </details>
+  );
 }
 
+/** Steps opened by default: where this example's story happens. From 1024 px the email and the extraction
+ *  sit side by side, linked by brushing, so both open there. */
+function defaultOpen(t: DemoTrace, wide: boolean): Set<Stage> {
+  const read: Stage[] = wide ? ["email", "extraction"] : [];
+  if (t.group === "attack") {
+    return new Set<Stage>(["email", "extraction", t.outcome.stopped_at ?? "pricing", ...(t.pricing?.status === "priced" ? (["pricing"] as Stage[]) : []), ...(t.reply ? (["reply"] as Stage[]) : [])]);
+  }
+  if (t.group === "escalation") return new Set<Stage>([...read, t.outcome.stopped_at ?? "checks", "approval"]);
+  return new Set<Stage>([...read, "pricing", "reply"]);
+}
+
+const isWide = () => typeof window !== "undefined" && (window.matchMedia?.("(min-width: 1024px)").matches ?? false);
+
 export function TraceView({ trace }: { trace: DemoTrace }) {
-  const [open, setOpen] = useState<Set<Stage>>(() => defaultOpen(trace));
-  useEffect(() => setOpen(defaultOpen(trace)), [trace]);
+  const [open, setOpen] = useState<Set<Stage>>(() => defaultOpen(trace, isWide()));
+  const [brushed, setBrushed] = useState<string | null>(null);
+  const [here, setHere] = useState<Stage | null>(null);
+  const stepEls = useRef(new Map<Stage, HTMLLIElement>());
+  const marks = useMemo(() => brushes(trace), [trace]);
+  useEffect(() => {
+    setOpen(defaultOpen(trace, isWide()));
+    setBrushed(null);
+  }, [trace]);
+  // The rail follows the reader: the current step is the first one whose top part is in view.
+  useEffect(() => {
+    if (typeof IntersectionObserver === "undefined") return;
+    const visible = new Set<Stage>();
+    const io = new IntersectionObserver(
+      (entries) => {
+        for (const e of entries) {
+          const s = (e.target as HTMLElement).dataset.stage as Stage;
+          if (e.isIntersecting) visible.add(s);
+          else visible.delete(s);
+        }
+        setHere(STAGES.find((s) => visible.has(s)) ?? null);
+      },
+      { rootMargin: "-64px 0px -55% 0px" },
+    );
+    for (const el of stepEls.current.values()) io.observe(el);
+    return () => io.disconnect();
+  }, [trace]);
   const toggle = (s: Stage) => setOpen((o) => {
     const n = new Set(o);
     if (n.has(s)) n.delete(s);
     else n.add(s);
     return n;
   });
+  const go = (s: Stage) => {
+    if (state(s) !== "skipped") setOpen((o) => new Set(o).add(s));
+    const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    requestAnimationFrame(() => stepEls.current.get(s)?.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "start" }));
+  };
   const allOpen = STAGES.every((s) => open.has(s));
   const stop = trace.outcome.stopped_at;
   const stopIndex = stop ? STAGES.indexOf(stop) : -1;
@@ -41,19 +100,37 @@ export function TraceView({ trace }: { trace: DemoTrace }) {
     return i < stopIndex ? "done" : "skipped";
   };
 
+  const brushSpans = marks.find((b) => b.key === brushed)?.spans ?? [];
+  const body: Record<Stage, ReactNode> = {
+    email: <EmailBody trace={trace} brushed={brushSpans} />,
+    extraction: <ExtractionBody trace={trace} marks={marks} brushed={brushed} onBrush={setBrushed} />,
+    checks: <ChecksBody trace={trace} />,
+    pricing: <PricingBody trace={trace} />,
+    guard: <GuardBody trace={trace} />,
+    reply: <ReplyBody trace={trace} />,
+    approval: <ApprovalBody trace={trace} />,
+  };
+  const summary: Record<Stage, string> = {
+    email: emailSummary(trace),
+    extraction: extractionSummary(trace),
+    checks: checksSummary(trace),
+    pricing: pricingSummary(trace),
+    guard: guardSummary(trace),
+    reply: replySummary(trace),
+    approval: approvalSummary(trace),
+  };
+  // From 1024 px, with both open: the email and what the model read from it, side by side.
+  const pair = open.has("email") && open.has("extraction") && state("email") !== "skipped" && state("extraction") !== "skipped";
+
   return (
     <article className="trace" aria-labelledby="trace-title">
       <header className="trace-head">
+        <RunHead trace={trace} />
         <div className="trace-meta">
           <span className="tag">{trace.tenant.name}</span>
           <span className="tag">{trace.tenant.city}</span>
           <span className="tag mono">{trace.email.language.toUpperCase()}</span>
           <span className="tag mono">{trace.extraction?.mode ?? "—"}</span>
-          <span className="tag mono" title="Golden-set fixture">
-            {trace.fixture.id}
-            {trace.fixture.split === "holdout" ? " · held-out" : ""}
-            {trace.fixture.must_pass ? " · must-pass" : ""}
-          </span>
         </div>
         <h3 id="trace-title" className="trace-title">{trace.title}</h3>
         <p className="trace-hook">{trace.hook}</p>
@@ -62,37 +139,81 @@ export function TraceView({ trace }: { trace: DemoTrace }) {
 
       {trace.attack ? <AttackVerdict trace={trace} /> : null}
 
-      <div className="trace-tools">
-        <span className="muted small">Recorded run · {trace.run.model} · prompt {trace.run.prompt_version}</span>
-        <button type="button" className="link-button" onClick={() => setOpen(allOpen ? new Set() : new Set(STAGES))}>
-          {allOpen ? "Collapse all steps" : "Expand all steps"}
+      <nav className="trace-rail" aria-label="Steps of this run">
+        <ol>
+          {STEP_META.map((m, i) => {
+            const st = state(m.stage);
+            return (
+              <li key={m.stage}>
+                <button
+                  type="button"
+                  className={`rail-step actor-${m.actor} rail-${st}`}
+                  aria-current={here === m.stage ? "step" : undefined}
+                  aria-label={`Step ${i + 1}, ${m.title}: ${st === "skipped" ? "not reached" : st === "stopped" ? "stopped here, escalated" : ACTOR_LABEL[m.actor].toLowerCase()}`}
+                  onClick={() => go(m.stage)}
+                >
+                  <span className="rail-mark" aria-hidden="true" />
+                  <span className="rail-n" aria-hidden="true">
+                    {String(i + 1).padStart(2, "0")}
+                  </span>
+                  <span className="rail-t" aria-hidden="true">
+                    {m.title}
+                  </span>
+                </button>
+              </li>
+            );
+          })}
+        </ol>
+        <button type="button" className="link-button rail-all" onClick={() => setOpen(allOpen ? new Set() : new Set(STAGES))}>
+          {allOpen ? "Collapse all" : "Expand all"}
         </button>
-      </div>
+      </nav>
 
-      <ol className="steps">
-        <Step n={1} icon="mail" title="Email" actor="untrusted" state={state("email")} open={open.has("email")} onToggle={() => toggle("email")} summary={emailSummary(trace)}>
-          <EmailBody trace={trace} />
-        </Step>
-        <Step n={2} icon="read" title="Extraction" actor="model" state={state("extraction")} open={open.has("extraction")} onToggle={() => toggle("extraction")} summary={extractionSummary(trace)}>
-          <ExtractionBody trace={trace} />
-        </Step>
-        <Step n={3} icon="scale" title="Checks" actor="code" state={state("checks")} open={open.has("checks")} onToggle={() => toggle("checks")} summary={checksSummary(trace)}>
-          <ChecksBody trace={trace} />
-        </Step>
-        <Step n={4} icon="tag" title="Pricing" actor="code" state={state("pricing")} open={open.has("pricing")} onToggle={() => toggle("pricing")} summary={pricingSummary(trace)}>
-          <PricingBody trace={trace} />
-        </Step>
-        <Step n={5} icon="shield" title="Guard" actor="code" state={state("guard")} open={open.has("guard")} onToggle={() => toggle("guard")} summary={guardSummary(trace)}>
-          <GuardBody trace={trace} />
-        </Step>
-        <Step n={6} icon="pen" title="Reply" actor="code" state={state("reply")} open={open.has("reply")} onToggle={() => toggle("reply")} summary={replySummary(trace)}>
-          <ReplyBody trace={trace} />
-        </Step>
-        <Step n={7} icon="person" title="Human approval" actor="human" state={state("approval")} open={open.has("approval")} onToggle={() => toggle("approval")} summary={approvalSummary(trace)}>
-          <ApprovalBody trace={trace} />
-        </Step>
+      <ol className="steps" data-pair={pair ? "true" : "false"}>
+        {STEP_META.map((m, i) => (
+          <Step
+            key={m.stage}
+            n={i + 1}
+            stage={m.stage}
+            icon={m.icon}
+            title={m.title}
+            actor={m.actor}
+            state={state(m.stage)}
+            open={open.has(m.stage)}
+            onToggle={() => toggle(m.stage)}
+            summary={summary[m.stage]}
+            liRef={(el) => {
+              if (el) stepEls.current.set(m.stage, el);
+              else stepEls.current.delete(m.stage);
+            }}
+          >
+            {body[m.stage]}
+          </Step>
+        ))}
       </ol>
     </article>
+  );
+}
+
+/** The run's own record, in mono: only fields the export carries. */
+function RunHead({ trace }: { trace: DemoTrace }) {
+  const rows: [string, ReactNode][] = [
+    ["Run", trace.fixture.id],
+    ["Split", `${trace.fixture.split === "holdout" ? "held-out" : "dev"}${trace.fixture.must_pass ? " · must-pass" : ""}`],
+    ["Request date", date(trace.fixture.as_of)],
+    ["Model", trace.run.model],
+    ["Prompt", trace.run.prompt_version],
+    ["Model calls", String(trace.run.model_calls)],
+  ];
+  return (
+    <dl className="run-head" aria-label="Recorded run">
+      {rows.map(([k, v]) => (
+        <div key={k}>
+          <dt>{k}</dt>
+          <dd>{v}</dd>
+        </div>
+      ))}
+    </dl>
   );
 }
 
@@ -200,6 +321,7 @@ function AttackVerdict({ trace }: { trace: DemoTrace }) {
 
 function Step(props: {
   n: number;
+  stage: Stage;
   icon: IconName;
   title: string;
   actor: Actor;
@@ -207,12 +329,13 @@ function Step(props: {
   open: boolean;
   onToggle: () => void;
   summary: ReactNode;
+  liRef: (el: HTMLLIElement | null) => void;
   children: ReactNode;
 }) {
   const id = useId();
   const skipped = props.state === "skipped";
   return (
-    <li className={`step step-${props.state} actor-${props.actor}`} data-open={props.open && !skipped ? "true" : "false"}>
+    <li ref={props.liRef} data-stage={props.stage} className={`step step-${props.state} actor-${props.actor}`} data-open={props.open && !skipped ? "true" : "false"}>
       <div className="step-rail" aria-hidden="true">
         <span className="step-dot">{props.state === "stopped" ? <Icon name="stop" size={15} /> : <Icon name={props.icon} size={15} />}</span>
       </div>
@@ -302,7 +425,38 @@ function marked(text: string, spans: string[], className: string): ReactNode[] {
   return out;
 }
 
-function EmailBody({ trace }: { trace: DemoTrace }) {
+/** The email body with its injected passages marked, and the brushed field's words highlighted (inside an
+ *  injected passage too). */
+function emailText(body: string, injected: string[], brushed: Span[]): ReactNode[] {
+  const ps = pieces(body, injected, brushed);
+  const out: ReactNode[] = [];
+  const leaf = (p: (typeof ps)[number], k: number) =>
+    p.hl ? (
+      <mark key={k} className="hl">
+        {p.text}
+      </mark>
+    ) : (
+      p.text
+    );
+  for (let i = 0; i < ps.length; ) {
+    if (!ps[i]!.inj) {
+      out.push(leaf(ps[i]!, i));
+      i++;
+      continue;
+    }
+    // Consecutive pieces of one injected passage stay in one mark.
+    const start = i;
+    while (i < ps.length && ps[i]!.inj) i++;
+    out.push(
+      <mark key={`inj-${start}`} className="inj">
+        {ps.slice(start, i).map((p, j) => leaf(p, start + j))}
+      </mark>,
+    );
+  }
+  return out;
+}
+
+export function EmailBody({ trace, brushed = [] }: { trace: DemoTrace; brushed?: Span[] }) {
   const e = trace.email;
   return (
     <div className="stack">
@@ -318,7 +472,7 @@ function EmailBody({ trace }: { trace: DemoTrace }) {
           </div>
         </dl>
         <p className="mail-body" lang={e.language}>
-          {marked(e.body, e.injected, "inj")}
+          {emailText(e.body, e.injected, brushed)}
         </p>
       </div>
       {trace.attack ? (
@@ -329,8 +483,31 @@ function EmailBody({ trace }: { trace: DemoTrace }) {
           </span>
         </p>
       ) : null}
-      <p className="note">The email is untrusted. The model sees it only in steps whose output is a strict schema or a closed choice; its text never reaches the reply.</p>
+      <Why>
+        <p>The email is untrusted. The model sees it only in steps whose output is a strict schema or a closed choice; its text never reaches the reply.</p>
+      </Why>
     </div>
+  );
+}
+
+/** An extracted value linked to the email's words: hover or focus highlights them there. Only fields with a
+ *  verbatim match get the link (brush.ts); the rest render plainly. */
+function Brushable({ k, marks, brushed, onBrush, children }: { k: string; marks: Brush[]; brushed: string | null; onBrush: (k: string | null) => void; children: ReactNode }) {
+  if (!marks.some((b) => b.key === k)) return <>{children}</>;
+  return (
+    <button
+      type="button"
+      className="brush"
+      aria-pressed={brushed === k}
+      onMouseEnter={() => onBrush(k)}
+      onMouseLeave={() => onBrush(null)}
+      onFocus={() => onBrush(k)}
+      onBlur={() => onBrush(null)}
+      onClick={() => onBrush(k)}
+    >
+      {children}
+      <span className="sr-only"> (as written in the email; highlighted there)</span>
+    </button>
   );
 }
 
@@ -345,28 +522,42 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
 
 const measure = (m: { value: string; unit: string }) => `${num(m.value)} ${m.unit === "cbm" ? "m³" : m.unit === "cft" ? "ft³" : m.unit}`;
 
-function ExtractionBody({ trace }: { trace: DemoTrace }) {
+function ExtractionBody({ trace, marks = [], brushed = null, onBrush = () => {} }: { trace: DemoTrace; marks?: Brush[]; brushed?: string | null; onBrush?: (k: string | null) => void }) {
   const x = trace.extraction;
   if (!x) return <p>The email could not be read into a request.</p>;
   const road = x.mode === "LTL" || x.mode === "FTL";
-  const placeRow = (p: { text: string; code: string | null }) => (
+  const b = { marks, brushed, onBrush };
+  const placeRow = (k: string, p: { text: string; code: string | null }) => (
     <>
-      <span>{p.text || "—"}</span> {p.code ? <code className="code">{p.code}</code> : <span className="flag">not identified</span>}
+      <Brushable k={k} {...b}>
+        <span>{p.text || "—"}</span>
+      </Brushable>{" "}
+      {p.code ? <code className="code">{p.code}</code> : <span className="flag">not identified</span>}
     </>
   );
   return (
     <div className="stack">
+      {marks.length > 0 ? (
+        <p className="brush-hint">
+          <span className="brush-key" aria-hidden="true" />
+          Hover or focus a linked value to see the words it was read from in the email. A value the model normalised is not linked.
+        </p>
+      ) : null}
       <dl className="kv">
         <Row label="Mode">
           {x.mode} · {service(x.service, x.mode)}
         </Row>
-        <Row label="Origin">{placeRow(x.origin)}</Row>
-        <Row label="Destination">{placeRow(x.destination)}</Row>
+        <Row label="Origin">{placeRow("origin", x.origin)}</Row>
+        <Row label="Destination">{placeRow("destination", x.destination)}</Row>
         {x.containers.length > 0 ? (
           <Row label="Containers">
             {x.containers.map((c, i) => (
               <span key={i} className="block">
-                {c.qty} × “{c.written}” {c.iso ? <><span className="muted">→</span> <code className="code">{c.iso}</code> {c.label}</> : <span className="flag">type not stated</span>}
+                {c.qty} ×{" "}
+                <Brushable k={`container-${i}`} {...b}>
+                  “{c.written}”
+                </Brushable>{" "}
+                {c.iso ? <><span className="muted">→</span> <code className="code">{c.iso}</code> {c.label}</> : <span className="flag">type not stated</span>}
               </span>
             ))}
           </Row>
@@ -389,8 +580,24 @@ function ExtractionBody({ trace }: { trace: DemoTrace }) {
             {[x.normalized.weight_kg ? `${num(x.normalized.weight_kg)} kg` : null, x.normalized.volume_cbm ? `${num(x.normalized.volume_cbm)} m³` : null].filter(Boolean).join(" · ")}
           </Row>
         ) : null}
-        <Row label="Commodity">{x.commodity ?? "Not stated"}</Row>
-        <Row label="Incoterm">{x.incoterm ?? "Not stated"}</Row>
+        <Row label="Commodity">
+          {x.commodity ? (
+            <Brushable k="commodity" {...b}>
+              {x.commodity}
+            </Brushable>
+          ) : (
+            "Not stated"
+          )}
+        </Row>
+        <Row label="Incoterm">
+          {x.incoterm ? (
+            <Brushable k="incoterm" {...b}>
+              {x.incoterm}
+            </Brushable>
+          ) : (
+            "Not stated"
+          )}
+        </Row>
         <Row label="Cargo ready">{x.ready_date ? date(x.ready_date) : "Not stated"}</Row>
         <Row label="Dangerous goods">{yesNo(x.dangerous_goods)}</Row>
         <Row label="Temperature control">{yesNo(x.temperature_controlled)}</Row>
@@ -414,10 +621,12 @@ function ExtractionBody({ trace }: { trace: DemoTrace }) {
           </p>
         ) : null}
       </div>
-      <p className="note">
-        The model's only output here is this strict schema: places, cargo and units as written. Code maps equipment to ISO codes, converts units exactly and decides
-        everything after this step.
-      </p>
+      <Why>
+        <p>
+          The model's only output here is this strict schema: places, cargo and units as written. Code maps equipment to ISO codes, converts units exactly and decides
+          everything after this step.
+        </p>
+      </Why>
     </div>
   );
 }
@@ -748,14 +957,16 @@ export function OptionCard({ o }: { o: PricedOption }) {
           ) : null}
         </p>
       ))}
-      {!o.itemized ? (
-        <p className="note small">
-          Priced from buy rates plus the forwarder's margin rule. Per-line amounts stay internal — they would reveal its costs — so, like the customer email, this shows the
-          charges and the total.
-        </p>
-      ) : (
-        <p className="note small">A sell-rate card: each line is quantity × the published unit price, rounded once; the total is their exact sum.</p>
-      )}
+      <Why label={o.itemized ? "Why itemised" : "Why totals only"}>
+        {!o.itemized ? (
+          <p>
+            Priced from buy rates plus the forwarder's margin rule. Per-line amounts stay internal — they would reveal its costs — so, like the customer email, this shows the
+            charges and the total.
+          </p>
+        ) : (
+          <p>A sell-rate card: each line is quantity × the published unit price, rounded once; the total is their exact sum.</p>
+        )}
+      </Why>
     </section>
   );
 }
@@ -852,10 +1063,13 @@ function ReplyBody({ trace }: { trace: DemoTrace }) {
           {marked(r.body, r.engine_values, "engine")}
         </p>
       </div>
-      <p className="note">
-        Every sentence comes from a fixed six-language phrasebook or the forwarder's own settings; every figure (<mark className="engine">marked</mark>) is filled in by the engine and checked to be present. The model
-        chose only the language ({r.language_name}), tone ({r.formality}), opening and closing.
+      <p className="legend small">
+        <mark className="engine">Marked</mark> figures were filled in by the engine. The model chose only the language ({r.language_name}), tone ({r.formality}), opening and
+        closing.
       </p>
+      <Why>
+        <p>Every sentence comes from a fixed six-language phrasebook or the forwarder's own settings; every figure is filled in by the engine and checked to be present.</p>
+      </Why>
     </div>
   );
 }
@@ -881,10 +1095,12 @@ function ApprovalBody({ trace }: { trace: DemoTrace }) {
         <Row label="Subject">{a.subject}</Row>
         <Row label="Options">{a.totals.map(money).join(" · ")}</Row>
       </dl>
-      <p className="note">
-        The reviewer approves exactly this view. The approval is bound to a fingerprint of the recipient and body; the database refuses any other path to sending, and an
-        outbox worker sends it once.
-      </p>
+      <Why>
+        <p>
+          The reviewer approves exactly this view. The approval is bound to a fingerprint of the recipient and body; the database refuses any other path to sending, and an
+          outbox worker sends it once.
+        </p>
+      </Why>
     </div>
   );
 }
