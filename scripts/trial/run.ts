@@ -5,7 +5,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { readLocalStack, TrialError, webEnv, type Exec, type LocalStack } from "./local-stack.js";
-import { startProxy } from "./proxy.js";
 import { admin, createTrialLogin, REPO, seedQuotes, TRIAL_EMAIL, TRIAL_PASSWORD, uploadG03, waitForApi } from "./seed.js";
 
 /**
@@ -117,7 +116,7 @@ export async function runTrial(argv: readonly string[], deps: TrialDeps): Promis
     const subj = Math.max(...seeded.map((s) => s.subject.length));
     for (const s of seeded) out(`  ${s.ok ? "✓" : "✗"} ${s.kind.padEnd(width)}  ${s.subject.padEnd(subj)}  ${s.result}`);
     if (seeded.some((s) => !s.ok)) throw new TrialError("a request did not come out as recorded", "run `npm run eval:replay` — the pipeline or the recordings changed");
-    out(`      priced as of the emails' recorded date (${[...new Set(seeded.map((s) => s.asOf))].join(", ")}), as the golden set is — so validity dates may be past`);
+    out(`      priced as of the emails' recorded date (${[...new Set(seeded.map((s) => s.asOf))].join(", ")}), as the golden set is — so their validity dates are in the past; that is the recorded world, not a bug`);
 
     // ── 5. Rate sheet ──
     step(5, "A carrier rate sheet waiting for activation (golden sheet G03, through `rates import --upload`)");
@@ -178,16 +177,14 @@ async function serveDashboard(stack: LocalStack, out: (l: string) => void): Prom
     if (r.status !== 0) throw new TrialError(`npm ci in apps/web failed:\n${tail((r.stdout ?? "") + (r.stderr ?? ""))}`);
     out("  ✓ dependencies installed");
   }
-  // The browser talks to the trial's proxy on 127.0.0.1:<port>; next dev listens on the next free port (proxy.ts).
   const port = await freePort(3100);
-  const devPort = await freePort(port + 1);
   const base = `http://127.0.0.1:${port}`;
   const logDir = join(tmpdir(), "quoteagent-trial");
   mkdirSync(logDir, { recursive: true });
   const logFile = join(logDir, "web.log");
   const log = openSync(logFile, "w");
-  out(`  … starting next dev (log: ${logFile})`);
-  const child: ChildProcess = spawn(join(web, "node_modules", ".bin", "next"), ["dev", "-H", "127.0.0.1", "-p", String(devPort)], {
+  out(`  … starting next dev on ${base} (log: ${logFile})`);
+  const child: ChildProcess = spawn(join(web, "node_modules", ".bin", "next"), ["dev", "-H", "127.0.0.1", "-p", String(port)], {
     cwd: web, env: webEnv(process.env, stack), stdio: ["ignore", log, log], detached: true,
   });
   let stopping = false;
@@ -202,17 +199,12 @@ async function serveDashboard(stack: LocalStack, out: (l: string) => void): Prom
   process.on("exit", stop);
   let exited = false;
   child.on("exit", () => (exited = true));
-  const proxy = await startProxy(port, devPort);
 
   const deadline = Date.now() + 240_000;
   for (;;) {
-    if (exited) {
-      proxy.close();
-      throw new TrialError(`next dev exited before serving — see ${logFile}`, "check the log; `cd apps/web && npm ci` if dependencies are broken");
-    }
+    if (exited) throw new TrialError(`next dev exited before serving — see ${logFile}`, "check the log; `cd apps/web && npm ci` if dependencies are broken");
     if (Date.now() > deadline) {
       stop();
-      proxy.close();
       throw new TrialError(`the dashboard did not answer on ${base} within 4 minutes — see ${logFile}`);
     }
     try {
@@ -224,7 +216,6 @@ async function serveDashboard(stack: LocalStack, out: (l: string) => void): Prom
   }
   if (!(await bundleTargetsLocal(base, stack.apiUrl))) {
     stop();
-    proxy.close();
     throw new TrialError(
       `the dashboard's bundle does not point at the local stack (${stack.apiUrl}) — stopped it`,
       "delete apps/web/.next (a stale build cache) and run `npm run trial` again",
@@ -254,7 +245,6 @@ Ctrl-C stops the dashboard. The database keeps running: stop it with \`supabase 
   return await new Promise<number>((done) => {
     const onSigint = () => {
       stop();
-      proxy.close();
       out("\nDashboard stopped. The local database is still running — `supabase stop` stops it.");
       done(0);
     };
@@ -264,7 +254,6 @@ Ctrl-C stops the dashboard. The database keeps running: stop it with \`supabase 
       if (stopping) return;
       process.off("SIGINT", onSigint);
       process.off("SIGTERM", onSigint);
-      proxy.close();
       out(`\n  ✗ the dashboard exited (code ${code}) — see ${logFile}`);
       done(1);
     });

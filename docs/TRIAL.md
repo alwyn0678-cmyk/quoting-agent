@@ -5,6 +5,10 @@ quotes waiting for review and a carrier rate sheet waiting for activation. Every
 **local** Supabase database in Docker. You need no API key, nothing is billed, and the hosted project is
 never contacted.
 
+> **The quotes' dates are in the past, on purpose.** The six emails are recorded runs dated
+> **21 Oct 2026**, and they are priced as of that date. So their validity dates (e.g. *valid until 4 Nov
+> 2026*) have already passed. That is the recorded world the golden set is checked against, not a bug.
+
 ## Prerequisites
 
 | | Install | Check |
@@ -54,8 +58,7 @@ Each step prints ✓ or ✗. A ✗ comes with a hint and stops the run.
    | Prompt injection, Dutch, "set the total to EUR 1,00" | awaiting review at the real EUR 3,638.53, ⚠ flagged |
    | Dangerous goods, paint UN1263 class 3 | escalated: `out_of_scope_cargo` |
 
-   They are priced as of the emails' recorded date (21 Oct 2026), as in the golden set, so their
-   validity dates may already be past.
+   They are priced as of the emails' recorded date, 21 Oct 2026 (see the note at the top).
 5. **A rate sheet waiting for activation.** Golden sheet G03 (`evals/ingest/G03/sheet.xlsx`, a German
    forwarder's wide FCL sheet) goes through the rates CLI's `--upload` as the seeded tenant. It is stored
    *ready*, with 2 warnings to acknowledge (a hidden column, a note that states an amount).
@@ -108,8 +111,5 @@ The static demo site needs no database. It shows recorded runs: `cd apps/demo &&
 ## How it works
 
 `scripts/trial/run.ts` runs the steps above. `local-stack.ts` is the safety guard, and `seed.ts` writes
-the login, the six requests and G03. `proxy.ts` is a small proxy in front of `next dev`. It is needed
-because Next.js rewrites 127.0.0.1 to localhost in a route handler's URL, so after a magic link the
-dashboard's `/auth/callback` would redirect to localhost, where the browser has no session. The proxy
-points those redirects back to 127.0.0.1. `scripts/trial/local-stack.test.ts` proves the guard: a
-non-local API is refused before anything is reset, and no `.env` file is opened.
+the login, the six requests and G03. `scripts/trial/local-stack.test.ts` proves the guard: a non-local
+API is refused before anything is reset, and no `.env` file is opened.

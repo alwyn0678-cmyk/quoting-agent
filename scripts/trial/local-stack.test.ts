@@ -25,7 +25,6 @@ vi.mock("node:fs", async (importOriginal) => {
 
 const { isLocalUrl, parseStatusEnv, readLocalStack, webEnv } = await import("./local-stack.js");
 const { runTrial } = await import("./run.js");
-const { rewriteLocation } = await import("./proxy.js");
 
 const STATUS = (api: string) =>
   [`API_URL="${api}"`, `DB_URL="postgresql://postgres:postgres@127.0.0.1:54322/postgres"`, `ANON_KEY="anon.jwt"`,
@@ -111,19 +110,6 @@ describe("the trial's safety guard (scripts/trial)", () => {
     expect(pkg.scripts.trial).toBe("node --import tsx scripts/trial/run.ts");
     for (const f of readdirSync(import.meta.dirname).filter((n) => n.endsWith(".ts") && !n.endsWith(".test.ts"))) {
       expect(realRead(join(import.meta.dirname, f), "utf8"), f).not.toMatch(/--env-file|dotenv|loadEnvFile|["'`]\.env(\.local)?["'`]/);
-    }
-  });
-});
-
-describe("the dashboard proxy's redirect rewrite", () => {
-  it("re-points the dashboard's absolute localhost redirects at the public 127.0.0.1 port", () => {
-    expect(rewriteLocation("http://localhost:3100/", 3100, 3101)).toBe("http://127.0.0.1:3100/");
-    expect(rewriteLocation("http://localhost:3101/login?error=auth", 3100, 3101)).toBe("http://127.0.0.1:3100/login?error=auth");
-    expect(rewriteLocation("http://[::1]:3100", 3100, 3101)).toBe("http://127.0.0.1:3100");
-  });
-  it("leaves relative, foreign and other-port redirects alone", () => {
-    for (const l of ["/login", "http://localhost:54321/auth/v1/verify", "https://example.com/", "http://localhost:31000/"]) {
-      expect(rewriteLocation(l, 3100, 3101)).toBe(l);
     }
   });
 });
