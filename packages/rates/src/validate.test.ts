@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
+import type { RateLineWire, TariffWire } from "../../core/src/tariff/model.js";
 import { diffTariffs } from "./diff.js";
 import { G03_CATALOG, G03_MAPPING, G03_SHEETS } from "./testing/golden/g03.js";
 import { codesOf, importSheets } from "./testing/import.js";
 import type { SheetSpec } from "./testing/workbook.js";
-import { BLOCKING_CODES, MAX_REVIEWER_SPAN_DAYS, RATE_JUMP_PCT, WARNING_CODES, activationReport, checkReviewerValidTo, importIssues, previewReviewerValidTo } from "./validate.js";
+import {
+  BLOCKING_CODES, MAX_REVIEWER_SPAN_DAYS, RATE_JUMP_PCT, WARNING_CODES, activationReport, checkReviewerValidTo, diffWarnings, importIssues, previewReviewerValidTo,
+} from "./validate.js";
 
 /** P2a A5: activation checks (research D6) — every code blocks or warns, the reviewer's end date for an
  *  open validity, and the activation state an import is in. */
@@ -29,6 +32,7 @@ describe("every D6 code is blocking or a warning", () => {
       "INGEST_RATE_JUMP", "INGEST_LANE_DROPPED", "INGEST_EXPIRED_ROWS", "INGEST_HIDDEN_COLUMN_IGNORED", "INGEST_HIDDEN_SHEET_IGNORED",
       "INGEST_TABLE_IGNORED", "INGEST_NOTE_IGNORED", "INGEST_NOTE_WITH_AMOUNT",
       "INGEST_HIDDEN_ROW_IGNORED", "INGEST_FORMULA_CACHED",
+      "INGEST_CHARGE_REMOVED", "INGEST_CURRENCY_CHANGED", // P2a review: the diff's change warnings
     ].sort());
   });
   it("the thresholds are the logged ones: a 25 % rate jump, a 400-day reviewer span", () => {
@@ -125,5 +129,55 @@ describe("the activation state: blocked, needs acknowledgement, ready", () => {
     expect(report.warnings.find((w) => w.code === "INGEST_RATE_JUMP")).toMatchObject({ cell: "FCL Q1!G6", message: expect.stringMatching(/rate 1400 → 1850 \(32\.14 %, over 25 %\)/) });
     prev[0]!.lines[0]!.charges[0]!.rate = "1480"; // 1480 → 1850 is +25 % exactly: not over the threshold
     expect(activationReport(r, diffTariffs(prev, r.tariffs, r.lines)).warnings.some((w) => w.code === "INGEST_RATE_JUMP")).toBe(false);
+  });
+});
+
+describe("the diff's change warnings: what the active snapshot had and this import changes (P2a review)", () => {
+  const charge = (over: object) => ({ id: "OF", code: "OF", description: "Ocean freight", category: "FREIGHT" as const, basis: "PER_CONTAINER" as const,
+    rate: "100", currency: "USD", ...over });
+  const BAF = charge({ id: "BAF", code: "BAF", description: "BAF", category: "SURCHARGE", rate: "40" });
+  const tariff = (lines: Partial<RateLineWire>[]): TariffWire => ({
+    id: "T", tenant_id: "x", version: "v", source: { kind: "test", ref: "t" }, valid_from: "2027-01-01", valid_to: "2027-03-31", port_groups: {},
+    lines: lines.map((l, i) => ({
+      id: `L${i}`, offer_id: "O", mode: "FCL", carrier: "C", origin: { unlocode: "DEHAM" }, destination: { unlocode: "CNSHA" }, equipment: "22G1",
+      priority: 0, price_kind: "BUY", source_ref: `Rates!E${i + 2}`, charges: [charge({})], ...l,
+    })) as RateLineWire[],
+  });
+  const warned = (prev: TariffWire, next: TariffWire) => diffWarnings(diffTariffs([prev], [next])).map((w) => `${w.code}${w.cell ? ` @${w.cell}` : ""}: ${w.message}`);
+
+  it("a charge the active snapshot had and a kept line no longer has is INGEST_CHARGE_REMOVED (a line gone is the lane's warning)", () => {
+    expect(warned(tariff([{ charges: [charge({}), BAF] }]), tariff([{}]))).toEqual([
+      expect.stringMatching(/^INGEST_CHARGE_REMOVED: FCL · C · DEHAM · CNSHA · 22G1 · BAF · BUY: 40 USD in the active snapshot \(Rates!E2\) is not in this import$/),
+    ]);
+    const gone = warned(tariff([{ charges: [charge({}), BAF] }, { equipment: "45G1" }]), tariff([{ equipment: "45G1" }]));
+    expect(gone.map((w) => w.split(":")[0])).toEqual(["INGEST_LANE_DROPPED"]);
+  });
+  it("a currency change for the same key is INGEST_CURRENCY_CHANGED, with the new cell", () => {
+    expect(warned(tariff([{}]), tariff([{ charges: [charge({ currency: "EUR" })] }]))).toEqual([
+      "INGEST_CURRENCY_CHANGED @Rates!E2: FCL · C · DEHAM · CNSHA · 22G1 · OF · BUY: currency USD → EUR (100 USD → 100 EUR)",
+    ]);
+  });
+  it("a rate of 0 that is now non-zero, or the reverse, is INGEST_RATE_JUMP", () => {
+    expect(warned(tariff([{ charges: [charge({ rate: "0" })] }]), tariff([{}]))).toEqual([
+      "INGEST_RATE_JUMP @Rates!E2: FCL · C · DEHAM · CNSHA · 22G1 · OF · BUY: rate 0 → 100 (from 0)",
+    ]);
+    expect(warned(tariff([{}]), tariff([{ charges: [charge({ rate: "0" })] }]))).toEqual([
+      "INGEST_RATE_JUMP @Rates!E2: FCL · C · DEHAM · CNSHA · 22G1 · OF · BUY: rate 100 → 0 (-100 %, over 25 %)",
+    ]);
+  });
+  it("an equipment type dropped from a kept lane is INGEST_LANE_DROPPED with what was dropped; one only added is not", () => {
+    const both = tariff([{}, { equipment: "45G1" }]);
+    expect(warned(both, tariff([{}]))).toEqual([
+      "INGEST_LANE_DROPPED: FCL · C · DEHAM → CNSHA drops 45G1 (the active snapshot has 22G1, 45G1; this import 22G1)",
+    ]);
+    expect(warned(tariff([{}]), both)).toEqual([]);
+  });
+  it("the reviewer's probe: G03 with one blank BAF 40 against a snapshot that had it warns, and the warning must be acknowledged", async () => {
+    const r = await importSheets(G03_SHEETS, G03_MAPPING, { catalog: G03_CATALOG });
+    const prev = structuredClone(r.tariffs);
+    const line = prev[0]!.lines.find((l) => l.equipment === "45G1" && l.charges.some((c) => c.code === "BAF"))!;
+    r.tariffs[0]!.lines.find((l) => l.id === line.id)!.charges = line.charges.filter((c) => c.code !== "BAF");
+    const report = activationReport(r, diffTariffs(prev, r.tariffs, r.lines), ["INGEST_HIDDEN_COLUMN_IGNORED", "INGEST_NOTE_WITH_AMOUNT"]);
+    expect([report.status, report.unacknowledged]).toEqual(["needs_acknowledgement", ["INGEST_CHARGE_REMOVED"]]);
   });
 });

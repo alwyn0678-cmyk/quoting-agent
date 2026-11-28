@@ -42,8 +42,10 @@ export const ISSUE_CODES = {
   INGEST_LOADER_ERROR: { severity: "block", meaning: "the canonical tariff fails the strict tariff loader" },
   INGEST_NO_LINES: { severity: "block", meaning: "the import produced no rate line (it would supersede the active snapshot with nothing)" },
   // Warnings: a named person acknowledges each before activation (D6 "W").
-  INGEST_RATE_JUMP: { severity: "warn", meaning: "a rate moved more than the jump threshold against the active snapshot" },
-  INGEST_LANE_DROPPED: { severity: "warn", meaning: "a lane of the active snapshot is not in the new one" },
+  INGEST_RATE_JUMP: { severity: "warn", meaning: "a rate moved more than the jump threshold (or off 0) against the active snapshot" },
+  INGEST_LANE_DROPPED: { severity: "warn", meaning: "a lane of the active snapshot, or an equipment type of a lane, is not in the new one" },
+  INGEST_CHARGE_REMOVED: { severity: "warn", meaning: "a charge of the active snapshot is missing from a line the new one still has" },
+  INGEST_CURRENCY_CHANGED: { severity: "warn", meaning: "a charge of the active snapshot is in another currency in the new one" },
   INGEST_EXPIRED_ROWS: { severity: "warn", meaning: "rows already expired on the as-of date: reported, not imported" },
   INGEST_HIDDEN_COLUMN_IGNORED: { severity: "warn", meaning: "a hidden column was ignored" },
   INGEST_HIDDEN_ROW_IGNORED: { severity: "warn", meaning: "a hidden data row was ignored" },

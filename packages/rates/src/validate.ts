@@ -10,8 +10,9 @@ import { closeTariff, isOpenEnded, type ImportTariff } from "./tariff.js";
  * Activation checks (research D6). Every code is blocking or a warning: an import with any blocking
  * issue cannot be activated; one with warnings can be once a named person has acknowledged each warning
  * code; an import that produced no rate line can never be activated (it would supersede the active
- * snapshot with nothing). The diff adds two warnings: a rate that moved more than RATE_JUMP_PCT % against
- * the same key of the active snapshot, and a lane of the active snapshot that the import drops. The
+ * snapshot with nothing). The diff adds its warnings (`diffWarnings`): a rate that moved more than
+ * RATE_JUMP_PCT % (or off 0) against the same key of the active snapshot, a currency change, a charge removed
+ * from a kept line, and a lane — or a lane's equipment type — of the active snapshot that the import drops. The
  * import stores ONE complete issue list (`importIssues`): the interpreter's, the diff's warnings and
  * INGEST_NO_LINES — so the database's status (blocked unless every issue is a warning) is the one shown here.
  * A reviewer's end date closes an open-ended ("until further notice", INGEST_UFN) import, and only that
@@ -42,14 +43,37 @@ export function checkReviewerValidTo(validFrom: string, validTo: string): Issue 
   return null;
 }
 
-/** The diff's warnings: rate jumps over the threshold and dropped lanes, each with its cell (the new side's). */
+/**
+ * The diff's warnings, each a change a named person acknowledges (research D6 "W"; ASSUMPTIONS.md M13, O14):
+ *  - INGEST_RATE_JUMP: an amount that moved more than the threshold, or from 0 to non-zero (no Δ% exists);
+ *  - INGEST_CURRENCY_CHANGED: the same key in another currency (its amounts have no Δ);
+ *  - INGEST_CHARGE_REMOVED: a charge of the active snapshot missing from a line this import still has;
+ *  - INGEST_LANE_DROPPED: a lane this import drops, or an equipment type it drops from a kept lane (a line
+ *    gone, so its charges are this warning's, not CHARGE_REMOVED's).
+ * Each cites the new side's cell where there is one.
+ */
 export function diffWarnings(diff: DiffReport): Issue[] {
   const out: Issue[] = [];
   const limit = Dec.parse(RATE_JUMP_PCT);
+  const kept = new Map(diff.coverage.map((l) => [laneKey(l), new Set(l.after)]));
   for (const r of diff.rows) {
+    if (r.bucket === "REMOVED") {
+      const lineKept = kept.get(laneKey(r.key))?.has(r.key.equipment || "*") ?? false;
+      if (lineKept) out.push(issue("INGEST_CHARGE_REMOVED", `${r.key_text}: ${r.old!.amount} in the active snapshot (${r.old!.source}) is not in this import`));
+      continue;
+    }
     if (r.bucket !== "CHANGED") continue;
     for (const c of r.changes) {
-      if (c.delta_pct === null) continue;
+      if (c.field === "currency") {
+        out.push(issue("INGEST_CURRENCY_CHANGED", `${r.key_text}: currency ${c.old} → ${c.new} (${r.old!.amount} → ${r.new!.amount})`, r.new!.source));
+        continue;
+      }
+      if (c.delta === null || c.old === null || c.new === null) continue;
+      if (c.delta_pct === null) {
+        // Δ% has no base when the old amount is 0: any non-zero amount now is a jump.
+        if (Dec.parse(c.old).isZero() && !Dec.parse(c.new).isZero()) out.push(issue("INGEST_RATE_JUMP", `${r.key_text}: ${c.field} ${c.old} → ${c.new} (from 0)`, r.new!.source));
+        continue;
+      }
       const p = Dec.parse(c.delta_pct);
       if ((p.isNegative() ? p.neg() : p).cmp(limit) > 0) {
         out.push(issue("INGEST_RATE_JUMP", `${r.key_text}: ${c.field} ${c.old} → ${c.new} (${c.delta_pct} %, over ${RATE_JUMP_PCT} %)`, r.new!.source));
@@ -57,10 +81,17 @@ export function diffWarnings(diff: DiffReport): Issue[] {
     }
   }
   for (const l of diff.coverage) {
-    if (l.status === "dropped") out.push(issue("INGEST_LANE_DROPPED", `${l.mode} · ${l.carrier} · ${l.origin} → ${l.destination} (${l.before.join(", ")}) is in the active snapshot and not in this import`));
+    const lane = `${l.mode} · ${l.carrier} · ${l.origin} → ${l.destination}`;
+    if (l.status === "dropped") out.push(issue("INGEST_LANE_DROPPED", `${lane} (${l.before.join(", ")}) is in the active snapshot and not in this import`));
+    const dropped = l.status === "changed" ? l.before.filter((e) => !l.after.includes(e)) : [];
+    if (dropped.length > 0) {
+      out.push(issue("INGEST_LANE_DROPPED", `${lane} drops ${dropped.join(", ")} (the active snapshot has ${l.before.join(", ")}; this import ${l.after.join(", ")})`));
+    }
   }
   return out;
 }
+
+const laneKey = (l: { mode: string; carrier: string; origin: string; destination: string }): string => [l.mode, l.carrier, l.origin, l.destination].join("\u0000");
 
 export interface ActivationReport {
   status: "blocked" | "needs_acknowledgement" | "ready";
