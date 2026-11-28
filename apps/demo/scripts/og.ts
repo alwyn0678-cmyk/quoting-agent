@@ -50,9 +50,9 @@ export function woffToSfnt(woff: Uint8Array): Uint8Array {
 }
 
 const FONTS = [
-  "@fontsource/instrument-sans/files/instrument-sans-latin-600-normal.woff",
-  "@fontsource/ibm-plex-mono/files/ibm-plex-mono-latin-400-normal.woff",
-  "@fontsource/ibm-plex-mono/files/ibm-plex-mono-latin-500-normal.woff",
+  "@fontsource/geist/files/geist-latin-600-normal.woff",
+  "@fontsource/geist-mono/files/geist-mono-latin-400-normal.woff",
+  "@fontsource/geist-mono/files/geist-mono-latin-500-normal.woff",
 ];
 
 let wasm: Promise<void> | null = null;
@@ -65,7 +65,7 @@ export async function shareCardPng(dataDir: string): Promise<Uint8Array> {
   wasm ??= initWasm(readFileSync(require.resolve("@resvg/resvg-wasm/index_bg.wasm")));
   await wasm;
   const fontBuffers = FONTS.map((f) => woffToSfnt(readFileSync(require.resolve(f))));
-  const resvg = new Resvg(shareSvg(card), { font: { fontBuffers, defaultFontFamily: "Instrument Sans", monospaceFamily: "IBM Plex Mono" }, fitTo: { mode: "original" } });
+  const resvg = new Resvg(shareSvg(card), { font: { fontBuffers, defaultFontFamily: "Geist", monospaceFamily: "Geist Mono" }, fitTo: { mode: "original" } });
   const image = resvg.render();
   if (image.width !== SHARE_SIZE.width || image.height !== SHARE_SIZE.height) throw new Error(`share card: rendered ${image.width} × ${image.height}`);
   const png = image.asPng();

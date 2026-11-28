@@ -4,14 +4,20 @@
  * No browser, no test framework — a thrown error fails the run.
  */
 import { renderToString } from "react-dom/server";
-import type { DemoIndex, DemoTrace, IngestIndex, IngestWalkthrough } from "./data/types";
-import { HeroReplay, Picker, TracePanel } from "./App";
+import type { DemoIndex, DemoTrace, IngestIndex, IngestWalkthrough, TerminalRecording } from "./data/types";
+import { HeroReplay, Pipeline } from "./App";
+import { Picker, TracePanel } from "./Runs";
+import { LaneMap } from "./LaneMap";
+import { Terminal } from "./Terminal";
+import { Footer, TopBar } from "./Shell";
+import { renderDoc } from "../scripts/docs";
 import { EmailBody, TraceView } from "./Trace";
 import { brushes } from "./brush";
 import { Walkthrough } from "./RateImport";
 import { money, num } from "./format";
 import { HERO_BEATS, heroFacts } from "./beats";
-import { HERO_EXAMPLE, initialSelection } from "./site";
+import { DOCS, HERO_EXAMPLE, REPO_PUBLIC, REVIEW_ANCHOR, initialSelection, setupCommands } from "./site";
+import { LANES } from "./lanes";
 import { shareCard, shareSvg } from "./share";
 
 const index = (import.meta.glob("../public/data/index.json", { eager: true, import: "default" }) as Record<string, DemoIndex>)["../public/data/index.json"];
@@ -61,6 +67,17 @@ expect(initialSelection(index, "") === HERO_EXAMPLE, `the walkthrough opens ${HE
     expect(stray.length === 0, `hero: numbers not from the trace: ${stray.join(", ")}`);
     const card = shareCard(m22);
     const cardText = card ? decode([...shareSvg(card).matchAll(/<text[^>]*>([^<]*)<\/text>/g)].map((m) => m[1]!).join(" ")).replace("github.com/alwyn0678-cmyk/quoting-agent", " ") : "";
+    // The pipeline plays the same run: its final frame shows every station and the verdict, and every number
+    // it writes is one of the run's (the quoted email aside, checked verbatim).
+    const pipe = renderToString(<Pipeline trace={m22} index={index} />).replace(/<!-- -->/g, "");
+    expect(!pipe.includes('data-shown="false"') && (pipe.match(/class="st st-/g) ?? []).length === 5, "pipeline: final frame, five stations shown");
+    expect(pipe.includes(`<span class="strike">${totals.currency} ${num(totals.refused_total!)}</span>`) && pipe.includes(esc(money(m22.pricing!.options[0]!.total))), "pipeline: ends on the verdict");
+    expect(pipe.includes(`<mark class="inj">${esc(m22.email.injected[0]!)}</mark>`), "pipeline: the email station marks the injection");
+    const pipeText = decode(pipe.replace(/<[^>]*>/g, " ")).replace(m22.email.injected[0]!, " ").replace(facts.request, " ").replace(/\s+/g, " ");
+    // The stops are recorded escalations: their titles and reasons come from the index.
+    const stopText = index.groups.flatMap((g) => g.examples).filter((e) => e.outcome.decision === "escalate").flatMap((e) => [e.title, e.outcome.label]);
+    const strayPipe = numbersIn(stopText.reduce((t, x) => t.split(x).join(" "), pipeText)).filter((n) => !allowed.has(n) && !["01", "02", "03", "04", "05"].includes(n));
+    expect(strayPipe.length === 0, `pipeline: numbers not from the trace: ${strayPipe.join(", ")}`);
     const strayCard = numbersIn(cardText).filter((n) => !allowed.has(n));
     expect(card !== null && strayCard.length === 0, `share card: numbers not from the trace: ${strayCard.join(", ")}`);
     // The model row is what the model wrote ("40HC"); code's equipment name ("40' high cube") is on the code row.
@@ -175,5 +192,60 @@ for (const entry of ingestIndex.walkthroughs) {
   }
 }
 
+
+// The lane map: every recorded run is listed (with its total or reason, from the index) and the tag opens on
+// the hero run, showing its option 1 total.
+{
+  const html = renderToString(<LaneMap index={index} />).replace(/<!-- -->/g, "");
+  for (const e of entries) {
+    expect(html.includes(`href="${import.meta.env.BASE_URL}runs/?example=${e.id}"`), `lane map: ${e.id} listed`);
+    expect(html.includes(esc(e.outcome.decision === "quote" && e.outcome.total ? money(e.outcome.total) : e.outcome.label)), `lane map: ${e.id} outcome`);
+  }
+  expect((html.match(/class="lane-item /g) ?? []).length === LANES.flatMap((l) => l.runs).length, "lane map: one list item per run");
+  const m22 = entries.find((e) => e.id === HERO_EXAMPLE)!;
+  expect(html.includes(`Run m22 · option 1 of ${m22.outcome.options}`) && html.includes(esc(money(m22.outcome.total!).slice(4))), "lane map: the tag opens on m22");
+}
+
+// The terminal: its final frame is every command and every recorded output line, verbatim.
+{
+  const rec = (import.meta.glob("../public/data/terminal/m29.json", { eager: true, import: "default" }) as Record<string, TerminalRecording>)["../public/data/terminal/m29.json"];
+  if (!rec) failures.push("terminal: public/data/terminal/m29.json not found");
+  else {
+    const html = renderToString(<Terminal rec={rec} />).replace(/<!-- -->/g, "");
+    const text = html.replace(/<[^>]*>/g, "");
+    for (const line of rec.output) if (line.trim()) expect(html.includes(esc(line)), `terminal: output line "${line}"`);
+    for (const c of setupCommands()) expect(text.includes(esc(c)), `terminal: command ${c}`);
+  }
+}
+
+// The documents: each renders with its anchors; no link goes to a Markdown file or (while the repository is
+// private) to GitHub; the audit log is never a page and its mentions go to the case study's review section.
+{
+  for (const pub of [false, true]) {
+    for (const d of DOCS) {
+      const r = renderDoc("../..", d.slug, "/quoting-agent/", pub);
+      const hrefs = [...r.html.matchAll(/href="([^"]+)"/g)].map((m) => m[1]!);
+      expect(r.html.includes('<article class="prose"><h1 id="'), `docs ${d.slug}: article with an anchored title`);
+      for (const h of hrefs) {
+        expect(!/\.md(#|$)/.test(h) || (pub && h.startsWith("https://github.com/")), `docs ${d.slug} (${pub ? "public" : "private"}): link to ${h}`);
+        expect(pub || !h.includes("github.com"), `docs ${d.slug} (private): github link ${h}`);
+        expect(!/AUDIT_LOG/i.test(h), `docs ${d.slug}: audit log link ${h}`);
+      }
+      if (d.slug === "case-study") {
+        expect(r.html.includes(`id="${REVIEW_ANCHOR}"`), "docs: the review section has its anchor");
+        expect(hrefs.includes(`/quoting-agent/docs/case-study/#${REVIEW_ANCHOR}`) && hrefs.includes("/quoting-agent/docs/assumptions/"), "docs: the case study links the review section and the assumptions page");
+      }
+    }
+  }
+}
+
+// The repository flag: while private, no page renders a github.com link; while public, the source is linked.
+{
+  const hero = traces.find((t) => t.id === HERO_EXAMPLE)!;
+  const pages = [renderToString(<TopBar page="home" />), renderToString(<Footer />), renderToString(<Pipeline trace={hero} index={index} />), renderToString(<LaneMap index={index} />)];
+  const any = pages.some((h) => h.includes("github.com"));
+  expect(REPO_PUBLIC ? any : !any, REPO_PUBLIC ? "repo flag: the source is linked" : "repo flag: no github.com link while private");
+}
+
 if (failures.length > 0) throw new Error(`smoke: ${failures.length} failure(s):\n  ${failures.join("\n  ")}`);
-console.log(`smoke: the hero replay (final frame), picker + ${traces.length} traces render with their titles, outcomes and figures; ${ingestIndex.walkthroughs.length} rate-import walkthrough(s) render`);
+console.log(`smoke: the hero replay and the pipeline (final frames), the lane map, the terminal, picker + ${traces.length} traces, ${ingestIndex.walkthroughs.length} rate-import walkthrough(s) and ${DOCS.length} documents render with their figures and links`);

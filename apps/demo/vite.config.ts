@@ -2,11 +2,13 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { defineConfig, type HtmlTagDescriptor, type Plugin } from "vite";
 import type { DemoTrace } from "./src/data/types.js";
-import { HERO_EXAMPLE } from "./src/site.js";
+import { DOCS, HERO_EXAMPLE, type DocSlug } from "./src/site.js";
 import { SHARE_SIZE, shareAlt, shareCard } from "./src/share.js";
 import { shareCardPng } from "./scripts/og.js";
+import { renderDoc } from "./scripts/docs.js";
 
 const DATA = fileURLToPath(new URL("./public/data", import.meta.url));
+const REPO_ROOT = fileURLToPath(new URL("../..", import.meta.url));
 /** Where GitHub Pages serves the project page; share cards need an absolute image URL. */
 const SITE_URL = process.env.DEMO_SITE_URL ?? "https://alwyn0678-cmyk.github.io/quoting-agent/";
 
@@ -22,7 +24,7 @@ function preloadTextFont(): Plugin {
     transformIndexHtml: {
       order: "post",
       handler(_html, ctx) {
-        const font = Object.keys(ctx.bundle ?? {}).find((f) => /instrument-sans-latin-wght-normal-[\w-]+\.woff2$/.test(f));
+        const font = Object.keys(ctx.bundle ?? {}).find((f) => /geist-latin-wght-normal-[\w-]+\.woff2$/.test(f));
         if (!font) return [];
         return [{ tag: "link", attrs: { rel: "preload", href: `${base}${font}`, as: "font", type: "font/woff2", crossorigin: "" }, injectTo: "head-prepend" }];
       },
@@ -61,18 +63,46 @@ function shareCardImage(): Plugin {
   };
 }
 
+/** The project documents: each docs/<slug>/index.html gets its article, rendered from the Markdown at build time. */
+function docsPages(): Plugin {
+  let base = "/";
+  const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+  return {
+    name: "quoteagent-docs",
+    configResolved(c) {
+      base = c.base;
+    },
+    transformIndexHtml: {
+      order: "pre",
+      handler(html, ctx) {
+        const slug = /\/docs\/([\w-]+)\/index\.html$/.exec(ctx.path)?.[1] as DocSlug | undefined;
+        if (!slug || !DOCS.some((d) => d.slug === slug)) return html;
+        const d = renderDoc(REPO_ROOT, slug, base);
+        return html.replaceAll("<!--doc-title-->", esc(d.title)).replaceAll("<!--doc-description-->", esc(d.description)).replace("<!--doc-body-->", d.html);
+      },
+    },
+  };
+}
+
 // A GitHub Pages project page is served from /<repo>/ (https://<owner>.github.io/quoting-agent/); a host that
-// serves the site at its root (Vercel) builds with DEMO_BASE=/ . Two pages: the recorded runs (index.html) and
-// the rate-import walkthrough (rate-import/index.html).
+// serves the site at its root (Vercel) builds with DEMO_BASE=/ . The pages: home (index.html), the recorded
+// runs (runs/), the rate-import walkthrough (rate-import/) and the project documents (docs/<slug>/).
 const BASE = process.env.DEMO_BASE ?? "/quoting-agent/";
 if (!/^\/([\w.-]+\/)*$/.test(BASE)) throw new Error(`DEMO_BASE must be "/" or "/path/" (got "${BASE}")`);
 
 export default defineConfig({
   base: BASE,
-  plugins: [preloadTextFont(), shareCardImage()],
+  plugins: [docsPages(), preloadTextFont(), shareCardImage()],
   build: {
     target: "es2022",
     sourcemap: false,
-    rollupOptions: { input: { main: "index.html", rateImport: "rate-import/index.html" } },
+    rollupOptions: {
+      input: {
+        main: "index.html",
+        runs: "runs/index.html",
+        rateImport: "rate-import/index.html",
+        ...Object.fromEntries(DOCS.map((d) => [`docs-${d.slug}`, `docs/${d.slug}/index.html`])),
+      },
+    },
   },
 });
