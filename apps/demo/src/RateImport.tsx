@@ -550,6 +550,12 @@ function Markers({ markers, active }: { markers: SheetMarker[]; active: string |
 
 // --- 2. The mapping --------------------------------------------------------------------------------
 
+/** A wrapped YAML line continues under its own indentation, two columns in, so the structure still reads. */
+function hanging(line: string): CSSProperties {
+  const indent = line.length - line.trimStart().length + 2;
+  return { paddingLeft: `${indent}ch`, textIndent: `-${indent}ch` };
+}
+
 function MappingView({ w }: { w: IngestWalkthrough }) {
   const show = useContext(ShowCells);
   const lines = w.mapping.lines;
@@ -582,7 +588,7 @@ function MappingView({ w }: { w: IngestWalkthrough }) {
                         </button>
                       ))}
                     </span>
-                    <span className="yaml-tx">{t === "" ? " " : t}</span>
+                    <span className="yaml-tx" style={hanging(t)}>{t === "" ? " " : t}</span>
                   </span>
                 );
               })}

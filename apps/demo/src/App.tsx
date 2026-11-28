@@ -477,13 +477,13 @@ function HowItWorks() {
                       {r.gate}
                       {r.note ? <span className="score-note">{r.note}</span> : null}
                     </th>
-                    <td>{r.kind}</td>
-                    <td className="num mono">{r.dev}</td>
-                    <td className="num mono">{r.holdout}</td>
-                    <td className="num mono">
+                    <td data-label="Run">{r.kind}</td>
+                    <td className="num mono" data-label="Dev">{r.dev}</td>
+                    <td className="num mono" data-label="Held-out">{r.holdout}</td>
+                    <td className="num mono" data-label="Result">
                       <strong>{r.result}</strong>
                     </td>
-                    <td className="mono small">{r.model}</td>
+                    <td className="mono small" data-label="Model">{r.model}</td>
                   </tr>
                 ))}
               </tbody>

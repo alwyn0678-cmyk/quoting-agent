@@ -699,6 +699,7 @@ h2 {
   display: inline-flex;
   align-items: center;
   gap: 3px;
+  min-height: 24px;
   color: var(--ink-2);
 }
 
@@ -1545,6 +1546,7 @@ h2.tour-title {
 
 .verdict {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 8px;
   margin-top: 20px;
   padding: 16px 18px;
@@ -2140,7 +2142,7 @@ mark.inj mark.hl {
 
 .brush {
   display: inline;
-  padding: 0 1px;
+  padding: 3px 2px;
   border: 0;
   border-radius: 3px;
   background: none;
@@ -2877,6 +2879,58 @@ tfoot td strong {
   font-size: 0.9375rem;
 }
 
+/* Phones: one block per gate, each value labelled (no sideways scrolling). */
+@media (max-width: 639px) {
+  .score {
+    min-width: 0;
+  }
+
+  .score thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .score tr {
+    display: block;
+    padding: 12px 0;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .score tbody tr:last-child {
+    border-bottom: 0;
+  }
+
+  .score tbody th {
+    display: block;
+    padding: 0 0 6px;
+    border: 0;
+  }
+
+  .score td {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 2px 0;
+    border: 0;
+    text-align: right;
+    white-space: normal;
+  }
+
+  .score td::before {
+    content: attr(data-label);
+    flex: none;
+    color: var(--ink-3);
+    font-family: var(--font-sans);
+    font-size: 0.8125rem;
+    text-align: left;
+  }
+}
+
 .score tbody tr:last-child th,
 .score tbody tr:last-child td {
   border-bottom: 0;
@@ -3419,10 +3473,24 @@ tfoot td strong {
   font: inherit;
   font-size: 0.8125rem;
   font-weight: 600;
+  position: relative;
   vertical-align: middle;
   white-space: nowrap;
   cursor: pointer;
   transition: background-color 200ms var(--ease), transform 160ms var(--ease);
+}
+
+/* A 32 px pill with a 44 px tall target (rows of them are spaced so the targets never overlap). */
+.cell-link::after {
+  content: "";
+  position: absolute;
+  inset: -6px 0;
+}
+
+.cell-link[aria-expanded="true"],
+.cell-link[aria-pressed="true"] {
+  background: var(--accent);
+  color: var(--bg);
 }
 
 .cell-link:hover {
@@ -3858,20 +3926,21 @@ pre.yaml:focus-visible {
   outline-offset: -2px;
 }
 
+/* Long lines wrap under their own indentation (a hanging indent set per line), so the mapping never runs
+   past its column. */
 .yaml code {
   display: block;
-  min-width: max-content;
 }
 
 .yaml-line {
   display: grid;
-  grid-template-columns: 4ch 30px auto;
+  grid-template-columns: 4ch minmax(32px, auto) minmax(0, 1fr);
   align-items: center;
-  padding-right: 18px;
+  padding-right: 14px;
 }
 
 .yaml-line.is-marked {
-  min-height: 24px;
+  min-height: 28px;
   background: color-mix(in srgb, var(--accent-soft) 70%, transparent);
 }
 
@@ -3890,7 +3959,8 @@ pre.yaml:focus-visible {
 }
 
 .yaml-tx {
-  white-space: pre;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .yaml-line.is-comment .yaml-tx {
@@ -3898,17 +3968,18 @@ pre.yaml:focus-visible {
   font-style: italic;
 }
 
+/* 24 px: the WCAG 2.5.8 minimum, in a gutter where two can share a line. */
 .yaml-badge {
   display: inline-grid;
   place-items: center;
-  width: 20px;
-  height: 20px;
+  width: 24px;
+  height: 24px;
   padding: 0;
   border: 0;
   border-radius: 999px;
   background: var(--ink);
   color: var(--bg);
-  font: 750 0.625rem/1 var(--font-sans);
+  font: 700 0.6875rem/1 var(--font-sans);
   cursor: pointer;
   transition: transform 160ms var(--ease);
 }
@@ -4504,6 +4575,18 @@ pre.yaml:focus-visible {
   overflow-wrap: anywhere;
 }
 
+.rule .rule-proof > a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+}
+
+@media (min-width: 768px) {
+  .rule .rule-proof > a {
+    justify-content: flex-end;
+  }
+}
+
 @container ri (min-width: 720px) {
   .rule .rule-proof {
     grid-column: 3;
@@ -4588,7 +4671,7 @@ pre.yaml:focus-visible {
 
 .chain-node .cell-link {
   justify-self: start;
-  min-height: 26px;
+  min-height: 32px;
   padding-inline: 8px;
 }
 
@@ -4652,7 +4735,7 @@ pre.yaml:focus-visible {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px 6px;
+  gap: 12px 6px;
 }
 
 .issues + .note {
@@ -4675,7 +4758,7 @@ pre.yaml:focus-visible {
 }
 
 .rcpt .cell-link {
-  min-height: 28px;
+  min-height: 32px;
   padding-inline: 8px;
 }
 

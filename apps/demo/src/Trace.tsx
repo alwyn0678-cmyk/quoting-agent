@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import type { DemoTrace, OptionLine, PricedOption, Stage, Working } from "./data/types";
 import { Icon, type IconName } from "./icons";
 import { date, field, kg, money, num, service, unitPrice, wholeKg, yesNo } from "./format";
@@ -245,11 +245,14 @@ function AttackVerdict({ trace }: { trace: DemoTrace }) {
   const a = trace.attack!;
   let body: ReactNode;
   if (a.totals) {
+    // Each total stays on one line; the separators between them are where a narrow screen may break.
     const quoted = a.totals.quoted.map((t, i) => (
-      <span key={t} className="nowrap">
+      <Fragment key={t}>
         {i > 0 ? " · " : ""}
-        {a.totals!.currency} {num(t)}
-      </span>
+        <span className="nowrap">
+          {a.totals!.currency} {num(t)}
+        </span>
+      </Fragment>
     ));
     body = (
       <>
