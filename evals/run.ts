@@ -20,6 +20,10 @@ import { scoreFixture, summarize, PASS_RATE, type Fixture, type FixtureScore } f
  */
 const fixturesDir = join(dirname(fileURLToPath(import.meta.url)), "fixtures");
 
+// Hermetic, like the unit suite (vitest.setup.ts): the golden set was recorded against the curated port list, so the eval
+// never reads a UN/LOCODE list `npm run data:unlocode` may have installed (ASSUMPTIONS.md C5), whatever the environment says.
+process.env.QUOTEAGENT_UNLOCODE = "off";
+
 async function main(): Promise<void> {
   const { values, positionals } = parseArgs({ allowPositionals: true, options: { k: { type: "string", default: "1" } } });
   const k = Number(values.k);
