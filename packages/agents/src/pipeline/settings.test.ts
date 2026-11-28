@@ -11,6 +11,7 @@ import { LINKPORT_TENANT_ID } from "../config.js";
 import { StaticTariffSource, legacyStaticSource } from "../sources/tariff-source.js";
 import { SupabaseCompanySettingsStore } from "../sources/company-settings.js";
 import { runAgentV2 } from "./run.js";
+import { quoteRowV2 } from "./output.js";
 import { legacyTenantConfig, presentationFor, replyChoice } from "./tenant.js";
 import { pipelineLlm, SAMPLE_DRAFT_CHOICE, SAMPLE_FCL_REQUEST } from "./testing.js";
 import { COMPANY_SETTINGS_COLUMNS, loadTenantConfig, parseCompanySettings, settingsTenantConfig, TODAYS_PRICING_SOURCES, type PricingSources } from "./settings.js";
@@ -77,6 +78,11 @@ const AIR_REQUEST = {
 const AIR_MAIL = { from: "Thandi <thandi@karoo.example>", subject: "Air JNB - AMS", body: "1 crate 100x100x100 cm, 200 kg, Johannesburg (JNB) to Amsterdam." };
 const FCL_MAIL = { from: "Maria <maria@apex.example>", subject: "2x40HC Rotterdam - New York", body: "Please quote 2 x 40HC Rotterdam to New York, FOB." };
 
+/** A run's output without the settings version receipts (trace, quote snapshot, outcome). */
+function stripSettingsVersion<T>(x: T): T {
+  return JSON.parse(JSON.stringify(x, (k, v: unknown) => (k === "settings_version" ? undefined : v))) as T;
+}
+
 const store = (row: unknown) => ({ reads: 0, async read(_id: string) { this.reads += 1; return row; } });
 const runAir = async (row: unknown, choice: unknown = SAMPLE_DRAFT_CHOICE, sources?: PricingSources) =>
   runAgentV2(AIR_MAIL, {
@@ -89,13 +95,17 @@ describe("P3a-1 — the hosted tenant is configured from its company settings", 
   it("the defaults (migration 0040) price and present exactly like legacyTenantConfig, and a legacy FCL quote is byte-identical", async () => {
     const legacy = legacyTenantConfig(L);
     const hosted = settingsTenantConfig(L, BASE, DEFAULT_ROW);
-    expect(await hosted.pricing(AS_OF)).toEqual(legacy.pricing(AS_OF));
+    const { settings_version, ...ctx } = await hosted.pricing(AS_OF);
+    expect(settings_version).toBe(1); // the receipt names the settings version; nothing else differs
+    expect(ctx).toEqual(legacy.pricing(AS_OF));
     expect(hosted.presentation).toEqual(legacy.presentation);
     const run = (tenant: typeof hosted | typeof legacy) =>
       runAgentV2(FCL_MAIL, { llm: pipelineLlm(SAMPLE_FCL_REQUEST, { ...SAMPLE_DRAFT_CHOICE, language: "de" }), tariffs: legacyStaticSource(L), tenant }, { asOf: AS_OF });
     const [a, b] = [await run(legacy), await run(hosted)];
     expect(b.decision).toBe("quote");
-    expect(b).toEqual(a); // every reply language is allowed by default, no carrier named: nothing changes
+    // every reply language is allowed by default, no carrier named: the same quote, plus the settings version it used
+    expect(stripSettingsVersion(b)).toEqual(a);
+    expect(JSON.stringify(a)).not.toContain("settings_version");
   });
 
   it("the owner's settings price the next quote: ZAR, a 12 % markup on the buy, 10 days' validity — every amount exact", async () => {
@@ -202,6 +212,19 @@ describe("P3a-1 — the hosted tenant is configured from its company settings", 
     expect(seamed.quote_view!.options[0]!.fx_notes).toEqual([{ from: "EUR", to: "ZAR", source: "ECB reference rates", as_of: AS_OF }]);
     expect(asked).toEqual([`fx ${L} ecb v2 ${AS_OF}`, `fuel ${L} WOB-DE-DIESEL ${AS_OF}`]);
     expect(await TODAYS_PRICING_SOURCES.fxSnapshotFor({ id: L, settings: {} as never }, AS_OF)).toBeNull();
+  });
+
+  it("every hosted quote names the settings version it was priced with: on the trace, the quote snapshot and the outcome (the audit row)", async () => {
+    const quoted = await runAir(EDITED_ROW);
+    expect(quoted.decision).toBe("quote");
+    expect((quoted.pricing as { trace: { settings_version?: number } }).trace.settings_version).toBe(2);
+    expect(quoted.quote_view!.settings_version).toBe(2);
+    expect(quoted.outcome.settings_version).toBe(2);
+    expect(quoteRowV2(quoted.quote_view!).breakdown_snapshot.settings_version).toBe(2); // persisted with the quote
+    const refused = await runAir(DEFAULT_ROW); // escalated past pricing: the version still on the receipt and the outcome
+    expect([refused.decision, (refused.pricing as { trace: { settings_version?: number } }).trace.settings_version, refused.outcome.settings_version]).toEqual(["escalate", 1, 1]);
+    const broken = await runAir(null); // no settings at all: nothing to name
+    expect(JSON.stringify(broken)).not.toContain("settings_version");
   });
 
   it("the settings are read once, when the run's configuration is built (an edit applies from the next run)", async () => {

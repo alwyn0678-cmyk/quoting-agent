@@ -184,6 +184,7 @@ export function settingsTenantConfig(
     presentation: { ...base, terms_ref: s.terms_ref, carrier_labels: s.carrier_labels },
     reply_languages: s.reply_languages,
     show_carriers: s.show_carriers,
+    settings_version: s.version,
     pricing: async (as_of) => {
       const [fx, fuel] = await Promise.all([sources.fxSnapshotFor(tenant, as_of), sources.fuelIndexFor(tenant, as_of)]);
       return {
@@ -195,6 +196,7 @@ export function settingsTenantConfig(
         margin_rules: s.margin_rules,
         port_groups: {},
         ...(fuel.length > 0 ? { fuel_indices: fuel } : {}),
+        settings_version: s.version,
       };
     },
   };

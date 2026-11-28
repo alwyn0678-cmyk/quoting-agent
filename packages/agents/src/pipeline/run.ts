@@ -184,6 +184,7 @@ export async function runAgentV2(email: EmailInput, deps: AgentDeps, options: Ru
       const presentation = presentationFor(deps.tenant, pricing);
       draft = renderQuoteEmail({ choice, tenant: presentation, request, result: pricing });
       quoteView = buildQuoteView(pricing, presentation, request);
+      if (deps.tenant.settings_version !== undefined) quoteView = { ...quoteView, settings_version: deps.tenant.settings_version };
       // The customer text must state every presented total exactly as the engine computed it.
       const locale = draftLocale(presentation.locale, choice.language);
       for (const id of pricing.presented) {
@@ -216,6 +217,7 @@ export async function runAgentV2(email: EmailInput, deps: AgentDeps, options: Ru
       options_presented: reason === null && finalPricing?.kind === "priced" ? finalPricing.presented.length : 0,
       candidates: finalPricing?.kind === "priced" ? finalPricing.candidates.length : 0,
       evaluated: version === PROMPT_VERSION,
+      ...(deps.tenant.settings_version !== undefined ? { settings_version: deps.tenant.settings_version } : {}),
     },
     draft: reason === null ? draft : null,
     draft_style: style,

@@ -31,6 +31,8 @@ export interface TenantConfig<Ctx extends PricingContext | Promise<PricingContex
   reply_languages?: readonly Language[];
   /** Name carriers per mode group (company settings). Omitted: the presentation's carrier registry decides. */
   show_carriers?: CarrierPolicy;
+  /** The company settings version this configuration was built from (hosted); the run's receipts name it. */
+  settings_version?: number;
 }
 
 /** An offline tenant: its pricing context is computed, never fetched. */

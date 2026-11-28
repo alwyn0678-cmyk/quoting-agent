@@ -134,6 +134,8 @@ export interface PricingTrace {
   excluded: { key: string; reason: string }[];
   margin_rule_ids: string[];
   fx_age_days: number | null;
+  /** The company settings version the context was built from (hosted only; absent offline). */
+  settings_version?: number;
 }
 
 export type UnpriceableReason =

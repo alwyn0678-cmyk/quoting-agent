@@ -92,6 +92,23 @@ describe("pricing engine — mixed FCL with margin and FX (hand-verified)", () =
   });
 });
 
+describe("pricing engine — the company settings version on the trace (P3a-1 review: invariants 2/8)", () => {
+  const t = load(tariff([fclLine("N45", "45G1", "2950", "400")]));
+  const req = input("FCL", cargo({ containers: [{ type_raw: "40HC", qty: 1 }] }));
+  it("a context built from company settings records their version on the trace, priced or not", () => {
+    const priced = price(req, [t], ctx([markupFreight], { settings_version: 7 }));
+    expect(priced.trace.settings_version).toBe(7);
+    const refused = price(req, [t], ctx([], { settings_version: 7 })); // BUY without a margin rule
+    expect([refused.kind, refused.trace.settings_version]).toEqual(["unpriceable", 7]);
+    expect(JSON.stringify(toWire(priced))).toContain('"settings_version":7');
+  });
+  it("an offline context (no settings) leaves the trace exactly as before: no key at all", () => {
+    const r = price(req, [t], ctx([markupFreight]));
+    expect("settings_version" in r.trace).toBe(false);
+    expect(JSON.stringify(toWire(r))).not.toContain("settings_version");
+  });
+});
+
 describe("pricing engine — LCL W/M, gross margin, minimum margin, minimum charge", () => {
   const t = load(tariff([lclLine]));
   const threePallets = cargo({ pieces: [{ qty: 3, length: { value: "120", unit: "cm" }, width: { value: "80", unit: "cm" }, height: { value: "150", unit: "cm" }, weight_each: { value: "400", unit: "kg" }, stackable: false }] });

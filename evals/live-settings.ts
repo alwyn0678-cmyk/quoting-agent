@@ -2,6 +2,8 @@ import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { productionRunDeps } from "../packages/ingest/src/production.js";
+import { runAndPersist } from "../packages/ingest/src/run.js";
+import { SupabaseRunStore } from "../packages/ingest/src/supabase-store.js";
 import { runAgentV2 } from "../packages/agents/src/pipeline/run.js";
 import { legacyTenantConfig } from "../packages/agents/src/pipeline/tenant.js";
 import { pipelineLlm, SAMPLE_DRAFT_CHOICE, SAMPLE_FCL_REQUEST } from "../packages/agents/src/pipeline/testing.js";
@@ -25,7 +27,8 @@ import { loadTariff, type TariffWire } from "../packages/core/src/tariff/model.j
  *      version + 1, one history row with the owner, one audit row; a stale write is refused (QA409);
  *   6. the next quote — productionRunDeps built afresh, as the next Trigger run does — uses them: ZAR 11,200.00
  *      (the ZAR 10,000.00 buy + 12 %), valid 10 days, the terms stated, the carrier named, a German email
- *      answered in English;
+ *      answered in English; its receipt, quote snapshot and outcome name the settings version, and a persisted run
+ *      (runAndPersist) keeps it on the quote's snapshot and the run's audit row;
  *   7. margin rules of the right shape that the core loader refuses (a 1,100 % markup) are stored, and the next
  *      run escalates tariff_config_error naming the rule — never a crash;
  *   8. the defaults are restored (a new version) and the configuration prices like legacyTenantConfig again.
@@ -143,7 +146,9 @@ async function main(): Promise<void> {
     console.log("1. defaults");
     const legacy = legacyTenantConfig(L);
     const seeded = (await productionRunDeps(admin, L, { client: pipelineLlm(null), routing: { extraction: "x", draft: "x" } })).tenant;
-    check("the seeded settings price exactly like legacyTenantConfig", isDeepStrictEqual(await seeded.pricing(AS_OF), legacy.pricing(AS_OF)));
+    const { settings_version: seededVersion, ...seededCtx } = await seeded.pricing(AS_OF);
+    check("the seeded settings price exactly like legacyTenantConfig (plus the settings version on the receipt)",
+      isDeepStrictEqual(seededCtx, legacy.pricing(AS_OF)) && seededVersion === (await readSettings(owner)).version, seededVersion);
     check("…and present the same", isDeepStrictEqual(seeded.presentation, legacy.presentation));
 
     // ── 2. roles through the API ──
@@ -208,6 +213,19 @@ async function main(): Promise<void> {
     check("the receipt names the margin rule and the activated tariff", JSON.stringify(after.pricing).includes('"margin_rule_id":"air-12"') && JSON.stringify(after.pricing).includes(`"tariff_id":"${TARIFF_ID}"`));
     check("the terms are stated and the air carrier named (by the owner's label)", (after.draft?.body ?? "").includes("All business is subject to our Linkport STC 2026.") && opt?.carrier_label === "Karoo Air");
     check("a German email is answered in English (German is not a reply language)", after.draft_style?.language === "en");
+    check("the receipt, the quote snapshot and the outcome name the settings version it was priced with",
+      (after.pricing as { trace?: { settings_version?: number } } | null)?.trace?.settings_version === saved.version
+        && after.quote_view?.settings_version === saved.version && after.outcome.settings_version === saved.version, saved.version);
+    // persisted as a hosted run persists it: the quote's snapshot and the run's audit row carry the version
+    const { data: req } = must(await admin.from("quote_requests").insert({ tenant_id: L, source: "paste", from_email: AIR_MAIL.from, subject: AIR_MAIL.subject, body: AIR_MAIL.body, status: "received" }).select("id").single(), "insert request");
+    const requestId = (req as { id: string }).id;
+    const deps = await productionRunDeps(admin, L, { client: pipelineLlm(AIR_REQUEST, { ...SAMPLE_DRAFT_CHOICE, language: "de" }), routing: { extraction: "anthropic/claude-opus-5-5", draft: "anthropic/claude-opus-5-5" } });
+    const persisted = await runAndPersist(L, requestId, `eval:live-settings:${RUN}`, { ...deps, log: () => {} }, new SupabaseRunStore(admin), { asOf: AS_OF });
+    const quoteRow = must(await admin.from("quotes").select("breakdown_snapshot").eq("request_id", requestId).single(), "read quote").data as { breakdown_snapshot: { settings_version?: number } };
+    const auditRow = must(await admin.from("audit_log").select("detail").eq("request_id", requestId).eq("event", "quote").single(), "read run audit").data as { detail: { outcome?: { settings_version?: number } } };
+    check("persisted: the quote snapshot and the run's audit row carry the settings version",
+      persisted.ran && quoteRow.breakdown_snapshot.settings_version === saved.version && auditRow.detail.outcome?.settings_version === saved.version,
+      [quoteRow.breakdown_snapshot.settings_version, auditRow.detail.outcome?.settings_version]);
 
     // ── 7. rules the core loader refuses ──
     console.log("7. invalid margin rules");
@@ -221,7 +239,7 @@ async function main(): Promise<void> {
     const restored = await save(owner, DEFAULTS).catch((e: unknown) => ({ error: e }));
     const after = (await productionRunDeps(admin, L, { client: pipelineLlm(null), routing: { extraction: "x", draft: "x" } })).tenant;
     check("the defaults are restored (a new version) and price like legacyTenantConfig again",
-      !("error" in restored) && isDeepStrictEqual(await after.pricing(AS_OF), legacyTenantConfig(L).pricing(AS_OF)), restored);
+      !("error" in restored) && isDeepStrictEqual({ ...(await after.pricing(AS_OF)), settings_version: undefined }, { ...legacyTenantConfig(L).pricing(AS_OF), settings_version: undefined }), restored);
     await deleteUserByEmail(EMAIL_OWNER);
     await deleteUserByEmail(EMAIL_VIEWER);
   }
