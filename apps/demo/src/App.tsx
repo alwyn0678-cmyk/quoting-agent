@@ -137,7 +137,7 @@ function Hero({ trace }: { trace: DemoTrace | null }) {
               </div>
             </div>
           </div>
-          {facts ? <HeroReplay facts={facts} onOpen={() => (window.location.href = PAGES.run(facts.id))} /> : <div className="runcard runcard-skeleton" aria-hidden="true" />}
+          {facts ? <HeroReplay facts={facts} /> : <div className="runcard runcard-skeleton" aria-hidden="true" />}
         </div>
       </div>
     </section>
@@ -145,7 +145,7 @@ function Hero({ trace }: { trace: DemoTrace | null }) {
 }
 
 /** The replay's controls: play/pause, one dot a beat, and an open button. Arrow keys step, Home/End jump. */
-function ReplayBar({ s, act, beats, label, onOpen, openLabel }: { s: ReplayState; act: (e: ReplayEvent) => void; beats: { key: string; actor: string; title: string }[]; label: string; onOpen?: () => void; openLabel?: string }) {
+function ReplayBar({ s, act, beats, label, openHref, openLabel }: { s: ReplayState; act: (e: ReplayEvent) => void; beats: { key: string; actor: string; title: string }[]; label: string; openHref?: string; openLabel?: string }) {
   const keysId = useId();
   const onKey = (e: KeyboardEvent) => {
     const by = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
@@ -180,13 +180,13 @@ function ReplayBar({ s, act, beats, label, onOpen, openLabel }: { s: ReplayState
           </li>
         ))}
       </ol>
-      {onOpen ? (
-        <button type="button" className="button button-ghost replay-open" onClick={onOpen}>
+      {openHref ? (
+        <a className="button button-ghost replay-open" href={openHref}>
           {openLabel ?? "Open this run"}
           <span className="button-icon" aria-hidden="true">
             <Icon name="arrow" size={15} />
           </span>
-        </button>
+        </a>
       ) : null}
     </div>
   );
@@ -221,7 +221,7 @@ function useReplay(total: number, ms: number, ref: RefObject<HTMLElement | null>
  * `heroFacts` (tested against the trace). The final frame is the static default; the replay is under 4 s,
  * interruptible, and never autoplays under reduced motion.
  */
-export function HeroReplay({ facts, onOpen }: { facts: HeroFacts; onOpen: () => void }) {
+export function HeroReplay({ facts }: { facts: HeroFacts }) {
   const cardRef = useRef<HTMLDivElement>(null);
   // Autoplay once, when half the card is in view and the hero's entrance has settled.
   const { s, act, said } = useReplay(HERO_BEATS.length, BEAT_MS, cardRef, AUTOPLAY_RATIO, HERO_BEATS.map((b) => b.title), 1000);
@@ -288,7 +288,7 @@ export function HeroReplay({ facts, onOpen }: { facts: HeroFacts; onOpen: () => 
             </span>
           </p>
         </div>
-        <ReplayBar s={s} act={act} beats={HERO_BEATS} label="Replay of this run" onOpen={onOpen} openLabel="Open run" />
+        <ReplayBar s={s} act={act} beats={HERO_BEATS} label="Replay of this run" openHref={PAGES.run(facts.id)} openLabel="Open run" />
         <p className="sr-only" aria-live="polite">
           {said}
         </p>
@@ -464,7 +464,7 @@ export function Pipeline({ trace, index }: { trace: DemoTrace; index: DemoIndex 
                 </span>
               </p>
             </div>
-            <ReplayBar s={s} act={act} beats={PIPELINE_BEATS} label="Play the run station by station" onOpen={() => (window.location.href = PAGES.run(facts.id))} openLabel="Every step of this run" />
+            <ReplayBar s={s} act={act} beats={PIPELINE_BEATS} label="Play the run station by station" openHref={PAGES.run(facts.id)} openLabel="Every step of this run" />
             <p className="sr-only" aria-live="polite">
               {said}
             </p>

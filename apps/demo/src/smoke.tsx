@@ -44,7 +44,7 @@ expect(initialSelection(index, "") === HERO_EXAMPLE, `the walkthrough opens ${HE
   const facts = m22 ? heroFacts(m22) : null;
   if (!m22 || !facts) failures.push(`hero: ${HERO_EXAMPLE} has no replay`);
   else {
-    const html = renderToString(<HeroReplay facts={facts} onOpen={() => {}} />).replace(/<!-- -->/g, "");
+    const html = renderToString(<HeroReplay facts={facts} />).replace(/<!-- -->/g, "");
     expect((html.match(/data-shown="true"/g) ?? []).length === HERO_BEATS.length * 2, "hero: final frame shows every beat (and every dot)");
     expect(!html.includes('data-shown="false"') && html.includes('data-playing="false"'), "hero: final frame, not playing");
     expect(html.includes(`<mark class="inj">${esc(m22.email.injected[0]!)}</mark>`), "hero: injection marked");
