@@ -3,6 +3,10 @@
 For the owner. Applies to the hosted Supabase project and the Trigger.dev worker. **Order matters:**
 apply 0036 to the hosted database before any code that reads tariff snapshots runs there.
 
+**Migration order: 0036 → 0037 → 0038**, each as one file with `scripts/db.sh`, never skipping one:
+0037 (the Rates page's read path) reads 0036's tables, and 0038 (the P2a review fixes) replaces 0036's
+`create_rate_import` / `activate_rate_import` and adds columns to its tables.
+
 From P2a B2 on, every hosted quote run (`run-request` on Trigger.dev, `npm run poll:once`,
 `npm run ingest`) calls `get_tariff_snapshots` next to `get_rate_card`. If 0036 is not on the database
 yet, that call fails. The composite tariff source treats a database error as an infrastructure fault,
@@ -15,6 +19,8 @@ requests priced from the legacy rate cards, until the migration is in.
    `scripts/db.sh supabase/migrations/0036_rate_ingestion.sql`. It only adds things: three tables with their
    policies and freeze triggers, and four functions (`create_rate_import`, `activate_rate_import`,
    `reject_rate_import`, `get_tariff_snapshots`). No existing table or function changes.
+   Then apply `supabase/migrations/0037_rate_import_read.sql` and `supabase/migrations/0038_rate_ingestion_fixes.sql`
+   the same way, in that order.
 3. **Check it landed** (read-only, in the Supabase SQL editor):
    ```sql
    select to_regclass('public.tariff_snapshots') is not null as snapshots,

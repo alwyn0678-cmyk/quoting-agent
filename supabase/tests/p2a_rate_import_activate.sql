@@ -38,7 +38,7 @@ $$;
 create function pg_temp.new_import(p_tenant uuid, p_tariffs jsonb, p_issues jsonb, p_sha text)
 returns uuid language sql as $$
   select public.create_rate_import(p_tenant, p_sha, 'proof.xlsx', 'proof/air', 1, '{"mapping":"proof/air","version":1}'::jsonb,
-    'fp-proof', p_issues, '{"source_rows":2,"mapped":2,"skipped":0,"rejected":0,"lines":2}'::jsonb, p_tariffs,
+    'fp-proof', p_issues, '{"tables":[{"sheet":"Rates","table":1,"data_rows":2,"mapped":2,"skipped":0,"rejected":0,"lines":2,"skipped_by_reason":{},"rejected_by_code":{},"balanced":true}],"totals":{"mapped":2,"skipped":0,"rejected":0,"lines":2}}'::jsonb, p_tariffs,
     '{"added":[{"key":"AIR AMS JFK AF"}],"removed":[],"changed":[]}'::jsonb, 'proof')
 $$;
 

@@ -38,7 +38,7 @@ declare t uuid;
 begin
   foreach t in array array['0e366000-0000-4000-8000-0000000000a1','0e366000-0000-4000-8000-0000000000b1']::uuid[] loop
     insert into imp values (t::text, public.create_rate_import(t, repeat('a', 64), 'q.xlsx', 'proof/air', 1, '{"mapping":"proof/air"}'::jsonb,
-      'fp', '[]'::jsonb, '{}'::jsonb, jsonb_build_array(pg_temp.tariff(t)), '{}'::jsonb, 'proof'));
+      'fp', '[]'::jsonb, '{"tables":[{"sheet":"Rates","table":1,"data_rows":1,"mapped":1,"skipped":0,"rejected":0,"lines":1,"skipped_by_reason":{},"rejected_by_code":{},"balanced":true}],"totals":{"mapped":1,"skipped":0,"rejected":0,"lines":1}}'::jsonb, jsonb_build_array(pg_temp.tariff(t)), '{}'::jsonb, 'proof'));
   end loop;
 end $$;
 reset role;

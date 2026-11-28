@@ -44,14 +44,14 @@ begin
     '[{"code":"INGEST_UFN","severity":"block","cell":"Rates!A2"},
       {"code":"INGEST_NOTE_WITH_AMOUNT","severity":"warn","cell":"Rates!A14"},
       {"code":"INGEST_HIDDEN_COLUMN_IGNORED","severity":"warn","cell":"Rates!K1"}]'::jsonb,
-    '{"source_rows":3,"mapped":3,"skipped":0,"rejected":0}'::jsonb,
+    '{"tables":[{"sheet":"Rates","table":1,"data_rows":3,"mapped":3,"skipped":0,"rejected":0,"lines":4,"skipped_by_reason":{},"rejected_by_code":{},"balanced":true}],"totals":{"mapped":3,"skipped":0,"rejected":0,"lines":4}}'::jsonb,
     jsonb_build_array(
       pg_temp.tariff(a, 'air', '2026-12-01', null, jsonb_build_array(pg_temp.line('air:1', 'AIR'))),
       pg_temp.tariff(a, 'road', '2026-12-01', '2027-02-28',
         jsonb_build_array(pg_temp.line('road:1', 'LTL'), pg_temp.line('road:2', 'FTL'), pg_temp.line('road:3', 'LTL')))),
     '{"rows":[],"counts":{"ADDED":4,"REMOVED":0,"CHANGED":0,"VALIDITY_ONLY":0,"UNCHANGED":0},"coverage":[]}'::jsonb, 'proof'));
   insert into imp values ('b', public.create_rate_import(b, repeat('b', 64), 'other.xlsx', 'proof/read', 1, '{"mapping":"proof/read"}'::jsonb,
-    'fp-read', '[]'::jsonb, '{}'::jsonb,
+    'fp-read', '[]'::jsonb, '{"tables":[{"sheet":"Rates","table":1,"data_rows":1,"mapped":1,"skipped":0,"rejected":0,"lines":1,"skipped_by_reason":{},"rejected_by_code":{},"balanced":true}],"totals":{"mapped":1,"skipped":0,"rejected":0,"lines":1}}'::jsonb,
     jsonb_build_array(pg_temp.tariff(b, 'b-air', '2026-12-01', '2027-02-28', jsonb_build_array(pg_temp.line('b:1', 'AIR')))),
     '{}'::jsonb, 'proof'));
 end $$;

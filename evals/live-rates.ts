@@ -91,12 +91,23 @@ function cut(tenantId: string, mode: "AIR" | "LTL", id: string): TariffWire {
 }
 const fileSha = (s: string) => createHash("sha256").update(s).digest("hex");
 
+/** The reconciliation contract (packages/rates): one table per tariff here, one source row per line. */
+function reconciliation(tariffs: TariffWire[]) {
+  const lines = tariffs.reduce((n, t) => n + t.lines.length, 0);
+  return {
+    tables: tariffs.map((t, i) => ({
+      sheet: `Rates ${t.id}`, table: i + 1, data_rows: t.lines.length, mapped: t.lines.length, skipped: 0, rejected: 0, lines: t.lines.length,
+      skipped_by_reason: {}, rejected_by_code: {}, balanced: true,
+    })),
+    totals: { mapped: lines, skipped: 0, rejected: 0, lines },
+  };
+}
+
 async function createImport(tenantId: string, tariffs: TariffWire[], issues: unknown[], file: string): Promise<string> {
   const { data, error } = await admin.rpc("create_rate_import", {
     p_tenant_id: tenantId, p_file_sha256: fileSha(`${file}:${RUN}`), p_file_name: file,
     p_mapping_id: "eval/linkport-mock", p_mapping_version: 1, p_mapping_spec: { mapping: "eval/linkport-mock", version: 1 },
-    p_mapping_fingerprint: "eval-fingerprint", p_issues: issues,
-    p_reconciliation: { source_rows: tariffs.reduce((n, t) => n + t.lines.length, 0), mapped: tariffs.reduce((n, t) => n + t.lines.length, 0), skipped: 0, rejected: 0 },
+    p_mapping_fingerprint: "eval-fingerprint", p_issues: issues, p_reconciliation: reconciliation(tariffs),
     p_tariffs: JSON.parse(JSON.stringify(tariffs)), p_diff: { added: tariffs.map((t) => t.id), removed: [], changed: [] }, p_created_by: "eval:live-rates",
   });
   if (error) throw new Error(`create_rate_import failed: ${error.message}`);
@@ -120,6 +131,12 @@ async function main(): Promise<void> {
   check("the import is stored ready (warnings only), with the database's diff hash", imp.status === "ready" && /^[0-9a-f]{64}$/.test(imp.diff_hash), imp);
   check("an identical call returns the same import (idempotent)",
     (await createImport(T, [cut(T, "AIR", "linkport-air"), cut(T, "LTL", "linkport-ltl")], [warning], "linkport-q4.xlsx")) === importId);
+  const flat = await admin.rpc("create_rate_import", {
+    p_tenant_id: T, p_file_sha256: fileSha(`flat:${RUN}`), p_file_name: "flat.xlsx", p_mapping_id: "eval/linkport-mock", p_mapping_version: 1,
+    p_mapping_spec: { mapping: "eval/linkport-mock", version: 1 }, p_mapping_fingerprint: "eval-fingerprint", p_issues: [],
+    p_reconciliation: { source_rows: 1, mapped: 1, skipped: 0, rejected: 0 }, p_tariffs: [cut(T, "AIR", "flat-air")], p_diff: {}, p_created_by: "eval:live-rates",
+  });
+  check("a reconciliation that is not { tables, totals } is refused, saying so", flat.error?.message.includes("reconciliation must be") === true, flat.error?.message);
 
   // ── 2. activation is the reviewer's ──
   console.log("activate_rate_import (reviewer)");

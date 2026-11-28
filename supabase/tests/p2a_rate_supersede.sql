@@ -38,7 +38,7 @@ $$;
 create function pg_temp.new_import(p_tenant uuid, p_tariffs jsonb, p_sha text)
 returns uuid language sql as $$
   select public.create_rate_import(p_tenant, p_sha, 'proof.xlsx', 'proof/air', 1, '{"mapping":"proof/air","version":1}'::jsonb,
-    'fp-proof', '[]'::jsonb, '{"source_rows":1,"mapped":1,"skipped":0,"rejected":0,"lines":1}'::jsonb, p_tariffs, '{"added":[]}'::jsonb, 'proof')
+    'fp-proof', '[]'::jsonb, '{"tables":[{"sheet":"Rates","table":1,"data_rows":1,"mapped":1,"skipped":0,"rejected":0,"lines":1,"skipped_by_reason":{},"rejected_by_code":{},"balanced":true}],"totals":{"mapped":1,"skipped":0,"rejected":0,"lines":1}}'::jsonb, p_tariffs, '{"added":[]}'::jsonb, 'proof')
 $$;
 -- which (tariff id, version) get_tariff_snapshots returns, as "id@version" sorted
 create function pg_temp.effective(p_tenant uuid, p_mode text, p_as_of date) returns text language sql as $$

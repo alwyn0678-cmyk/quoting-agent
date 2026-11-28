@@ -1,7 +1,8 @@
--- P2a B1 (migration 0036): create_rate_import — the worker/CLI path that stores a rate import.
+-- P2a B1 (migrations 0036, 0038): create_rate_import — the worker/CLI path that stores a rate import.
 -- Proves: only service_role may call it (a browser reviewer and anon may not); the status is decided by
 -- the database from the issues (any issue that is not severity 'warn' blocks — fail closed); malformed
--- issues, a ready import without tariffs, and a tariff of another tenant are refused; the mapping is
+-- issues, a ready import without tariffs, and a tariff of another tenant are refused; a reconciliation
+-- that is not { tables: [...], totals: { mapped, skipped, rejected, lines } } is refused, saying so; the mapping is
 -- stored once per (tenant, id, version) and a different spec under the same version is refused
 -- (invariant 8: a changed mapping is a new version); an identical call is idempotent (same id, one row);
 -- diff_hash is the database's own sha256 of the stored diff (not caller-supplied); an import is never
@@ -32,11 +33,16 @@ returns jsonb language sql immutable as $$
       'charges', jsonb_build_array(jsonb_build_object('id', 'AF', 'code', 'AF', 'description', 'Air freight',
         'category', 'FREIGHT', 'basis', 'PER_KG_CHARGEABLE', 'rate', '2.50', 'currency', 'EUR'))))))
 $$;
+-- the reconciliation contract (packages/rates): { tables: TableReconciliation[], totals: { mapped, skipped, rejected, lines } }
+create function pg_temp.recon() returns jsonb language sql immutable as $$
+  select '{"tables":[{"sheet":"Rates","table":1,"data_rows":1,"mapped":1,"skipped":0,"rejected":0,"lines":1,"skipped_by_reason":{},"rejected_by_code":{},"balanced":true}],"totals":{"mapped":1,"skipped":0,"rejected":0,"lines":1}}'::jsonb
+$$;
 create function pg_temp.new_import(p_tenant uuid, p_tariffs jsonb, p_issues jsonb default '[]', p_sha text default repeat('a', 64),
-                                   p_spec jsonb default '{"mapping":"proof/air","version":1}', p_diff jsonb default '{"added":[]}')
+                                   p_spec jsonb default '{"mapping":"proof/air","version":1}', p_diff jsonb default '{"added":[]}',
+                                   p_recon jsonb default pg_temp.recon())
 returns uuid language sql as $$
   select public.create_rate_import(p_tenant, p_sha, 'proof.xlsx', 'proof/air', 1, p_spec, 'fp-proof', p_issues,
-    '{"source_rows":1,"mapped":1,"skipped":0,"rejected":0,"lines":1}'::jsonb, p_tariffs, p_diff, 'proof')
+    p_recon, p_tariffs, p_diff, 'proof')
 $$;
 
 -- ── 1. a browser reviewer and anon cannot create imports ──
@@ -108,6 +114,29 @@ begin
       perform pg_temp.new_import('0e361000-0000-4000-8000-0000000000a1', r.tariffs, r.issues, repeat('e', 64));
       insert into create_failures values (format('create_rate_import accepted %s', r.what));
     exception when check_violation then null;
+    end;
+  end loop;
+  -- the reconciliation is the contract's object, or the import is refused with an error that says so (P2a review)
+  for r in select * from (values
+    ('the 0036 flat totals',                   '{"source_rows":1,"mapped":1,"skipped":0,"rejected":0,"lines":1}'::jsonb),
+    ('an empty object',                        '{}'::jsonb),
+    ('an array of tables',                     (pg_temp.recon() -> 'tables')),
+    ('tables without totals',                  pg_temp.recon() - 'totals'),
+    ('totals without tables',                  pg_temp.recon() - 'tables'),
+    ('tables that are not an array',           jsonb_set(pg_temp.recon(), '{tables}', '{"Rates":1}')),
+    ('a table that is not an object',          jsonb_set(pg_temp.recon(), '{tables}', '[1]')),
+    ('totals without lines',                   pg_temp.recon() #- '{totals,lines}'),
+    ('a count given as text',                  jsonb_set(pg_temp.recon(), '{totals,mapped}', '"1"')),
+    ('a negative count',                       jsonb_set(pg_temp.recon(), '{totals,skipped}', '-1')),
+    ('a fractional count',                     jsonb_set(pg_temp.recon(), '{totals,rejected}', '0.5'))) t(what, recon)
+  loop
+    begin
+      perform pg_temp.new_import('0e361000-0000-4000-8000-0000000000a1', v_t, '[]', repeat('e', 64), p_recon => r.recon);
+      insert into create_failures values (format('create_rate_import accepted a reconciliation of %s', r.what));
+    exception when check_violation then
+      if sqlerrm not like '%reconciliation must be%tables%totals%' then
+        insert into create_failures values (format('a reconciliation of %s was refused without saying why: %s', r.what, sqlerrm));
+      end if;
     end;
   end loop;
   if (select count(*) from public.rate_imports) <> v_before then

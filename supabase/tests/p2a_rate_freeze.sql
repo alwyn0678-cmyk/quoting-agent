@@ -37,7 +37,7 @@ set local role service_role;
 do $$
 begin
   insert into imp values ('i1', public.create_rate_import('0e365000-0000-4000-8000-0000000000a1', repeat('1', 64), 'q1.xlsx', 'proof/air', 1,
-    '{"mapping":"proof/air"}'::jsonb, 'fp', '[]'::jsonb, '{}'::jsonb, jsonb_build_array(pg_temp.tariff('v1', '2026-12-01', '2027-02-28')), '{}'::jsonb, 'proof'));
+    '{"mapping":"proof/air"}'::jsonb, 'fp', '[]'::jsonb, '{"tables":[{"sheet":"Rates","table":1,"data_rows":1,"mapped":1,"skipped":0,"rejected":0,"lines":1,"skipped_by_reason":{},"rejected_by_code":{},"balanced":true}],"totals":{"mapped":1,"skipped":0,"rejected":0,"lines":1}}'::jsonb, jsonb_build_array(pg_temp.tariff('v1', '2026-12-01', '2027-02-28')), '{}'::jsonb, 'proof'));
 end $$;
 reset role;
 set local role authenticated;
@@ -49,7 +49,7 @@ set local role service_role;
 do $$
 begin
   insert into imp values ('i2', public.create_rate_import('0e365000-0000-4000-8000-0000000000a1', repeat('2', 64), 'q2.xlsx', 'proof/air', 1,
-    '{"mapping":"proof/air"}'::jsonb, 'fp', '[]'::jsonb, '{}'::jsonb, jsonb_build_array(pg_temp.tariff('v2', '2027-01-01', '2027-03-31')), '{}'::jsonb, 'proof'));
+    '{"mapping":"proof/air"}'::jsonb, 'fp', '[]'::jsonb, '{"tables":[{"sheet":"Rates","table":1,"data_rows":1,"mapped":1,"skipped":0,"rejected":0,"lines":1,"skipped_by_reason":{},"rejected_by_code":{},"balanced":true}],"totals":{"mapped":1,"skipped":0,"rejected":0,"lines":1}}'::jsonb, jsonb_build_array(pg_temp.tariff('v2', '2027-01-01', '2027-03-31')), '{}'::jsonb, 'proof'));
 end $$;
 reset role;
 set local role authenticated;
