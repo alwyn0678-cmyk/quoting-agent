@@ -37,7 +37,7 @@ describe("importRecord: an ImportReport as create_rate_import's arguments", () =
         runs += 1;
       }
     }
-    expect(runs).toBe(21);
+    expect(runs).toBe(22);
   }, 60_000);
 
   it("an open-ended (UFN) import stores its tariffs without valid_to, the INGEST_UFN beside them, and never the reviewer's preview", async () => {

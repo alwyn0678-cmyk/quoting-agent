@@ -1,6 +1,7 @@
 # Kestrelline Air Cargo's published general cargo rates ex SIN, as Lumenstrait receives them (golden sheet G05).
 mapping: lumenstrait/kestrelline-gcr
-version: 1
+# v2 (P2a final review): the note cells MYC, SCC and AWC come from, as confirmed (confirmed_sources).
+version: 2
 match: { file: [xlsx], sheet: "^GCR$", header_contains: [IATA, MIN, NORM] }
 tariff:
   id: lumenstrait-kestrelline-gcr
@@ -31,3 +32,7 @@ constants:
 numbers: { decimal: ",", thousands: "" }
 notes: [{ sheet: GCR, range: A10:A12 }]
 ignore_cells: [{ sheet: GCR, range: A9, reason: heading }]
+confirmed_sources:
+  "GCR!A10": { text: "USD 0.95/kg (MYC) — fuel surcharge, calculated and payable on the actual cargo gross weight", sha256: 37a66ac83fdeeb9a1950668bae741c4dd41d30a6b172b1de785d91f530eb3384 }
+  "GCR!A11": { text: "USD 0.12/kg (SCC) — security surcharge", sha256: 1a2ba766c8970ba9c15b92b01badb0f1a693a2385aa4975627a2f5b6510aae78 }
+  "GCR!A12": { text: "USD 25.00 (AWC) — documentation fee per one Air Waybill", sha256: 9a49c3f603a267bb2efc1f180f5dbd751fdf03b228a0bd00b080d01c27e1aefa }

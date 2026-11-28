@@ -74,7 +74,8 @@ const table1 = (headerTop: number, start: number) => `
 const MAPPING = `# Aurora Shipping's FAK tariff Asia → Europe, as Linkport receives it (golden sheet G01).
 mapping: linkport/aurora-fak
 # v2 (P2a review): declares three_digit_group — "USD 2,950" is 2950 here, never 2.950.
-version: 2
+# v3 (P2a final review): the remarks cell the subject-to charges come from, as confirmed (confirmed_sources).
+version: 3
 match: { file: [xlsx], sheet: "^FAK", header_contains: [Port of Loading, Port of Destination] }
 tariff:
   id: linkport-aurora-fak
@@ -111,6 +112,8 @@ ignore_cells:
   - { sheet: ${SHEET}, range: A19:A23, reason: "port group definitions (the mapping's places.groups)" }
 ignore_tables:
   - { sheet: ${SHEET}, range: A25:D29, reason: "outport additionals (an add-on table, research M20)" }
+confirmed_sources:
+  "${SHEET}!A17": { text: "The Basic Ocean Rate is subject to the following: OBS, EES, THC and PSS.", sha256: 4ba4abe44eb4c6ff107ed5feb5bfd0df67cef0918fa42eb17f42e63cd2726319 }
 `;
 
 const lines: GoldenLine[] = POD.flatMap(([, pod], d) => POL.flatMap(([, pol], p) => EQUIPMENT.map((equipment, e) => ({

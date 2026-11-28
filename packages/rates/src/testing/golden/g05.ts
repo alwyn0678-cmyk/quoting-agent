@@ -10,7 +10,9 @@ import { pick, rng, table, written, type GoldenLine, type GoldenSheet } from "./
  * freight N/M/Q-breaks 45/100/300/500/1000 plus the confirmed constants MYC, SCC, AWC. Raises INGEST_UFN (the
  * mapping reads the sheet's missing end as until further notice); row 4 has +500 2,10 > +300 2,05, so the
  * loader reports "break rates are not monotonic" with the cell — `sheet-fixed.xlsx` is the same sheet with that
- * cell corrected, for the lines. Rates INVENTED (seeded).
+ * cell corrected, for the lines; `sheet-changed.xlsx` is the corrected sheet with the MYC note raised to USD 1.45/kg
+ * — the mapping's constant still says 0.95, so the note no longer reads as confirmed (INGEST_CONSTANT_SOURCE_CHANGED).
+ * Rates INVENTED (seeded).
  */
 
 const ROWS = [["Singapore-Frankfurt", ["FRA", "HHN"]], ["Singapore-London", ["LHR", "LGW"]], ["Singapore-Amsterdam", ["AMS"]], ["Singapore-Shangai", ["PVG", "SHA"]]] as const;
@@ -32,7 +34,9 @@ RATES[3]!.breaks[0] = Math.max(RATES[3]!.breaks[0]!, RATES[3]!.breaks[1]! + 20);
 RATES[3]!.normal = Math.max(RATES[3]!.normal, RATES[3]!.breaks[0]! + 30);
 const FIXED_500 = 198;
 
-const sheet = (fixed: boolean): CellSpec[][] => [
+const MYC_NOTE = (rate: string) => `USD ${rate}/kg (MYC) — fuel surcharge, calculated and payable on the actual cargo gross weight`;
+
+const sheet = (fixed: boolean, myc = "0.95"): CellSpec[][] => [
   ["Kestrelline Air Cargo — General cargo rates ex Singapore (SIN), rates in USD — valid from 01.12.2026"],
   [],
   ["№", "Direction", "IATA", "MIN", "NORM", "+ 45 kg", "+ 100 kg", "+ 300 kg", "+ 500 kg", "+ 1000 kg"],
@@ -43,14 +47,15 @@ const sheet = (fixed: boolean): CellSpec[][] => [
   }),
   [],
   ["Notes:"],
-  ["USD 0.95/kg (MYC) — fuel surcharge, calculated and payable on the actual cargo gross weight"],
+  [MYC_NOTE(myc)],
   ["USD 0.12/kg (SCC) — security surcharge"],
   ["USD 25.00 (AWC) — documentation fee per one Air Waybill"],
 ];
 
 const MAPPING = `# Kestrelline Air Cargo's published general cargo rates ex SIN, as Lumenstrait receives them (golden sheet G05).
 mapping: lumenstrait/kestrelline-gcr
-version: 1
+# v2 (P2a final review): the note cells MYC, SCC and AWC come from, as confirmed (confirmed_sources).
+version: 2
 match: { file: [xlsx], sheet: "^GCR$", header_contains: [IATA, MIN, NORM] }
 tariff:
   id: lumenstrait-kestrelline-gcr
@@ -81,6 +86,10 @@ constants:
 numbers: { decimal: ",", thousands: "" }
 notes: [{ sheet: GCR, range: A10:A12 }]
 ignore_cells: [{ sheet: GCR, range: A9, reason: heading }]
+confirmed_sources:
+  "GCR!A10": { text: "USD 0.95/kg (MYC) — fuel surcharge, calculated and payable on the actual cargo gross weight", sha256: 37a66ac83fdeeb9a1950668bae741c4dd41d30a6b172b1de785d91f530eb3384 }
+  "GCR!A11": { text: "USD 0.12/kg (SCC) — security surcharge", sha256: 1a2ba766c8970ba9c15b92b01badb0f1a693a2385aa4975627a2f5b6510aae78 }
+  "GCR!A12": { text: "USD 25.00 (AWC) — documentation fee per one Air Waybill", sha256: 9a49c3f603a267bb2efc1f180f5dbd751fdf03b228a0bd00b080d01c27e1aefa }
 `;
 
 const MINS = ["45", "100", "300", "500", "1000"];
@@ -112,6 +121,7 @@ export const G05: GoldenSheet = {
   files: [
     { name: "sheet.xlsx", kind: "xlsx", sheets: [{ name: "GCR", rows: sheet(false) }] },
     { name: "sheet-fixed.xlsx", kind: "xlsx", sheets: [{ name: "GCR", rows: sheet(true) }] },
+    { name: "sheet-changed.xlsx", kind: "xlsx", sheets: [{ name: "GCR", rows: sheet(true, "1.45") }] },
   ],
   mappings: { "mapping.yaml": MAPPING },
   lines,
@@ -129,6 +139,14 @@ export const G05: GoldenSheet = {
       name: "the +500 break corrected, with the reviewer's valid_to 2027-01-31",
       file: "sheet-fixed.xlsx", mapping: "mapping.yaml", reviewer: { valid_to: "2027-01-31" },
       expect: { status: "blocked", preview_status: "ready", codes: ["INGEST_UFN @mapping:valid_to"], reconciliation: RECON, lines: "canonical" },
+    },
+    {
+      name: "the MYC note raised to USD 1.45/kg since the mapping was confirmed (the review's probe): blocked at its cell",
+      file: "sheet-changed.xlsx", mapping: "mapping.yaml", reviewer: { valid_to: "2027-01-31" },
+      expect: {
+        status: "blocked", preview_status: "blocked",
+        codes: ["INGEST_UFN @mapping:valid_to", "INGEST_CONSTANT_SOURCE_CHANGED @GCR!A10"], reconciliation: RECON, lines: "canonical",
+      },
     },
   ],
 };

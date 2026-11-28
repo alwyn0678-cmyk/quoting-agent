@@ -1,6 +1,7 @@
 # Fleetkamp Logistik's groupage tariff per 100 kg, zones as rows (golden sheet G08b: the carrier's corrected sheet).
 mapping: elbkai/fleetkamp-per100kg
-version: 2
+# v3 / v4 (P2a final review): v1 / v2 with the conditions cell the line constants come from, as confirmed.
+version: 4
 match: { file: [xlsx], sheet: "^Tarif$", header_contains: [Zone, Min EUR, Maut %] }
 tariff:
   id: elbkai-ltl-fleetkamp
@@ -36,3 +37,5 @@ zones:
   - { table: FK-DE, const: [{ id: FK-DE-1, country: DE, prefix_len: 2, ranges: [{ from: "30", to: "59" }] }, { id: FK-DE-2, country: DE, prefix_len: 2, ranges: [{ from: "01", to: "19" }, { from: "60", to: "99" }] }] }
   - { table: FK-PL, const: [{ id: FK-PL-1, country: PL, prefix_len: 2, ranges: [{ from: "00", to: "49" }] }, { id: FK-PL-2, country: PL, prefix_len: 2, ranges: [{ from: "50", to: "99" }] }] }
 ignore_cells: [{ sheet: Tarif, range: A1, reason: title }]
+confirmed_sources:
+  "Tarif!A10": { text: "Frachtpflichtiges Gewicht: 1 m³ = 200 kg, 1 Lademeter = 1.500 kg; Höchstgewicht 2.500 kg je Sendung", sha256: a5a891b2a5884a1433ca9606e2884ccc7b3713c6f90ac5d43137ca33f1f128ec }

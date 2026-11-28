@@ -58,6 +58,8 @@ zones:
   - { table: FK-DE, const: [{ id: FK-DE-1, country: DE, prefix_len: 2, ranges: [{ from: "30", to: "59" }] }] }
   - { table: FK-PL, const: [{ id: FK-PL-1, country: PL, prefix_len: 2, ranges: [{ from: "00", to: "49" }] }] }
 ignore_cells: [{ sheet: Tarif, range: A1, reason: title }]
+confirmed_sources:
+  "Tarif!A7": { text: "Frachtpflichtiges Gewicht: 1 m³ = 200 kg; max. 2.500 kg", sha256: 8bac59a24fb9036bb76b7172bcf5ee2f0c532deba15a64811a6a1737f2fc5c99 }
 `;
   const CAT = { charge_codes: ["FRT", "MAUT"] };
   const line = (zone: string, rates: string[], min: string, pct: string): ExpectedLine => ({

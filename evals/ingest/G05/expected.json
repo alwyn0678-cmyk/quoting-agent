@@ -512,6 +512,37 @@
         ],
         "lines": "canonical"
       }
+    },
+    {
+      "name": "the MYC note raised to USD 1.45/kg since the mapping was confirmed (the review's probe): blocked at its cell",
+      "file": "sheet-changed.xlsx",
+      "mapping": "mapping.yaml",
+      "reviewer": {
+        "valid_to": "2027-01-31"
+      },
+      "expect": {
+        "status": "blocked",
+        "preview_status": "blocked",
+        "codes": [
+          "INGEST_UFN @mapping:valid_to",
+          "INGEST_CONSTANT_SOURCE_CHANGED @GCR!A10"
+        ],
+        "reconciliation": [
+          {
+            "sheet": "GCR",
+            "table": 1,
+            "data_rows": 4,
+            "mapped": 4,
+            "skipped": 0,
+            "rejected": 0,
+            "lines": 7,
+            "skipped_by_reason": {},
+            "rejected_by_code": {},
+            "balanced": true
+          }
+        ],
+        "lines": "canonical"
+      }
     }
   ]
 }

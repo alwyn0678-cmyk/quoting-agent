@@ -64,7 +64,8 @@ export const G07_SHEETS: SheetSpec[] = [
 
 export const G07_MAPPING = `
 mapping: elbkai/moorlinde-groupage
-version: 1
+# v2 (P2a final review): the condition cells the line constants and FSC come from, as confirmed (confirmed_sources).
+version: 2
 match: { file: [xlsx], sheet: "^Tarif$", header_contains: ["bis kg"] }
 tariff:
   id: elbkai-ltl-moorlinde
@@ -103,6 +104,9 @@ notes: [{ sheet: Bedingungen }]
 ignore_cells:
   - { sheet: Tarif, range: A1, reason: title }
   - { sheet: Zonen, range: A1:B1, reason: column headings }
+confirmed_sources:
+  "Bedingungen!A1": { text: "Frachtpflichtiges Gewicht: 1 m³ = 150 kg, mindestens das tatsächliche Gewicht", sha256: 533fcd42f6e73c9f79ee2784363827d0cbd00292c259423a52716aec004c87c4 }
+  "Bedingungen!A2": { text: "zzgl. Dieselzuschlag gemäß Floater", sha256: 63959d2665419f929a22cff1dbad1488d22a73aee1c1db6322183ff77e2e6462 }
 `;
 
 /** The tenant's fuel rule the floater note points to (invented rows). */

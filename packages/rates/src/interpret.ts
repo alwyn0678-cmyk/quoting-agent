@@ -100,6 +100,7 @@ export function interpret(grid: Grid, mapping: MappingSpec, options: InterpretOp
       const r = ctx.readAddress(src, frame.sheet.name);
       if (!r.ok) ctx.addOnce(r.code, r.message, r.ref);
       else if (r.cell.text.trim() === "") ctx.addOnce("INGEST_MAPPING_MISMATCH", "a line constant's source cell is empty", r.cell.ref);
+      else ctx.confirmSource(src, frame.sheet.name, r.cell, `line constants of table ${i + 1}`);
     }
     const out = spec.layout === "matrix" ? interpretMatrix(ctx, frame, places) : spec.long ? interpretLong(ctx, frame, places) : interpretRows(ctx, frame, places);
     if (out.expired.length > 0) {

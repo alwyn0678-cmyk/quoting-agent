@@ -281,7 +281,7 @@
       }
     },
     {
-      "name": "G08b, the gap fixed (mapping version 2)",
+      "name": "G08b, the gap fixed (mapping version 4)",
       "file": "sheet-b.xlsx",
       "mapping": "mapping-b.yaml",
       "expect": {

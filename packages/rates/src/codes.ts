@@ -32,6 +32,11 @@ export const ISSUE_CODES = {
   INGEST_UNKNOWN_PLACE: { severity: "block", meaning: "a place that is not a code, an alias or a group (no fuzzy match)" },
   INGEST_UNKNOWN_CHARGE_CODE: { severity: "block", meaning: "a charge code outside the tenant's charge catalogue" },
   INGEST_SUBJECT_TO_UNRESOLVED: { severity: "block", meaning: "a charge the rate is subject to, with no amount or link" },
+  INGEST_CONSTANT_SOURCE_CHANGED: {
+    severity: "block",
+    meaning: "the cell a mapping constant, subject-to charge or line constant was confirmed from no longer reads "
+      + "as confirmed (or was never confirmed)",
+  },
   INGEST_RANGE_SHARED_ENDPOINT: { severity: "block", meaning: "two ranges share an endpoint (20-25, 25-30)" },
   INGEST_CURRENCY_CONFLICT: { severity: "block", meaning: "the cell, column and header name different currencies" },
   INGEST_CURRENCY_MISSING: { severity: "block", meaning: "no currency for an amount (no cell, column, header or default)" },

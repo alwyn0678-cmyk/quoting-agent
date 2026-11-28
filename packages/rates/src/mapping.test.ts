@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import {
   mappingFingerprint, mappingToJson, matchMapping, parseMappingJson, parseMappingYaml, selectMapping, type MappingResult, type MappingSpec,
@@ -115,6 +116,25 @@ describe("a mapping that does not validate is INGEST_MAPPING_INVALID, naming the
     expect(ok(declare("thousands")).numbers.three_digit_group).toBe("thousands");
     expect(ok(parseMappingYaml(D2_YAML)).numbers.three_digit_group).toBeUndefined();
     expect(errors(declare("guess"))).toMatch(/numbers\.three_digit_group/);
+  });
+});
+
+describe("confirmed_sources: the text a person confirmed each constant's source cell from (P2a final review H1)", () => {
+  const sha = (t: string) => createHash("sha256").update(t).digest("hex");
+  const TEXT = "ETS EUR 12 per TEU";
+  const withConfirmed = (entry: string) => `${D2_YAML}confirmed_sources:\n  ${entry}\n`;
+  it("an entry is the cell (Sheet!A1), its normalised text and that text's sha256; the JSON form keeps them", () => {
+    const m = ok(parseMappingYaml(withConfirmed(`"Remarks!A30": { text: "${TEXT}", sha256: ${sha(TEXT)} }`)));
+    expect(m.confirmed_sources).toEqual({ "Remarks!A30": { text: TEXT, sha256: sha(TEXT) } });
+    expect(ok(parseMappingJson(mappingToJson(m)))).toEqual(m);
+    expect(ok(parseMappingYaml(D2_YAML)).confirmed_sources).toEqual({});
+  });
+  it("a sha256 that is not its text's, a text that is not normalised, or a cell without its sheet is refused", () => {
+    expect(errors(parseMappingYaml(withConfirmed(`"Remarks!A30": { text: "${TEXT}", sha256: ${sha("ETS EUR 18 per TEU")} }`))))
+      .toMatch(/confirmed_sources\.Remarks!A30.*sha256 of its text/);
+    expect(errors(parseMappingYaml(withConfirmed(`"Remarks!A30": { text: " ${TEXT}", sha256: ${sha(` ${TEXT}`)} }`))))
+      .toMatch(/confirmed_sources\.Remarks!A30.*normalised/);
+    expect(errors(parseMappingYaml(withConfirmed(`"A30": { text: "${TEXT}", sha256: ${sha(TEXT)} }`)))).toMatch(/confirmed_sources/);
   });
 });
 

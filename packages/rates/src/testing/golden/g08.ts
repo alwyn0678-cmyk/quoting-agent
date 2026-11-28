@@ -5,7 +5,7 @@ import { pick, rng, table, written, type GoldenLine, type GoldenSheet } from "./
  * G08 `elbkai-groupage-per100kg.xlsx` (research golden set; zones as rows; R27). Carrier Fleetkamp Logistik.
  * Rows DE-1, DE-2, PL-1, PL-2; columns "1–100", "101–200", "201–500", "502–1000", "1001–2500" (EUR per 100 kg),
  * "Min EUR", "Maut %". As sent, the loader's band-gap error at 501 kg on every line (blocking, with the cell);
- * G08b (`sheet-b.xlsx`, the carrier's corrected sheet, read by the mapping's version 2): 4 LTL lines with
+ * G08b (`sheet-b.xlsx`, the carrier's corrected sheet, read by the mapping's version 4): 4 LTL lines with
  * PER_100KG bands and a minimum, and a toll PCT_OF the freight. Rates INVENTED (seeded).
  */
 
@@ -33,8 +33,9 @@ const sheet = (bands: string[]): CellSpec[][] => [
   ["Frachtpflichtiges Gewicht: 1 m³ = 200 kg, 1 Lademeter = 1.500 kg; Höchstgewicht 2.500 kg je Sendung"],
 ];
 
-const mapping = (version: number, bands: string[]) => `# Fleetkamp Logistik's groupage tariff per 100 kg, zones as rows (golden sheet G08${version === 2 ? "b: the carrier's corrected sheet" : ""}).
+const mapping = (version: number, bands: string[]) => `# Fleetkamp Logistik's groupage tariff per 100 kg, zones as rows (golden sheet G08${version === 4 ? "b: the carrier's corrected sheet" : ""}).
 mapping: elbkai/fleetkamp-per100kg
+# v3 / v4 (P2a final review): v1 / v2 with the conditions cell the line constants come from, as confirmed.
 version: ${version}
 match: { file: [xlsx], sheet: "^Tarif$", header_contains: [Zone, Min EUR, Maut %] }
 tariff:
@@ -71,6 +72,8 @@ zones:
   - { table: FK-DE, const: [{ id: FK-DE-1, country: DE, prefix_len: 2, ranges: [{ from: "30", to: "59" }] }, { id: FK-DE-2, country: DE, prefix_len: 2, ranges: [{ from: "01", to: "19" }, { from: "60", to: "99" }] }] }
   - { table: FK-PL, const: [{ id: FK-PL-1, country: PL, prefix_len: 2, ranges: [{ from: "00", to: "49" }] }, { id: FK-PL-2, country: PL, prefix_len: 2, ranges: [{ from: "50", to: "99" }] }] }
 ignore_cells: [{ sheet: Tarif, range: A1, reason: title }]
+confirmed_sources:
+  "Tarif!A10": { text: "Frachtpflichtiges Gewicht: 1 m³ = 200 kg, 1 Lademeter = 1.500 kg; Höchstgewicht 2.500 kg je Sendung", sha256: a5a891b2a5884a1433ca9606e2884ccc7b3713c6f90ac5d43137ca33f1f128ec }
 `;
 
 const lines: GoldenLine[] = ZONES.map(([, zone], i) => ({
@@ -96,7 +99,7 @@ export const G08: GoldenSheet = {
     { name: "sheet.xlsx", kind: "xlsx", sheets: [{ name: "Tarif", rows: sheet(SENT) }] },
     { name: "sheet-b.xlsx", kind: "xlsx", sheets: [{ name: "Tarif", rows: sheet(FIXED) }] },
   ],
-  mappings: { "mapping.yaml": mapping(1, SENT), "mapping-b.yaml": mapping(2, FIXED) },
+  mappings: { "mapping.yaml": mapping(3, SENT), "mapping-b.yaml": mapping(4, FIXED) },
   lines,
   runs: [
     {
@@ -105,7 +108,7 @@ export const G08: GoldenSheet = {
       expect: { status: "blocked", codes: [...[5, 6, 7, 8].map((row) => `INGEST_LOADER_ERROR @Tarif!B${row}`), "INGEST_NO_LINES"], reconciliation: RECON, lines: "none" },
     },
     {
-      name: "G08b, the gap fixed (mapping version 2)",
+      name: "G08b, the gap fixed (mapping version 4)",
       file: "sheet-b.xlsx", mapping: "mapping-b.yaml",
       expect: { status: "ready", codes: [], reconciliation: RECON, lines: "canonical" },
     },

@@ -1,5 +1,5 @@
 import { issue, type Issue, type IssueCode } from "../codes.js";
-import type { MappingSpec } from "../mapping.js";
+import { MAX_SOURCE_TEXT, normalizeSourceText, sourceTextHash, type MappingSpec } from "../mapping.js";
 import {
   address, cellRef, parseAddress, parseRange, sheetByName, valueCell, type CellType, type Grid, type GridSheet,
 } from "../read/grid.js";
@@ -108,6 +108,24 @@ export class Ctx {
       return { ok: true, cell: { text: c.text, type: c.resultType ?? "string", ref } };
     }
     return { ok: true, cell: { text: c.text, type: c.type === "merge" ? "string" : c.type, ref } };
+  }
+
+  /**
+   * A constant's source cell, read, against the text a person confirmed it from (`confirmed_sources`, by the
+   * cited address on its sheet): a cell that reads otherwise, or was never confirmed, blocks at its cell — once
+   * per cell, however many constants cite it. `what` names the citing constant ("constant MYC").
+   */
+  confirmSource(addr: string, defaultSheet: string, cell: ReadCell, what: string): void {
+    const key = addr.lastIndexOf("!") >= 0 ? addr : `${defaultSheet}!${addr}`;
+    const text = normalizeSourceText(cell.text);
+    const shown = text.length > MAX_SOURCE_TEXT ? `${text.slice(0, MAX_SOURCE_TEXT)}…` : text;
+    const confirmed = Object.hasOwn(this.mapping.confirmed_sources, key) ? this.mapping.confirmed_sources[key] : undefined;
+    if (!confirmed) {
+      const entry = `confirmed_sources: { ${JSON.stringify(key)}: { text: ${JSON.stringify(shown)}, sha256: ${sourceTextHash(text)} } }`;
+      this.addOnce("INGEST_CONSTANT_SOURCE_CHANGED", `${what}: ${key} has no confirmed text in the mapping — once a person has checked the cell, ${entry}`, cell.ref);
+    } else if (confirmed.sha256 !== sourceTextHash(text)) {
+      this.addOnce("INGEST_CONSTANT_SOURCE_CHANGED", `${what}: ${key} no longer reads as confirmed: '${confirmed.text}' → '${shown}'`, cell.ref);
+    }
   }
 
   /** A mapping cell address ("B2" on `defaultSheet`, or "Sheet!B2"), read. */

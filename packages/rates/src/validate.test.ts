@@ -22,6 +22,7 @@ describe("every D6 code is blocking or a warning", () => {
       "INGEST_UNKNOWN_CHARGE_CODE",
       "INGEST_NUMBER_AMBIGUOUS", // P2a review: a lone separator before three digits, undeclared
       "INGEST_SUBJECT_TO_UNRESOLVED", "INGEST_RANGE_SHARED_ENDPOINT", "INGEST_CURRENCY_CONFLICT", "INGEST_DUPLICATE_IN_FILE",
+      "INGEST_CONSTANT_SOURCE_CHANGED", // P2a final review: a constant's note cell no longer reads as confirmed
       // D6 B, validity and loader
       "INGEST_UFN", "INGEST_NO_VALIDITY", "INGEST_ROW_RECONCILIATION", "INGEST_LOADER_ERROR",
       // each file check its own code; the mapping against the file; the reviewer's date; no currency; nothing to activate

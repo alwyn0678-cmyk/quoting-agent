@@ -9,7 +9,8 @@ import { endOf } from "./values.js";
 import type { ZonesResult } from "./zones.js";
 
 /**
- * Line drafts → canonical tariffs. Person-confirmed constants join the lines they apply to, subject-to
+ * Line drafts → canonical tariffs. Person-confirmed constants join the lines they apply to (each source cell
+ * checked against the text it was confirmed from: INGEST_CONSTANT_SOURCE_CHANGED), subject-to
  * charges are resolved or block, every charge code must be the tenant's, duplicate keys with
  * overlapping validity block, and each tariff must pass the strict `loadTariff` — whose every error
  * becomes INGEST_LOADER_ERROR carrying the cell of the line (or zone) it names. An open-ended tariff
@@ -48,6 +49,7 @@ export function applyConstants(ctx: Ctx, drafts: LineDraft[], defaultSheet: stri
       ctx.addOnce("INGEST_MAPPING_MISMATCH", `constant ${c.code}: its source cell is empty`, src.cell.ref);
       continue;
     }
+    ctx.confirmSource(c.source, defaultSheet, src.cell, `constant ${c.code}`);
     let fuel: ChargeWire["fuel"];
     if (c.basis === "FUEL_INDEX") {
       fuel = c.fuel_rule && catalog.fuel_rules && Object.hasOwn(catalog.fuel_rules, c.fuel_rule) ? catalog.fuel_rules[c.fuel_rule] : undefined;
@@ -77,6 +79,7 @@ export function resolveSubjectTo(ctx: Ctx, defaultSheet: string): void {
       ctx.addOnce(src.code, src.message, src.ref);
       continue;
     }
+    ctx.confirmSource(s.source, defaultSheet, src.cell, `subject-to ${s.code}`);
     const r = s.resolution;
     if (r && "not_charged" in r) continue;
     if (r && (ctx.options.catalog.tariffs ?? []).includes(r.linked_tariff)) continue;

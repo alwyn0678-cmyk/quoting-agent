@@ -238,7 +238,7 @@ const ConstantSchema = ChargeTemplateSchema.extend({
   fuel_rule: z.string().min(1).max(60).optional(),
   /** Only these tariffs (default: every tariff of the mapping). */
   tariffs: z.array(TariffId).min(1).max(20).optional(),
-  /** The note cell a person confirmed this charge from (research M12). */
+  /** The note cell a person confirmed this charge from (research M12); its text is in `confirmed_sources`. */
   source: CellAddr,
 }).strict();
 export type ConstantSpec = z.infer<typeof ConstantSchema>;
@@ -265,6 +265,23 @@ const PlaceTargetSchema = z.union([
 export type PlaceTarget = z.infer<typeof PlaceTargetSchema>;
 
 export const ValueStateSchema = z.enum(["INCLUDED", "NOT_OFFERED", "ON_REQUEST", "SUBJECT_TO"]);
+
+/** A source cell's text as it is confirmed and compared: Unicode NFC, trimmed, every whitespace run one space. */
+export const normalizeSourceText = (s: string): string => s.normalize("NFC").trim().replace(/\s+/g, " ");
+/** The sha256 (hex) of a source cell's normalised text, as UTF-8. */
+export const sourceTextHash = (s: string): string => createHash("sha256").update(normalizeSourceText(s), "utf8").digest("hex");
+/** The longest source text a mapping confirms. */
+export const MAX_SOURCE_TEXT = 2000;
+
+/** One confirmed source cell: its normalised text and that text's hash (research M12; P2a final review H1). */
+const ConfirmedSourceSchema = z.object({
+  text: z.string().min(1).max(MAX_SOURCE_TEXT),
+  sha256: z.string().regex(/^[0-9a-f]{64}$/),
+}).strict()
+  .refine((c) => c.text === normalizeSourceText(c.text), "text is normalised (NFC, trimmed, single spaces)")
+  .refine((c) => c.sha256 === sourceTextHash(c.text), "sha256 is the sha256 of its text");
+/** "Sheet!B2": a confirmed source cell always names its sheet. */
+const QualifiedCellAddr = z.string().regex(/^[^!]{1,31}![A-Z]{1,3}[1-9]\d{0,6}$/, "a cell with its sheet: Sheet!B2");
 
 const sheetRange = { sheet: z.string().min(1).max(31), range: RangeAddr.optional() };
 
@@ -309,6 +326,10 @@ export const MappingSchema = z.object({
   ignore_sheets: z.array(z.object({ sheet: z.string().min(1).max(31), reason }).strict()).max(50).default([]),
   ignore_tables: z.array(z.object({ ...sheetRange, range: RangeAddr, reason }).strict()).max(50).default([]),
   ignore_cells: z.array(z.object({ ...sheetRange, range: RangeAddr, reason }).strict()).max(50).default([]),
+  /** Each cell a constant, a subject-to charge or a line constant comes from ("Sheet!A10"), as a person confirmed it
+   *  when the mapping was saved: on every import the cell must still read so (INGEST_CONSTANT_SOURCE_CHANGED). */
+  confirmed_sources: z.record(QualifiedCellAddr, ConfirmedSourceSchema)
+    .refine((r) => Object.keys(r).length <= 150, "at most 150 confirmed source cells").default({}),
 }).strict().superRefine((m, ctx) => {
   m.tables.forEach((t, i) => {
     const merged = { ...m.tariff, ...t.tariff };

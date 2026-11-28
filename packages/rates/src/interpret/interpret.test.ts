@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { afterEach, describe, expect, it } from "vitest";
 import { installUnlocodePorts } from "../../../core/src/places/locodes.js";
 import { interpret, reconcileTable } from "../interpret.js";
@@ -260,10 +261,56 @@ describe("sheets, tables and notes nobody mapped are reported (M2, M3, M12, M13)
   - { code: THC, source: "Remarks!A1", resolution: { linked_tariff: aurora-local-charges } }
   - { code: PSS, source: "Remarks!A1", resolution: { not_charged: true } }
 notes: [{ sheet: Remarks }]
+confirmed_sources:
+  "Remarks!A1": { text: "The Basic Ocean Rate is subject to OBS, EES, THC and PSS", sha256: ${createHash("sha256").update(remarks.rows[0]![0] as string).digest("hex")} }
 `;
     const r = await importSheets(sheets, FCL(patch), { catalog: { ...CAT, tariffs: ["aurora-local-charges"] } });
     expect(codesOf(r)).toEqual(["INGEST_SUBJECT_TO_UNRESOLVED @Remarks!A1", "INGEST_SUBJECT_TO_UNRESOLVED @Remarks!A1"]);
     expect(r.issues.map((i) => i.message.match(/subject to (\w+)/)?.[1])).toEqual(["OBS", "EES"]);
+  });
+});
+
+describe("a constant's source cell is checked against the text a person confirmed (P2a final review H1)", () => {
+  const sha = (t: string) => createHash("sha256").update(t).digest("hex");
+  const confirmed = (entries: Record<string, string>) =>
+    `confirmed_sources:\n${Object.entries(entries).map(([cell, text]) => `  "${cell}": { text: ${JSON.stringify(text)}, sha256: ${sha(text)} }`).join("\n")}\n`;
+  const ETS = "ETS EUR 12.00 per TEU on every container";
+  const SUBJ = "The Basic Ocean Rate is subject to PSS";
+  const constants = `constants:
+  - { code: ETS, category: SURCHARGE, basis: PER_TEU, rate: "12", currency: EUR, source: "Remarks!A1" }
+subject_to:
+  - { code: PSS, source: "Remarks!A2", resolution: { not_charged: true } }
+notes: [{ sheet: Remarks }]
+`;
+  const remarks = (a1: CellSpec, a2: CellSpec = SUBJ): SheetSpec => ({ name: "Remarks", rows: [[a1], [a2]] });
+  const go = (a1: CellSpec, patch: string, a2?: CellSpec) =>
+    importSheets([...fclSheet([ROW()]), remarks(a1, a2)], FCL(constants + patch), { catalog: CAT });
+
+  it("the confirmed text: the constant joins its lines and nothing is raised (whitespace is normalised)", async () => {
+    const r = await go(`  ETS  EUR 12.00 per TEU\non every container `, confirmed({ "Remarks!A1": ETS, "Remarks!A2": SUBJ }));
+    expect(codesOf(r)).toEqual([]);
+    expect(r.tariffs[0]!.lines.every((l) => l.charges.some((c) => c.code === "ETS" && c.rate === "12"))).toBe(true);
+  });
+  it("a changed cell blocks — INGEST_CONSTANT_SOURCE_CHANGED with the cell and the old → new text — for a constant and a subject-to note alike", async () => {
+    const r = await go("ETS EUR 18.00 per TEU on every container", confirmed({ "Remarks!A1": ETS, "Remarks!A2": SUBJ }), "subject to PSS and EES");
+    expect(codesOf(r)).toEqual(["INGEST_CONSTANT_SOURCE_CHANGED @Remarks!A1", "INGEST_CONSTANT_SOURCE_CHANGED @Remarks!A2"]);
+    expect(r.issues.map((i) => [i.severity, i.message])).toEqual([
+      ["block", `constant ETS: Remarks!A1 no longer reads as confirmed: '${ETS}' → 'ETS EUR 18.00 per TEU on every container'`],
+      ["block", `subject-to PSS: Remarks!A2 no longer reads as confirmed: '${SUBJ}' → 'subject to PSS and EES'`],
+    ]);
+  });
+  it("a source never confirmed blocks too, naming the text and sha256 a person would confirm", async () => {
+    const r = await go(ETS, confirmed({ "Remarks!A2": SUBJ }));
+    expect(codesOf(r)).toEqual(["INGEST_CONSTANT_SOURCE_CHANGED @Remarks!A1"]);
+    expect(r.issues[0]!.message).toBe(`constant ETS: Remarks!A1 has no confirmed text in the mapping — once a person has checked the cell, `
+      + `confirmed_sources: { "Remarks!A1": { text: ${JSON.stringify(ETS)}, sha256: ${sha(ETS)} } }`);
+  });
+  it("a line constant's note cell is checked the same way (tariff.line.sources)", async () => {
+    const m = `${FCL().replace("tariff:\n", "tariff:\n  line: { transit_days: 30, sources: [\"Remarks!A1\"] }\n")}notes: [{ sheet: Remarks }]\n`
+      + confirmed({ "Remarks!A1": "transit 30 days" });
+    const at = (note: string) => importSheets([...fclSheet([ROW()]), { name: "Remarks", rows: [[note]] }], m, { catalog: CAT });
+    expect(codesOf(await at("transit 30 days"))).toEqual([]);
+    expect(codesOf(await at("transit 35 days"))).toEqual(["INGEST_CONSTANT_SOURCE_CHANGED @Remarks!A1"]);
   });
 });
 
