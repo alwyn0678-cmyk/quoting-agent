@@ -1,7 +1,7 @@
 # QuoteAgent
 
 [![CI](https://github.com/alwyn0678-cmyk/quoting-agent/actions/workflows/ci.yml/badge.svg)](https://github.com/alwyn0678-cmyk/quoting-agent/actions/workflows/ci.yml)
-![tests](https://img.shields.io/badge/tests-1%2C691%20unit%20%2B%2042%20SQL-2ea44f?style=flat-square)
+![tests](https://img.shields.io/badge/tests-1%2C807%20unit%20%2B%2042%20SQL-2ea44f?style=flat-square)
 ![evals](https://img.shields.io/badge/live%20evals-pass%5E3%20sea%2060%2F60%20%C2%B7%20air%2012%2F12%20%C2%B7%20road%2014%2F14-2ea44f?style=flat-square)
 ![vulnerabilities](https://img.shields.io/badge/npm%20audit%20%28app%20%2B%20web%29-0%20vulnerabilities-2ea44f?style=flat-square)
 ![TypeScript](https://img.shields.io/badge/TypeScript-strict%20ESM-3178c6?style=flat-square&logo=typescript&logoColor=white)
@@ -132,7 +132,7 @@ Supabase's service key (P3 replaces it); the Trigger.dev worker inherits advisor
 
 ## Tests and evals
 ```bash
-npm test               # 1,691 hermetic unit tests — no keys, no network
+npm test               # 1,807 hermetic unit tests — no keys, no network
 npm run eval:replay    # the full pipeline over all 85 recorded runs (what CI runs; must be exact)
 npm run eval:ingest    # the twelve golden rate sheets through their mappings: precision = recall = 100 %
 npm run eval:gate      # live release gate, pass^3 (needs a key; billed)

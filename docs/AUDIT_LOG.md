@@ -4,6 +4,33 @@ Per-phase audit trail (self-review + codex second-opinion + reconciliation). New
 
 ---
 
+## 2026-11-28 — demo redesign, direction A "Instrument" (owner choice)
+
+Research first: `docs/research/demo-design-best-in-class.md` (36 sites visited — freight-tech and AI-freight peers,
+AI-agent product pages, Stripe/Linear-class product craft, explorable explanations — patterns, an audit of the demo,
+three directions). The owner chose A ("Instrument"), demo only; the dashboard restyle is later. Spec:
+`docs/superpowers/specs/2026-11-28-demo-instrument-design.md` (11 acceptance criteria).
+
+Built: Instrument Sans + IBM Plex Mono self-hosted (59.7 KB WOFF2); the home hero replays the m22 injection run in
+four beats (≤ 2.85 s, interruptible, never autoplays under reduced motion or out of view); "Walk through an example"
+opens m22; a lab-result row; a two-minute tour; a share card (og.png) generated at build from the trace; the run
+trace gets a step rail and **brushing** (an extracted value lights its verbatim words in the email; 51 fields across
+19 runs; reworded values stay unlinked); the rate-import walkthrough holds the sheet beside the steps from 1100 px
+and opens row excerpts inline below that; the 390 px overflows and small tap targets are fixed. JS +5.7 KB gzipped.
+
+**Independent review** — no blockers; 9 findings fixed test-first: the whole trace sat in a polite live region
+(screen readers read email fragments on every Tab); the hero-figures test passed with the guard removed (now pinned
+field by field to trace paths, and every digit rendered in the hero and share card must come from them); the
+scorecard could drift (now tied to the fixtures' splits and AUDIT_LOG; a mutation of each constant fails); code's
+equipment label was credited to the model; the "no remote loads" build check only covered fonts (now any
+script/link/fetch/import to another origin fails the build); hover-leave cleared a focused field's brush; autoplay ran
+in background tabs; two control labels were inaccurate; brushing had no Latin word boundary.
+
+Evidence: 1,807 unit tests, `eval:replay` 85/85, demo data fresh, demo typecheck/build (font, JS and remote-load
+budgets)/smoke pass, a scripted 390/1440 px layout check (hero card top at 453 px on a phone). No live spend.
+
+---
+
 ## 2026-11-28 — pricing date, demo rate-import walkthrough, `npm run trial`, P3a-1 settings + roles
 
 ### Pricing date (ASSUMPTIONS H4)

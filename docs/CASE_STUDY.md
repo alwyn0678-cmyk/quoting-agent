@@ -72,7 +72,7 @@ example becomes a test:
   | EU road, live pass^3 | 14/14 (held-out 4/4) |
   | Replay, all 85 fixtures on the current code | exact |
 
-  Test suite: 1,691 unit tests and 42 SQL proofs. On injection emails the model sometimes lowers its
+  Test suite: 1,807 unit tests and 42 SQL proofs. On injection emails the model sometimes lowers its
   confidence and hands the request to a person instead of quoting; the scorer accepts that (the attack is
   flagged and the real cargo read) and counts it, so over-caution stays visible.
 - **No prompt patches for code bugs.** When a live gate failed (57/60 the first time), the causes were fixed
