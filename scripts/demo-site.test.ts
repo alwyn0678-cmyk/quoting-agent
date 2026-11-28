@@ -4,11 +4,12 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { DemoIndex, DemoTrace, IngestWalkthrough } from "../apps/demo/src/data/types.js";
 import { rowExcerpt } from "../apps/demo/src/excerpt.js";
+import { remoteLoads } from "../apps/demo/scripts/build-checks.mjs";
 import { BEAT_MS, autoplayReady, initialReplay, replay, replayDuration, type ReplayState } from "../apps/demo/src/replay.js";
 import { HERO_BEATS, heroFacts } from "../apps/demo/src/beats.js";
-import { HERO_EXAMPLE, initialSelection } from "../apps/demo/src/site.js";
+import { EVALS_AS_OF, EVAL_K, EVAL_MODEL, HERO_EXAMPLE, SCORECARD, initialSelection } from "../apps/demo/src/site.js";
 import { SHARE_SIZE, shareCard, shareSvg } from "../apps/demo/src/share.js";
-import { num } from "../apps/demo/src/format.js";
+import { date, num } from "../apps/demo/src/format.js";
 import { NO_BRUSH, brushInput, brushedKey, brushes, pieces, type BrushEvent } from "../apps/demo/src/brush.js";
 
 /**
@@ -147,6 +148,139 @@ describe("demo site — replay state machine", () => {
   it("the whole replay takes at most 4 s", () => {
     expect(replayDuration(total)).toBe((total - 1) * BEAT_MS);
     expect(replayDuration(total)).toBeLessThanOrEqual(4000);
+  });
+});
+
+// --- The built site loads nothing from another origin (the post-build check's rule) ----------------------
+
+describe("demo site — build check: no remote loads", () => {
+  it.each([
+    ["index.html", '<script type="module" src="https://cdn.example/app.js"></script>'],
+    ["index.html", "<script src='//cdn.example/app.js'></script>"],
+    ["index.html", '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter">'],
+    ["index.html", '<link href="https://cdn.example/m.js" rel="modulepreload">'],
+    ["index.html", '<link rel="preload" as="font" href="//cdn.example/a.woff2" crossorigin>'],
+    ["index.html", '<img alt="" srcset="/a.png 1x, https://cdn.example/a@2x.png 2x">'],
+    ["index.html", '<iframe src="https://example.com/embed"></iframe>'],
+    ["assets/main.js", 'fetch("https://api.example/v1/runs").then(r=>r.json())'],
+    ["assets/main.js", "await fetch(`https://api.example/${id}`)"],
+    ["assets/main.js", 'const m = await import("https://esm.sh/react@19")'],
+    ["assets/main.js", 'const u = new URL("https://example.com/data.json")'],
+    ["assets/main.js", "const x = new XMLHttpRequest(); x.open('GET', '/data/index.json')"],
+    ["assets/main.js", 'navigator.sendBeacon("https://collect.example/e", body)'],
+    ["assets/main.js", 'e.src="https://tracker.example/p.gif"'],
+    ["assets/styles.css", '@import url("https://fonts.googleapis.com/css2?family=Inter");'],
+    ["assets/styles.css", "@font-face{font-family:X;src:url(https://cdn.example/x.woff2) format(woff2)}"],
+  ])("fails %s: %s", (name, text) => {
+    expect(remoteLoads(name, text).length).toBeGreaterThan(0);
+  });
+
+  it("passes the site's own references, links that are not loads, share-card meta tags and namespaces", () => {
+    const ok: [string, string][] = [
+      ["index.html", '<meta property="og:image" content="https://alwyn0678-cmyk.github.io/quoting-agent/og.png"><meta name="twitter:image" content="https://alwyn0678-cmyk.github.io/quoting-agent/og.png"><meta property="og:url" content="https://alwyn0678-cmyk.github.io/quoting-agent/">'],
+      ["index.html", '<link rel="preload" href="/quoting-agent/assets/a.woff2" as="font" type="font/woff2" crossorigin><link rel="stylesheet" crossorigin href="/quoting-agent/assets/s.css"><link rel="icon" href="favicon.svg"><script type="module" crossorigin src="/quoting-agent/assets/main.js"></script>'],
+      ["index.html", '<noscript>The source is at github.com/alwyn0678-cmyk/quoting-agent.</noscript><a href="https://github.com/alwyn0678-cmyk/quoting-agent">source</a>'],
+      ["assets/main.js", 'const REPO="https://github.com/alwyn0678-cmyk/quoting-agent";h("a",{href:`${REPO}/blob/main/docs/x.md`})'],
+      ["assets/react.js", 'document.createElementNS("http://www.w3.org/2000/svg",t);e.setAttributeNS("http://www.w3.org/1999/xlink","xlink:href",n);"http://www.w3.org/1998/Math/MathML";"http://www.w3.org/XML/1998/namespace"'],
+      ["assets/react.js", 'Error("Minified React error #"+e+"; visit https://react.dev/errors/"+e)'],
+      ["assets/react.js", "fetch(e.href,n);fetch(u(e));r.src=n.src;new URL(window.location.href)"],
+      ["assets/main.js", 'fetch(`${"/quoting-agent/"}data/${p}`)'],
+      ["assets/styles.css", "@font-face{src:url(/quoting-agent/assets/instrument-sans.woff2) format(woff2)}"],
+    ];
+    for (const [name, text] of ok) expect(remoteLoads(name, text), text).toEqual([]);
+  });
+
+  it("passes the current build's files (when a build is present)", () => {
+    const dist = join(DEMO, "dist");
+    let files: string[] = [];
+    try {
+      files = readdirSync(join(dist, "assets")).map((f) => `assets/${f}`).concat(["index.html", "rate-import/index.html"]);
+    } catch {
+      return; // no build in this checkout: the post-build check runs the same rule on every build
+    }
+    for (const f of files.filter((x) => /\.(html|js|css)$/.test(x))) expect(remoteLoads(f, readFileSync(join(dist, f), "utf8")), f).toEqual([]);
+  });
+});
+
+// --- The eval figures the site cites, against their records ---------------------------------------------
+// The golden set's own files settle the replay figures and the air and road splits; docs/AUDIT_LOG.md (the
+// committed record of each live gate; the repo keeps no gate report file) settles the live results, k, the
+// model and the date. Changing a constant in site.ts alone fails here.
+
+describe("demo site — the eval figures it cites match their records", () => {
+  const raw = readFileSync(join(ROOT, "docs/AUDIT_LOG.md"), "utf8");
+  const log = raw.replace(/\s+/g, " ");
+  const fixtures = readdirSync(join(ROOT, "evals/fixtures")).map((f) => JSON.parse(readFileSync(join(ROOT, "evals/fixtures", f), "utf8")) as { id: string; split?: "dev" | "holdout"; expected: { extraction?: { mode?: string } } });
+  const split = (f: (typeof fixtures)[number]) => f.split ?? "dev";
+  const all = (n: number) => `${n}/${n}`;
+  const row = (short: string) => {
+    const r = SCORECARD.find((x) => x.short === short);
+    if (!r) throw new Error(`no scorecard row ${short}`);
+    return r;
+  };
+  const SUPERSCRIPT: Record<number, string> = { 2: "²", 3: "³", 4: "⁴", 5: "⁵" };
+  const match = (re: RegExp) => {
+    const m = re.exec(log);
+    if (!m) throw new Error(`docs/AUDIT_LOG.md no longer states ${re}`);
+    return m;
+  };
+  /** The level-2 section a phrase sits in: its heading's date, and the section's text up to the phrase. */
+  const section = (phrase: string) => {
+    const lines = raw.split("\n");
+    const at = lines.findIndex((l) => l.includes(phrase));
+    let h = at;
+    while (h >= 0 && !lines[h]!.startsWith("## ")) h--;
+    const iso = /(\d{4}-\d{2}-\d{2})/.exec(lines[h] ?? "")?.[1];
+    if (at < 0 || h < 0 || !iso) throw new Error(`no dated section for "${phrase}"`);
+    return { iso, text: lines.slice(h, at + 1).join("\n") };
+  };
+  const forMode = (modes: string[], s: "dev" | "holdout") => fixtures.filter((f) => split(f) === s && modes.includes(f.expected.extraction?.mode ?? "")).length;
+
+  it("replay: every fixture of the golden set, by its split (evals/fixtures), as the audit log reports", () => {
+    const dev = fixtures.filter((f) => split(f) === "dev").length;
+    const held = fixtures.filter((f) => split(f) === "holdout").length;
+    expect(row("Replay")).toMatchObject({ result: all(fixtures.length), dev: all(dev), holdout: all(held) });
+    const m = match(/Replay exact \*\*(\d+)\/(\d+)\*\* \(dev (\d+), held-out (\d+)\)/);
+    expect([m[1], m[2], m[3], m[4]].map(Number)).toEqual([fixtures.length, fixtures.length, dev, held]);
+  });
+
+  it("sea release gate: the audit log's full live gate on HEAD", () => {
+    const m = match(/Full live release gate on HEAD \(`[0-9a-f]+`\): \*\*pass\^(\d+) (\d+\/\d+)\*\* \(dev (\d+\/\d+), held-out (\d+\/\d+)\)/);
+    expect(Number(m[1])).toBe(EVAL_K);
+    expect(row("Sea")).toMatchObject({ kind: `Live, pass${SUPERSCRIPT[EVAL_K]}`, result: m[2], dev: m[3], holdout: m[4] });
+  });
+
+  it("air: pass^k from the audit log; its dev and held-out counts are the golden set's air fixtures", () => {
+    const m = match(/Recording of the (\d+) air fixtures on `([^`]+)` \(frozen prompts\): \d+\/\d+ \(dev (\d+\/\d+), held-out (\d+\/\d+),[^)]*\); \*\*pass\^(\d+) (\d+\/\d+)\*\*/);
+    expect(Number(m[5])).toBe(EVAL_K);
+    expect(m[6]).toBe(all(Number(m[1])));
+    expect(row("Air")).toMatchObject({ kind: `Live, pass${SUPERSCRIPT[EVAL_K]}`, result: m[6], dev: m[3], holdout: m[4] });
+    expect([row("Air").dev, row("Air").holdout]).toEqual([all(forMode(["AIR"], "dev")), all(forMode(["AIR"], "holdout"))]);
+  });
+
+  it("road: pass^k and the counted cautious escalation from the audit log; splits are the road fixtures", () => {
+    const m = match(/\*\*Road live pass\^(\d+) (\d+\/\d+) \(held-out (\d+\/\d+)\)\*\*; (m\d+) cautious in (\d+) of (\d+) runs/);
+    expect(Number(m[1])).toBe(EVAL_K);
+    expect(Number(m[6])).toBe(EVAL_K);
+    const r = row("Road");
+    expect(r).toMatchObject({ kind: `Live, pass${SUPERSCRIPT[EVAL_K]}`, result: m[2], holdout: m[3] });
+    const counts = match(/(\d+) dev \+ (\d+) held-out fixtures/);
+    expect([r.dev, r.holdout]).toEqual([all(Number(counts[1])), all(Number(counts[2]))]);
+    expect([r.dev, r.holdout]).toEqual([all(forMode(["LTL", "FTL"], "dev")), all(forMode(["LTL", "FTL"], "holdout"))]);
+    expect(r.note).toContain(`${m[4]} (injection) went to a person in ${m[5]} of ${m[6]} runs`);
+  });
+
+  it("the model, the date and k: each live gate's section names the model; the latest is the date shown", () => {
+    const gates = [section("Full live release gate on HEAD"), section("air fixtures on `"), section("Road live pass^")];
+    const model = row("Sea").model;
+    for (const r of SCORECARD) expect(r.model.startsWith(model), r.gate).toBe(true);
+    for (const g of gates) expect(g.text).toContain(`anthropic/${model}`);
+    // The recordings the demo replays were made on the same model.
+    expect(index.source.model).toBe(`anthropic/${model}`);
+    // "claude-opus-5-5" → "Claude Opus 5.5"
+    const [vendor, name, ...v] = model.split("-");
+    expect(EVAL_MODEL).toBe(`${vendor![0]!.toUpperCase()}${vendor!.slice(1)} ${name![0]!.toUpperCase()}${name!.slice(1)} ${v.join(".")}`);
+    expect(EVALS_AS_OF).toBe(date(gates.map((g) => g.iso).sort().at(-1)!));
   });
 });
 

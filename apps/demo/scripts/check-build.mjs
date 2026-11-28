@@ -1,9 +1,10 @@
-// Post-build check (runs as part of `npm run build`): the built site loads only its own WOFF2 fonts within the
+// Post-build check (runs as part of `npm run build`): the built site loads nothing from another origin, only its own WOFF2 fonts within the
 // font budget, stays within the JavaScript budget, and ships its share card. A failure fails the build.
 import { readFileSync, readdirSync, statSync, existsSync } from "node:fs";
 import { gzipSync } from "node:zlib";
 import { join, relative, resolve, dirname, extname } from "node:path";
 import { fileURLToPath } from "node:url";
+import { remoteLoads } from "./build-checks.mjs";
 
 const DIST = resolve(dirname(fileURLToPath(import.meta.url)), "../dist");
 const KB = 1024;
@@ -45,6 +46,9 @@ for (const f of all.filter((x) => [".css", ".html", ".js"].includes(extname(x)))
     else if (!existsSync(join(DIST, "assets", url.split("/").pop())) && !existsSync(resolve(dirname(f), url))) problems.push(`${relative(DIST, f)} references a missing font: ${url}`);
   }
   if (/fonts\.(googleapis|gstatic)\.com/.test(text)) problems.push(`${relative(DIST, f)} references Google Fonts`);
+  // Nothing at all is loaded from another origin: scripts, styles, preloads, images, frames, fetches, imports,
+  // sockets, beacons, XMLHttpRequest (build-checks.mjs; its rule is proven on fixtures in scripts/demo-site.test.ts).
+  problems.push(...remoteLoads(relative(DIST, f), text).map((p) => `loads from another origin: ${p}`));
 }
 
 // 2. JavaScript budget (gzip).

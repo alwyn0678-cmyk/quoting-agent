@@ -52,7 +52,8 @@ cd apps/demo
 npm ci
 npm run dev        # http://localhost:5173/quoting-agent/ (walkthrough: /quoting-agent/rate-import/)
 npm run build      # static files in dist/ (index.html, rate-import/index.html, og.png), then scripts/check-build.mjs:
-                   # only self-hosted WOFF2 fonts within 90 KB, JS within the budget, og.png 1200 × 630 and its meta tags
+                   # nothing loaded from another origin, only self-hosted WOFF2 fonts within 90 KB, JS within the
+                   # budget, og.png 1200 × 630 and its meta tags
 npx vite preview   # serve dist/ at http://localhost:4173/quoting-agent/
 npm run typecheck
 npm run smoke      # server-renders the hero replay, every example and the walkthrough: figures, rail, brushing, layout
