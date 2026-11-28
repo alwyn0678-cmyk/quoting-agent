@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { DemoIndex, DemoIndexEntry, DemoTrace } from "./data/types";
 import { useIndex, useTrace } from "./data/load";
 import { Icon } from "./icons";
 import { money, num } from "./format";
 import { TraceView } from "./Trace";
 import { EVALS_AS_OF, EVAL_MODEL, LINKS, PROOF, REPO, SCORECARD, doc } from "./site";
+import { RATE_IMPORT, Shell } from "./Shell";
 
 const HERO_EXAMPLE = "m22-linkport-injection-nl";
 
@@ -21,8 +22,8 @@ function initialSelection(index: DemoIndex): string {
 
 export function App() {
   const index = useIndex();
-  if (index.state === "error") return <Shell><p className="wrap load-error">The recorded runs could not be loaded ({index.message}).</p></Shell>;
-  if (index.state === "loading") return <Shell><p className="wrap loading" aria-live="polite">Loading recorded runs…</p></Shell>;
+  if (index.state === "error") return <Shell page="home"><p className="wrap load-error">The recorded runs could not be loaded ({index.message}).</p></Shell>;
+  if (index.state === "loading") return <Shell page="home"><p className="wrap loading" aria-live="polite">Loading recorded runs…</p></Shell>;
   return <Page index={index.value} />;
 }
 
@@ -46,7 +47,7 @@ function Page({ index }: { index: DemoIndex }) {
   }, []);
 
   return (
-    <Shell>
+    <Shell page="home">
       <Hero index={index} onOpen={() => select(HERO_EXAMPLE, "section")} />
       <section id="examples" ref={examplesRef} className="section examples" aria-labelledby="examples-title">
         <div className="wrap">
@@ -68,87 +69,6 @@ function Page({ index }: { index: DemoIndex }) {
       </section>
       <HowItWorks />
     </Shell>
-  );
-}
-
-function Shell({ children }: { children: ReactNode }) {
-  return (
-    <>
-      <a className="skip" href="#main">
-        Skip to the content
-      </a>
-      <header className="topbar">
-        <div className="wrap topbar-inner">
-          <a className="brand" href="./" aria-label="QuoteAgent demo home">
-            <span className="brand-mark" aria-hidden="true">
-              <svg viewBox="0 0 32 32" width="22" height="22">
-                <rect width="32" height="32" rx="7" fill="currentColor" />
-                <path d="M8 11.5h16M8 16h10M8 20.5h6" stroke="var(--bg)" strokeWidth="2.4" strokeLinecap="round" />
-                <circle cx="22.5" cy="20.5" r="2.6" fill="var(--bg)" />
-              </svg>
-            </span>
-            QuoteAgent
-          </a>
-          <nav className="topnav" aria-label="Page">
-            <a href="#examples">Examples</a>
-            <a href="#how">How it works</a>
-            <a href={REPO} className="topnav-gh">
-              <Icon name="github" size={17} />
-              <span>Source</span>
-            </a>
-            <ThemeToggle />
-          </nav>
-        </div>
-      </header>
-      <main id="main">{children}</main>
-      <footer className="footer">
-        <div className="wrap footer-inner">
-          <p>
-            QuoteAgent is open source (MIT). Every forwarder, carrier, rate and customer on this page is fictional. This page is static: it replays recorded runs, makes no
-            model calls and collects nothing.
-          </p>
-          <p>
-            <a href={REPO}>github.com/alwyn0678-cmyk/quoting-agent</a>
-          </p>
-        </div>
-      </footer>
-    </>
-  );
-}
-
-type Theme = "light" | "dark";
-function ThemeToggle() {
-  const systemDark = () => window.matchMedia?.("(prefers-color-scheme: dark)").matches ?? false;
-  const read = (): Theme => {
-    const t = document.documentElement.getAttribute("data-theme");
-    return t === "light" || t === "dark" ? t : systemDark() ? "dark" : "light";
-  };
-  const [theme, setTheme] = useState<Theme>(read);
-  useEffect(() => {
-    const mq = window.matchMedia?.("(prefers-color-scheme: dark)");
-    const on = () => setTheme(read());
-    mq?.addEventListener("change", on);
-    return () => mq?.removeEventListener("change", on);
-  }, []);
-  const next: Theme = theme === "dark" ? "light" : "dark";
-  return (
-    <button
-      type="button"
-      className="icon-button"
-      aria-label={`Switch to ${next} theme`}
-      title={`Switch to ${next} theme`}
-      onClick={() => {
-        document.documentElement.setAttribute("data-theme", next);
-        try {
-          localStorage.setItem("qa-theme", next);
-        } catch {
-          /* storage unavailable: the choice lasts for this page view */
-        }
-        setTheme(next);
-      }}
-    >
-      <Icon name={theme === "dark" ? "sun" : "moon"} size={18} />
-    </button>
   );
 }
 
@@ -178,6 +98,11 @@ function Hero({ index, onOpen }: { index: DemoIndex; onOpen: () => void }) {
               Read the source
             </a>
           </div>
+          <a className="hero-link" href={RATE_IMPORT}>
+            <span className="hero-link-tag">Rate import</span>
+            <span className="hero-link-text">From a carrier's spreadsheet to a priced quote, cell by cell</span>
+            <Icon name="arrow" size={16} />
+          </a>
           <ul className="proof" aria-label={`Evaluation results as of ${EVALS_AS_OF}`}>
             {PROOF.map((p) => (
               <li key={p.value + p.label} className="proof-chip">
