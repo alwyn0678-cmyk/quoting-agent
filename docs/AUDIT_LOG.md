@@ -4,6 +4,50 @@ Per-phase audit trail (self-review + codex second-opinion + reconciliation). New
 
 ---
 
+## Phase 2a Rate ingestion (deterministic) — research → parallel build → three review rounds · 2026-11-28
+
+### Scope
+Branch `p2-rate-ingestion`. Owner-delegated build order: production before more modes. Research
+`docs/research/rate-sheet-ingestion.md` (real layouts: ONE FAK, Maersk rate sheet, an airline GCR tariff, a German
+groupage tariff; messiness M1–M20; validation practice of Xeneta/OTM/CargoWise; a 12-sheet golden set), spec
+`docs/superpowers/specs/2026-11-27-p2a-rate-ingestion-design.md`. Built in parallel tracks (pure package, DB,
+dashboard, golden set/CLI) with an explicit contract, then merged.
+
+### Built
+`packages/rates` (no model anywhere): capped ZIP opener (per-part and per-workbook inflate, row/merge/defined-name
+caps counted in the sheet XML before exceljs, macros refused by name/content/relationship type, formulas never
+evaluated) · declarative versioned mapping (YAML/JSON, fingerprint) · strict parsers (declared locale, ambiguous
+three-digit groups block, dates incl. Excel serials, ranges, places incl. UN/LOCODE when installed, equipment
+synonyms) · interpreter with value states and row reconciliation that must add up · confirmed-source fingerprints
+for constants taken from notes · validation codes (blocking / acknowledge) · diff against the tenant's real active
+set for the mapping. DB 0036–0039: imports, snapshots, mappings; reviewer-only idempotent activation with a
+per-mapping advisory lock; diff base checked at create and activate; UFN end dates filled by the reviewer at
+activation; supersession by supplier mapping; frozen snapshots; provenance per line; canonical hash verified on
+read; grant/RLS/sequence lints. Hosted `CompositeTariffSource` (legacy cards + activated snapshots) so hosted air
+and road price from imported rates. Dashboard Rates pages (issues with cells, acknowledge, diff, what activation
+retires, activate/reject, snapshots). `rates import` CLI (offline report / `--upload`). Golden set G01–G12 with
+`eval:ingest` (22/22, precision = recall = 100 % on the saved-template path) and a gated end-to-end eval
+(`eval:ingest-e2e`: sheet → import → activation → priced quote equals a static-tariff price) in CI.
+
+### Reviews
+| Round | Result |
+|---|---|
+| Tracks A+B | Contract mismatches (UFN, reconciliation shape, where the reviewer date lives, stored warnings), a date cell crashing the interpreter, the zip-bomb guard trusting lying headers, dropped lanes left live, silent locale misreads, bogus LOCODEs accepted — all fixed (0038 + rates fixes) |
+| Final (branch) | **High:** constants reused from a mapping were never checked against their source note (a changed fuel rate imported silently); the diff relied on a hand-supplied previous snapshot. **Medium:** per-sheet (not per-workbook) memory caps, provenance dropped on upload. All fixed (0039 + producer fixes), plus flash messages, per-mapping lock, canonical hash, docs. A follow-up regression (reads filtered by as-of, which would hide next quarter's tariff) was caught and reverted to "every active snapshot; the matcher picks by date" |
+
+### Verification
+1,553 unit tests; 40 SQL proofs on a fresh local Supabase; replay 85/85; `eval:ingest` 22/22; `eval:ingest-e2e`
+PASS; `live-rates`, `live-rates-cli` and the five web/live-store evals PASS against the local stack.
+
+### Open (logged)
+UN/LOCODE licence conflict (footer CC BY 4.0 vs non-commercial terms) — data fetched at install, never shipped;
+four wrong curated codes (e.g. CNSZX is an airport) for a mock-world cleanup; pricing requires validity on both the
+quote date and the ready date (ASSUMPTIONS H4) so next quarter's activated tariff can't price an early request —
+redesign next; any tenant member can activate (roles in P3); dashboard upload deferred to P3 (worker-side parsing).
+Deploy: 0036 → 0039 must reach the hosted DB before this code (`docs/setup/p2a-deploy.md`).
+
+---
+
 ## Phase 1b-2 Road EU (groupage + FTL lanes) — research → build → three review rounds → live · 2026-11-27
 
 ### Scope

@@ -246,7 +246,11 @@ async function main(): Promise<void> {
     const inEffect = async (asOf: string) => ((must(await admin.rpc("get_tariff_snapshots", { p_tenant_id: T, p_mode: "FCL", p_as_of: asOf }), "get_tariff_snapshots").data ?? []) as { tariff_id: string }[])
       .map((s) => s.tariff_id).sort();
     const [feb, apr] = [await inEffect("2027-02-15"), await inEffect("2027-04-15")];
-    check("in effect on 2027-02-15: Q1 only; on 2027-04-15: Q2 only", isDeepStrictEqual([feb, apr], [["elbkai-fcl-q1"], ["elbkai-fcl-q2"]]), { feb, apr });
+    // get_tariff_snapshots returns every ACTIVE snapshot (started or not — the matcher picks by date, so a
+    // not-yet-valid rate escalates rate_not_yet_valid instead of looking like a missing lane) plus superseded
+    // ones still in effect at as-of: on 15 Feb that is Q1 (in effect) and Q2 (active, starts 1 Apr).
+    check("on 2027-02-15: Q1 (in effect) and Q2 (active, not started); on 2027-04-15: Q2 only",
+      isDeepStrictEqual([feb, apr], [["elbkai-fcl-q1", "elbkai-fcl-q2"], ["elbkai-fcl-q2"]]), { feb, apr });
     const g03status = (must(await admin.from("rate_imports").select("status").eq("id", cases.G03.id).single(), "read G03").data as { status: string }).status;
     check("the Q1 import is superseded", g03status === "superseded", g03status);
     const stale = await admin.rpc("create_rate_import", { ...q2p.record, p_file_name: "elbkai-fcl-q2-again.xlsx" });
