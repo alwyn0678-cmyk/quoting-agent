@@ -94,6 +94,7 @@ export const ISSUE_LABELS: Record<string, string> = {
   INGEST_RATE_JUMP: "Rate moved more than the jump threshold",
   INGEST_LANE_DROPPED: "Lane of the active tariff is missing",
   INGEST_NUMBER_AMBIGUOUS: "Number could be a decimal or a thousands group — declare the format",
+  INGEST_CONSTANT_SOURCE_CHANGED: "The note a confirmed charge comes from has changed — re-confirm the mapping",
   INGEST_CHARGE_REMOVED: "Charge in the active tariff is missing",
   INGEST_CURRENCY_CHANGED: "Currency changed for the same charge",
   INGEST_BREAK_BLANK: "Weight break left blank — treated as not offered",
