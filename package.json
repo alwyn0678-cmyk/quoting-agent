@@ -44,6 +44,7 @@
     "db:reset": "supabase db reset",
     "db:test": "bash scripts/db-test-local.sh",
     "eval:replay": "QUOTEAGENT_MODEL=demo/replay node --import tsx evals/run.ts",
+    "eval:ingest": "node --import tsx evals/ingest/run.ts",
     "eval:record": "QUOTEAGENT_RECORD=1 node --env-file-if-exists=.env --import tsx evals/run.ts",
     "typecheck:trigger": "tsc --noEmit -p packages/trigger",
     "mockworld:gen": "node --import tsx scripts/gen-mock-world.ts",

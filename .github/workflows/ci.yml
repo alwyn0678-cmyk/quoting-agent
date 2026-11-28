@@ -36,6 +36,9 @@ jobs:
       # Full pipeline (extract → gate → price → draft → guards) over the golden set, replaying
       # recorded model responses: deterministic, offline, and the same gate as the live eval.
       - run: npm run eval:replay
+      # The golden rate-sheet set G01–G12 through its saved mappings: precision = recall = 100 %, every
+      # planted code, every reconciliation (hermetic: committed files only, no keys, no model).
+      - run: npm run eval:ingest
 
   database:
     name: Database — migrations + SQL proofs on a fresh local Supabase
