@@ -33,6 +33,7 @@ describe("every D6 code is blocking or a warning", () => {
       "INGEST_TABLE_IGNORED", "INGEST_NOTE_IGNORED", "INGEST_NOTE_WITH_AMOUNT",
       "INGEST_HIDDEN_ROW_IGNORED", "INGEST_FORMULA_CACHED",
       "INGEST_CHARGE_REMOVED", "INGEST_CURRENCY_CHANGED", // P2a review: the diff's change warnings
+      "INGEST_BREAK_BLANK", // P2a review: a blank break cell, said
     ].sort());
   });
   it("the thresholds are the logged ones: a 25 % rate jump, a 400-day reviewer span", () => {

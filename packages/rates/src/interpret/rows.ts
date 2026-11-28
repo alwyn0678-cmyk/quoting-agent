@@ -181,7 +181,11 @@ export function interpretRows(ctx: Ctx, frame: Frame, places: PlaceContext): Row
                 const r = read(b.col!);
                 if (!r.ok) { failed = r; break; }
                 const v = valueState(r.value.text, tokens, "not_offered");
-                if (v.state === "NOT_OFFERED") continue;
+                if (v.state === "NOT_OFFERED") {
+                  // A blank break is that break not offered on this line — said, never dropped silently.
+                  if (r.value.text.trim() === "") ctx.addOnce("INGEST_BREAK_BLANK", `break '${b.header}' is blank: read as not offered on this line`, r.value.ref);
+                  continue;
+                }
                 if (v.state !== "NUMBER") { failed = { ok: false, code: "INGEST_UNPARSEABLE_CELL", message: `break rate '${r.value.text.trim()}' is not an amount`, ref: r.value.ref }; break; }
                 const br = amountOf(ctx, r.value, levels);
                 if (!br.ok) { failed = br; break; }
@@ -249,7 +253,9 @@ export function interpretRows(ctx: Ctx, frame: Frame, places: PlaceContext): Row
         for (const s of applies) s.charges.push({ wire: chargeOf(c.spec, p.value, s.freight.currency as Currency, { percent_of: [...c.spec.percent_of!] }), cell: r.value.ref });
         continue;
       }
-      const a = amountOf(ctx, r.value, { ...levels, header: c.spec.currency as Currency | undefined });
+      // v.text, not the cell's: a blank cell of a `blank: zero` column reads "0".
+      const text = v.state === "NUMBER" ? v.text : r.value.text;
+      const a = amountOf(ctx, { ...r.value, text }, { ...levels, header: c.spec.currency as Currency | undefined });
       if (!a.ok) { failed = a; break; }
       for (const s of applies) s.charges.push({ wire: chargeOf(c.spec, a.value.amount, a.value.currency), cell: r.value.ref });
     }

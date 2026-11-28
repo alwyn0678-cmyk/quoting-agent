@@ -116,6 +116,17 @@ describe("validity (M8, M14, M19)", () => {
   });
 });
 
+describe("a charge column declaring blank: zero (P2a review)", () => {
+  it("reads a blank cell as a zero charge on its lines, never as unparseable", async () => {
+    const zero = FCL().replace("{ header: BAF, code: BAF, category: SURCHARGE, basis: PER_CONTAINER }",
+      "{ header: BAF, code: BAF, category: SURCHARGE, basis: PER_CONTAINER, blank: zero }");
+    const r = await importSheets(fclSheet([ROW({ 6: null }), ROW({ 1: "Bremerhaven" })]), zero, { catalog: CAT });
+    expect(codesOf(r)).toEqual([]);
+    const baf = r.tariffs[0]!.lines.map((l) => l.charges.find((c) => c.code === "BAF")?.rate);
+    expect(baf).toEqual(["0", "0", "420", "420"]);
+  });
+});
+
 describe("currencies (M4) and numbers (M5)", () => {
   it("a cell's own currency beats the default; a currency column that disagrees with the cell is a conflict", async () => {
     const own = await run([ROW({ 4: "EUR 1.650,00" })]);
@@ -271,6 +282,16 @@ ignore_cells: [{ sheet: GCR, range: A1, reason: title }]
     const e = r.issues.filter((i) => i.code === "INGEST_LOADER_ERROR");
     expect(e.map((i) => [i.cell, /break rates are not monotonic/.test(i.message)])).toEqual([["GCR!E5", true], ["GCR!E5", true]]);
     expect(r.tariffs).toEqual([]);
+  });
+  it("a blank break cell is that break not offered, said with INGEST_BREAK_BLANK on the cell; a declared token is silent (P2a review)", async () => {
+    const ams = (plus500: CellSpec): CellSpec[] => [2, "Singapore-Amsterdam", "AMS", "80,00", "4,10", "3,50", "3,00", "2,70", plus500, "2,30"];
+    const r = await importSheets(sheet(ams(null)), AIR(), { catalog: { charge_codes: ["FRT"] } });
+    expect(codesOf(r)).toEqual(["INGEST_BREAK_BLANK @GCR!I5"]);
+    expect(r.issues[0]).toMatchObject({ severity: "warn", message: expect.stringMatching(/\+ 500 kg.*not offered/) });
+    const ams5 = r.tariffs[0]!.lines.find((l) => "iata" in l.destination && l.destination.iata === "AMS")!;
+    expect(ams5.charges[0]!.breaks!.map((b) => b.min_kg)).toEqual(["45", "100", "300", "1000"]);
+    const token = await importSheets(sheet(ams("n/a")), `${AIR()}tokens: { "n/a": NOT_OFFERED }\n`, { catalog: { charge_codes: ["FRT"] } });
+    expect(codesOf(token)).toEqual([]);
   });
   it("valid from with no end (UZ-GCR shape) is INGEST_NO_VALIDITY on every row", async () => {
     const r = await importSheets(sheet(), AIR(`{ from: { const: "2026-12-01" } }`), { catalog: { charge_codes: ["FRT"] } });
