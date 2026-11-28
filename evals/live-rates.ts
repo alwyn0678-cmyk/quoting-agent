@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { isDeepStrictEqual } from "node:util";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { createLlmFromEnv } from "../packages/agents/src/index.js";
 import { runAgentV2 } from "../packages/agents/src/pipeline/run.js";
@@ -16,9 +17,11 @@ import { scoreFixture, type Fixture } from "./score.js";
  * Supabase stack (run it on the LOCAL one: `supabase status -o env`), with the replayed model recordings
  * (no provider key, no tokens):
  *   1. the worker path stores a draft import — an AIR and an LTL tariff cut from the mock world's Linkport
- *      tariff, with one warning — through create_rate_import (service_role);
+ *      tariff, with one warning and its per-line provenance — through create_rate_import (service_role;
+ *      0038's overload; the broken import of §4 uses 0036's signature); another reconciliation shape is refused;
  *   2. activation is the reviewer's: service_role cannot, another tenant's reviewer cannot, the missing
- *      acknowledgement is refused, the acknowledged one activates; a second call returns the same result;
+ *      acknowledgement is refused, the acknowledged one activates (each snapshot with its own lines' provenance);
+ *      a second call returns the same result;
  *   3. the golden fixtures m29 (air AMS → JFK) and m36 (groupage Venlo → Frankfurt) price through the
  *      production CompositeTariffSource (legacy cards + activated snapshots) on the live database and
  *      score exactly as they do on the static mock world (same totals, every option);
@@ -103,12 +106,24 @@ function reconciliation(tariffs: TariffWire[]) {
   };
 }
 
-async function createImport(tenantId: string, tariffs: TariffWire[], issues: unknown[], file: string): Promise<string> {
+/** Per-line provenance as packages/rates' LineProvenance gives it (cells INVENTED: one row per line). */
+function provenance(tariffs: TariffWire[]) {
+  return {
+    lines: tariffs.flatMap((t) => t.lines.map((l, i) => ({
+      line_id: l.id, tariff_id: t.id, source_ref: l.source_ref, cell: `Rates ${t.id}!B${i + 2}`,
+      charges: Object.fromEntries(l.charges.map((c, j) => [c.id, `Rates ${t.id}!${String.fromCharCode(70 + j)}${i + 2}`])), included: [],
+    }))),
+  };
+}
+
+/** Stores an import through create_rate_import: with provenance by 0038's overload, without it by 0036's signature. */
+async function createImport(tenantId: string, tariffs: TariffWire[], issues: unknown[], file: string, withProvenance = false): Promise<string> {
   const { data, error } = await admin.rpc("create_rate_import", {
     p_tenant_id: tenantId, p_file_sha256: fileSha(`${file}:${RUN}`), p_file_name: file,
     p_mapping_id: "eval/linkport-mock", p_mapping_version: 1, p_mapping_spec: { mapping: "eval/linkport-mock", version: 1 },
     p_mapping_fingerprint: "eval-fingerprint", p_issues: issues, p_reconciliation: reconciliation(tariffs),
     p_tariffs: JSON.parse(JSON.stringify(tariffs)), p_diff: { added: tariffs.map((t) => t.id), removed: [], changed: [] }, p_created_by: "eval:live-rates",
+    ...(withProvenance ? { p_provenance: provenance(tariffs) } : {}),
   });
   if (error) throw new Error(`create_rate_import failed: ${error.message}`);
   return data as string;
@@ -126,11 +141,14 @@ async function main(): Promise<void> {
   // ── 1. the worker path stores a draft import ──
   console.log("create_rate_import (service_role)");
   const warning = { code: "INGEST_HIDDEN_COLUMN_IGNORED", severity: "warn", cell: "Rates!K1", message: "hidden column 'Int. Kosten' ignored" };
-  const importId = await createImport(T, [cut(T, "AIR", "linkport-air"), cut(T, "LTL", "linkport-ltl")], [warning], "linkport-q4.xlsx");
-  const imp = must(await admin.from("rate_imports").select("status, diff_hash").eq("id", importId).single(), "read import").data!;
+  const sheet = [cut(T, "AIR", "linkport-air"), cut(T, "LTL", "linkport-ltl")];
+  const importId = await createImport(T, sheet, [warning], "linkport-q4.xlsx", true);
+  const imp = must(await admin.from("rate_imports").select("status, diff_hash, provenance").eq("id", importId).single(), "read import").data!;
   check("the import is stored ready (warnings only), with the database's diff hash", imp.status === "ready" && /^[0-9a-f]{64}$/.test(imp.diff_hash), imp);
+  check("the import holds its per-line provenance (0038's overload, by name through the API)",
+    isDeepStrictEqual(imp.provenance, provenance(sheet)), imp.provenance);
   check("an identical call returns the same import (idempotent)",
-    (await createImport(T, [cut(T, "AIR", "linkport-air"), cut(T, "LTL", "linkport-ltl")], [warning], "linkport-q4.xlsx")) === importId);
+    (await createImport(T, [cut(T, "AIR", "linkport-air"), cut(T, "LTL", "linkport-ltl")], [warning], "linkport-q4.xlsx", true)) === importId);
   const flat = await admin.rpc("create_rate_import", {
     p_tenant_id: T, p_file_sha256: fileSha(`flat:${RUN}`), p_file_name: "flat.xlsx", p_mapping_id: "eval/linkport-mock", p_mapping_version: 1,
     p_mapping_spec: { mapping: "eval/linkport-mock", version: 1 }, p_mapping_fingerprint: "eval-fingerprint", p_issues: [],
@@ -152,6 +170,9 @@ async function main(): Promise<void> {
   const result = first.data as { snapshots: { tariff_id: string }[]; diff_hash: string };
   check("the acknowledged activation writes one snapshot per tariff", result.snapshots.map((s) => s.tariff_id).sort().join(",") === "linkport-air,linkport-ltl", result);
   check("the activation records the import's diff hash", result.diff_hash === imp.diff_hash);
+  const snapProv = must(await reviewer.from("tariff_snapshots").select("tariff_id, provenance").eq("import_id", importId), "read snapshot provenance").data ?? [];
+  check("each snapshot carries the provenance of its own lines (a receipt's line links to its sheet cells)",
+    snapProv.length === 2 && snapProv.every((s) => isDeepStrictEqual(s.provenance, provenance(sheet.filter((t) => t.id === s.tariff_id)))), snapProv);
   const again = must(await reviewer.rpc("activate_rate_import", { p_import_id: importId, p_acknowledged_warning_codes: [] }), "activate again");
   check("a second activation returns the same result", JSON.stringify(again.data) === JSON.stringify(first.data));
   const audit = must(await reviewer.from("audit_log").select("event, actor_type, detail").eq("tenant_id", T).eq("event", "rate_import_activated"), "read audit").data ?? [];

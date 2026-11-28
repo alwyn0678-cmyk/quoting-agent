@@ -46,6 +46,12 @@ returns uuid language sql as $$
   select public.create_rate_import(p_tenant, p_sha, 'proof.xlsx', 'proof/air', 1, p_spec, 'fp-proof', p_issues,
     p_recon, p_tariffs, p_diff, 'proof')
 $$;
+-- 0038's overload: the same import with its provenance (per-line source cells, included charge codes)
+create function pg_temp.new_import_p(p_tenant uuid, p_tariffs jsonb, p_provenance jsonb, p_sha text)
+returns uuid language sql as $$
+  select public.create_rate_import(p_tenant, p_sha, 'proof.xlsx', 'proof/air', 1, '{"mapping":"proof/air","version":1}'::jsonb, 'fp-proof',
+    '[]'::jsonb, pg_temp.recon(), p_tariffs, '{"added":[]}'::jsonb, 'proof', p_provenance)
+$$;
 
 -- ── 1. a browser reviewer and anon cannot create imports ──
 set local role authenticated;
@@ -64,6 +70,26 @@ do $$
 begin
   perform pg_temp.new_import('0e361000-0000-4000-8000-0000000000a1', '[]'::jsonb, '[{"code":"INGEST_FILE_TYPE","severity":"block"}]');
   insert into create_failures values ('anon could call create_rate_import');
+exception when insufficient_privilege then null;
+end $$;
+reset role;
+-- nor the 0038 overload with provenance
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"1e361000-0000-4000-8000-0000000000a1"}', true);
+do $$
+begin
+  perform pg_temp.new_import_p('0e361000-0000-4000-8000-0000000000a1',
+    jsonb_build_array(pg_temp.tariff('0e361000-0000-4000-8000-0000000000a1', 'air', 'v1', '2026-12-01', '2027-02-28')), '{}'::jsonb, repeat('a', 64));
+  insert into create_failures values ('an authenticated reviewer could call create_rate_import with provenance');
+exception when insufficient_privilege then null;
+end $$;
+reset role;
+select set_config('request.jwt.claims', '', true);
+set local role anon;
+do $$
+begin
+  perform pg_temp.new_import_p('0e361000-0000-4000-8000-0000000000a1', '[]'::jsonb, '{}'::jsonb, repeat('a', 64));
+  insert into create_failures values ('anon could call create_rate_import with provenance');
 exception when insufficient_privilege then null;
 end $$;
 reset role;
@@ -199,6 +225,49 @@ begin
   -- idempotent: an identical call returns the same import
   if pg_temp.new_import('0e361000-0000-4000-8000-0000000000a1', v_t) is distinct from (select id from created where k = 'clean') then
     insert into create_failures values ('an identical create_rate_import call created a second import');
+  end if;
+end $$;
+
+-- ── 3b. provenance (0038): stored with the import through the new overload; the 0036 signature stores {} ──
+do $$
+declare a uuid := '0e361000-0000-4000-8000-0000000000a1';
+        v_t jsonb := jsonb_build_array(pg_temp.tariff(a, 'air', 'v1', '2026-12-01', '2027-02-28'));
+        v_prov jsonb := '{"file":"proof.xlsx","lines":[{"line_id":"air:l1","tariff_id":"air","cell":"Rates!B2","charges":{"AF":"Rates!F2"},"included":["THC"]}]}';
+        r record; v_before int;
+begin
+  insert into created values ('prov', pg_temp.new_import_p(a, v_t, v_prov, repeat('8', 64)));
+  if (select provenance from public.rate_imports where id = (select id from created where k = 'prov')) is distinct from v_prov then
+    insert into create_failures values ('the import does not hold the provenance it was created with');
+  end if;
+  if (select provenance from public.rate_imports where id = (select id from created where k = 'clean')) is distinct from '{}'::jsonb then
+    insert into create_failures values ('an import created through the 0036 signature does not hold an empty provenance');
+  end if;
+  if pg_temp.new_import_p(a, v_t, v_prov, repeat('8', 64)) is distinct from (select id from created where k = 'prov') then
+    insert into create_failures values ('an identical call with provenance created a second import');
+  end if;
+
+  v_before := (select count(*) from public.rate_imports);
+  for r in select * from (values
+    ('a provenance that is not an object',       '[]'::jsonb),
+    ('no provenance (null)',                      null::jsonb),
+    ('a provenance that already names a reviewer', v_prov || '{"reviewer":{"valid_to":"2027-12-31"}}'),
+    ('provenance lines that are not an array',    '{"lines":{"air:l1":"Rates!B2"}}'::jsonb),
+    ('a provenance line without a line id',       '{"lines":[{"tariff_id":"air","cell":"Rates!B2"}]}'::jsonb),
+    ('a provenance line of a tariff not in the import', '{"lines":[{"line_id":"air:l1","tariff_id":"sea","cell":"Rates!B2"}]}'::jsonb),
+    ('a provenance line naming no line of its tariff',  '{"lines":[{"line_id":"air:l9","tariff_id":"air","cell":"Rates!B9"}]}'::jsonb),
+    ('two provenance entries for one line',       '{"lines":[{"line_id":"air:l1","tariff_id":"air"},{"line_id":"air:l1","tariff_id":"air"}]}'::jsonb)) t(what, prov)
+  loop
+    begin
+      perform pg_temp.new_import_p(a, v_t, r.prov, repeat('9', 64));
+      insert into create_failures values (format('create_rate_import accepted %s', r.what));
+    exception when check_violation then
+      if sqlerrm not like '%provenance%' then
+        insert into create_failures values (format('%s was refused without naming the provenance: %s', r.what, sqlerrm));
+      end if;
+    end;
+  end loop;
+  if (select count(*) from public.rate_imports) <> v_before then
+    insert into create_failures values ('a refused provenance wrote an import');
   end if;
 end $$;
 reset role;

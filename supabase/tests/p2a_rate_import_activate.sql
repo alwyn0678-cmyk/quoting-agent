@@ -35,6 +35,13 @@ returns jsonb language sql immutable as $$
       'charges', jsonb_build_array(jsonb_build_object('id', 'AF', 'code', 'AF', 'description', 'Freight',
         'category', 'FREIGHT', 'basis', 'PER_KG_CHARGEABLE', 'rate', '2.50', 'currency', 'EUR'))))))
 $$;
+-- 0038: an import with its provenance (per-line source cells, included charge codes)
+create function pg_temp.new_import_p(p_tenant uuid, p_tariffs jsonb, p_issues jsonb, p_sha text, p_provenance jsonb)
+returns uuid language sql as $$
+  select public.create_rate_import(p_tenant, p_sha, 'proof.xlsx', 'proof/air', 1, '{"mapping":"proof/air","version":1}'::jsonb,
+    'fp-proof', p_issues, '{"tables":[{"sheet":"Rates","table":1,"data_rows":2,"mapped":2,"skipped":0,"rejected":0,"lines":2,"skipped_by_reason":{},"rejected_by_code":{},"balanced":true}],"totals":{"mapped":2,"skipped":0,"rejected":0,"lines":2}}'::jsonb,
+    p_tariffs, '{"added":[{"key":"AIR AMS JFK AF"}],"removed":[],"changed":[]}'::jsonb, 'proof', p_provenance)
+$$;
 create function pg_temp.new_import(p_tenant uuid, p_tariffs jsonb, p_issues jsonb, p_sha text)
 returns uuid language sql as $$
   select public.create_rate_import(p_tenant, p_sha, 'proof.xlsx', 'proof/air', 1, '{"mapping":"proof/air","version":1}'::jsonb,
@@ -46,10 +53,12 @@ set local role service_role;
 do $$
 declare a uuid := '0e362000-0000-4000-8000-0000000000a1';
 begin
-  insert into imp values ('ready', pg_temp.new_import(a,
+  insert into imp values ('ready', pg_temp.new_import_p(a,
     jsonb_build_array(pg_temp.tariff(a, 'air', 'v1', '2026-12-01', '2027-02-28'), pg_temp.tariff(a, 'ltl', 'v1', '2026-12-01', '2027-02-28', 'LTL')),
     '[{"code":"INGEST_HIDDEN_COLUMN_IGNORED","severity":"warn","cell":"Rates!K1"},{"code":"INGEST_NOTE_WITH_AMOUNT","severity":"warn","cell":"Rates!A14"}]',
-    repeat('a', 64)));
+    repeat('a', 64),
+    '{"file":"proof.xlsx","lines":[{"line_id":"air:l1","tariff_id":"air","cell":"Rates!B2","charges":{"AF":"Rates!F2"},"included":["THC"]},
+                                   {"line_id":"ltl:l1","tariff_id":"ltl","cell":"Rates!B3","charges":{"AF":"Rates!F3"},"included":[]}]}'));
   insert into imp values ('blocked', pg_temp.new_import(a, jsonb_build_array(pg_temp.tariff(a, 'blk', 'v1', '2026-12-01', '2027-02-28')),
     '[{"code":"INGEST_UNKNOWN_PLACE","severity":"block","cell":"Rates!B7"}]', repeat('b', 64)));
   insert into imp values ('ufn', pg_temp.new_import(a, jsonb_build_array(pg_temp.tariff(a, 'ufn', 'v1', '2026-12-01', null)),
@@ -164,6 +173,14 @@ begin
                      or modes is distinct from case tariff_id when 'air' then array['AIR'] else array['LTL'] end
                      or tariff is distinct from (select t from jsonb_array_elements(v_imp.tariffs) t where t ->> 'id' = tariff_id))) then
     insert into act_failures values ('a snapshot does not hold the import''s tariff, its hash, dates, modes or reviewer');
+  end if;
+  -- 0038: each snapshot carries the import's provenance for its own lines (so a receipt links a priced line to its cell)
+  if (select provenance from public.tariff_snapshots where import_id = v_imp.id and tariff_id = 'air')
+       is distinct from '{"file":"proof.xlsx","lines":[{"line_id":"air:l1","tariff_id":"air","cell":"Rates!B2","charges":{"AF":"Rates!F2"},"included":["THC"]}]}'::jsonb
+     or (select provenance from public.tariff_snapshots where import_id = v_imp.id and tariff_id = 'ltl')
+       is distinct from '{"file":"proof.xlsx","lines":[{"line_id":"ltl:l1","tariff_id":"ltl","cell":"Rates!B3","charges":{"AF":"Rates!F3"},"included":[]}]}'::jsonb then
+    insert into act_failures values (format('the snapshots do not carry their own lines'' provenance: %s',
+      (select jsonb_object_agg(tariff_id, provenance) from public.tariff_snapshots where import_id = v_imp.id)));
   end if;
   if (select confirmed_by from public.rate_mappings where tenant_id = a and mapping_id = 'proof/air' and version = 1)
      is distinct from '1e362000-0000-4000-8000-0000000000a1' then

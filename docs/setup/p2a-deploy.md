@@ -25,9 +25,12 @@ requests priced from the legacy rate cards, until the migration is in.
    ```sql
    select to_regclass('public.tariff_snapshots') is not null as snapshots,
           to_regprocedure('public.get_tariff_snapshots(uuid, text, date)') is not null as reader,
-          to_regprocedure('public.activate_rate_import(uuid, text[], date)') is not null as activation;
+          to_regprocedure('public.activate_rate_import(uuid, text[], date)') is not null as activation,
+          to_regprocedure('public.import_tariff_heads(public.rate_imports)') is not null as read_path_0037,
+          to_regprocedure('public.create_rate_import(uuid, text, text, text, int, jsonb, text, jsonb, jsonb, jsonb, jsonb, text, jsonb)')
+            is not null as fixes_0038;
    ```
-   All three must be `true`.
+   All five must be `true`.
 4. **Only then deploy the worker** (`cd packages/trigger && npm run deploy`) and use the new
    `poll:once` / `ingest`.
 
