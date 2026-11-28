@@ -1,4 +1,4 @@
-# Deploying P2a rate ingestion (migration 0036)
+# Deploying P2a rate ingestion (migrations 0036 → 0037 → 0038)
 
 For the owner. Applies to the hosted Supabase project and the Trigger.dev worker. **Order matters:**
 apply 0036 to the hosted database before any code that reads tariff snapshots runs there.
@@ -9,9 +9,11 @@ apply 0036 to the hosted database before any code that reads tariff snapshots ru
 
 From P2a B2 on, every hosted quote run (`run-request` on Trigger.dev, `npm run poll:once`,
 `npm run ingest`) calls `get_tariff_snapshots` next to `get_rate_card`. If 0036 is not on the database
-yet, that call fails. The composite tariff source treats a database error as an infrastructure fault,
-so the run is retried and then marked `error`. That happens to **every** request, including FCL
-requests priced from the legacy rate cards, until the migration is in.
+yet, PostgREST answers "function not found" (`PGRST202`): the snapshot source then logs one structured
+warning (`canonical_tariffs_unavailable`) and returns no snapshots, so FCL keeps pricing from the legacy
+rate cards and other modes get the engine's own "no rate" reason (ASSUMPTIONS N16). Any other database
+error is still an infrastructure fault: the run is retried and then marked `error`. Seeing that warning
+in the worker's logs means 0036 is missing — apply the migrations.
 
 ## Apply
 1. **Back up** the database (Supabase dashboard → Database → Backups).
