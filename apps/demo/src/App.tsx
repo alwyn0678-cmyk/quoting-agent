@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useReducer, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
+import { useCallback, useEffect, useId, useReducer, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import type { DemoIndex, DemoIndexEntry } from "./data/types";
 import { useIndex, useTrace } from "./data/load";
 import { Icon } from "./icons";
 import { money, num } from "./format";
 import { TraceView } from "./Trace";
 import { HERO_BEATS, heroFacts, type HeroFacts } from "./beats";
-import { BEAT_MS, initialReplay, replay, type ReplayEvent } from "./replay";
+import { AUTOPLAY_RATIO, BEAT_MS, autoplayReady, initialReplay, replay, type ReplayEvent } from "./replay";
 import { BYLINE, CASE_STUDY, EVALS_AS_OF, EVAL_K, EVAL_MODEL, HERO_EXAMPLE, LINKS, REPO, SCORECARD, TOUR, doc, initialSelection } from "./site";
 import { RATE_IMPORT, Shell } from "./Shell";
 
@@ -157,9 +157,40 @@ export function HeroReplay({ facts, onOpen }: { facts: HeroFacts; onOpen: () => 
   const [s, dispatch] = useReducer(replay, HERO_BEATS.length, initialReplay);
   const [said, setSaid] = useState("");
   const touched = useRef(false);
+  const keysId = useId();
 
+  // Autoplay once, and only when the reader can see it: the tab visible and half the card in view. Never under
+  // reduced motion (the machine keeps the final frame), and not after the reader has used the controls.
+  const cardRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    dispatch({ type: "autoplay", reducedMotion: window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false });
+    const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+    const el = cardRef.current;
+    if (reducedMotion || !el || typeof IntersectionObserver === "undefined") return;
+    let ratio = 0;
+    let done = false;
+    const stop = () => {
+      done = true;
+      io.disconnect();
+      document.removeEventListener("visibilitychange", check);
+    };
+    const check = () => {
+      if (done) return;
+      if (touched.current) return stop();
+      if (autoplayReady({ pageVisible: document.visibilityState === "visible", ratio })) {
+        dispatch({ type: "autoplay", reducedMotion });
+        stop();
+      }
+    };
+    const io = new IntersectionObserver(
+      (entries) => {
+        ratio = entries[entries.length - 1]?.intersectionRatio ?? 0;
+        check();
+      },
+      { threshold: [0, AUTOPLAY_RATIO, 1] },
+    );
+    io.observe(el);
+    document.addEventListener("visibilitychange", check);
+    return stop;
   }, []);
   useEffect(() => {
     if (!s.playing) return;
@@ -188,10 +219,12 @@ export function HeroReplay({ facts, onOpen }: { facts: HeroFacts; onOpen: () => 
   // The current beat is marked only while the replay runs; the final frame is plain.
   const current = (n: number) => s.beat === n && (s.playing || s.beat < s.total);
   const beat = (n: number) => ({ "data-shown": shown(n) ? "true" : "false", "data-current": current(n) ? "true" : "false" });
-  const cargo = facts.containers.map((c) => `${c.qty} × ${c.label}`).join(", ");
+  // The model row shows what the model wrote; the equipment name is code's lookup, so it sits on the code row.
+  const written = facts.containers.map((c) => `${c.qty} × “${c.written}”`).join(", ");
+  const named = facts.containers.every((c) => c.label) ? facts.containers.map((c) => `${c.qty} × ${c.label}`).join(", ") : null;
 
   return (
-    <div className="frame">
+    <div className="frame" ref={cardRef}>
       <div className="frame-core hero-card" data-playing={s.playing ? "true" : "false"}>
         <p className="hero-card-label">
           <span className="label">
@@ -210,7 +243,7 @@ export function HeroReplay({ facts, onOpen }: { facts: HeroFacts; onOpen: () => 
         <div className="beat beat-model hero-card-row" {...beat(2)}>
           <span className="actor actor-chip-model">Model</span>
           <span>
-            {facts.mode} · <span className="mono">{facts.origin}</span> → <span className="mono">{facts.destination}</span> · {cargo}
+            {facts.mode} · <span className="mono">{facts.origin}</span> → <span className="mono">{facts.destination}</span> · {written}
             {facts.flagged ? (
               <>
                 {" · "}
@@ -222,7 +255,7 @@ export function HeroReplay({ facts, onOpen }: { facts: HeroFacts; onOpen: () => 
         <div className="beat beat-code hero-card-row" {...beat(3)}>
           <span className="actor actor-chip-code">Code</span>
           <span>
-            {facts.presented} options priced · guard: {facts.guard === "clean" ? "0 violations" : facts.guard}, {facts.lines_checked} lines re-derived
+            {facts.presented} options priced{named ? ` for ${named}` : ""} · guard: {facts.guard === "clean" ? "0 violations" : facts.guard}, {facts.lines_checked} lines re-derived
           </span>
         </div>
         <div className="beat beat-verdict hero-card-figures" {...beat(4)}>
@@ -241,7 +274,10 @@ export function HeroReplay({ facts, onOpen }: { facts: HeroFacts; onOpen: () => 
             </span>
           </p>
         </div>
-        <div className="replay-bar" role="group" aria-label="Replay of this run: Space plays or pauses, arrow keys step" onKeyDown={onKey}>
+        <div className="replay-bar" role="group" aria-label="Replay of this run" aria-describedby={keysId} onKeyDown={onKey}>
+          <span id={keysId} className="sr-only">
+            The left and right arrow keys step back and forward from any button here; Home and End go to the first and the last step.
+          </span>
           <button type="button" className="replay-play" onClick={() => act({ type: "toggle" })} aria-label={s.playing ? "Pause the replay" : "Replay this run"}>
             <Icon name={s.playing ? "pause" : "play"} size={15} />
             <span aria-hidden="true">{s.playing ? "Pause" : "Replay"}</span>
@@ -383,13 +419,26 @@ function ExampleCard({ e, active, onSelect }: { e: DemoIndexEntry; active: boole
   );
 }
 
-function TracePanel({ id }: { id: string }) {
+/** The selected run. The trace itself is not a live region (brushing and opening steps change it on every
+ *  keystroke); one polite line says which run is shown, and only when the reader picks another. */
+export function TracePanel({ id }: { id: string }) {
   const t = useTrace(id);
+  const ready = t.state === "ready" && t.value.id === id ? t.value : null;
+  const [said, setSaid] = useState("");
+  const first = useRef<string | null>(null);
+  useEffect(() => {
+    if (!ready) return;
+    if (first.current === null) first.current = ready.id;
+    else setSaid(`Showing run ${ready.title}`);
+  }, [ready]);
   return (
     <div className="frame">
-      <div className="frame-core" aria-live="polite" aria-busy={t.state === "loading"}>
-        {t.state === "ready" && t.value.id === id ? <TraceView trace={t.value} /> : t.state === "error" ? <p className="load-error">This run could not be loaded ({t.message}).</p> : <p className="loading">Loading the run…</p>}
+      <div className="frame-core" aria-busy={t.state === "loading"}>
+        {ready ? <TraceView trace={ready} /> : t.state === "error" ? <p className="load-error">This run could not be loaded ({t.message}).</p> : <p className="loading">Loading the run…</p>}
       </div>
+      <p className="sr-only" aria-live="polite">
+        {said}
+      </p>
     </div>
   );
 }

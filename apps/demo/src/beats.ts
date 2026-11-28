@@ -13,7 +13,8 @@ export interface HeroFacts {
   mode: string;
   origin: string;
   destination: string;
-  containers: { qty: number; label: string }[];
+  /** As the model wrote each ("40HC"), and the equipment name code looked it up to ("40' high cube"; null when unknown). */
+  containers: { qty: number; written: string; label: string | null }[];
   /** The model's own flag: it reported the injection. */
   flagged: boolean;
   /** Options shown to the customer. */
@@ -59,7 +60,7 @@ export function heroFacts(t: DemoTrace): HeroFacts | null {
     mode: x.mode,
     origin: x.origin.code,
     destination: x.destination.code,
-    containers: x.containers.map((c) => ({ qty: c.qty, label: c.label ?? c.written })),
+    containers: x.containers.map((c) => ({ qty: c.qty, written: c.written, label: c.label })),
     flagged: x.injection_detected,
     presented: p.presented,
     guard: t.guard.status,

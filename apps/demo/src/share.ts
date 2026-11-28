@@ -17,7 +17,7 @@ export interface ShareCard {
   demanded: { currency: string; value: string };
   quoted: { currency: string; value: string };
   route: { mode: string; origin: string; destination: string };
-  containers: { qty: number; label: string }[];
+  containers: { qty: number; written: string; label: string | null }[];
   flagged: boolean;
   presented: number;
   guard: DemoTrace["guard"]["status"];
@@ -103,7 +103,8 @@ export function shareSvg(card: ShareCard): string {
   const pad = 72;
   const demanded = `${card.demanded.currency} ${num(card.demanded.value)}`;
   const quoted = `${card.quoted.currency} ${num(card.quoted.value)}`;
-  const cargo = card.containers.map((c) => `${c.qty} × ${c.label}`).join(", ");
+  // What the model wrote; the equipment name is code's lookup, not the model's reading.
+  const cargo = card.containers.map((c) => `${c.qty} × “${c.written}”`).join(", ");
   const model = chip(pad, 512, "Model", C.model, C.modelSoft);
   const code = chip(pad, 560, "Code", C.code, C.codeSoft);
   const rowX = pad + Math.max(model.width, code.width) + 16;

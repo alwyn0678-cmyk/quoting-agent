@@ -1,10 +1,10 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { defineConfig, type HtmlTagDescriptor, type Plugin } from "vite";
-import type { DemoTrace } from "./src/data/types";
-import { HERO_EXAMPLE } from "./src/site";
-import { SHARE_SIZE, shareAlt, shareCard } from "./src/share";
-import { shareCardPng } from "./scripts/og";
+import type { DemoTrace } from "./src/data/types.js";
+import { HERO_EXAMPLE } from "./src/site.js";
+import { SHARE_SIZE, shareAlt, shareCard } from "./src/share.js";
+import { shareCardPng } from "./scripts/og.js";
 
 const DATA = fileURLToPath(new URL("./public/data", import.meta.url));
 /** Where GitHub Pages serves the project page; share cards need an absolute image URL. */

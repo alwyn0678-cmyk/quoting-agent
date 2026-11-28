@@ -59,33 +59,49 @@ const rowCells = (w: IngestWalkthrough, row: number) => Array.from({ length: w.s
  *  that it opens the row's excerpt in place. */
 function CellLink({ cell, label }: { cell: string; label?: string }) {
   const show = useContext(ShowCells);
+  const beside = useSheetBeside();
   const [open, setOpen] = useState(false);
   const id = useId();
+  const shown = open && !beside;
   return (
     <>
       <button
         type="button"
         className="cell-link"
-        onClick={() => (sheetBeside() ? show([cell], cell) : setOpen((o) => !o))}
-        aria-label={`Show ${cell} in the sheet`}
-        aria-expanded={open ? true : undefined}
-        aria-controls={open ? id : undefined}
+        onClick={() => (beside ? show([cell], cell) : setOpen((o) => !o))}
+        // Says what it does at this width: light the cell in the sheet beside, or open its row here.
+        aria-label={beside ? `Show ${cell} in the sheet` : `${shown ? "Hide" : "Show"} the row of ${cell} here, as sent`}
+        aria-expanded={beside ? undefined : shown}
+        aria-controls={shown ? id : undefined}
       >
         <Icon name="grid" size={13} />
         <span className="mono">{label ?? cell}</span>
       </button>
-      {open ? <RowExcerpt id={id} at={cell} /> : null}
+      {shown ? <RowExcerpt id={id} at={cell} /> : null}
     </>
   );
 }
 
 /** A row reference (a reconciliation row, a lane's row): lights the row beside the sheet, or sets the excerpt
  *  shown under the list below 1100 px. */
-function useRowRef(): [number | null, (row: number) => void] {
+function useRowRef(): [number | null, (row: number) => void, boolean] {
   const show = useContext(ShowCells);
   const w = useContext(Walk)!;
+  const beside = useSheetBeside();
   const [row, setRow] = useState<number | null>(null);
-  return [row, (n: number) => (sheetBeside() ? show(rowCells(w, n), `row ${n}`) : setRow((r) => (r === n ? null : n)))];
+  return [beside ? null : row, (n: number) => (beside ? show(rowCells(w, n), `row ${n}`) : setRow((r) => (r === n ? null : n))), beside];
+}
+
+/** Whether the sheet is held beside the steps (from 1100 px), following the window as it resizes. */
+function useSheetBeside(): boolean {
+  const [beside, setBeside] = useState(sheetBeside);
+  useEffect(() => {
+    const mq = window.matchMedia?.(SHEET_BESIDE);
+    const on = () => setBeside(mq?.matches ?? false);
+    mq?.addEventListener("change", on);
+    return () => mq?.removeEventListener("change", on);
+  }, []);
+  return beside;
 }
 
 /** A few cells of the sheet, as sent: the columns that name the row and the cell referenced (excerpt.ts).
@@ -660,7 +676,7 @@ function IssueCard({ i }: { i: IngestIssue }) {
 }
 
 function Findings({ w }: { w: IngestWalkthrough }) {
-  const [row, pickRow] = useRowRef();
+  const [row, pickRow, beside] = useRowRef();
   return (
     <div className="ri-split">
       <div>
@@ -710,8 +726,8 @@ function Findings({ w }: { w: IngestWalkthrough }) {
                       type="button"
                       className={`recon-row is-${r.status.toLowerCase()}`}
                       onClick={() => pickRow(r.row)}
-                      aria-pressed={row === r.row}
-                      aria-label={`Row ${r.row}: ${r.status === "MAPPED" ? `${r.lines} rate lines` : `${r.status.toLowerCase()}, ${r.reason}`}. Show in the sheet`}
+                      aria-pressed={beside ? undefined : row === r.row}
+                      aria-label={`Row ${r.row}: ${r.status === "MAPPED" ? `${r.lines} rate lines` : `${r.status.toLowerCase()}, ${r.reason}`}. ${beside ? "Show it in the sheet" : "Show its cells here"}`}
                     >
                       <span className="mono">Row {r.row}</span>
                       <span>{r.status === "MAPPED" ? `${r.lines} line${r.lines === 1 ? "" : "s"}` : `${r.status === "SKIPPED" ? "skipped" : "rejected"}: ${r.reason}`}</span>
@@ -779,7 +795,7 @@ function laneGroups(rows: IngestChangeRow[]): LaneGroup[] {
 
 function ChangeReport({ w }: { w: IngestWalkthrough }) {
   const c = w.change!;
-  const [row, pickRow] = useRowRef();
+  const [row, pickRow, beside] = useRowRef();
   const changed = c.rows.filter((r) => r.bucket === "CHANGED");
   const limit = Number(c.jump_threshold_pct);
   const max = Math.max(limit, ...changed.map((r) => Math.abs(Number(r.delta_pct ?? 0)))) * 1.12;
@@ -862,7 +878,7 @@ function ChangeReport({ w }: { w: IngestWalkthrough }) {
                 {g.rows.length > 0 ? (
                   <span className="lane-cells">
                     {g.rows.map((r) => (
-                      <button key={r} type="button" className="cell-link" aria-pressed={row === r} onClick={() => pickRow(r)}>
+                      <button key={r} type="button" className="cell-link" aria-pressed={beside ? undefined : row === r} aria-label={`Row ${r}: ${beside ? "show it in the sheet" : "show its cells here"}`} onClick={() => pickRow(r)}>
                         <Icon name="grid" size={13} />
                         <span className="mono">Row {r}</span>
                       </button>

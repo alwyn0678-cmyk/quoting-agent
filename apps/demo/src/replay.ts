@@ -33,6 +33,10 @@ export const BEAT_MS = 950;
 
 export const replayDuration = (total: number) => (total - 1) * BEAT_MS;
 
+/** Autoplay starts (once) only when the reader can see it: the page is visible and half the card is in view. */
+export const AUTOPLAY_RATIO = 0.5;
+export const autoplayReady = (v: { pageVisible: boolean; ratio: number }) => v.pageVisible && v.ratio >= AUTOPLAY_RATIO;
+
 export const initialReplay = (total: number): ReplayState => ({ beat: total, total, playing: false });
 
 const clamp = (n: number, total: number) => Math.min(total, Math.max(1, n));

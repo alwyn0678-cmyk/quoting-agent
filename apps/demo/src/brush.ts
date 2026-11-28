@@ -2,8 +2,9 @@ import type { DemoTrace } from "./data/types.js";
 
 /**
  * Brushing: an extracted field ↔ the email's own words. A field is linked only when the value the model
- * reported occurs verbatim (exact, case-sensitive) in the email body; every occurrence is marked. A value the
- * model normalised, translated or inferred is left unmarked: nothing is fuzzy-matched (tested over every run).
+ * reported occurs verbatim (exact, case-sensitive) in the email body, standing alone rather than inside a longer
+ * Latin word; every such occurrence is marked. A value the model normalised, translated or inferred is left
+ * unmarked: nothing is fuzzy-matched (tested over every run).
  */
 
 export interface Span {
@@ -24,6 +25,24 @@ function occurrences(body: string, value: string): Span[] {
   return out;
 }
 
+const LATIN = /[\p{Script=Latin}\p{Nd}]/u;
+
+/** Occurrences where the value stands as written: where it begins (or ends) with a Latin letter or a digit, the
+ *  character before (or after) it must not be one, so "FOB" is not found in "FOBS" nor "20GP" in "120GP". A
+ *  neighbour in another script is no word boundary to Latin text: "FOB" in "FOB上海" stands alone. */
+function standalone(body: string, value: string): Span[] {
+  const out: Span[] = [];
+  const first = LATIN.test(value[0] ?? "");
+  const last = LATIN.test(value[value.length - 1] ?? "");
+  for (let at = body.indexOf(value); at >= 0; ) {
+    const end = at + value.length;
+    const ok = !(first && LATIN.test(body[at - 1] ?? "")) && !(last && LATIN.test(body[end] ?? ""));
+    if (ok) out.push({ start: at, end });
+    at = body.indexOf(value, ok ? end : at + 1);
+  }
+  return out;
+}
+
 export function brushes(t: DemoTrace): Brush[] {
   const x = t.extraction;
   if (!x) return [];
@@ -37,11 +56,36 @@ export function brushes(t: DemoTrace): Brush[] {
   const out: Brush[] = [];
   for (const [key, value] of candidates) {
     if (!value) continue;
-    const spans = occurrences(t.email.body, value);
+    const spans = standalone(t.email.body, value);
     if (spans.length > 0) out.push({ key, value, spans });
   }
   return out;
 }
+
+/** Which field is brushed: the one under the pointer while it is there, else the one with keyboard focus. */
+export interface BrushState {
+  hover: string | null;
+  focus: string | null;
+}
+
+export type BrushEvent = { type: "enter" | "leave" | "focus" | "blur"; key: string };
+
+export const NO_BRUSH: BrushState = { hover: null, focus: null };
+
+export function brushInput(s: BrushState, e: BrushEvent): BrushState {
+  switch (e.type) {
+    case "enter":
+      return { ...s, hover: e.key };
+    case "leave":
+      return s.hover === e.key ? { ...s, hover: null } : s;
+    case "focus":
+      return { ...s, focus: e.key };
+    case "blur":
+      return s.focus === e.key ? { ...s, focus: null } : s;
+  }
+}
+
+export const brushedKey = (s: BrushState): string | null => s.hover ?? s.focus;
 
 /**
  * The body cut at every boundary of the given ranges: each piece says whether it is inside an injected

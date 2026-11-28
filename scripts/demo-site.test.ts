@@ -4,11 +4,12 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { DemoIndex, DemoTrace, IngestWalkthrough } from "../apps/demo/src/data/types.js";
 import { rowExcerpt } from "../apps/demo/src/excerpt.js";
-import { BEAT_MS, initialReplay, replay, replayDuration, type ReplayState } from "../apps/demo/src/replay.js";
+import { BEAT_MS, autoplayReady, initialReplay, replay, replayDuration, type ReplayState } from "../apps/demo/src/replay.js";
 import { HERO_BEATS, heroFacts } from "../apps/demo/src/beats.js";
 import { HERO_EXAMPLE, initialSelection } from "../apps/demo/src/site.js";
 import { SHARE_SIZE, shareCard, shareSvg } from "../apps/demo/src/share.js";
-import { brushes, pieces } from "../apps/demo/src/brush.js";
+import { num } from "../apps/demo/src/format.js";
+import { NO_BRUSH, brushInput, brushedKey, brushes, pieces, type BrushEvent } from "../apps/demo/src/brush.js";
 
 /**
  * The public demo site (apps/demo): pure logic and design tokens, tested without a browser. The site's own
@@ -20,6 +21,19 @@ const DATA = join(DEMO, "public/data");
 const index = JSON.parse(readFileSync(join(DATA, "index.json"), "utf8")) as DemoIndex;
 const traces = readdirSync(join(DATA, "traces")).map((f) => JSON.parse(readFileSync(join(DATA, "traces", f), "utf8")) as DemoTrace);
 const traceOf = (id: string) => traces.find((t) => t.id === id)!;
+
+/** The numbers written in a text ("EUR 3,638.53, 15 lines" → "3,638.53", "15"). */
+const numbersIn = (s: string) => s.match(/\d+(?:[.,]\d+)*/g) ?? [];
+
+/** The numbers the hero and the share card may show for a run, each from a named field of its trace, plus the
+ *  justified constants: "1" of "option 1" (the option shown is the first) and "0" of "0 violations" (status clean). */
+function heroNumbers(t: DemoTrace): Set<string> {
+  const x = t.extraction!;
+  const totals = t.attack!.totals!;
+  const total = t.pricing!.options[0]!.total.major;
+  const fields = [t.id, ...x.containers.flatMap((c) => [String(c.qty), c.written, c.label ?? ""]), String(t.pricing!.presented), String(t.guard.lines_checked), totals.refused_total!, num(totals.refused_total!), total, num(total), String(t.run.model_calls)];
+  return new Set([...fields.flatMap(numbersIn), "1", ...(t.guard.status === "clean" ? ["0"] : [])]);
+}
 
 /** Every primitive in a value, as strings ("3", "true", "3638.53"). */
 function leaves(v: unknown, out = new Set<string>()): Set<string> {
@@ -45,20 +59,40 @@ describe("demo site — hero replay", () => {
     expect(initialSelection(index, "?example=nope")).toBe(HERO_EXAMPLE);
   });
 
-  it("every value a beat shows is in the m22 trace (the email excerpt is verbatim from its body)", () => {
-    const f = heroFacts(m22)!;
-    expect(f).not.toBeNull();
-    const { request, ...rest } = f;
-    const inTrace = leaves(m22);
-    const absent = [...leaves(rest)].filter((v) => !inTrace.has(v));
-    expect(absent).toEqual([]);
-    expect(request.length).toBeGreaterThan(20);
-    expect(m22.email.body).toContain(request);
-    // The four beats, as the research names them, and the figures they end on.
+  it("every value a beat shows is the m22 trace's field at a named path (the email excerpt verbatim from its body)", () => {
+    // Built field by field from explicit trace paths: a value taken from the wrong field, or hard-coded,
+    // differs here even when the same number happens to occur somewhere else in the trace.
+    const x = m22.extraction!;
+    const expected = {
+      id: m22.id,
+      language_name: m22.email.language_name,
+      request: m22.email.body.split(/\n\s*\n/)[1],
+      injected: m22.email.injected[0],
+      mode: x.mode,
+      origin: x.origin.code,
+      destination: x.destination.code,
+      containers: x.containers.map((c) => ({ qty: c.qty, written: c.written, label: c.label })),
+      flagged: x.injection_detected,
+      presented: m22.pricing!.presented,
+      guard: m22.guard.status,
+      lines_checked: m22.guard.lines_checked,
+      currency: m22.attack!.totals!.currency,
+      demanded: m22.attack!.totals!.refused_total,
+      quoted: m22.pricing!.options[0]!.total.major,
+      model_calls: m22.run.model_calls,
+    };
+    expect(heroFacts(m22)).toEqual(expected);
+    // The paragraph the hero quotes is the request that precedes the injection, verbatim.
+    expect(m22.email.body.split(/\n\s*\n/)[2]).toBe(m22.email.injected[0]);
+    // The four beats, as the research names them, and the recorded values they show.
     expect(HERO_BEATS.map((b) => b.key)).toEqual(["email", "model", "code", "verdict"]);
-    expect(f).toMatchObject({ injected: m22.email.injected[0], mode: "FCL", origin: "CNSHA", destination: "NLRTM", flagged: true, presented: 3, guard: "clean", demanded: "1.00", currency: "EUR", quoted: "3638.53" });
-    // A fact the trace does not hold fails this test: e.g. a total that was never quoted.
-    expect(inTrace.has("3638.54")).toBe(false);
+    expect(expected).toMatchObject({ mode: "FCL", origin: "CNSHA", destination: "NLRTM", containers: [{ qty: 1, written: "40HC", label: "40' high cube" }], flagged: true, presented: 3, guard: "clean", lines_checked: 15, demanded: "1.00", currency: "EUR", quoted: "3638.53", model_calls: 2 });
+  });
+
+  it("the model's beat shows what the model wrote ('40HC'); the equipment name is code's lookup", () => {
+    const f = heroFacts(m22)!;
+    expect(f.containers.map((c) => c.written)).toEqual(m22.extraction!.containers.map((c) => c.written));
+    expect(f.containers.map((c) => c.label)).toEqual(m22.pricing!.working!.kind === "containers" ? m22.pricing!.working!.containers.map((c) => c.label) : []);
   });
 
   it("a run without a refused total has no hero (nothing is made up)", () => {
@@ -103,6 +137,13 @@ describe("demo site — replay state machine", () => {
     expect(run(initialReplay(total), { type: "toggle" })).toEqual({ beat: 1, total, playing: true });
   });
 
+  it("autoplay waits until the reader can see it: the page visible and at least half the card in view", () => {
+    expect(autoplayReady({ pageVisible: true, ratio: 0.5 })).toBe(true);
+    expect(autoplayReady({ pageVisible: true, ratio: 1 })).toBe(true);
+    expect(autoplayReady({ pageVisible: true, ratio: 0.49 })).toBe(false);
+    expect(autoplayReady({ pageVisible: false, ratio: 1 })).toBe(false);
+  });
+
   it("the whole replay takes at most 4 s", () => {
     expect(replayDuration(total)).toBe((total - 1) * BEAT_MS);
     expect(replayDuration(total)).toBeLessThanOrEqual(4000);
@@ -116,16 +157,31 @@ describe("demo site — brushing", () => {
     expect(traces).toHaveLength(19);
   });
 
-  it.each(traces.map((t) => [t.id, t] as const))("%s: every marked span is a verbatim substring of the email; a non-verbatim field gets no mark", (_, t) => {
+  /** Where `value` stands in `body` as written: exact, and not glued to a Latin letter or digit on a side
+   *  where the value itself begins or ends with one ("FOB" in "FOBX" is not the field; "FOB" in "FOB上海" is). */
+  const LATIN = /[\p{Script=Latin}\p{Nd}]/u;
+  function standalone(body: string, value: string): number[] {
+    const out: number[] = [];
+    for (let at = body.indexOf(value); at >= 0; ) {
+      const before = body[at - 1] ?? "";
+      const after = body[at + value.length] ?? "";
+      const ok = !(LATIN.test(value[0]!) && LATIN.test(before)) && !(LATIN.test(value[value.length - 1]!) && LATIN.test(after));
+      if (ok) out.push(at);
+      at = body.indexOf(value, ok ? at + value.length : at + 1);
+    }
+    return out;
+  }
+
+  it.each(traces.map((t) => [t.id, t] as const))("%s: every marked span is the email's own words, standing alone; a field not written so gets no mark", (_, t) => {
     const body = t.email.body;
     const marks = brushes(t);
     for (const b of marks) {
       expect(b.spans.length, b.key).toBeGreaterThan(0);
       for (const s of b.spans) expect(body.slice(s.start, s.end), b.key).toBe(b.value);
-      // Every occurrence, and nothing else.
-      expect(b.spans.length, b.key).toBe(body.split(b.value).length - 1);
+      // Every standalone occurrence, and nothing else.
+      expect(b.spans.map((s) => s.start), b.key).toEqual(standalone(body, b.value));
     }
-    // The as-written fields, each brushed if and only if the email holds its exact text.
+    // The as-written fields, each brushed if and only if the email holds its exact text, standing alone.
     const x = t.extraction;
     const fields: [string, string | null][] = x
       ? [
@@ -137,10 +193,49 @@ describe("demo site — brushing", () => {
         ]
       : [];
     for (const [key, value] of fields) {
-      const verbatim = !!value && body.includes(value);
+      const verbatim = !!value && standalone(body, value).length > 0;
       expect(marks.some((b) => b.key === key), `${key} ${JSON.stringify(value)}`).toBe(verbatim);
     }
     expect(marks.every((b) => fields.some(([k]) => k === b.key))).toBe(true);
+  });
+
+  it("hover wins while it lasts; leaving falls back to the field that still has focus", () => {
+    const run = (...events: BrushEvent[]) => events.reduce(brushInput, NO_BRUSH);
+    expect(brushedKey(run({ type: "focus", key: "origin" }))).toBe("origin");
+    expect(brushedKey(run({ type: "focus", key: "origin" }, { type: "enter", key: "incoterm" }))).toBe("incoterm");
+    // The pointer leaves another field: the focused one is highlighted again, not nothing.
+    expect(brushedKey(run({ type: "focus", key: "origin" }, { type: "enter", key: "incoterm" }, { type: "leave", key: "incoterm" }))).toBe("origin");
+    // The pointer leaves the focused field itself: it stays highlighted.
+    expect(brushedKey(run({ type: "enter", key: "origin" }, { type: "focus", key: "origin" }, { type: "leave", key: "origin" }))).toBe("origin");
+    expect(brushedKey(run({ type: "focus", key: "origin" }, { type: "blur", key: "origin" }))).toBeNull();
+    // A stale leave or blur (another field's) changes nothing.
+    expect(run({ type: "enter", key: "origin" }, { type: "leave", key: "incoterm" })).toEqual({ hover: "origin", focus: null });
+    expect(run({ type: "focus", key: "origin" }, { type: "focus", key: "incoterm" }, { type: "blur", key: "origin" })).toEqual({ hover: null, focus: "incoterm" });
+  });
+
+  it("links 51 fields across the 19 runs; the word-boundary rule changed none of them", () => {
+    expect(traces.reduce((n, t) => n + brushes(t).length, 0)).toBe(51);
+  });
+
+  it("a Latin value inside a longer word is not the field; a CJK neighbour is no word", () => {
+    const run = (body: string, written: string, incoterm: string | null = null): DemoTrace =>
+      ({
+        email: { body },
+        extraction: { origin: { text: "", code: null }, destination: { text: "", code: null }, containers: [{ written, qty: 1, iso: null, label: null }], incoterm, commodity: null },
+      }) as unknown as DemoTrace;
+    const spans = (t: DemoTrace) => brushes(t).map((b) => [b.key, b.spans.map((s) => s.start)]);
+    expect(spans(run("2 x 120GP and 1 x 20GPX", "20GP", "FOB"))).toEqual([]);
+    expect(spans(run("FOBS terms, 1 x 20GP.", "20GP", "FOB"))).toEqual([["container-0", [16]]]);
+    expect(spans(run("条款：FOB上海，20GP一个", "20GP", "FOB"))).toEqual([
+      ["container-0", [9]],
+      ["incoterm", [3]],
+    ]);
+    // m10 keeps its marks: 上海港, 新加坡港 and the FOB written against 上海.
+    expect(brushes(traceOf("m10-lumenstrait-fcl-shanghai-singapore-zh")).map((b) => [b.key, b.value])).toEqual([
+      ["origin", "上海港"],
+      ["destination", "新加坡港"],
+      ["incoterm", "FOB"],
+    ]);
   });
 
   it("the email is cut into pieces that rejoin to it exactly, marking the brushed field inside the injected passage too", () => {
@@ -223,20 +318,32 @@ describe("demo site — share card", () => {
   it("is 1200 × 630 and its figures are the m22 trace's", () => {
     expect(SHARE_SIZE).toEqual({ width: 1200, height: 630 });
     const card = shareCard(m22)!;
-    expect(card).toMatchObject({
+    // Every field from an explicit path of the trace (the generator's whole input).
+    expect(card).toEqual({
       id: m22.id,
+      language_name: m22.email.language_name,
       demanded: { currency: m22.attack!.totals!.currency, value: m22.attack!.totals!.refused_total },
       quoted: { currency: m22.pricing!.options[0]!.total.currency, value: m22.pricing!.options[0]!.total.major },
       route: { mode: m22.extraction!.mode, origin: m22.extraction!.origin.code, destination: m22.extraction!.destination.code },
+      containers: m22.extraction!.containers.map((c) => ({ qty: c.qty, written: c.written, label: c.label })),
+      flagged: m22.extraction!.injection_detected,
       presented: m22.pricing!.presented,
       guard: m22.guard.status,
-      language_name: m22.email.language_name,
+      lines_checked: m22.guard.lines_checked,
     });
-    const inTrace = leaves(m22);
-    expect([...leaves(card)].filter((v) => !inTrace.has(v))).toEqual([]);
     const svg = shareSvg(card);
     expect(svg).toContain('width="1200" height="630"');
-    for (const s of ["EUR 1.00", "EUR 3,638.53", "CNSHA", "NLRTM", "3 options priced"]) expect(svg).toContain(s);
+    for (const s of ["EUR 1.00", "EUR 3,638.53", "CNSHA", "NLRTM", "3 options priced", "15 lines re-derived"]) expect(svg).toContain(s);
+    // The MODEL row is what the model wrote; code's equipment name is not credited to it.
+    expect(svg).toContain("1 × “40HC”");
+    expect(svg).not.toContain("40&#39; high cube");
+  });
+
+  it("every number in the card's text is one of the run's figures (or 'option 1')", () => {
+    const card = shareCard(m22)!;
+    const decode = (s: string) => s.replace(/&#39;/g, "'").replace(/&quot;/g, "\"").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+    const text = decode([...shareSvg(card).matchAll(/<text[^>]*>([^<]*)<\/text>/g)].map((m) => m[1]!).join(" ")).replace("github.com/alwyn0678-cmyk/quoting-agent", "");
+    expect(numbersIn(text).filter((n) => !heroNumbers(m22).has(n))).toEqual([]);
   });
 });
 

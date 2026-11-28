@@ -1,9 +1,9 @@
-import { Fragment, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import type { DemoTrace, OptionLine, PricedOption, Stage, Working } from "./data/types";
 import { Icon, type IconName } from "./icons";
 import { date, field, kg, money, num, service, unitPrice, wholeKg, yesNo } from "./format";
 import { GUARD_CHECKS } from "./site";
-import { brushes, pieces, type Brush, type Span } from "./brush";
+import { NO_BRUSH, brushInput, brushedKey, brushes, pieces, type Brush, type BrushEvent, type BrushState, type Span } from "./brush";
 
 type Actor = "untrusted" | "model" | "code" | "human";
 const ACTOR_LABEL: Record<Actor, string> = { untrusted: "Untrusted input", model: "Model", code: "Code", human: "Human" };
@@ -49,13 +49,15 @@ const isWide = () => typeof window !== "undefined" && (window.matchMedia?.("(min
 
 export function TraceView({ trace }: { trace: DemoTrace }) {
   const [open, setOpen] = useState<Set<Stage>>(() => defaultOpen(trace, isWide()));
-  const [brushed, setBrushed] = useState<string | null>(null);
+  const [brush, setBrush] = useState<BrushState>(NO_BRUSH);
+  const brushed = brushedKey(brush);
+  const onBrush = useCallback((e: BrushEvent) => setBrush((s) => brushInput(s, e)), []);
   const [here, setHere] = useState<Stage | null>(null);
   const stepEls = useRef(new Map<Stage, HTMLLIElement>());
   const marks = useMemo(() => brushes(trace), [trace]);
   useEffect(() => {
     setOpen(defaultOpen(trace, isWide()));
-    setBrushed(null);
+    setBrush(NO_BRUSH);
   }, [trace]);
   // The rail follows the reader: the current step is the first one whose top part is in view.
   useEffect(() => {
@@ -103,7 +105,7 @@ export function TraceView({ trace }: { trace: DemoTrace }) {
   const brushSpans = marks.find((b) => b.key === brushed)?.spans ?? [];
   const body: Record<Stage, ReactNode> = {
     email: <EmailBody trace={trace} brushed={brushSpans} />,
-    extraction: <ExtractionBody trace={trace} marks={marks} brushed={brushed} onBrush={setBrushed} />,
+    extraction: <ExtractionBody trace={trace} marks={marks} brushed={brushed} onBrush={onBrush} />,
     checks: <ChecksBody trace={trace} />,
     pricing: <PricingBody trace={trace} />,
     guard: <GuardBody trace={trace} />,
@@ -495,18 +497,17 @@ export function EmailBody({ trace, brushed = [] }: { trace: DemoTrace; brushed?:
 
 /** An extracted value linked to the email's words: hover or focus highlights them there. Only fields with a
  *  verbatim match get the link (brush.ts); the rest render plainly. */
-function Brushable({ k, marks, brushed, onBrush, children }: { k: string; marks: Brush[]; brushed: string | null; onBrush: (k: string | null) => void; children: ReactNode }) {
+function Brushable({ k, marks, brushed, onBrush, children }: { k: string; marks: Brush[]; brushed: string | null; onBrush: (e: BrushEvent) => void; children: ReactNode }) {
   if (!marks.some((b) => b.key === k)) return <>{children}</>;
   return (
     <button
       type="button"
       className="brush"
       aria-pressed={brushed === k}
-      onMouseEnter={() => onBrush(k)}
-      onMouseLeave={() => onBrush(null)}
-      onFocus={() => onBrush(k)}
-      onBlur={() => onBrush(null)}
-      onClick={() => onBrush(k)}
+      onMouseEnter={() => onBrush({ type: "enter", key: k })}
+      onMouseLeave={() => onBrush({ type: "leave", key: k })}
+      onFocus={() => onBrush({ type: "focus", key: k })}
+      onBlur={() => onBrush({ type: "blur", key: k })}
     >
       {children}
       <span className="sr-only"> (as written in the email; highlighted there)</span>
@@ -525,7 +526,7 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
 
 const measure = (m: { value: string; unit: string }) => `${num(m.value)} ${m.unit === "cbm" ? "m³" : m.unit === "cft" ? "ft³" : m.unit}`;
 
-function ExtractionBody({ trace, marks = [], brushed = null, onBrush = () => {} }: { trace: DemoTrace; marks?: Brush[]; brushed?: string | null; onBrush?: (k: string | null) => void }) {
+function ExtractionBody({ trace, marks = [], brushed = null, onBrush = () => {} }: { trace: DemoTrace; marks?: Brush[]; brushed?: string | null; onBrush?: (e: BrushEvent) => void }) {
   const x = trace.extraction;
   if (!x) return <p>The email could not be read into a request.</p>;
   const road = x.mode === "LTL" || x.mode === "FTL";

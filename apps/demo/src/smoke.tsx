@@ -5,13 +5,14 @@
  */
 import { renderToString } from "react-dom/server";
 import type { DemoIndex, DemoTrace, IngestIndex, IngestWalkthrough } from "./data/types";
-import { HeroReplay, Picker } from "./App";
+import { HeroReplay, Picker, TracePanel } from "./App";
 import { EmailBody, TraceView } from "./Trace";
 import { brushes } from "./brush";
 import { Walkthrough } from "./RateImport";
 import { money, num } from "./format";
 import { HERO_BEATS, heroFacts } from "./beats";
 import { HERO_EXAMPLE, initialSelection } from "./site";
+import { shareCard, shareSvg } from "./share";
 
 const index = (import.meta.glob("../public/data/index.json", { eager: true, import: "default" }) as Record<string, DemoIndex>)["../public/data/index.json"];
 const traces = Object.values(import.meta.glob("../public/data/traces/*.json", { eager: true, import: "default" }) as Record<string, DemoTrace>);
@@ -44,7 +45,39 @@ expect(initialSelection(index, "") === HERO_EXAMPLE, `the walkthrough opens ${HE
     expect(html.includes(`<span class="strike">${m22.attack!.totals!.currency} ${num(m22.attack!.totals!.refused_total!)}</span>`), "hero: demanded total struck");
     expect(html.includes(esc(money(m22.pricing!.options[0]!.total))), "hero: option 1 total");
     expect(html.includes('aria-label="Replay this run"') && html.includes('aria-live="polite"'), "hero: replay control and live region");
+    // Every number the hero and the share card write is one of the run's figures, each read from a named
+    // field of the trace; the only constants are "1" of "option 1" and "0" of "0 violations" (guard clean).
+    // The quoted email is checked verbatim above, so its own numbers are set aside.
+    const numbersIn = (s: string) => s.match(/\d+(?:[.,]\d+)*/g) ?? [];
+    const x = m22.extraction!;
+    const totals = m22.attack!.totals!;
+    const total = m22.pricing!.options[0]!.total.major;
+    const allowed = new Set(
+      [m22.id, ...x.containers.flatMap((c) => [String(c.qty), c.written, c.label ?? ""]), String(m22.pricing!.presented), String(m22.guard.lines_checked), totals.refused_total!, num(totals.refused_total!), total, num(total), "1", ...(m22.guard.status === "clean" ? ["0"] : [])].flatMap(numbersIn),
+    );
+    const decode = (s: string) => s.replace(/&#x27;|&#39;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+    const heroText = decode(html.replace(/<[^>]*>/g, " ")).replace(m22.email.injected[0]!, " ").replace(facts.request, " ");
+    const stray = numbersIn(heroText).filter((n) => !allowed.has(n));
+    expect(stray.length === 0, `hero: numbers not from the trace: ${stray.join(", ")}`);
+    const card = shareCard(m22);
+    const cardText = card ? decode([...shareSvg(card).matchAll(/<text[^>]*>([^<]*)<\/text>/g)].map((m) => m[1]!).join(" ")).replace("github.com/alwyn0678-cmyk/quoting-agent", " ") : "";
+    const strayCard = numbersIn(cardText).filter((n) => !allowed.has(n));
+    expect(card !== null && strayCard.length === 0, `share card: numbers not from the trace: ${strayCard.join(", ")}`);
+    // The model row is what the model wrote ("40HC"); code's equipment name ("40' high cube") is on the code row.
+    const row = (cls: string) => decode((html.split(`class="beat ${cls} `)[1] ?? "").split("</div>")[0]!.replace(/<[^>]*>/g, ""));
+    const c0 = x.containers[0]!;
+    expect(row("beat-model").includes(`× “${c0.written}”`) && !row("beat-model").includes(c0.label ?? "\u0000"), "hero: the model row shows what the model wrote");
+    expect(c0.label === null || row("beat-code").includes(c0.label), "hero: the code row names the equipment code looked up");
   }
+}
+
+// The trace is not a live region (brushing and opening steps would be read out on every keystroke): one
+// separate polite line announces a change of run, and it starts empty.
+{
+  const panel = renderToString(<TracePanel id={HERO_EXAMPLE} />);
+  expect((panel.match(/aria-live=/g) ?? []).length === 1 && panel.includes('<p class="sr-only" aria-live="polite"></p>'), "trace panel: one empty polite line, not a live trace");
+  const trace = renderToString(<TraceView trace={traces.find((t) => t.id === HERO_EXAMPLE)!} />);
+  expect(!trace.includes("aria-live"), "trace: no live region inside the trace");
 }
 
 for (const t of traces) {
@@ -121,7 +154,8 @@ for (const entry of ingestIndex.walkthroughs) {
   for (const i of [...w.issues, ...(w.change?.warnings ?? [])]) {
     has(i.code, `issue ${i.code}`);
     has(i.label, `issue label ${i.label}`);
-    if (i.cell) has(`Show ${i.cell} in the sheet`, `issue ${i.code} links its cell`);
+    // Rendered without a window, as below 1100 px: a cell reference opens its row in place, and says so.
+    if (i.cell) has(`Show the row of ${i.cell} here, as sent`, `issue ${i.code} links its cell`);
   }
   for (const t of w.reconciliation) {
     // The reconciliation must add up, as shown.
@@ -135,7 +169,7 @@ for (const entry of ingestIndex.walkthroughs) {
   if (w.quote) {
     const o = w.quote.pricing.options[0]!;
     has(money(o.total), "option 1 total");
-    for (const l of w.quote.receipt.lines) has(`Show ${l.cell} in the sheet`, `receipt cell ${l.cell}`);
+    for (const l of w.quote.receipt.lines) has(`Show the row of ${l.cell} here, as sent`, `receipt cell ${l.cell}`);
     // A cost-based option is totals-only: no line amount anywhere in the quote.
     if (!o.itemized) for (const l of o.lines) expect(l.amount === null, `ingest ${w.id}: ${l.code} has no amount`);
   }
