@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { isDeepStrictEqual } from "node:util";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { createLlmFromEnv } from "../packages/agents/src/index.js";
 import { runAgentV2 } from "../packages/agents/src/pipeline/run.js";
@@ -8,7 +9,7 @@ import { readMockWorld } from "../packages/agents/src/mock-world/load.js";
 import { SupabaseLegacyTariffSource } from "../packages/agents/src/sources/tariff-source.js";
 import { SupabaseCanonicalTariffSource } from "../packages/agents/src/sources/canonical.js";
 import { CompositeTariffSource } from "../packages/agents/src/sources/composite.js";
-import type { TariffWire } from "../packages/core/src/tariff/model.js";
+import type { Tariff, TariffWire } from "../packages/core/src/tariff/model.js";
 import { scoreFixture, type Fixture } from "./score.js";
 
 /**
@@ -16,14 +17,20 @@ import { scoreFixture, type Fixture } from "./score.js";
  * Supabase stack (run it on the LOCAL one: `supabase status -o env`), with the replayed model recordings
  * (no provider key, no tokens):
  *   1. the worker path stores a draft import — an AIR and an LTL tariff cut from the mock world's Linkport
- *      tariff, with one warning — through create_rate_import (service_role);
+ *      tariff, with one warning and its per-line provenance — through create_rate_import (service_role;
+ *      0038's overload; the broken import of §4 uses 0036's signature); another reconciliation shape is refused;
  *   2. activation is the reviewer's: service_role cannot, another tenant's reviewer cannot, the missing
- *      acknowledgement is refused, the acknowledged one activates; a second call returns the same result;
+ *      acknowledgement is refused, the acknowledged one activates (each snapshot with its own lines' provenance);
+ *      a second call returns the same result;
  *   3. the golden fixtures m29 (air AMS → JFK) and m36 (groupage Venlo → Frankfurt) price through the
  *      production CompositeTariffSource (legacy cards + activated snapshots) on the live database and
  *      score exactly as they do on the static mock world (same totals, every option);
  *   4. a snapshot that fails the strict loader (a tenant's AIR tariff naming an unlisted airport) makes an
- *      AIR request escalate tariff_config_error naming that snapshot — never a crash.
+ *      AIR request escalate tariff_config_error naming that snapshot — never a crash;
+ *   5. an open-ended (INGEST_UFN) LTL tariff is refused without the reviewer's end date; with it, the
+ *      snapshot passes loadTariff (the tariff and every line end on that date), records the date as the
+ *      reviewer's, and m36 prices from it exactly as on the static mock world; the same mapping's earlier
+ *      sheet (§4's broken AIR tariff, not in this one) is superseded and no longer read.
  * Per-run tenants; the rows stay (service_role cannot delete evidence); the seeded users are removed.
  * Requires SUPABASE_URL + SUPABASE_ANON_KEY + SUPABASE_SERVICE_ROLE_KEY.
  */
@@ -91,13 +98,36 @@ function cut(tenantId: string, mode: "AIR" | "LTL", id: string): TariffWire {
 }
 const fileSha = (s: string) => createHash("sha256").update(s).digest("hex");
 
-async function createImport(tenantId: string, tariffs: TariffWire[], issues: unknown[], file: string): Promise<string> {
+/** The reconciliation contract (packages/rates): one table per tariff here, one source row per line. */
+function reconciliation(tariffs: TariffWire[]) {
+  const lines = tariffs.reduce((n, t) => n + t.lines.length, 0);
+  return {
+    tables: tariffs.map((t, i) => ({
+      sheet: `Rates ${t.id}`, table: i + 1, data_rows: t.lines.length, mapped: t.lines.length, skipped: 0, rejected: 0, lines: t.lines.length,
+      skipped_by_reason: {}, rejected_by_code: {}, balanced: true,
+    })),
+    totals: { mapped: lines, skipped: 0, rejected: 0, lines },
+  };
+}
+
+/** Per-line provenance as packages/rates' LineProvenance gives it (cells INVENTED: one row per line). */
+function provenance(tariffs: TariffWire[]) {
+  return {
+    lines: tariffs.flatMap((t) => t.lines.map((l, i) => ({
+      line_id: l.id, tariff_id: t.id, source_ref: l.source_ref, cell: `Rates ${t.id}!B${i + 2}`,
+      charges: Object.fromEntries(l.charges.map((c, j) => [c.id, `Rates ${t.id}!${String.fromCharCode(70 + j)}${i + 2}`])), included: [],
+    }))),
+  };
+}
+
+/** Stores an import through create_rate_import: with provenance by 0038's overload, without it by 0036's signature. */
+async function createImport(tenantId: string, tariffs: TariffWire[], issues: unknown[], file: string, withProvenance = false): Promise<string> {
   const { data, error } = await admin.rpc("create_rate_import", {
     p_tenant_id: tenantId, p_file_sha256: fileSha(`${file}:${RUN}`), p_file_name: file,
     p_mapping_id: "eval/linkport-mock", p_mapping_version: 1, p_mapping_spec: { mapping: "eval/linkport-mock", version: 1 },
-    p_mapping_fingerprint: "eval-fingerprint", p_issues: issues,
-    p_reconciliation: { source_rows: tariffs.reduce((n, t) => n + t.lines.length, 0), mapped: tariffs.reduce((n, t) => n + t.lines.length, 0), skipped: 0, rejected: 0 },
+    p_mapping_fingerprint: "eval-fingerprint", p_issues: issues, p_reconciliation: reconciliation(tariffs),
     p_tariffs: JSON.parse(JSON.stringify(tariffs)), p_diff: { added: tariffs.map((t) => t.id), removed: [], changed: [] }, p_created_by: "eval:live-rates",
+    ...(withProvenance ? { p_provenance: provenance(tariffs) } : {}),
   });
   if (error) throw new Error(`create_rate_import failed: ${error.message}`);
   return data as string;
@@ -115,11 +145,20 @@ async function main(): Promise<void> {
   // ── 1. the worker path stores a draft import ──
   console.log("create_rate_import (service_role)");
   const warning = { code: "INGEST_HIDDEN_COLUMN_IGNORED", severity: "warn", cell: "Rates!K1", message: "hidden column 'Int. Kosten' ignored" };
-  const importId = await createImport(T, [cut(T, "AIR", "linkport-air"), cut(T, "LTL", "linkport-ltl")], [warning], "linkport-q4.xlsx");
-  const imp = must(await admin.from("rate_imports").select("status, diff_hash").eq("id", importId).single(), "read import").data!;
+  const sheet = [cut(T, "AIR", "linkport-air"), cut(T, "LTL", "linkport-ltl")];
+  const importId = await createImport(T, sheet, [warning], "linkport-q4.xlsx", true);
+  const imp = must(await admin.from("rate_imports").select("status, diff_hash, provenance").eq("id", importId).single(), "read import").data!;
   check("the import is stored ready (warnings only), with the database's diff hash", imp.status === "ready" && /^[0-9a-f]{64}$/.test(imp.diff_hash), imp);
+  check("the import holds its per-line provenance (0038's overload, by name through the API)",
+    isDeepStrictEqual(imp.provenance, provenance(sheet)), imp.provenance);
   check("an identical call returns the same import (idempotent)",
-    (await createImport(T, [cut(T, "AIR", "linkport-air"), cut(T, "LTL", "linkport-ltl")], [warning], "linkport-q4.xlsx")) === importId);
+    (await createImport(T, [cut(T, "AIR", "linkport-air"), cut(T, "LTL", "linkport-ltl")], [warning], "linkport-q4.xlsx", true)) === importId);
+  const flat = await admin.rpc("create_rate_import", {
+    p_tenant_id: T, p_file_sha256: fileSha(`flat:${RUN}`), p_file_name: "flat.xlsx", p_mapping_id: "eval/linkport-mock", p_mapping_version: 1,
+    p_mapping_spec: { mapping: "eval/linkport-mock", version: 1 }, p_mapping_fingerprint: "eval-fingerprint", p_issues: [],
+    p_reconciliation: { source_rows: 1, mapped: 1, skipped: 0, rejected: 0 }, p_tariffs: [cut(T, "AIR", "flat-air")], p_diff: {}, p_created_by: "eval:live-rates",
+  });
+  check("a reconciliation that is not { tables, totals } is refused, saying so", flat.error?.message.includes("reconciliation must be") === true, flat.error?.message);
 
   // ── 2. activation is the reviewer's ──
   console.log("activate_rate_import (reviewer)");
@@ -135,6 +174,9 @@ async function main(): Promise<void> {
   const result = first.data as { snapshots: { tariff_id: string }[]; diff_hash: string };
   check("the acknowledged activation writes one snapshot per tariff", result.snapshots.map((s) => s.tariff_id).sort().join(",") === "linkport-air,linkport-ltl", result);
   check("the activation records the import's diff hash", result.diff_hash === imp.diff_hash);
+  const snapProv = must(await reviewer.from("tariff_snapshots").select("tariff_id, provenance").eq("import_id", importId), "read snapshot provenance").data ?? [];
+  check("each snapshot carries the provenance of its own lines (a receipt's line links to its sheet cells)",
+    snapProv.length === 2 && snapProv.every((s) => isDeepStrictEqual(s.provenance, provenance(sheet.filter((t) => t.id === s.tariff_id)))), snapProv);
   const again = must(await reviewer.rpc("activate_rate_import", { p_import_id: importId, p_acknowledged_warning_codes: [] }), "activate again");
   check("a second activation returns the same result", JSON.stringify(again.data) === JSON.stringify(first.data));
   const audit = must(await reviewer.from("audit_log").select("event, actor_type, detail").eq("tenant_id", T).eq("event", "rate_import_activated"), "read audit").data ?? [];
@@ -166,6 +208,38 @@ async function main(): Promise<void> {
   const out = await runAgentV2(m29.input, { llm: llm.client, routing: llm.routing, tenant: { ...mockTenantConfig("linkport"), id: TW }, tariffs }, { asOf: m29.as_of });
   check("the AIR request escalates tariff_config_error naming the broken snapshot",
     out.decision === "escalate" && out.escalation_reason === "tariff_config_error" && out.detail.includes("tariff 'broken-air'"), { reason: out.escalation_reason, detail: out.detail });
+
+  // ── 5. INGEST_UFN: the reviewer's end date fills the snapshot, which loads and prices ──
+  console.log("an open-ended (until further notice) tariff");
+  const { valid_to: _open, ...openLtl } = cut(TW, "LTL", "ufn-ltl");
+  const ufnIssue = { code: "INGEST_UFN", severity: "block", cell: "Rates!F2", message: "valid until further notice" };
+  const ufnImport = await createImport(TW, [openLtl as unknown as TariffWire], [ufnIssue], "ufn.xlsx", true);
+  const noDate = await other.rpc("activate_rate_import", { p_import_id: ufnImport, p_acknowledged_warning_codes: [] });
+  check("without the reviewer's end date the UFN import is refused", noDate.error?.message.includes("INGEST_UFN") === true, noDate.error?.message);
+  const END = "2026-12-31"; // the mock world's own end, so m36 must score exactly as on the static world
+  const ufnAct = must(await other.rpc("activate_rate_import", { p_import_id: ufnImport, p_acknowledged_warning_codes: [], p_reviewer_valid_to: END }), "activate UFN");
+  // the same mapping's earlier sheet (§4's broken AIR tariff) is not in this one: it is retired (0038)
+  const retired = (ufnAct.data as { superseded: { tariff_id: string; cause: string }[] }).superseded;
+  check("a tariff of the same mapping missing from the new sheet is superseded by it", retired.length === 1 && retired[0]!.tariff_id === "broken-air", retired);
+  const airAfter = await new SupabaseCanonicalTariffSource(admin).snapshot(TW, { mode: "AIR", origin: "", destination: "", asOf: m29.as_of }).catch((e: unknown) => e);
+  check("…and no longer read for pricing after the new sheet's valid_from", Array.isArray(airAfter) && airAfter.length === 0,
+    Array.isArray(airAfter) ? airAfter.map((t) => t.id) : String(airAfter));
+  const m36 = readFixture("m36-linkport-ltl-ldm-wins");
+  // the production source runs every snapshot through loadTariff and throws TariffConfigError if one fails
+  const loaded: Tariff[] | Error = await new SupabaseCanonicalTariffSource(admin)
+    .snapshot(TW, { mode: "LTL", origin: "", destination: "", asOf: m36.as_of }).catch((e: unknown) => (e instanceof Error ? e : new Error(String(e))));
+  const ufnTariff = loaded instanceof Error ? undefined : loaded.find((t) => t.id === "ufn-ltl");
+  check("loadTariff accepts the filled snapshot: the tariff and every line end on the reviewer's date",
+    ufnTariff !== undefined && ufnTariff.valid_to === END && ufnTariff.lines.every((l) => l.valid_to === END),
+    loaded instanceof Error ? loaded.message : loaded.map((t) => [t.id, t.valid_to]));
+  const ufnSnap = must(await other.from("tariff_snapshots").select("reviewer_valid_to, valid_to, provenance").eq("import_id", ufnImport).single(), "read UFN snapshot").data!;
+  check("the end date is recorded as the reviewer's on the snapshot",
+    ufnSnap.reviewer_valid_to === END && (ufnSnap.provenance as { reviewer?: { valid_to?: string; by_email?: string } }).reviewer?.valid_to === END
+      && (ufnSnap.provenance as { reviewer?: { by_email?: string } }).reviewer?.by_email === EMAIL_W, ufnSnap);
+  const ufnOut = await runAgentV2(m36.input, { llm: llm.client, routing: llm.routing, tenant: { ...mockTenantConfig("linkport"), id: TW }, tariffs }, { asOf: m36.as_of });
+  const ufnScore = scoreFixture(m36, ufnOut);
+  check(`m36 prices from the filled UFN snapshot as on the static mock world (${m36.expected.quote?.totals.join(", ")})`,
+    ufnScore.pass, ufnScore.checks.filter((c) => !c.pass));
 
   await cleanup();
   console.log(`\nP2a live rates: ${pass ? "PASS" : "FAIL"}`);

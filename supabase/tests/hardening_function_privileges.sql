@@ -36,6 +36,10 @@ begin
     -- rate ingestion (0036): activating or rejecting an import is a reviewer's act (auth.uid() required).
     ('activate_rate_import',     false, true,  false),
     ('reject_rate_import',       false, true,  false),
+    -- dashboard computed columns over rate_imports (0037): issue counts and the candidate tariffs' heads.
+    ('import_blocking_count',    false, true,  false),
+    ('import_warning_count',     false, true,  false),
+    ('import_tariff_heads',      false, true,  false),
     -- browser read: tenant usage totals (SECURITY INVOKER; service_role would see every tenant).
     ('usage_summary',            false, true,  false),
     -- trusted worker RPCs (service_role only).
@@ -48,6 +52,8 @@ begin
     ('mark_run_error',           false, false, true),
     ('get_rate_card',            false, false, true),
     -- rate ingestion (0036): the CLI/worker stores an import; the worker reads the effective snapshots.
+    -- create_rate_import has two overloads (0036's, kept working, and 0038's with provenance); the loop
+    -- below checks every overload against this row, and the signature check after it pins both.
     ('create_rate_import',       false, false, true),
     ('get_tariff_snapshots',     false, false, true);
 
@@ -73,6 +79,14 @@ begin
         expected.anon, expected.authn, expected.svc);
     end if;
   end loop;
+
+  -- Overloads: create_rate_import is exactly 0036's 12-argument signature and 0038's with p_provenance.
+  if to_regprocedure('public.create_rate_import(uuid, text, text, text, int, jsonb, text, jsonb, jsonb, jsonb, jsonb, text)') is null
+     or to_regprocedure('public.create_rate_import(uuid, text, text, text, int, jsonb, text, jsonb, jsonb, jsonb, jsonb, text, jsonb)') is null
+     or (select count(*) from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+          where n.nspname = 'public' and p.proname = 'create_rate_import') <> 2 then
+    v_fail := v_fail || E'\n  create_rate_import: expected exactly the 0036 (12-argument) and 0038 (13-argument, provenance) signatures';
+  end if;
 
   -- Every application function must be owned by postgres (the migration role whose default
   -- privileges 0017/0018 harden) — a function created by another role would inherit that role's

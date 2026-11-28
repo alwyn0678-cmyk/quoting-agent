@@ -355,7 +355,7 @@ export function cursorOf(v: { created_at: string; id: string }): string {
 }
 
 /** A cursor from a URL is untrusted: only a strict timestamp + uuid ever reaches a query. */
-function parseCursor(raw: string | undefined): { ts: string; id: string } | null {
+export function parseCursor(raw: string | undefined): { ts: string; id: string } | null {
   if (!raw) return null;
   const i = raw.lastIndexOf("_");
   const ts = raw.slice(0, i);

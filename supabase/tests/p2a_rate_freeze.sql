@@ -1,4 +1,4 @@
--- P2a B1 (migration 0036): activated imports and their snapshots are frozen evidence.
+-- P2a B1 (migrations 0036, 0038): activated imports and their snapshots are frozen evidence (0038's provenance included).
 -- Proves, for rate_mappings, rate_imports and tariff_snapshots:
 --   1. the browser role and service_role hold no INSERT/UPDATE/DELETE (the grant layer);
 --   2. even with those privileges granted back to service_role (simulating a future grant), the freeze
@@ -37,7 +37,7 @@ set local role service_role;
 do $$
 begin
   insert into imp values ('i1', public.create_rate_import('0e365000-0000-4000-8000-0000000000a1', repeat('1', 64), 'q1.xlsx', 'proof/air', 1,
-    '{"mapping":"proof/air"}'::jsonb, 'fp', '[]'::jsonb, '{}'::jsonb, jsonb_build_array(pg_temp.tariff('v1', '2026-12-01', '2027-02-28')), '{}'::jsonb, 'proof'));
+    '{"mapping":"proof/air"}'::jsonb, 'fp', '[]'::jsonb, '{"tables":[{"sheet":"Rates","table":1,"data_rows":1,"mapped":1,"skipped":0,"rejected":0,"lines":1,"skipped_by_reason":{},"rejected_by_code":{},"balanced":true}],"totals":{"mapped":1,"skipped":0,"rejected":0,"lines":1}}'::jsonb, jsonb_build_array(pg_temp.tariff('v1', '2026-12-01', '2027-02-28')), '{}'::jsonb, 'proof'));
 end $$;
 reset role;
 set local role authenticated;
@@ -49,7 +49,7 @@ set local role service_role;
 do $$
 begin
   insert into imp values ('i2', public.create_rate_import('0e365000-0000-4000-8000-0000000000a1', repeat('2', 64), 'q2.xlsx', 'proof/air', 1,
-    '{"mapping":"proof/air"}'::jsonb, 'fp', '[]'::jsonb, '{}'::jsonb, jsonb_build_array(pg_temp.tariff('v2', '2027-01-01', '2027-03-31')), '{}'::jsonb, 'proof'));
+    '{"mapping":"proof/air"}'::jsonb, 'fp', '[]'::jsonb, '{"tables":[{"sheet":"Rates","table":1,"data_rows":1,"mapped":1,"skipped":0,"rejected":0,"lines":1,"skipped_by_reason":{},"rejected_by_code":{},"balanced":true}],"totals":{"mapped":1,"skipped":0,"rejected":0,"lines":1}}'::jsonb, jsonb_build_array(pg_temp.tariff('v2', '2027-01-01', '2027-03-31')), '{}'::jsonb, 'proof'));
 end $$;
 reset role;
 set local role authenticated;
@@ -65,6 +65,8 @@ create function pg_temp.attempts() returns table (what text, stmt text) language
     ('edit an active snapshot''s tariff',         $q$update public.tariff_snapshots set tariff = tariff || '{"valid_to":"2099-12-31"}' where version = 'v2'$q$),
     ('edit an active snapshot''s validity',       $q$update public.tariff_snapshots set valid_to = '2099-12-31' where version = 'v2'$q$),
     ('edit a superseded snapshot''s tariff',      $q$update public.tariff_snapshots set tariff = '{}'::jsonb where version = 'v1'$q$),
+    ('edit an active snapshot''s provenance',     $q$update public.tariff_snapshots set provenance = '{"lines":[]}'::jsonb where version = 'v2'$q$),
+    ('edit an activated import''s provenance',    $q$update public.rate_imports set provenance = '{"lines":[]}'::jsonb where file_name = 'q2.xlsx'$q$),
     ('re-activate a superseded snapshot',         $q$update public.tariff_snapshots set status = 'active', superseded_at = null, superseded_from = null, superseded_by_import = null where version = 'v1'$q$),
     ('supersede outside activate_rate_import',    $q$update public.tariff_snapshots set status = 'superseded', superseded_at = now(), superseded_from = '2027-02-01', superseded_by_import = import_id where version = 'v2'$q$),
     ('delete an active snapshot',                 $q$delete from public.tariff_snapshots where version = 'v2'$q$),

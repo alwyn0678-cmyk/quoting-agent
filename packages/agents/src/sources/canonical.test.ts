@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import type { TariffWire } from "../../../core/src/tariff/model.js";
-import { TariffConfigError, type RpcClient } from "./tariff-source.js";
+import { TariffConfigError, legacyStaticSource, type RpcClient } from "./tariff-source.js";
+import { CompositeTariffSource } from "./composite.js";
 import { MAX_CANONICAL_TARIFFS_PER_READ, SupabaseCanonicalTariffSource, type SnapshotRow } from "./canonical.js";
 
 const TENANT = "0e36aaaa-0000-4000-8000-000000000001";
@@ -84,6 +85,38 @@ describe("SupabaseCanonicalTariffSource (P2a B2): the tenant's activated snapsho
     const err = await new SupabaseCanonicalTariffSource(client).snapshot(TENANT, AIR).catch((e: unknown) => e);
     expect(err).toBe(down);
     expect(err).not.toBeInstanceOf(TariffConfigError);
+  });
+
+  it("get_tariff_snapshots missing (PGRST202: a database without 0036) → one structured warning, no snapshots", async () => {
+    const missing = { code: "PGRST202", message: "Could not find the function public.get_tariff_snapshots(p_as_of, p_mode, p_tenant_id) in the schema cache", details: null, hint: null };
+    const { client } = fakeClient(() => ({ data: null, error: missing }));
+    const warnings: Record<string, unknown>[] = [];
+    const source = new SupabaseCanonicalTariffSource(client, () => "2026-11-27", (line) => warnings.push(line));
+    expect(await source.snapshot(TENANT, AIR)).toEqual([]);
+    expect(await source.snapshot(TENANT, { ...AIR, mode: "LTL" })).toEqual([]);
+    expect(warnings).toEqual([{
+      level: "warn", event: "canonical_tariffs_unavailable", rpc: "get_tariff_snapshots", code: "PGRST202",
+      tenant_id: TENANT, mode: "AIR", detail: "the database has no get_tariff_snapshots (migration 0036): pricing from the legacy rate cards only",
+    }]);
+  });
+
+  it("legacy FCL keeps pricing on a database without 0036: the composite source returns the legacy card alone", async () => {
+    const { client } = fakeClient(() => ({ data: null, error: { code: "PGRST202", message: "Could not find the function" } }));
+    const composite = new CompositeTariffSource([legacyStaticSource(TENANT), new SupabaseCanonicalTariffSource(client, undefined, () => {})]);
+    const tariffs = await composite.snapshot(TENANT, { mode: "FCL", origin: "NLRTM", destination: "USNYC" });
+    expect(tariffs.length).toBe(1);
+    expect(tariffs[0]!.lines.every((l) => l.mode === "FCL")).toBe(true);
+  });
+
+  it("every other database error still throws as is, and logs nothing", async () => {
+    for (const error of [{ code: "42501", message: "permission denied for function get_tariff_snapshots" },
+                         { code: "PGRST301", message: "JWT expired" }, { code: "42883", message: "function does not exist" }]) {
+      const { client } = fakeClient(() => ({ data: null, error }));
+      const warnings: unknown[] = [];
+      const err = await new SupabaseCanonicalTariffSource(client, undefined, (l) => warnings.push(l)).snapshot(TENANT, AIR).catch((e: unknown) => e);
+      expect(err).toBe(error);
+      expect(warnings).toEqual([]);
+    }
   });
 
   it("an answer that is not a list of rows is an error, not an empty snapshot", async () => {

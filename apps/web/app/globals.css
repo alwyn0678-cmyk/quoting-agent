@@ -240,7 +240,7 @@ a { color: var(--teal-300); text-decoration: none; }
 .dsubj { margin: 0 0 18px; font-size: 20px; color: var(--ink); font-weight: 800; letter-spacing: -0.2px; }
 
 /* Liquid-glass panel — the shared frosted material (neutral surfaces) */
-.card, .brk, .draft, .stat, table.usage {
+.card, .brk, .draft, .stat, table.usage, table.rt {
   background: var(--glass);
   -webkit-backdrop-filter: blur(var(--blur)) saturate(160%);
   backdrop-filter: blur(var(--blur)) saturate(160%);
@@ -277,7 +277,7 @@ a { color: var(--teal-300); text-decoration: none; }
 }
 
 .flashnote {
-  margin: 0 0 14px; background: rgba(199, 154, 75, 0.14); border: 1px solid var(--esc-bd);
+  margin: 14px 26px 0; background: rgba(199, 154, 75, 0.14); border: 1px solid var(--esc-bd);
   border-left: 4px solid var(--esc); border-radius: var(--radius); padding: 10px 14px;
   font-size: 13px; color: var(--text); line-height: 1.5;
 }
@@ -378,6 +378,141 @@ table.usage .model { color: var(--muted); font-family: ui-monospace, SFMono-Regu
 .notice { margin-top: 16px; font-size: 13.5px; padding: 11px 13px; border-radius: 11px; line-height: 1.45; -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); }
 .notice.ok { color: #b7f0cf; background: var(--sent-bg); border: 1px solid var(--sent-bd); }
 .notice.err { color: var(--danger); background: var(--danger-bg); border: 1px solid var(--danger-bd); }
+
+/* ------------------------------------------------------------- Rates (P2a C3) */
+.ratewrap { flex: 1; min-width: 0; padding: 22px 30px 40px; overflow: auto; }
+.subtabs { display: flex; gap: 6px; margin-bottom: 18px; }
+.subtabs a {
+  padding: 7px 14px; border-radius: 10px; font-size: 12.5px; font-weight: 700; color: var(--muted);
+  border: 1px solid var(--glass-bd); background: rgba(255, 255, 255, 0.03);
+  transition: background 0.16s var(--ease), color 0.16s var(--ease), border-color 0.16s var(--ease);
+}
+.subtabs a:hover { color: var(--ink); background: rgba(255, 255, 255, 0.07); }
+.subtabs a.on { color: var(--ink); background: rgba(28, 184, 164, 0.16); border-color: rgba(28, 184, 164, 0.34); }
+.back { display: inline-block; font-size: 12.5px; font-weight: 600; margin-bottom: 10px; }
+.filename { word-break: break-word; margin-bottom: 8px; }
+.muted { color: var(--muted); }
+.mono, code.cell, code.code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; }
+.nowrap { white-space: nowrap; }
+
+.tablewrap { overflow-x: auto; margin-bottom: 4px; border-radius: var(--radius); }
+table.rt { width: 100%; border-collapse: collapse; font-size: 12.5px; color: var(--text); overflow: hidden; }
+table.rt th, table.rt td { text-align: left; padding: 9px 12px; border-bottom: 1px solid rgba(255, 255, 255, 0.07); vertical-align: top; }
+table.rt tr:last-child td { border-bottom: none; }
+table.rt th { color: var(--muted); font-weight: 700; text-transform: uppercase; font-size: 10px; letter-spacing: 0.5px; background: rgba(255, 255, 255, 0.05); white-space: nowrap; }
+table.rt .num { text-align: right; font-variant-numeric: tabular-nums; }
+table.rt td.num.bad { color: var(--danger); font-weight: 800; }
+table.rt td.num.warnn { color: var(--esc); font-weight: 800; }
+table.rt td.file a { font-weight: 700; word-break: break-word; }
+table.rt tbody tr:hover { background: rgba(255, 255, 255, 0.03); }
+table.rt tr.past td { opacity: 0.72; }
+table.rt tr.dropped td { background: rgba(200, 55, 45, 0.08); }
+table.rt .keytext { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; color: var(--ink); min-width: 200px; max-width: 300px; }
+table.rt.diff td.num { white-space: nowrap; }
+/* hundreds of blurred chips in one table are costly to paint; the table's own glass is enough */
+table.rt .chip { margin-left: 4px; -webkit-backdrop-filter: none; backdrop-filter: none; }
+table.rt td > .chip:first-child { margin-left: 0; }
+table.imports td:nth-child(2) { white-space: nowrap; }
+.snapcell { display: flex; flex-direction: column; gap: 2px; }
+
+code.cell {
+  display: inline-block; padding: 1px 7px; border-radius: 6px; color: var(--brass-300);
+  background: rgba(199, 154, 75, 0.12); border: 1px solid rgba(199, 154, 75, 0.28); white-space: nowrap;
+}
+.cell.none { font-size: 11px; color: var(--faint); font-style: italic; }
+/* a line receipt can be long (file · sheet!cell): wrap it inside tables rather than widen them */
+table.rt code.cell { white-space: normal; overflow-wrap: anywhere; max-width: 240px; }
+
+.issues { display: flex; flex-direction: column; gap: 10px; }
+.issue {
+  display: flex; gap: 14px; align-items: flex-start; padding: 13px 16px; border-radius: var(--radius);
+  background: var(--glass); border: 1px solid var(--glass-bd); border-left: 4px solid var(--glass-bd-2);
+  -webkit-backdrop-filter: blur(var(--blur)); backdrop-filter: blur(var(--blur)); box-shadow: var(--glass-depth);
+}
+.issue.block { border-left-color: var(--danger); background: linear-gradient(90deg, rgba(200, 55, 45, 0.12), var(--glass) 40%); }
+.issue.warn { border-left-color: var(--esc); }
+.issue.warn.acked { border-left-color: var(--sent); }
+.issuebody { flex: 1; min-width: 0; }
+.issuehead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; }
+.issuehead .label { color: var(--ink); font-weight: 700; font-size: 13.5px; }
+.issuehead .code { color: var(--muted); }
+.issuehead .times { font-size: 11px; font-weight: 800; color: var(--esc); }
+.occ { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 5px; }
+.occ li { display: flex; gap: 9px; align-items: baseline; font-size: 12.5px; line-height: 1.45; min-width: 0; }
+.occ .msg { color: var(--text); overflow-wrap: anywhere; }
+.occ .more { color: var(--muted); font-style: italic; }
+.resolved { margin-top: 8px; font-size: 12px; color: var(--sent); }
+
+.ack { display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 74px; cursor: pointer; font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.4px; color: var(--muted); text-align: center; }
+.ack input { width: 19px; height: 19px; accent-color: var(--teal-400); cursor: pointer; }
+.issue.acked .ack { color: var(--sent); }
+
+.diffcounts { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.diffcounts .chip { font-size: 11px; padding: 4px 11px; }
+
+.reviewbox {
+  margin-top: 26px; padding: 4px 20px 20px; border-radius: 22px;
+  background: rgba(16, 158, 141, 0.07); border: 1px solid rgba(28, 184, 164, 0.26);
+  box-shadow: var(--glass-depth);
+}
+.review .actions { margin-top: 18px; }
+.hint { font-size: 12px; color: var(--muted); line-height: 1.45; }
+.reasons { margin: 10px 0 0; padding-left: 18px; font-size: 12.5px; color: var(--esc); line-height: 1.6; }
+.enddate { margin-top: 16px; display: flex; flex-direction: column; gap: 7px; max-width: 520px; }
+.enddate label, .rejectbox label { font-size: 12.5px; font-weight: 700; color: var(--ink); }
+.enddate input, .rejectbox textarea {
+  background: rgba(255, 255, 255, 0.06); border: 1px solid var(--glass-bd-2); border-radius: 11px;
+  padding: 10px 12px; color: var(--ink); font: inherit; font-size: 14px; color-scheme: dark;
+}
+.enddate input { max-width: 220px; }
+.enddate input:focus, .rejectbox textarea:focus { outline: none; border-color: var(--teal-400); box-shadow: 0 0 0 3px rgba(28, 184, 164, 0.22); }
+.rejectbox { margin-top: 20px; border-top: 1px solid rgba(255, 255, 255, 0.08); padding-top: 14px; }
+.rejectbox summary { cursor: pointer; font-size: 12.5px; font-weight: 700; color: var(--esc); }
+.rejectbox form { margin-top: 12px; display: flex; flex-direction: column; gap: 9px; max-width: 620px; align-items: flex-start; }
+.rejectbox textarea { width: 100%; resize: vertical; min-height: 74px; }
+.escalation .reason { margin-top: 6px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ratewrap .totals { margin-bottom: 12px; }
+.ratewrap .stat { flex: 1 1 110px; padding: 12px 16px; }
+.ratewrap .statn { font-size: 20px; }
+
+/* --------------------------------------------------------- Narrow screens */
+@media (max-width: 760px) {
+  .shell { flex-direction: column; }
+  .sidebar { width: auto; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 10px 12px; padding: 12px 16px; border-right: none; border-bottom: 1px solid var(--glass-bd); }
+  .brand .word span { display: none; }
+  .nav { order: 3; width: 100%; margin-top: 0; flex-direction: row; gap: 4px; overflow-x: auto; }
+  .nav .lbl { display: none; }
+  .nav a { white-space: nowrap; padding: 8px 11px; }
+  .nav a:hover { transform: none; }
+  .who { margin: 0 0 0 auto; padding: 0; border-top: none; display: flex; align-items: center; gap: 10px; }
+  .who .live, .who .email { display: none; }
+  .who button { width: auto; }
+  .top { padding: 14px 16px; }
+  .pane { flex-direction: column; }
+  .list { width: auto; max-height: 42vh; border-right: none; border-bottom: 1px solid var(--glass-bd); }
+  .detail { padding: 18px 16px; }
+  .usagewrap, .ratewrap { padding: 16px 16px 32px; }
+  .issue { flex-direction: column; gap: 8px; padding: 12px 14px; }
+  .ack { flex-direction: row; min-width: 0; }
+  .reviewbox { padding: 2px 14px 16px; }
+  .dhdr { gap: 4px 8px; }
+  .nav a { padding: 7px 9px; font-size: 13px; }
+  .flashnote { margin: 12px 16px 0; }
+  /* report tables scroll sideways inside their wrapper instead of squeezing every cell */
+  table.rt:not(.imports) { min-width: 640px; }
+  table.rt.diff { min-width: 900px; }
+  table.rt:not(.imports) td { white-space: nowrap; }
+  table.rt td.keytext { white-space: normal; }
+  /* the imports list becomes one card per import */
+  table.rt.imports, table.rt.imports tbody, table.rt.imports tr, table.rt.imports td { display: block; width: 100%; }
+  table.rt.imports thead { display: none; }
+  table.rt.imports tr { padding: 10px 14px; border-bottom: 1px solid rgba(255, 255, 255, 0.08); }
+  table.rt.imports tr:last-child { border-bottom: none; }
+  table.rt.imports td { display: flex; justify-content: space-between; gap: 12px; padding: 3px 0; border: none; text-align: right; }
+  table.rt.imports td::before { content: attr(data-label); color: var(--muted); font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.4px; text-align: left; flex-shrink: 0; padding-top: 2px; }
+  table.rt.imports td.file { display: block; text-align: left; padding-bottom: 6px; font-size: 14px; }
+  table.rt.imports td.file::before { content: none; }
+}
 
 /* --------------------------------------------------------- Reduced motion */
 @media (prefers-reduced-motion: reduce) {
