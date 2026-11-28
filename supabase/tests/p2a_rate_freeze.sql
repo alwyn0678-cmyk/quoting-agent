@@ -1,4 +1,5 @@
--- P2a B1 (migrations 0036, 0038): activated imports and their snapshots are frozen evidence (0038's provenance included).
+-- P2a B1 (migrations 0036, 0038, 0039): activated imports and their snapshots are frozen evidence (0038's
+-- provenance, 0039's diff base and canonical hash included).
 -- Proves, for rate_mappings, rate_imports and tariff_snapshots:
 --   1. the browser role and service_role hold no INSERT/UPDATE/DELETE (the grant layer);
 --   2. even with those privileges granted back to service_role (simulating a future grant), the freeze
@@ -26,6 +27,7 @@ returns jsonb language sql immutable as $$
   select jsonb_build_object(
     'id', 'T', 'tenant_id', '0e365000-0000-4000-8000-0000000000a1', 'version', p_version, 'source', jsonb_build_object('kind', 'sheet', 'ref', 'proof'),
     'valid_from', p_from, 'valid_to', p_to, 'port_groups', '{}'::jsonb,
+    'canonical_hash', encode(sha256(convert_to('T' || p_version, 'UTF8')), 'hex'),
     'lines', jsonb_build_array(jsonb_build_object('id', 'T:' || p_version, 'offer_id', 'o1', 'mode', 'AIR', 'carrier', 'Proof Air',
       'origin', jsonb_build_object('iata', 'AMS'), 'destination', jsonb_build_object('iata', 'JFK'), 'priority', 0,
       'price_kind', 'BUY', 'source_ref', 'proof!A1',
@@ -48,8 +50,11 @@ select set_config('request.jwt.claims', '', true);
 set local role service_role;
 do $$
 begin
+  -- (diffed against proof/air's active set, which it names: 0039)
   insert into imp values ('i2', public.create_rate_import('0e365000-0000-4000-8000-0000000000a1', repeat('2', 64), 'q2.xlsx', 'proof/air', 1,
-    '{"mapping":"proof/air"}'::jsonb, 'fp', '[]'::jsonb, '{"tables":[{"sheet":"Rates","table":1,"data_rows":1,"mapped":1,"skipped":0,"rejected":0,"lines":1,"skipped_by_reason":{},"rejected_by_code":{},"balanced":true}],"totals":{"mapped":1,"skipped":0,"rejected":0,"lines":1}}'::jsonb, jsonb_build_array(pg_temp.tariff('v2', '2027-01-01', '2027-03-31')), '{}'::jsonb, 'proof'));
+    '{"mapping":"proof/air"}'::jsonb, 'fp', '[]'::jsonb, '{"tables":[{"sheet":"Rates","table":1,"data_rows":1,"mapped":1,"skipped":0,"rejected":0,"lines":1,"skipped_by_reason":{},"rejected_by_code":{},"balanced":true}],"totals":{"mapped":1,"skipped":0,"rejected":0,"lines":1}}'::jsonb, jsonb_build_array(pg_temp.tariff('v2', '2027-01-01', '2027-03-31')), '{}'::jsonb, 'proof',
+    '{}'::jsonb, (select jsonb_build_object('mapping_id', 'proof/air', 'snapshots', jsonb_agg(jsonb_build_object('id', s.snapshot_id, 'content_hash', s.content_hash)))
+                    from public.get_mapping_active_snapshots('0e365000-0000-4000-8000-0000000000a1', 'proof/air') s)));
 end $$;
 reset role;
 set local role authenticated;
@@ -57,7 +62,16 @@ select set_config('request.jwt.claims', '{"sub":"1e365000-0000-4000-8000-0000000
 do $$ begin perform public.activate_rate_import((select id from imp where k = 'i2'), null); end $$;
 reset role;
 select set_config('request.jwt.claims', '', true);
--- now: T v1 superseded (import i1 superseded), T v2 active (import i2 activated)
+-- and one import left ready (another mapping: no active snapshot, so no base)
+set local role service_role;
+do $$
+begin
+  insert into imp values ('i3', public.create_rate_import('0e365000-0000-4000-8000-0000000000a1', repeat('3', 64), 'q3.xlsx', 'proof/ready', 1,
+    '{"mapping":"proof/ready"}'::jsonb, 'fp', '[]'::jsonb, '{"tables":[{"sheet":"Rates","table":1,"data_rows":1,"mapped":1,"skipped":0,"rejected":0,"lines":1,"skipped_by_reason":{},"rejected_by_code":{},"balanced":true}],"totals":{"mapped":1,"skipped":0,"rejected":0,"lines":1}}'::jsonb, jsonb_build_array(pg_temp.tariff('v3', '2027-04-01', '2027-06-30')), '{}'::jsonb, 'proof',
+    '{}'::jsonb, null));
+end $$;
+reset role;
+-- now: T v1 superseded (import i1 superseded), T v2 active (import i2 activated), import i3 ready
 
 -- every write a non-owner might attempt, each of which must be refused
 create function pg_temp.attempts() returns table (what text, stmt text) language sql as $$
@@ -67,6 +81,9 @@ create function pg_temp.attempts() returns table (what text, stmt text) language
     ('edit a superseded snapshot''s tariff',      $q$update public.tariff_snapshots set tariff = '{}'::jsonb where version = 'v1'$q$),
     ('edit an active snapshot''s provenance',     $q$update public.tariff_snapshots set provenance = '{"lines":[]}'::jsonb where version = 'v2'$q$),
     ('edit an activated import''s provenance',    $q$update public.rate_imports set provenance = '{"lines":[]}'::jsonb where file_name = 'q2.xlsx'$q$),
+    ('edit an active snapshot''s canonical hash', $q$update public.tariff_snapshots set canonical_hash = repeat('0', 64) where version = 'v2'$q$),
+    ('edit an activated import''s diff base',     $q$update public.rate_imports set diff_base = '{"mapping_id":"proof/air","snapshots":[]}'::jsonb where file_name = 'q2.xlsx'$q$),
+    ('edit a ready import''s diff base',          $q$update public.rate_imports set diff_base = null where file_name = 'q3.xlsx'$q$),
     ('re-activate a superseded snapshot',         $q$update public.tariff_snapshots set status = 'active', superseded_at = null, superseded_from = null, superseded_by_import = null where version = 'v1'$q$),
     ('supersede outside activate_rate_import',    $q$update public.tariff_snapshots set status = 'superseded', superseded_at = now(), superseded_from = '2027-02-01', superseded_by_import = import_id where version = 'v2'$q$),
     ('delete an active snapshot',                 $q$delete from public.tariff_snapshots where version = 'v2'$q$),
@@ -136,7 +153,7 @@ begin
   end;
   if (select status from public.tariff_snapshots where version = 'v2' and tenant_id = '0e365000-0000-4000-8000-0000000000a1') <> 'active'
      or (select tariff from public.tariff_snapshots where version = 'v2' and tenant_id = '0e365000-0000-4000-8000-0000000000a1')
-        is distinct from pg_temp.tariff('v2', '2027-01-01', '2027-03-31') then
+        is distinct from pg_temp.tariff('v2', '2027-01-01', '2027-03-31') - 'canonical_hash' then
     insert into frz_failures values ('the active snapshot changed');
   end if;
 end $$;

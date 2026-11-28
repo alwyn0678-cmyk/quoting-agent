@@ -24,6 +24,7 @@ returns jsonb language sql immutable as $$
   select jsonb_build_object(
     'id', p_id, 'tenant_id', p_tenant::text, 'version', 'v1', 'source', jsonb_build_object('kind', 'sheet', 'ref', 'proof'),
     'valid_from', '2026-12-01', 'valid_to', '2027-02-28', 'port_groups', '{}'::jsonb,
+    'canonical_hash', encode(sha256(convert_to(p_tenant::text || p_id, 'UTF8')), 'hex'),
     'lines', jsonb_build_array(jsonb_build_object('id', p_id || ':l1', 'offer_id', 'o1', 'mode', 'AIR', 'carrier', 'Proof Air',
       'origin', jsonb_build_object('iata', 'AMS'), 'destination', jsonb_build_object('iata', 'JFK'), 'priority', 0,
       'price_kind', 'BUY', 'source_ref', 'proof!A1',

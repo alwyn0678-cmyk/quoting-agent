@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import type { TariffWire } from "../../../core/src/tariff/model.js";
+import { loadTariff, type TariffWire } from "../../../core/src/tariff/model.js";
 import { TariffConfigError, legacyStaticSource, type RpcClient } from "./tariff-source.js";
 import { CompositeTariffSource } from "./composite.js";
 import { MAX_CANONICAL_TARIFFS_PER_READ, SupabaseCanonicalTariffSource, type SnapshotRow } from "./canonical.js";
@@ -20,9 +20,17 @@ function airWire(id: string, over: Partial<TariffWire> = {}): TariffWire {
     ...over,
   };
 }
+/** loadTariff's content hash of a wire — what the producer stores as canonical_hash (migration 0039). */
+const canonicalHash = (wire: unknown): string | null => {
+  const r = loadTariff(wire);
+  return r.ok ? r.tariff.content_hash : null;
+};
 const row = (wire: unknown, over: Partial<SnapshotRow> = {}): SnapshotRow => {
   const w = wire as TariffWire;
-  return { snapshot_id: `snap-${w.id}`, tariff_id: w.id, version: w.version, content_hash: "h", tariff: wire, ...over };
+  return {
+    snapshot_id: `snap-${w.id}`, tariff_id: w.id, version: w.version, content_hash: "h",
+    canonical_hash: canonicalHash(wire) ?? "0".repeat(64), reviewer_valid_to: null, tariff: wire, ...over,
+  };
 };
 
 /** A fake Supabase client: records each RPC and answers it. */
@@ -74,9 +82,55 @@ describe("SupabaseCanonicalTariffSource (P2a B2): the tenant's activated snapsho
   });
 
   it(`more than ${MAX_CANONICAL_TARIFFS_PER_READ} snapshots for one mode → tariff_config_error (a bounded read, never a silent cut)`, async () => {
-    const rows = Array.from({ length: MAX_CANONICAL_TARIFFS_PER_READ + 1 }, (_, i) => row(airWire(`air-${i}`)));
+    expect(MAX_CANONICAL_TARIFFS_PER_READ).toBe(500); // get_tariff_snapshots' own bound (migration 0039)
+    const one = row(airWire("air-x"));
+    const rows = Array.from({ length: MAX_CANONICAL_TARIFFS_PER_READ + 1 }, (_, i) => ({ ...one, snapshot_id: `snap-${i}` }));
     const { client } = fakeClient(() => ({ data: rows, error: null }));
-    await expect(new SupabaseCanonicalTariffSource(client).snapshot(TENANT, AIR)).rejects.toThrow(/more than 50/);
+    await expect(new SupabaseCanonicalTariffSource(client).snapshot(TENANT, AIR)).rejects.toThrow(/more than 500/);
+  });
+
+  it("get_tariff_snapshots' own bound (QA413: over 500 in effect) → tariff_config_error naming the mode, not an infrastructure retry", async () => {
+    const tooMany = {
+      code: "QA413", details: null, hint: null,
+      message: "get_tariff_snapshots: tenant x has 501 AIR tariffs in effect on 2026-12-20, more than the 500 one read returns",
+    };
+    const { client } = fakeClient(() => ({ data: null, error: tooMany }));
+    const err = await new SupabaseCanonicalTariffSource(client).snapshot(TENANT, AIR).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(TariffConfigError);
+    expect((err as TariffConfigError).message).toMatch(/more than 500 AIR tariffs in effect/);
+  });
+
+  it("a snapshot whose loadTariff hash is not its stored canonical_hash → tariff_config_error naming that snapshot", async () => {
+    const moved = row(airWire("air-moved"), { canonical_hash: "a".repeat(64) });
+    const { client } = fakeClient(() => ({ data: [row(airWire("air-ok")), moved], error: null }));
+    const err = await new SupabaseCanonicalTariffSource(client).snapshot(TENANT, AIR).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(TariffConfigError);
+    const e = err as TariffConfigError;
+    expect(e.errors).toHaveLength(1);
+    expect(e.errors[0]).toContain("snapshot snap-air-moved (tariff 'air-moved' version 'v1')");
+    expect(e.errors[0]).toContain(`canonical hash ${"a".repeat(64)}`);
+    expect(e.message).not.toContain("air-ok");
+  });
+
+  it("each tariff returned carries the very hash stored at import — what its receipts name", async () => {
+    const wire = airWire("air-a");
+    const { client } = fakeClient(() => ({ data: [row(wire)], error: null }));
+    const [t] = await new SupabaseCanonicalTariffSource(client).snapshot(TENANT, AIR);
+    expect(t!.content_hash).toBe(canonicalHash(wire));
+  });
+
+  it("no canonical_hash: accepted only where the reviewer's end date filled the snapshot (INGEST_UFN); anywhere else refused", async () => {
+    const filled = row(airWire("air-ufn"), { canonical_hash: null, reviewer_valid_to: "2027-02-28" });
+    const ok = fakeClient(() => ({ data: [filled], error: null }));
+    expect((await new SupabaseCanonicalTariffSource(ok.client).snapshot(TENANT, AIR)).map((t) => t.id)).toEqual(["air-ufn"]);
+    // stored without one (activated before migration 0039), or read from a database without 0039's columns
+    const { canonical_hash: _hash, reviewer_valid_to: _end, ...pre0039 } = row(airWire("air-old"));
+    for (const r of [row(airWire("air-old"), { canonical_hash: null }), pre0039 as SnapshotRow]) {
+      const { client } = fakeClient(() => ({ data: [r], error: null }));
+      const err = await new SupabaseCanonicalTariffSource(client).snapshot(TENANT, AIR).catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(TariffConfigError);
+      expect((err as TariffConfigError).errors[0]).toMatch(/snapshot snap-air-old .*no canonical hash/);
+    }
   });
 
   it("a database error propagates as is (infrastructure: the durable job retries)", async () => {

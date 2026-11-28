@@ -1,4 +1,4 @@
--- P2a B1 (migrations 0036, 0038): create_rate_import — the worker/CLI path that stores a rate import.
+-- P2a B1 (migrations 0036, 0038, 0039): create_rate_import — the worker/CLI path that stores a rate import.
 -- Proves: only service_role may call it (a browser reviewer and anon may not); the status is decided by
 -- the database from the issues (any issue that is not severity 'warn' blocks — fail closed); malformed
 -- issues, a ready import without tariffs, and a tariff of another tenant (or none, or not a uuid) are
@@ -23,12 +23,15 @@ insert into auth.users (instance_id, id, aud, role, email, created_at, updated_a
 insert into public.profiles (user_id, tenant_id) values
   ('1e361000-0000-4000-8000-0000000000a1','0e361000-0000-4000-8000-0000000000a1');
 
--- a minimal candidate TariffWire (the database checks the envelope only; loadTariff checks the rest)
+-- a minimal candidate TariffWire (the database checks the envelope only; loadTariff checks the rest), with a
+-- canonical_hash when it states its end (any 64-hex here: the producer stores loadTariff's — 0039,
+-- p2a_rate_canonical_hash.sql; the diff base: p2a_rate_diff_base.sql)
 create function pg_temp.tariff(p_tenant uuid, p_id text, p_version text, p_from text, p_to text, p_mode text default 'AIR')
 returns jsonb language sql immutable as $$
   select jsonb_strip_nulls(jsonb_build_object(
     'id', p_id, 'tenant_id', p_tenant::text, 'version', p_version, 'source', jsonb_build_object('kind', 'sheet', 'ref', 'proof'),
     'valid_from', p_from, 'valid_to', p_to, 'port_groups', '{}'::jsonb,
+    'canonical_hash', case when p_to is not null then encode(sha256(convert_to(p_tenant::text || p_id || p_version, 'UTF8')), 'hex') end,
     'lines', jsonb_build_array(jsonb_build_object('id', p_id || ':l1', 'offer_id', 'o1', 'mode', p_mode, 'carrier', 'Proof Air',
       'origin', jsonb_build_object('iata', 'AMS'), 'destination', jsonb_build_object('iata', 'JFK'), 'priority', 0,
       'price_kind', 'BUY', 'source_ref', 'proof!A1',
@@ -122,11 +125,14 @@ begin
   end if;
 
   -- the tariff's tenant is compared as a uuid, not as text: an upper-case spelling is the same tenant,
-  -- and the stored tariff carries the canonical spelling (the worker's loader compares strings)
+  -- and the stored tariff carries the canonical spelling (the worker's loader compares strings). Since 0039 a
+  -- tariff carrying canonical_hash must name it canonically (the hash covers it: p2a_rate_canonical_hash.sql),
+  -- so the spelling is rewritten only on a tariff without one — of an import blocked by something else
   begin
     insert into created values ('upper', pg_temp.new_import('0e361000-0000-4000-8000-0000000000a1',
-      jsonb_build_array(jsonb_set(pg_temp.tariff('0e361000-0000-4000-8000-0000000000a1', 'air', 'v1', '2026-12-01', '2027-02-28'),
-                                  '{tenant_id}', to_jsonb(upper('0e361000-0000-4000-8000-0000000000a1')))), '[]', repeat('7', 64)));
+      jsonb_build_array(jsonb_set(pg_temp.tariff('0e361000-0000-4000-8000-0000000000a1', 'air', 'v1', '2026-12-01', '2027-02-28') - 'canonical_hash',
+                                  '{tenant_id}', to_jsonb(upper('0e361000-0000-4000-8000-0000000000a1')))),
+      '[{"code":"INGEST_UNKNOWN_PLACE","severity":"block","cell":"Rates!B7"}]', repeat('7', 64)));
     if (select i.tariffs -> 0 ->> 'tenant_id' from public.rate_imports i join created c on c.id = i.id where c.k = 'upper')
        is distinct from '0e361000-0000-4000-8000-0000000000a1' then
       insert into create_failures values ('an upper-case tenant uuid is not stored in its canonical spelling');

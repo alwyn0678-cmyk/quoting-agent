@@ -31,7 +31,8 @@ insert into expected_tbl values
   -- rate ingestion (0036): the browser reads its tenant's imports and snapshots; every write goes through
   -- create_rate_import (service_role) / activate_rate_import / reject_rate_import (reviewer), and the
   -- freeze triggers refuse non-owner writes whatever grants exist later. 0038's provenance columns (on
-  -- rate_imports and tariff_snapshots) are read and frozen with the rest of the row: no new grant.
+  -- rate_imports and tariff_snapshots) and 0039's rate_imports.diff_base / tariff_snapshots.canonical_hash
+  -- are read and frozen with the rest of the row: no new grant.
   ('rate_mappings',    '', 'r', 'r'),
   ('rate_imports',     '', 'r', 'r'),
   ('tariff_snapshots', '', 'r', 'r');

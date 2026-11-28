@@ -5,7 +5,7 @@ import { LINKPORT_TENANT_ID } from "../../agents/src/config.js";
 import { pipelineLlm, SAMPLE_FCL_REQUEST } from "../../agents/src/pipeline/testing.js";
 import { runAgentV2 } from "../../agents/src/pipeline/run.js";
 import { CompositeTariffSource } from "../../agents/src/sources/composite.js";
-import type { TariffWire } from "../../core/src/tariff/model.js";
+import { loadTariff, type TariffWire } from "../../core/src/tariff/model.js";
 import { ftlLine, ltlLine, roadTariff } from "../../core/src/pricing/road-fixtures.js";
 
 const llm = { client: pipelineLlm(null), routing: { extraction: "anthropic/claude-opus-5-5", draft: "anthropic/claude-opus-5-5" } };
@@ -33,7 +33,11 @@ describe("production run deps (P2a B2): the hosted pipeline prices from the lega
     }],
   };
   const roadWire = roadTariff([ltlLine(), ftlLine()], { id: "road-hosted", tenant_id: LINKPORT_TENANT_ID });
-  const rows = (w: TariffWire) => [{ snapshot_id: `snap-${w.id}`, tariff_id: w.id, version: w.version, content_hash: "h", tariff: w }];
+  // as get_tariff_snapshots returns it: with loadTariff's hash as stored at import (migration 0039)
+  const canonical = (w: TariffWire) => { const r = loadTariff(w); return r.ok ? r.tariff.content_hash : null; };
+  const rows = (w: TariffWire) => [{
+    snapshot_id: `snap-${w.id}`, tariff_id: w.id, version: w.version, content_hash: "h", canonical_hash: canonical(w), reviewer_valid_to: null, tariff: w,
+  }];
 
   function fakeDb() {
     const calls: { fn: string; args: Record<string, unknown> }[] = [];
