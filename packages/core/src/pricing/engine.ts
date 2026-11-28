@@ -419,7 +419,9 @@ export function price(
  * quote date; otherwise — no ready date, or one already past — on the as-of. Only that date is checked.
  * FX and the fuel index are still taken at quoting time (their freshness is measured from the as-of).
  */
-function pricingDate(asOf: string, ready: string | null): Pick<PricingTrace, "pricing_date" | "pricing_date_source"> {
+/** The date a request is priced on: the cargo ready date when it is on or after the quote date, else the quote
+ *  date (ASSUMPTIONS H4). Exported so tariff sources read the snapshot in effect on the same date. */
+export function pricingDate(asOf: string, ready: string | null): Pick<PricingTrace, "pricing_date" | "pricing_date_source"> {
   return ready !== null && ready >= asOf ? { pricing_date: ready, pricing_date_source: "ready_date" } : { pricing_date: asOf, pricing_date_source: "as_of" };
 }
 

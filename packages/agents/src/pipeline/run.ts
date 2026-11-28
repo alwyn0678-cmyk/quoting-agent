@@ -1,5 +1,5 @@
 import { emailEvidence, gateRequest } from "../../../core/src/gate/gate.js";
-import { price } from "../../../core/src/pricing/engine.js";
+import { price, pricingDate } from "../../../core/src/pricing/engine.js";
 import { toWire } from "../../../core/src/pricing/wire.js";
 import { guardPricing, containsCanary } from "../../../core/src/guard/guard.js";
 import { renderQuoteEmail, draftLocale, formatMoney, type DraftChoice } from "../../../core/src/draft/render.js";
@@ -116,7 +116,8 @@ export async function runAgentV2(email: EmailInput, deps: AgentDeps, options: Ru
     // 3. One validated, hashed tariff snapshot for this lane; pricing and the guard both use it.
     let tariffs;
     try {
-      const lane = { mode: gate.input.mode, origin: gate.input.origin, destination: gate.input.destination, asOf };
+      // Read tariffs as in effect on the PRICING date (a same-id successor tariff for next quarter's cargo).
+      const lane = { mode: gate.input.mode, origin: gate.input.origin, destination: gate.input.destination, asOf: pricingDate(asOf, gate.input.ready_date).pricing_date };
       tariffs = await deps.tariffs.snapshot(deps.tenant.id, lane);
     } catch (err) {
       if (err instanceof TariffConfigError) {
