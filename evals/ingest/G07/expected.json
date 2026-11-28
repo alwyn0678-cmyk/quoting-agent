@@ -1,0 +1,967 @@
+{
+  "id": "G07",
+  "title": "German groupage zone × weight matrix with a zones sheet",
+  "source_name": "elbkai-groupage-de.xlsx",
+  "quirks": "WGR shape: \"bis kg\" upper bounds × Zone 1–4 with decimal commas, a Zonen sheet of PLZ-2 lists and ranges (\"20-25; 27; 29\"), a Bedingungen sheet with the chargeable-weight rule, the diesel floater and a pallet rule",
+  "tenant": "elbkai",
+  "as_of": "2026-11-27",
+  "catalog": {
+    "charge_codes": [
+      "FRT",
+      "FSC"
+    ],
+    "fuel_rules": {
+      "moorlinde-diesel": {
+        "series": "WOB-DE-DIESEL",
+        "unit": "EUR/100l",
+        "rule": {
+          "kind": "TABLE",
+          "resolution": "0.01",
+          "rows": [
+            {
+              "from": "100.00",
+              "to": "199.99",
+              "pct": "10.0"
+            },
+            {
+              "from": "200.00",
+              "pct": "15.0"
+            }
+          ]
+        }
+      }
+    }
+  },
+  "lines": [
+    {
+      "mode": "LTL",
+      "carrier": "Moorlinde Stückgut",
+      "origin": {
+        "zone": "EK-HH"
+      },
+      "destination": {
+        "zone": "EK-DE-1"
+      },
+      "price_kind": "BUY",
+      "valid_from": "2026-12-01",
+      "valid_to": "2027-03-31",
+      "charges": [
+        {
+          "code": "FRT",
+          "basis": "WEIGHT_BAND",
+          "currency": "EUR",
+          "bands": [
+            {
+              "from_kg": "0",
+              "to_kg": "30",
+              "basis": "PER_SHIPMENT",
+              "rate": "30.57"
+            },
+            {
+              "from_kg": "31",
+              "to_kg": "50",
+              "basis": "PER_SHIPMENT",
+              "rate": "30.57"
+            },
+            {
+              "from_kg": "51",
+              "to_kg": "75",
+              "basis": "PER_SHIPMENT",
+              "rate": "30.57"
+            },
+            {
+              "from_kg": "76",
+              "to_kg": "100",
+              "basis": "PER_SHIPMENT",
+              "rate": "34.20"
+            },
+            {
+              "from_kg": "101",
+              "to_kg": "150",
+              "basis": "PER_SHIPMENT",
+              "rate": "41.80"
+            },
+            {
+              "from_kg": "151",
+              "to_kg": "200",
+              "basis": "PER_SHIPMENT",
+              "rate": "48.90"
+            },
+            {
+              "from_kg": "201",
+              "to_kg": "300",
+              "basis": "PER_SHIPMENT",
+              "rate": "62.40"
+            },
+            {
+              "from_kg": "301",
+              "to_kg": "500",
+              "basis": "PER_SHIPMENT",
+              "rate": "88.10"
+            },
+            {
+              "from_kg": "501",
+              "to_kg": "750",
+              "basis": "PER_SHIPMENT",
+              "rate": "118.30"
+            },
+            {
+              "from_kg": "751",
+              "to_kg": "1000",
+              "basis": "PER_SHIPMENT",
+              "rate": "145.60"
+            },
+            {
+              "from_kg": "1001",
+              "to_kg": "1500",
+              "basis": "PER_SHIPMENT",
+              "rate": "196.80"
+            },
+            {
+              "from_kg": "1501",
+              "to_kg": "2000",
+              "basis": "PER_SHIPMENT",
+              "rate": "243.50"
+            },
+            {
+              "from_kg": "2001",
+              "to_kg": "2500",
+              "basis": "PER_SHIPMENT",
+              "rate": "289.90"
+            },
+            {
+              "from_kg": "2501",
+              "to_kg": "3000",
+              "basis": "PER_SHIPMENT",
+              "rate": "334.10"
+            }
+          ]
+        },
+        {
+          "code": "FSC",
+          "basis": "FUEL_INDEX",
+          "currency": "EUR"
+        }
+      ]
+    },
+    {
+      "mode": "LTL",
+      "carrier": "Moorlinde Stückgut",
+      "origin": {
+        "zone": "EK-HH"
+      },
+      "destination": {
+        "zone": "EK-DE-2"
+      },
+      "price_kind": "BUY",
+      "valid_from": "2026-12-01",
+      "valid_to": "2027-03-31",
+      "charges": [
+        {
+          "code": "FRT",
+          "basis": "WEIGHT_BAND",
+          "currency": "EUR",
+          "bands": [
+            {
+              "from_kg": "0",
+              "to_kg": "30",
+              "basis": "PER_SHIPMENT",
+              "rate": "33.10"
+            },
+            {
+              "from_kg": "31",
+              "to_kg": "50",
+              "basis": "PER_SHIPMENT",
+              "rate": "33.10"
+            },
+            {
+              "from_kg": "51",
+              "to_kg": "75",
+              "basis": "PER_SHIPMENT",
+              "rate": "33.10"
+            },
+            {
+              "from_kg": "76",
+              "to_kg": "100",
+              "basis": "PER_SHIPMENT",
+              "rate": "37.40"
+            },
+            {
+              "from_kg": "101",
+              "to_kg": "150",
+              "basis": "PER_SHIPMENT",
+              "rate": "45.90"
+            },
+            {
+              "from_kg": "151",
+              "to_kg": "200",
+              "basis": "PER_SHIPMENT",
+              "rate": "53.80"
+            },
+            {
+              "from_kg": "201",
+              "to_kg": "300",
+              "basis": "PER_SHIPMENT",
+              "rate": "68.70"
+            },
+            {
+              "from_kg": "301",
+              "to_kg": "500",
+              "basis": "PER_SHIPMENT",
+              "rate": "97.20"
+            },
+            {
+              "from_kg": "501",
+              "to_kg": "750",
+              "basis": "PER_SHIPMENT",
+              "rate": "130.50"
+            },
+            {
+              "from_kg": "751",
+              "to_kg": "1000",
+              "basis": "PER_SHIPMENT",
+              "rate": "160.70"
+            },
+            {
+              "from_kg": "1001",
+              "to_kg": "1500",
+              "basis": "PER_SHIPMENT",
+              "rate": "217.30"
+            },
+            {
+              "from_kg": "1501",
+              "to_kg": "2000",
+              "basis": "PER_SHIPMENT",
+              "rate": "268.90"
+            },
+            {
+              "from_kg": "2001",
+              "to_kg": "2500",
+              "basis": "PER_SHIPMENT",
+              "rate": "320.20"
+            },
+            {
+              "from_kg": "2501",
+              "to_kg": "3000",
+              "basis": "PER_SHIPMENT",
+              "rate": "369.00"
+            }
+          ]
+        },
+        {
+          "code": "FSC",
+          "basis": "FUEL_INDEX",
+          "currency": "EUR"
+        }
+      ]
+    },
+    {
+      "mode": "LTL",
+      "carrier": "Moorlinde Stückgut",
+      "origin": {
+        "zone": "EK-HH"
+      },
+      "destination": {
+        "zone": "EK-DE-3"
+      },
+      "price_kind": "BUY",
+      "valid_from": "2026-12-01",
+      "valid_to": "2027-03-31",
+      "charges": [
+        {
+          "code": "FRT",
+          "basis": "WEIGHT_BAND",
+          "currency": "EUR",
+          "bands": [
+            {
+              "from_kg": "0",
+              "to_kg": "30",
+              "basis": "PER_SHIPMENT",
+              "rate": "35.90"
+            },
+            {
+              "from_kg": "31",
+              "to_kg": "50",
+              "basis": "PER_SHIPMENT",
+              "rate": "35.90"
+            },
+            {
+              "from_kg": "51",
+              "to_kg": "75",
+              "basis": "PER_SHIPMENT",
+              "rate": "35.90"
+            },
+            {
+              "from_kg": "76",
+              "to_kg": "100",
+              "basis": "PER_SHIPMENT",
+              "rate": "40.60"
+            },
+            {
+              "from_kg": "101",
+              "to_kg": "150",
+              "basis": "PER_SHIPMENT",
+              "rate": "49.80"
+            },
+            {
+              "from_kg": "151",
+              "to_kg": "200",
+              "basis": "PER_SHIPMENT",
+              "rate": "58.40"
+            },
+            {
+              "from_kg": "201",
+              "to_kg": "300",
+              "basis": "PER_SHIPMENT",
+              "rate": "74.60"
+            },
+            {
+              "from_kg": "301",
+              "to_kg": "500",
+              "basis": "PER_SHIPMENT",
+              "rate": "105.50"
+            },
+            {
+              "from_kg": "501",
+              "to_kg": "750",
+              "basis": "PER_SHIPMENT",
+              "rate": "141.70"
+            },
+            {
+              "from_kg": "751",
+              "to_kg": "1000",
+              "basis": "PER_SHIPMENT",
+              "rate": "174.50"
+            },
+            {
+              "from_kg": "1001",
+              "to_kg": "1500",
+              "basis": "PER_SHIPMENT",
+              "rate": "236.00"
+            },
+            {
+              "from_kg": "1501",
+              "to_kg": "2000",
+              "basis": "PER_SHIPMENT",
+              "rate": "292.10"
+            },
+            {
+              "from_kg": "2001",
+              "to_kg": "2500",
+              "basis": "PER_SHIPMENT",
+              "rate": "347.90"
+            },
+            {
+              "from_kg": "2501",
+              "to_kg": "3000",
+              "basis": "PER_SHIPMENT",
+              "rate": "401.00"
+            }
+          ]
+        },
+        {
+          "code": "FSC",
+          "basis": "FUEL_INDEX",
+          "currency": "EUR"
+        }
+      ]
+    },
+    {
+      "mode": "LTL",
+      "carrier": "Moorlinde Stückgut",
+      "origin": {
+        "zone": "EK-HH"
+      },
+      "destination": {
+        "zone": "EK-DE-4"
+      },
+      "price_kind": "BUY",
+      "valid_from": "2026-12-01",
+      "valid_to": "2027-03-31",
+      "charges": [
+        {
+          "code": "FRT",
+          "basis": "WEIGHT_BAND",
+          "currency": "EUR",
+          "bands": [
+            {
+              "from_kg": "0",
+              "to_kg": "30",
+              "basis": "PER_SHIPMENT",
+              "rate": "39.40"
+            },
+            {
+              "from_kg": "31",
+              "to_kg": "50",
+              "basis": "PER_SHIPMENT",
+              "rate": "39.40"
+            },
+            {
+              "from_kg": "51",
+              "to_kg": "75",
+              "basis": "PER_SHIPMENT",
+              "rate": "39.40"
+            },
+            {
+              "from_kg": "76",
+              "to_kg": "100",
+              "basis": "PER_SHIPMENT",
+              "rate": "44.70"
+            },
+            {
+              "from_kg": "101",
+              "to_kg": "150",
+              "basis": "PER_SHIPMENT",
+              "rate": "54.90"
+            },
+            {
+              "from_kg": "151",
+              "to_kg": "200",
+              "basis": "PER_SHIPMENT",
+              "rate": "64.40"
+            },
+            {
+              "from_kg": "201",
+              "to_kg": "300",
+              "basis": "PER_SHIPMENT",
+              "rate": "82.30"
+            },
+            {
+              "from_kg": "301",
+              "to_kg": "500",
+              "basis": "PER_SHIPMENT",
+              "rate": "116.40"
+            },
+            {
+              "from_kg": "501",
+              "to_kg": "750",
+              "basis": "PER_SHIPMENT",
+              "rate": "156.40"
+            },
+            {
+              "from_kg": "751",
+              "to_kg": "1000",
+              "basis": "PER_SHIPMENT",
+              "rate": "192.60"
+            },
+            {
+              "from_kg": "1001",
+              "to_kg": "1500",
+              "basis": "PER_SHIPMENT",
+              "rate": "260.50"
+            },
+            {
+              "from_kg": "1501",
+              "to_kg": "2000",
+              "basis": "PER_SHIPMENT",
+              "rate": "322.40"
+            },
+            {
+              "from_kg": "2001",
+              "to_kg": "2500",
+              "basis": "PER_SHIPMENT",
+              "rate": "384.00"
+            },
+            {
+              "from_kg": "2501",
+              "to_kg": "3000",
+              "basis": "PER_SHIPMENT",
+              "rate": "442.60"
+            }
+          ]
+        },
+        {
+          "code": "FSC",
+          "basis": "FUEL_INDEX",
+          "currency": "EUR"
+        }
+      ]
+    }
+  ],
+  "runs": [
+    {
+      "name": "with the tenant's diesel rule",
+      "file": "sheet.xlsx",
+      "mapping": "mapping.yaml",
+      "expect": {
+        "status": "needs_acknowledgement",
+        "codes": [
+          "INGEST_NOTE_IGNORED @Bedingungen!A3"
+        ],
+        "reconciliation": [
+          {
+            "sheet": "Tarif",
+            "table": 1,
+            "data_rows": 14,
+            "mapped": 14,
+            "skipped": 0,
+            "rejected": 0,
+            "lines": 4,
+            "skipped_by_reason": {},
+            "rejected_by_code": {},
+            "balanced": true
+          }
+        ],
+        "lines": "canonical"
+      }
+    },
+    {
+      "name": "a tenant without the diesel rule: the floater is subject to, unresolved",
+      "file": "sheet.xlsx",
+      "mapping": "mapping.yaml",
+      "catalog": {
+        "charge_codes": [
+          "FRT",
+          "FSC"
+        ]
+      },
+      "expect": {
+        "status": "blocked",
+        "codes": [
+          "INGEST_NOTE_IGNORED @Bedingungen!A3",
+          "INGEST_SUBJECT_TO_UNRESOLVED @Bedingungen!A2"
+        ],
+        "reconciliation": [
+          {
+            "sheet": "Tarif",
+            "table": 1,
+            "data_rows": 14,
+            "mapped": 14,
+            "skipped": 0,
+            "rejected": 0,
+            "lines": 4,
+            "skipped_by_reason": {},
+            "rejected_by_code": {},
+            "balanced": true
+          }
+        ],
+        "lines": [
+          {
+            "mode": "LTL",
+            "carrier": "Moorlinde Stückgut",
+            "origin": {
+              "zone": "EK-HH"
+            },
+            "destination": {
+              "zone": "EK-DE-1"
+            },
+            "price_kind": "BUY",
+            "valid_from": "2026-12-01",
+            "valid_to": "2027-03-31",
+            "charges": [
+              {
+                "code": "FRT",
+                "basis": "WEIGHT_BAND",
+                "currency": "EUR",
+                "bands": [
+                  {
+                    "from_kg": "0",
+                    "to_kg": "30",
+                    "basis": "PER_SHIPMENT",
+                    "rate": "30.57"
+                  },
+                  {
+                    "from_kg": "31",
+                    "to_kg": "50",
+                    "basis": "PER_SHIPMENT",
+                    "rate": "30.57"
+                  },
+                  {
+                    "from_kg": "51",
+                    "to_kg": "75",
+                    "basis": "PER_SHIPMENT",
+                    "rate": "30.57"
+                  },
+                  {
+                    "from_kg": "76",
+                    "to_kg": "100",
+                    "basis": "PER_SHIPMENT",
+                    "rate": "34.20"
+                  },
+                  {
+                    "from_kg": "101",
+                    "to_kg": "150",
+                    "basis": "PER_SHIPMENT",
+                    "rate": "41.80"
+                  },
+                  {
+                    "from_kg": "151",
+                    "to_kg": "200",
+                    "basis": "PER_SHIPMENT",
+                    "rate": "48.90"
+                  },
+                  {
+                    "from_kg": "201",
+                    "to_kg": "300",
+                    "basis": "PER_SHIPMENT",
+                    "rate": "62.40"
+                  },
+                  {
+                    "from_kg": "301",
+                    "to_kg": "500",
+                    "basis": "PER_SHIPMENT",
+                    "rate": "88.10"
+                  },
+                  {
+                    "from_kg": "501",
+                    "to_kg": "750",
+                    "basis": "PER_SHIPMENT",
+                    "rate": "118.30"
+                  },
+                  {
+                    "from_kg": "751",
+                    "to_kg": "1000",
+                    "basis": "PER_SHIPMENT",
+                    "rate": "145.60"
+                  },
+                  {
+                    "from_kg": "1001",
+                    "to_kg": "1500",
+                    "basis": "PER_SHIPMENT",
+                    "rate": "196.80"
+                  },
+                  {
+                    "from_kg": "1501",
+                    "to_kg": "2000",
+                    "basis": "PER_SHIPMENT",
+                    "rate": "243.50"
+                  },
+                  {
+                    "from_kg": "2001",
+                    "to_kg": "2500",
+                    "basis": "PER_SHIPMENT",
+                    "rate": "289.90"
+                  },
+                  {
+                    "from_kg": "2501",
+                    "to_kg": "3000",
+                    "basis": "PER_SHIPMENT",
+                    "rate": "334.10"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "mode": "LTL",
+            "carrier": "Moorlinde Stückgut",
+            "origin": {
+              "zone": "EK-HH"
+            },
+            "destination": {
+              "zone": "EK-DE-2"
+            },
+            "price_kind": "BUY",
+            "valid_from": "2026-12-01",
+            "valid_to": "2027-03-31",
+            "charges": [
+              {
+                "code": "FRT",
+                "basis": "WEIGHT_BAND",
+                "currency": "EUR",
+                "bands": [
+                  {
+                    "from_kg": "0",
+                    "to_kg": "30",
+                    "basis": "PER_SHIPMENT",
+                    "rate": "33.10"
+                  },
+                  {
+                    "from_kg": "31",
+                    "to_kg": "50",
+                    "basis": "PER_SHIPMENT",
+                    "rate": "33.10"
+                  },
+                  {
+                    "from_kg": "51",
+                    "to_kg": "75",
+                    "basis": "PER_SHIPMENT",
+                    "rate": "33.10"
+                  },
+                  {
+                    "from_kg": "76",
+                    "to_kg": "100",
+                    "basis": "PER_SHIPMENT",
+                    "rate": "37.40"
+                  },
+                  {
+                    "from_kg": "101",
+                    "to_kg": "150",
+                    "basis": "PER_SHIPMENT",
+                    "rate": "45.90"
+                  },
+                  {
+                    "from_kg": "151",
+                    "to_kg": "200",
+                    "basis": "PER_SHIPMENT",
+                    "rate": "53.80"
+                  },
+                  {
+                    "from_kg": "201",
+                    "to_kg": "300",
+                    "basis": "PER_SHIPMENT",
+                    "rate": "68.70"
+                  },
+                  {
+                    "from_kg": "301",
+                    "to_kg": "500",
+                    "basis": "PER_SHIPMENT",
+                    "rate": "97.20"
+                  },
+                  {
+                    "from_kg": "501",
+                    "to_kg": "750",
+                    "basis": "PER_SHIPMENT",
+                    "rate": "130.50"
+                  },
+                  {
+                    "from_kg": "751",
+                    "to_kg": "1000",
+                    "basis": "PER_SHIPMENT",
+                    "rate": "160.70"
+                  },
+                  {
+                    "from_kg": "1001",
+                    "to_kg": "1500",
+                    "basis": "PER_SHIPMENT",
+                    "rate": "217.30"
+                  },
+                  {
+                    "from_kg": "1501",
+                    "to_kg": "2000",
+                    "basis": "PER_SHIPMENT",
+                    "rate": "268.90"
+                  },
+                  {
+                    "from_kg": "2001",
+                    "to_kg": "2500",
+                    "basis": "PER_SHIPMENT",
+                    "rate": "320.20"
+                  },
+                  {
+                    "from_kg": "2501",
+                    "to_kg": "3000",
+                    "basis": "PER_SHIPMENT",
+                    "rate": "369.00"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "mode": "LTL",
+            "carrier": "Moorlinde Stückgut",
+            "origin": {
+              "zone": "EK-HH"
+            },
+            "destination": {
+              "zone": "EK-DE-3"
+            },
+            "price_kind": "BUY",
+            "valid_from": "2026-12-01",
+            "valid_to": "2027-03-31",
+            "charges": [
+              {
+                "code": "FRT",
+                "basis": "WEIGHT_BAND",
+                "currency": "EUR",
+                "bands": [
+                  {
+                    "from_kg": "0",
+                    "to_kg": "30",
+                    "basis": "PER_SHIPMENT",
+                    "rate": "35.90"
+                  },
+                  {
+                    "from_kg": "31",
+                    "to_kg": "50",
+                    "basis": "PER_SHIPMENT",
+                    "rate": "35.90"
+                  },
+                  {
+                    "from_kg": "51",
+                    "to_kg": "75",
+                    "basis": "PER_SHIPMENT",
+                    "rate": "35.90"
+                  },
+                  {
+                    "from_kg": "76",
+                    "to_kg": "100",
+                    "basis": "PER_SHIPMENT",
+                    "rate": "40.60"
+                  },
+                  {
+                    "from_kg": "101",
+                    "to_kg": "150",
+                    "basis": "PER_SHIPMENT",
+                    "rate": "49.80"
+                  },
+                  {
+                    "from_kg": "151",
+                    "to_kg": "200",
+                    "basis": "PER_SHIPMENT",
+                    "rate": "58.40"
+                  },
+                  {
+                    "from_kg": "201",
+                    "to_kg": "300",
+                    "basis": "PER_SHIPMENT",
+                    "rate": "74.60"
+                  },
+                  {
+                    "from_kg": "301",
+                    "to_kg": "500",
+                    "basis": "PER_SHIPMENT",
+                    "rate": "105.50"
+                  },
+                  {
+                    "from_kg": "501",
+                    "to_kg": "750",
+                    "basis": "PER_SHIPMENT",
+                    "rate": "141.70"
+                  },
+                  {
+                    "from_kg": "751",
+                    "to_kg": "1000",
+                    "basis": "PER_SHIPMENT",
+                    "rate": "174.50"
+                  },
+                  {
+                    "from_kg": "1001",
+                    "to_kg": "1500",
+                    "basis": "PER_SHIPMENT",
+                    "rate": "236.00"
+                  },
+                  {
+                    "from_kg": "1501",
+                    "to_kg": "2000",
+                    "basis": "PER_SHIPMENT",
+                    "rate": "292.10"
+                  },
+                  {
+                    "from_kg": "2001",
+                    "to_kg": "2500",
+                    "basis": "PER_SHIPMENT",
+                    "rate": "347.90"
+                  },
+                  {
+                    "from_kg": "2501",
+                    "to_kg": "3000",
+                    "basis": "PER_SHIPMENT",
+                    "rate": "401.00"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "mode": "LTL",
+            "carrier": "Moorlinde Stückgut",
+            "origin": {
+              "zone": "EK-HH"
+            },
+            "destination": {
+              "zone": "EK-DE-4"
+            },
+            "price_kind": "BUY",
+            "valid_from": "2026-12-01",
+            "valid_to": "2027-03-31",
+            "charges": [
+              {
+                "code": "FRT",
+                "basis": "WEIGHT_BAND",
+                "currency": "EUR",
+                "bands": [
+                  {
+                    "from_kg": "0",
+                    "to_kg": "30",
+                    "basis": "PER_SHIPMENT",
+                    "rate": "39.40"
+                  },
+                  {
+                    "from_kg": "31",
+                    "to_kg": "50",
+                    "basis": "PER_SHIPMENT",
+                    "rate": "39.40"
+                  },
+                  {
+                    "from_kg": "51",
+                    "to_kg": "75",
+                    "basis": "PER_SHIPMENT",
+                    "rate": "39.40"
+                  },
+                  {
+                    "from_kg": "76",
+                    "to_kg": "100",
+                    "basis": "PER_SHIPMENT",
+                    "rate": "44.70"
+                  },
+                  {
+                    "from_kg": "101",
+                    "to_kg": "150",
+                    "basis": "PER_SHIPMENT",
+                    "rate": "54.90"
+                  },
+                  {
+                    "from_kg": "151",
+                    "to_kg": "200",
+                    "basis": "PER_SHIPMENT",
+                    "rate": "64.40"
+                  },
+                  {
+                    "from_kg": "201",
+                    "to_kg": "300",
+                    "basis": "PER_SHIPMENT",
+                    "rate": "82.30"
+                  },
+                  {
+                    "from_kg": "301",
+                    "to_kg": "500",
+                    "basis": "PER_SHIPMENT",
+                    "rate": "116.40"
+                  },
+                  {
+                    "from_kg": "501",
+                    "to_kg": "750",
+                    "basis": "PER_SHIPMENT",
+                    "rate": "156.40"
+                  },
+                  {
+                    "from_kg": "751",
+                    "to_kg": "1000",
+                    "basis": "PER_SHIPMENT",
+                    "rate": "192.60"
+                  },
+                  {
+                    "from_kg": "1001",
+                    "to_kg": "1500",
+                    "basis": "PER_SHIPMENT",
+                    "rate": "260.50"
+                  },
+                  {
+                    "from_kg": "1501",
+                    "to_kg": "2000",
+                    "basis": "PER_SHIPMENT",
+                    "rate": "322.40"
+                  },
+                  {
+                    "from_kg": "2001",
+                    "to_kg": "2500",
+                    "basis": "PER_SHIPMENT",
+                    "rate": "384.00"
+                  },
+                  {
+                    "from_kg": "2501",
+                    "to_kg": "3000",
+                    "basis": "PER_SHIPMENT",
+                    "rate": "442.60"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

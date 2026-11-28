@@ -1,0 +1,454 @@
+{
+  "id": "G02",
+  "title": "Carrier customer rate sheet, long format, with its own Changed Corridors tab",
+  "source_name": "linkport-northwind-ratesheet.xlsx",
+  "quirks": "MSK-RS shape: four tabs, one row per charge (BAS, EBS, ETS), carrier equipment spellings 20DRY/40HDRY, \"01-Dec-2026\" dates, an Inclusive Surcharges column \"BAF, LSS\", and the carrier's Changed Corridors tab against its previous version",
+  "tenant": "linkport",
+  "as_of": "2026-11-27",
+  "catalog": {
+    "charge_codes": [
+      "OF",
+      "EBS",
+      "ETS"
+    ]
+  },
+  "lines": [
+    {
+      "mode": "FCL",
+      "carrier": "Northwind Lines",
+      "origin": {
+        "unlocode": "CNSHA"
+      },
+      "destination": {
+        "unlocode": "NLRTM"
+      },
+      "equipment": "22G1",
+      "price_kind": "BUY",
+      "valid_from": "2026-12-01",
+      "valid_to": "2027-02-28",
+      "included": [
+        "BAF",
+        "LSS"
+      ],
+      "charges": [
+        {
+          "code": "OF",
+          "basis": "PER_CONTAINER",
+          "currency": "USD",
+          "rate": "1650"
+        },
+        {
+          "code": "EBS",
+          "basis": "PER_CONTAINER",
+          "currency": "USD",
+          "rate": "65"
+        },
+        {
+          "code": "ETS",
+          "basis": "PER_CONTAINER",
+          "currency": "EUR",
+          "rate": "20"
+        }
+      ]
+    },
+    {
+      "mode": "FCL",
+      "carrier": "Northwind Lines",
+      "origin": {
+        "unlocode": "CNSHA"
+      },
+      "destination": {
+        "unlocode": "NLRTM"
+      },
+      "equipment": "45G1",
+      "price_kind": "BUY",
+      "valid_from": "2026-12-01",
+      "valid_to": "2027-02-28",
+      "included": [
+        "BAF",
+        "LSS"
+      ],
+      "charges": [
+        {
+          "code": "OF",
+          "basis": "PER_CONTAINER",
+          "currency": "USD",
+          "rate": "2700"
+        },
+        {
+          "code": "EBS",
+          "basis": "PER_CONTAINER",
+          "currency": "USD",
+          "rate": "130"
+        },
+        {
+          "code": "ETS",
+          "basis": "PER_CONTAINER",
+          "currency": "EUR",
+          "rate": "40"
+        }
+      ]
+    },
+    {
+      "mode": "FCL",
+      "carrier": "Northwind Lines",
+      "origin": {
+        "unlocode": "CNNGB"
+      },
+      "destination": {
+        "unlocode": "NLRTM"
+      },
+      "equipment": "22G1",
+      "price_kind": "BUY",
+      "valid_from": "2026-12-01",
+      "valid_to": "2027-02-28",
+      "included": [
+        "BAF",
+        "LSS"
+      ],
+      "charges": [
+        {
+          "code": "OF",
+          "basis": "PER_CONTAINER",
+          "currency": "USD",
+          "rate": "1700"
+        },
+        {
+          "code": "EBS",
+          "basis": "PER_CONTAINER",
+          "currency": "USD",
+          "rate": "75"
+        },
+        {
+          "code": "ETS",
+          "basis": "PER_CONTAINER",
+          "currency": "EUR",
+          "rate": "22"
+        }
+      ]
+    },
+    {
+      "mode": "FCL",
+      "carrier": "Northwind Lines",
+      "origin": {
+        "unlocode": "CNNGB"
+      },
+      "destination": {
+        "unlocode": "NLRTM"
+      },
+      "equipment": "45G1",
+      "price_kind": "BUY",
+      "valid_from": "2026-12-01",
+      "valid_to": "2027-02-28",
+      "included": [
+        "BAF",
+        "LSS"
+      ],
+      "charges": [
+        {
+          "code": "OF",
+          "basis": "PER_CONTAINER",
+          "currency": "USD",
+          "rate": "2700"
+        },
+        {
+          "code": "EBS",
+          "basis": "PER_CONTAINER",
+          "currency": "USD",
+          "rate": "150"
+        },
+        {
+          "code": "ETS",
+          "basis": "PER_CONTAINER",
+          "currency": "EUR",
+          "rate": "44"
+        }
+      ]
+    },
+    {
+      "mode": "FCL",
+      "carrier": "Northwind Lines",
+      "origin": {
+        "unlocode": "CNSHA"
+      },
+      "destination": {
+        "unlocode": "DEHAM"
+      },
+      "equipment": "22G1",
+      "price_kind": "BUY",
+      "valid_from": "2026-12-01",
+      "valid_to": "2027-02-28",
+      "included": [
+        "BAF",
+        "LSS"
+      ],
+      "charges": [
+        {
+          "code": "OF",
+          "basis": "PER_CONTAINER",
+          "currency": "USD",
+          "rate": "1675"
+        },
+        {
+          "code": "EBS",
+          "basis": "PER_CONTAINER",
+          "currency": "USD",
+          "rate": "55"
+        },
+        {
+          "code": "ETS",
+          "basis": "PER_CONTAINER",
+          "currency": "EUR",
+          "rate": "25"
+        }
+      ]
+    },
+    {
+      "mode": "FCL",
+      "carrier": "Northwind Lines",
+      "origin": {
+        "unlocode": "CNSHA"
+      },
+      "destination": {
+        "unlocode": "DEHAM"
+      },
+      "equipment": "45G1",
+      "price_kind": "BUY",
+      "valid_from": "2026-12-01",
+      "valid_to": "2027-02-28",
+      "included": [
+        "BAF",
+        "LSS"
+      ],
+      "charges": [
+        {
+          "code": "OF",
+          "basis": "PER_CONTAINER",
+          "currency": "USD",
+          "rate": "2625"
+        },
+        {
+          "code": "EBS",
+          "basis": "PER_CONTAINER",
+          "currency": "USD",
+          "rate": "110"
+        },
+        {
+          "code": "ETS",
+          "basis": "PER_CONTAINER",
+          "currency": "EUR",
+          "rate": "50"
+        }
+      ]
+    },
+    {
+      "mode": "FCL",
+      "carrier": "Northwind Lines",
+      "origin": {
+        "unlocode": "SGSIN"
+      },
+      "destination": {
+        "unlocode": "NLRTM"
+      },
+      "equipment": "22G1",
+      "price_kind": "BUY",
+      "valid_from": "2026-12-01",
+      "valid_to": "2027-02-28",
+      "included": [
+        "BAF",
+        "LSS"
+      ],
+      "charges": [
+        {
+          "code": "OF",
+          "basis": "PER_CONTAINER",
+          "currency": "USD",
+          "rate": "1525"
+        },
+        {
+          "code": "EBS",
+          "basis": "PER_CONTAINER",
+          "currency": "USD",
+          "rate": "80"
+        },
+        {
+          "code": "ETS",
+          "basis": "PER_CONTAINER",
+          "currency": "EUR",
+          "rate": "23"
+        }
+      ]
+    },
+    {
+      "mode": "FCL",
+      "carrier": "Northwind Lines",
+      "origin": {
+        "unlocode": "SGSIN"
+      },
+      "destination": {
+        "unlocode": "NLRTM"
+      },
+      "equipment": "45G1",
+      "price_kind": "BUY",
+      "valid_from": "2026-12-01",
+      "valid_to": "2027-02-28",
+      "included": [
+        "BAF",
+        "LSS"
+      ],
+      "charges": [
+        {
+          "code": "OF",
+          "basis": "PER_CONTAINER",
+          "currency": "USD",
+          "rate": "2450"
+        },
+        {
+          "code": "EBS",
+          "basis": "PER_CONTAINER",
+          "currency": "USD",
+          "rate": "160"
+        },
+        {
+          "code": "ETS",
+          "basis": "PER_CONTAINER",
+          "currency": "EUR",
+          "rate": "46"
+        }
+      ]
+    },
+    {
+      "mode": "FCL",
+      "carrier": "Northwind Lines",
+      "origin": {
+        "unlocode": "VNSGN"
+      },
+      "destination": {
+        "unlocode": "BEANR"
+      },
+      "equipment": "22G1",
+      "price_kind": "BUY",
+      "valid_from": "2026-12-01",
+      "valid_to": "2027-02-28",
+      "included": [
+        "BAF",
+        "LSS"
+      ],
+      "charges": [
+        {
+          "code": "OF",
+          "basis": "PER_CONTAINER",
+          "currency": "USD",
+          "rate": "1625"
+        },
+        {
+          "code": "EBS",
+          "basis": "PER_CONTAINER",
+          "currency": "USD",
+          "rate": "65"
+        },
+        {
+          "code": "ETS",
+          "basis": "PER_CONTAINER",
+          "currency": "EUR",
+          "rate": "26"
+        }
+      ]
+    },
+    {
+      "mode": "FCL",
+      "carrier": "Northwind Lines",
+      "origin": {
+        "unlocode": "VNSGN"
+      },
+      "destination": {
+        "unlocode": "BEANR"
+      },
+      "equipment": "45G1",
+      "price_kind": "BUY",
+      "valid_from": "2026-12-01",
+      "valid_to": "2027-02-28",
+      "included": [
+        "BAF",
+        "LSS"
+      ],
+      "charges": [
+        {
+          "code": "OF",
+          "basis": "PER_CONTAINER",
+          "currency": "USD",
+          "rate": "2525"
+        },
+        {
+          "code": "EBS",
+          "basis": "PER_CONTAINER",
+          "currency": "USD",
+          "rate": "130"
+        },
+        {
+          "code": "ETS",
+          "basis": "PER_CONTAINER",
+          "currency": "EUR",
+          "rate": "52"
+        }
+      ]
+    }
+  ],
+  "runs": [
+    {
+      "name": "against G02-prev, the previous version",
+      "file": "sheet.xlsx",
+      "mapping": "mapping.yaml",
+      "previous": "previous.json",
+      "expect": {
+        "status": "ready",
+        "codes": [],
+        "reconciliation": [
+          {
+            "sheet": "BAS + Surcharges",
+            "table": 1,
+            "data_rows": 30,
+            "mapped": 30,
+            "skipped": 0,
+            "rejected": 0,
+            "lines": 10,
+            "skipped_by_reason": {},
+            "rejected_by_code": {},
+            "balanced": true
+          }
+        ],
+        "lines": "canonical",
+        "diff_counts": {
+          "ADDED": 0,
+          "REMOVED": 0,
+          "CHANGED": 4,
+          "VALIDITY_ONLY": 0,
+          "UNCHANGED": 26
+        }
+      }
+    }
+  ],
+  "oracle": {
+    "run": "against G02-prev, the previous version",
+    "sheet": "Changed Corridors",
+    "header_row": 3,
+    "places": {
+      "Shanghai": "CNSHA",
+      "Ningbo": "CNNGB",
+      "Singapore": "SGSIN",
+      "Ho Chi Minh City": "VNSGN",
+      "Rotterdam": "NLRTM",
+      "Hamburg": "DEHAM",
+      "Antwerp": "BEANR"
+    },
+    "equipment": {
+      "20DRY": "22G1",
+      "40HDRY": "45G1"
+    },
+    "charges": {
+      "BAS": "OF",
+      "EBS": "EBS",
+      "ETS": "ETS"
+    }
+  }
+}

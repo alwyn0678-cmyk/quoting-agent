@@ -1,0 +1,42 @@
+# Heidewind Transport's FTL lane prices, a TMS export (golden sheet G09: the export as read without a start date).
+mapping: elbkai/heidewind-ftl
+version: 1
+match: { file: [csv], header_contains: [Von PLZ, Nach PLZ, Preis je LKW] }
+csv: { delimiter: ";", encoding: windows-1252 }
+tariff:
+  id: elbkai-heidewind-ftl
+  mode: FTL
+  price_kind: BUY
+  carrier: { const: Heidewind Transport }
+  currency: { const: EUR }
+  validity:
+    to: { column: valid_to }
+tables:
+  - sheet: csv
+    header_rows: [1]
+    data: { start_row: 2 }
+    ignore_columns: [{ header: Bemerkung, reason: free text }]
+    columns:
+      origin: { header: Von PLZ, parse: place }
+      destination: { header: Nach PLZ, parse: place }
+      valid_to: { header: Gültig bis, parse: { date: [DMY] } }
+    freight: { header: Preis je LKW, charge: { code: TRK, category: FREIGHT, basis: PER_TRUCK, description: Full truck load } }
+numbers: { decimal: ",", thousands: "." }
+tokens: { auf Anfrage: ON_REQUEST }
+places:
+  aliases: { "01": HW-01, "04": HW-04, "10": HW-10, "20": HW-20, "22": HW-22, "28": HW-28, "40": HW-40, "50": HW-50, "60": HW-60, "70": HW-70, "80": HW-80, "90": HW-90 }
+zones:
+  - table: HW-PLZ2
+    const:
+      - { id: HW-01, country: DE, prefix_len: 2, prefixes: ["01"] }
+      - { id: HW-04, country: DE, prefix_len: 2, prefixes: ["04"] }
+      - { id: HW-10, country: DE, prefix_len: 2, prefixes: ["10"] }
+      - { id: HW-20, country: DE, prefix_len: 2, prefixes: ["20"] }
+      - { id: HW-22, country: DE, prefix_len: 2, prefixes: ["22"] }
+      - { id: HW-28, country: DE, prefix_len: 2, prefixes: ["28"] }
+      - { id: HW-40, country: DE, prefix_len: 2, prefixes: ["40"] }
+      - { id: HW-50, country: DE, prefix_len: 2, prefixes: ["50"] }
+      - { id: HW-60, country: DE, prefix_len: 2, prefixes: ["60"] }
+      - { id: HW-70, country: DE, prefix_len: 2, prefixes: ["70"] }
+      - { id: HW-80, country: DE, prefix_len: 2, prefixes: ["80"] }
+      - { id: HW-90, country: DE, prefix_len: 2, prefixes: ["90"] }

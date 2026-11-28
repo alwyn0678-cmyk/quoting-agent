@@ -1,0 +1,26 @@
+# Linkport's FCL buy-sheet template, run on the adversarial sheet (golden sheet G12).
+mapping: linkport/adversarial-fcl
+version: 1
+match: { file: [xlsx], sheet: "^FCL$", header_contains: [POL, POD, 40HC] }
+formulas: block
+tariff:
+  id: linkport-adversarial
+  mode: FCL
+  price_kind: BUY
+  carrier: { column: carrier }
+  currency: { const: USD }
+  validity: { from: { const: "2026-12-01" }, to: { column: valid_to } }
+tables:
+  - sheet: FCL
+    header_rows: [1]
+    data: { start_row: 2, stop: { blank_rows: 1 } }
+    ignore_columns: [{ header: Remarks, reason: free text }]
+    columns:
+      carrier: { header: Carrier }
+      origin: { header: POL, parse: place }
+      destination: { header: POD, parse: place }
+      valid_to: { header: Valid to, parse: { date: [DMY] } }
+    unpivot:
+      columns: { 20DC: 22G1, 40DC: 42G1, 40HC: 45G1 }
+      charge: { code: OF, category: FREIGHT, basis: PER_CONTAINER, description: Ocean freight }
+numbers: { decimal: ".", thousands: "," }

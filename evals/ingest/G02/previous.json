@@ -1,0 +1,486 @@
+[
+  {
+    "id": "linkport-northwind",
+    "tenant_id": "linkport",
+    "version": "m1-g02-prev",
+    "source": {
+      "kind": "rate-import",
+      "ref": "sha256:g02-prev"
+    },
+    "valid_from": "2026-12-01",
+    "valid_to": "2027-02-28",
+    "port_groups": {},
+    "lines": [
+      {
+        "id": "linkport-northwind:prev:CNSHA-NLRTM-22G1",
+        "offer_id": "NORTHWIND_LINES",
+        "mode": "FCL",
+        "carrier": "Northwind Lines",
+        "origin": {
+          "unlocode": "CNSHA"
+        },
+        "destination": {
+          "unlocode": "NLRTM"
+        },
+        "equipment": "22G1",
+        "priority": 0,
+        "valid_from": "2026-12-01",
+        "valid_to": "2027-02-28",
+        "price_kind": "BUY",
+        "charges": [
+          {
+            "id": "OF",
+            "code": "OF",
+            "description": "Basic ocean freight",
+            "category": "FREIGHT",
+            "basis": "PER_CONTAINER",
+            "rate": "1650",
+            "currency": "USD"
+          },
+          {
+            "id": "EBS",
+            "code": "EBS",
+            "description": "Emergency bunker surcharge",
+            "category": "SURCHARGE",
+            "basis": "PER_CONTAINER",
+            "rate": "65",
+            "currency": "USD"
+          },
+          {
+            "id": "ETS",
+            "code": "ETS",
+            "description": "EU ETS surcharge",
+            "category": "SURCHARGE",
+            "basis": "PER_CONTAINER",
+            "rate": "20",
+            "currency": "EUR"
+          }
+        ],
+        "source_ref": "sha256:g02-prev · BAS + Surcharges!J4 · linkport/northwind-ratesheet@1"
+      },
+      {
+        "id": "linkport-northwind:prev:CNSHA-NLRTM-45G1",
+        "offer_id": "NORTHWIND_LINES",
+        "mode": "FCL",
+        "carrier": "Northwind Lines",
+        "origin": {
+          "unlocode": "CNSHA"
+        },
+        "destination": {
+          "unlocode": "NLRTM"
+        },
+        "equipment": "45G1",
+        "priority": 0,
+        "valid_from": "2026-12-01",
+        "valid_to": "2027-02-28",
+        "price_kind": "BUY",
+        "charges": [
+          {
+            "id": "OF",
+            "code": "OF",
+            "description": "Basic ocean freight",
+            "category": "FREIGHT",
+            "basis": "PER_CONTAINER",
+            "rate": "2550",
+            "currency": "USD"
+          },
+          {
+            "id": "EBS",
+            "code": "EBS",
+            "description": "Emergency bunker surcharge",
+            "category": "SURCHARGE",
+            "basis": "PER_CONTAINER",
+            "rate": "130",
+            "currency": "USD"
+          },
+          {
+            "id": "ETS",
+            "code": "ETS",
+            "description": "EU ETS surcharge",
+            "category": "SURCHARGE",
+            "basis": "PER_CONTAINER",
+            "rate": "40",
+            "currency": "EUR"
+          }
+        ],
+        "source_ref": "sha256:g02-prev · BAS + Surcharges!J7 · linkport/northwind-ratesheet@1"
+      },
+      {
+        "id": "linkport-northwind:prev:CNNGB-NLRTM-22G1",
+        "offer_id": "NORTHWIND_LINES",
+        "mode": "FCL",
+        "carrier": "Northwind Lines",
+        "origin": {
+          "unlocode": "CNNGB"
+        },
+        "destination": {
+          "unlocode": "NLRTM"
+        },
+        "equipment": "22G1",
+        "priority": 0,
+        "valid_from": "2026-12-01",
+        "valid_to": "2027-02-28",
+        "price_kind": "BUY",
+        "charges": [
+          {
+            "id": "OF",
+            "code": "OF",
+            "description": "Basic ocean freight",
+            "category": "FREIGHT",
+            "basis": "PER_CONTAINER",
+            "rate": "1750",
+            "currency": "USD"
+          },
+          {
+            "id": "EBS",
+            "code": "EBS",
+            "description": "Emergency bunker surcharge",
+            "category": "SURCHARGE",
+            "basis": "PER_CONTAINER",
+            "rate": "75",
+            "currency": "USD"
+          },
+          {
+            "id": "ETS",
+            "code": "ETS",
+            "description": "EU ETS surcharge",
+            "category": "SURCHARGE",
+            "basis": "PER_CONTAINER",
+            "rate": "22",
+            "currency": "EUR"
+          }
+        ],
+        "source_ref": "sha256:g02-prev · BAS + Surcharges!J10 · linkport/northwind-ratesheet@1"
+      },
+      {
+        "id": "linkport-northwind:prev:CNNGB-NLRTM-45G1",
+        "offer_id": "NORTHWIND_LINES",
+        "mode": "FCL",
+        "carrier": "Northwind Lines",
+        "origin": {
+          "unlocode": "CNNGB"
+        },
+        "destination": {
+          "unlocode": "NLRTM"
+        },
+        "equipment": "45G1",
+        "priority": 0,
+        "valid_from": "2026-12-01",
+        "valid_to": "2027-02-28",
+        "price_kind": "BUY",
+        "charges": [
+          {
+            "id": "OF",
+            "code": "OF",
+            "description": "Basic ocean freight",
+            "category": "FREIGHT",
+            "basis": "PER_CONTAINER",
+            "rate": "2700",
+            "currency": "USD"
+          },
+          {
+            "id": "EBS",
+            "code": "EBS",
+            "description": "Emergency bunker surcharge",
+            "category": "SURCHARGE",
+            "basis": "PER_CONTAINER",
+            "rate": "150",
+            "currency": "USD"
+          },
+          {
+            "id": "ETS",
+            "code": "ETS",
+            "description": "EU ETS surcharge",
+            "category": "SURCHARGE",
+            "basis": "PER_CONTAINER",
+            "rate": "44",
+            "currency": "EUR"
+          }
+        ],
+        "source_ref": "sha256:g02-prev · BAS + Surcharges!J13 · linkport/northwind-ratesheet@1"
+      },
+      {
+        "id": "linkport-northwind:prev:CNSHA-DEHAM-22G1",
+        "offer_id": "NORTHWIND_LINES",
+        "mode": "FCL",
+        "carrier": "Northwind Lines",
+        "origin": {
+          "unlocode": "CNSHA"
+        },
+        "destination": {
+          "unlocode": "DEHAM"
+        },
+        "equipment": "22G1",
+        "priority": 0,
+        "valid_from": "2026-12-01",
+        "valid_to": "2027-02-28",
+        "price_kind": "BUY",
+        "charges": [
+          {
+            "id": "OF",
+            "code": "OF",
+            "description": "Basic ocean freight",
+            "category": "FREIGHT",
+            "basis": "PER_CONTAINER",
+            "rate": "1675",
+            "currency": "USD"
+          },
+          {
+            "id": "EBS",
+            "code": "EBS",
+            "description": "Emergency bunker surcharge",
+            "category": "SURCHARGE",
+            "basis": "PER_CONTAINER",
+            "rate": "55",
+            "currency": "USD"
+          },
+          {
+            "id": "ETS",
+            "code": "ETS",
+            "description": "EU ETS surcharge",
+            "category": "SURCHARGE",
+            "basis": "PER_CONTAINER",
+            "rate": "25",
+            "currency": "EUR"
+          }
+        ],
+        "source_ref": "sha256:g02-prev · BAS + Surcharges!J16 · linkport/northwind-ratesheet@1"
+      },
+      {
+        "id": "linkport-northwind:prev:CNSHA-DEHAM-45G1",
+        "offer_id": "NORTHWIND_LINES",
+        "mode": "FCL",
+        "carrier": "Northwind Lines",
+        "origin": {
+          "unlocode": "CNSHA"
+        },
+        "destination": {
+          "unlocode": "DEHAM"
+        },
+        "equipment": "45G1",
+        "priority": 0,
+        "valid_from": "2026-12-01",
+        "valid_to": "2027-02-28",
+        "price_kind": "BUY",
+        "charges": [
+          {
+            "id": "OF",
+            "code": "OF",
+            "description": "Basic ocean freight",
+            "category": "FREIGHT",
+            "basis": "PER_CONTAINER",
+            "rate": "2625",
+            "currency": "USD"
+          },
+          {
+            "id": "EBS",
+            "code": "EBS",
+            "description": "Emergency bunker surcharge",
+            "category": "SURCHARGE",
+            "basis": "PER_CONTAINER",
+            "rate": "110",
+            "currency": "USD"
+          },
+          {
+            "id": "ETS",
+            "code": "ETS",
+            "description": "EU ETS surcharge",
+            "category": "SURCHARGE",
+            "basis": "PER_CONTAINER",
+            "rate": "50",
+            "currency": "EUR"
+          }
+        ],
+        "source_ref": "sha256:g02-prev · BAS + Surcharges!J19 · linkport/northwind-ratesheet@1"
+      },
+      {
+        "id": "linkport-northwind:prev:SGSIN-NLRTM-22G1",
+        "offer_id": "NORTHWIND_LINES",
+        "mode": "FCL",
+        "carrier": "Northwind Lines",
+        "origin": {
+          "unlocode": "SGSIN"
+        },
+        "destination": {
+          "unlocode": "NLRTM"
+        },
+        "equipment": "22G1",
+        "priority": 0,
+        "valid_from": "2026-12-01",
+        "valid_to": "2027-02-28",
+        "price_kind": "BUY",
+        "charges": [
+          {
+            "id": "OF",
+            "code": "OF",
+            "description": "Basic ocean freight",
+            "category": "FREIGHT",
+            "basis": "PER_CONTAINER",
+            "rate": "1525",
+            "currency": "USD"
+          },
+          {
+            "id": "EBS",
+            "code": "EBS",
+            "description": "Emergency bunker surcharge",
+            "category": "SURCHARGE",
+            "basis": "PER_CONTAINER",
+            "rate": "80",
+            "currency": "USD"
+          },
+          {
+            "id": "ETS",
+            "code": "ETS",
+            "description": "EU ETS surcharge",
+            "category": "SURCHARGE",
+            "basis": "PER_CONTAINER",
+            "rate": "23",
+            "currency": "EUR"
+          }
+        ],
+        "source_ref": "sha256:g02-prev · BAS + Surcharges!J22 · linkport/northwind-ratesheet@1"
+      },
+      {
+        "id": "linkport-northwind:prev:SGSIN-NLRTM-45G1",
+        "offer_id": "NORTHWIND_LINES",
+        "mode": "FCL",
+        "carrier": "Northwind Lines",
+        "origin": {
+          "unlocode": "SGSIN"
+        },
+        "destination": {
+          "unlocode": "NLRTM"
+        },
+        "equipment": "45G1",
+        "priority": 0,
+        "valid_from": "2026-12-01",
+        "valid_to": "2027-02-28",
+        "price_kind": "BUY",
+        "charges": [
+          {
+            "id": "OF",
+            "code": "OF",
+            "description": "Basic ocean freight",
+            "category": "FREIGHT",
+            "basis": "PER_CONTAINER",
+            "rate": "2450",
+            "currency": "USD"
+          },
+          {
+            "id": "EBS",
+            "code": "EBS",
+            "description": "Emergency bunker surcharge",
+            "category": "SURCHARGE",
+            "basis": "PER_CONTAINER",
+            "rate": "150",
+            "currency": "USD"
+          },
+          {
+            "id": "ETS",
+            "code": "ETS",
+            "description": "EU ETS surcharge",
+            "category": "SURCHARGE",
+            "basis": "PER_CONTAINER",
+            "rate": "46",
+            "currency": "EUR"
+          }
+        ],
+        "source_ref": "sha256:g02-prev · BAS + Surcharges!J25 · linkport/northwind-ratesheet@1"
+      },
+      {
+        "id": "linkport-northwind:prev:VNSGN-BEANR-22G1",
+        "offer_id": "NORTHWIND_LINES",
+        "mode": "FCL",
+        "carrier": "Northwind Lines",
+        "origin": {
+          "unlocode": "VNSGN"
+        },
+        "destination": {
+          "unlocode": "BEANR"
+        },
+        "equipment": "22G1",
+        "priority": 0,
+        "valid_from": "2026-12-01",
+        "valid_to": "2027-02-28",
+        "price_kind": "BUY",
+        "charges": [
+          {
+            "id": "OF",
+            "code": "OF",
+            "description": "Basic ocean freight",
+            "category": "FREIGHT",
+            "basis": "PER_CONTAINER",
+            "rate": "1625",
+            "currency": "USD"
+          },
+          {
+            "id": "EBS",
+            "code": "EBS",
+            "description": "Emergency bunker surcharge",
+            "category": "SURCHARGE",
+            "basis": "PER_CONTAINER",
+            "rate": "65",
+            "currency": "USD"
+          },
+          {
+            "id": "ETS",
+            "code": "ETS",
+            "description": "EU ETS surcharge",
+            "category": "SURCHARGE",
+            "basis": "PER_CONTAINER",
+            "rate": "25",
+            "currency": "EUR"
+          }
+        ],
+        "source_ref": "sha256:g02-prev · BAS + Surcharges!J28 · linkport/northwind-ratesheet@1"
+      },
+      {
+        "id": "linkport-northwind:prev:VNSGN-BEANR-45G1",
+        "offer_id": "NORTHWIND_LINES",
+        "mode": "FCL",
+        "carrier": "Northwind Lines",
+        "origin": {
+          "unlocode": "VNSGN"
+        },
+        "destination": {
+          "unlocode": "BEANR"
+        },
+        "equipment": "45G1",
+        "priority": 0,
+        "valid_from": "2026-12-01",
+        "valid_to": "2027-02-28",
+        "price_kind": "BUY",
+        "charges": [
+          {
+            "id": "OF",
+            "code": "OF",
+            "description": "Basic ocean freight",
+            "category": "FREIGHT",
+            "basis": "PER_CONTAINER",
+            "rate": "2525",
+            "currency": "USD"
+          },
+          {
+            "id": "EBS",
+            "code": "EBS",
+            "description": "Emergency bunker surcharge",
+            "category": "SURCHARGE",
+            "basis": "PER_CONTAINER",
+            "rate": "130",
+            "currency": "USD"
+          },
+          {
+            "id": "ETS",
+            "code": "ETS",
+            "description": "EU ETS surcharge",
+            "category": "SURCHARGE",
+            "basis": "PER_CONTAINER",
+            "rate": "52",
+            "currency": "EUR"
+          }
+        ],
+        "source_ref": "sha256:g02-prev · BAS + Surcharges!J31 · linkport/northwind-ratesheet@1"
+      }
+    ]
+  }
+]

@@ -1,0 +1,41 @@
+# Kopjeveld's Durban export workbook: an FCL and an LCL tariff in one upload (golden sheet G10).
+mapping: kopjeveld/durban-export
+version: 1
+match: { file: [xlsx], sheet: "ZADUR$", header_contains: [POL, POD, Valid from] }
+tariff:
+  mode: FCL
+  price_kind: BUY
+  carrier: { const: Cape Meridian Shipping }
+  validity: { from: { column: valid_from }, to: { column: valid_to } }
+tables:
+  - sheet: FCL ZADUR
+    tariff: { id: kopjeveld-fcl-zadur, mode: FCL, currency: { cell: D3, pattern: "Ocean ([A-Z]{3})" } }
+    header_rows: [3]
+    data: { start_row: 4, stop: { blank_rows: 1 } }
+    columns:
+      origin: { header: POL, parse: place }
+      destination: { header: POD, parse: place }
+      equipment: { header: Equipment, parse: equipment }
+      valid_from: { header: Valid from, parse: { date: [DMY] } }
+      valid_to: { header: Valid to, parse: { date: [DMY] } }
+    freight: { header: Ocean USD, charge: { code: OF, category: FREIGHT, basis: PER_CONTAINER, description: Ocean freight } }
+    charges:
+      - { header: THC ZAR, code: THC, category: LOCAL, basis: PER_CONTAINER, currency: ZAR, description: Origin terminal handling }
+  - sheet: LCL ZADUR
+    tariff: { id: kopjeveld-lcl-zadur, mode: LCL }
+    header_rows: [3]
+    data: { start_row: 4, stop: { blank_rows: 1 } }
+    columns:
+      origin: { header: POL, parse: place }
+      destination: { header: POD, parse: place }
+      currency: { header: Currency }
+      valid_from: { header: Valid from, parse: { date: [DMY] } }
+      valid_to: { header: Valid to, parse: { date: [DMY] } }
+    freight: { header: Rate W/M, min: { header: Min }, charge: { code: OF, category: FREIGHT, basis: PER_WM, description: LCL ocean freight } }
+numbers: { decimal: ".", thousands: "," }
+ignore_sheets:
+  - { sheet: Read me, reason: instructions }
+  - { sheet: Old rates (do not use), reason: superseded 2025 rates }
+ignore_cells:
+  - { sheet: FCL ZADUR, range: A1, reason: title }
+  - { sheet: LCL ZADUR, range: A1, reason: title }

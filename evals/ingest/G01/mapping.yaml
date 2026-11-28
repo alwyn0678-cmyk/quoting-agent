@@ -1,0 +1,59 @@
+# Aurora Shipping's FAK tariff Asia → Europe, as Linkport receives it (golden sheet G01).
+mapping: linkport/aurora-fak
+version: 1
+match: { file: [xlsx], sheet: "^FAK", header_contains: [Port of Loading, Port of Destination] }
+tariff:
+  id: linkport-aurora-fak
+  mode: FCL
+  price_kind: BUY
+  carrier: { const: Aurora Shipping }
+  validity:
+    from: { cell: A2, pattern: "valid from (.+?) /" }
+    to: { cell: A2, pattern: "valid till (.+)$" }
+tables:
+  - sheet: FAK Asia-Europe
+    header_rows: [5, 6]
+    data: { start_row: 7, stop: { blank_rows: 1 } }
+    ignore_columns: [{ col: B, reason: service term (CY) }, { col: D, reason: service term (CY) }]
+    columns:
+      origin: { header: Port of Loading, parse: place }
+      destination: { header: Port of Destination, parse: place }
+    unpivot:
+      columns: { "20' / Dry": 22G1, "40' / Dry": 42G1, "40' HC / Dry": 45G1, "40' HC / Reefer": 45R1 }
+      charge: { code: OF, category: FREIGHT, basis: PER_CONTAINER, description: Basic ocean rate }
+  - sheet: FAK Asia-Europe
+    header_rows: [11, 12]
+    data: { start_row: 13, stop: { blank_rows: 1 } }
+    ignore_columns: [{ col: B, reason: service term (CY) }, { col: D, reason: service term (CY) }]
+    columns:
+      origin: { header: Port of Loading, parse: place }
+      destination: { header: Port of Destination, parse: place }
+    unpivot:
+      columns: { "20' / Dry": 22G1, "40' / Dry": 42G1, "40' HC / Dry": 45G1, "40' HC / Reefer": 45R1 }
+      charge: { code: OF, category: FREIGHT, basis: PER_CONTAINER, description: Basic ocean rate }
+subject_to:
+  - { code: OBS, source: A17 }
+  - { code: EES, source: A17 }
+  - { code: THC, source: A17, resolution: { linked_tariff: linkport-local-charges } }
+  - { code: PSS, source: A17 }
+numbers: { decimal: ".", thousands: "," }
+places:
+  aliases:
+    China Main Ports: { group: CN_MAIN }
+    South East Asia: { group: SEA_MAIN }
+    North Europe Main Ports: { group: NEUR_MAIN }
+    West Med Main Ports: { group: WMED_MAIN }
+  groups:
+    CN_MAIN: [CNSHA, CNNGB, CNSZX]
+    SEA_MAIN: [SGSIN, MYPKG, THLCH]
+    NEUR_MAIN: [NLRTM, BEANR, DEHAM]
+    WMED_MAIN: [ITGOA, ESVLC]
+  strip_markers: "\\(\\d+\\)"
+ignore_cells:
+  - { sheet: FAK Asia-Europe, range: A1, reason: title }
+  - { sheet: FAK Asia-Europe, range: A4, reason: table title }
+  - { sheet: FAK Asia-Europe, range: A10, reason: table title }
+  - { sheet: FAK Asia-Europe, range: A16, reason: heading }
+  - { sheet: FAK Asia-Europe, range: A19:A23, reason: "port group definitions (the mapping's places.groups)" }
+ignore_tables:
+  - { sheet: FAK Asia-Europe, range: A25:D29, reason: "outport additionals (an add-on table, research M20)" }

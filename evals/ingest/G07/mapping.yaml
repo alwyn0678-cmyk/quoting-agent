@@ -1,0 +1,40 @@
+mapping: elbkai/moorlinde-groupage
+version: 1
+match: { file: [xlsx], sheet: "^Tarif$", header_contains: ["bis kg"] }
+tariff:
+  id: elbkai-ltl-moorlinde
+  mode: LTL
+  price_kind: BUY
+  carrier: { const: Moorlinde Stückgut }
+  currency: { const: EUR }
+  validity:
+    from: { cell: A2, pattern: "vom (\\S+)", date: [DMY] }
+    to: { cell: A2, pattern: "bis (\\S+)", date: [DMY] }
+  origin: { const: EK-HH }
+  line:
+    chargeable_weight: { kg_per_m3: "150" }
+    groupage_limits: { max_cw_kg: "3000" }
+    sources: ["Bedingungen!A1"]
+tables:
+  - sheet: Tarif
+    layout: matrix
+    header_rows: [4]
+    data: { start_row: 5, stop: { blank_rows: 1 } }
+    bands:
+      weight: { header: bis kg }
+      ranges: upper_only
+      lines: { Zone 1: EK-DE-1, Zone 2: EK-DE-2, Zone 3: EK-DE-3, Zone 4: EK-DE-4 }
+      end: destination
+      basis: PER_SHIPMENT
+      charge: { code: FRT, category: FREIGHT, basis: WEIGHT_BAND, description: Groupage freight }
+constants:
+  - { code: FSC, category: SURCHARGE, basis: FUEL_INDEX, currency: EUR, fuel_rule: moorlinde-diesel, description: Diesel floater, source: "Bedingungen!A2" }
+numbers: { decimal: ",", thousands: "." }
+zones:
+  - { table: EK-ORIGIN, const: [{ id: EK-HH, country: DE, prefix_len: 2, ranges: [{ from: "20", to: "29" }] }] }
+  - { table: EK-DE, sheet: Zonen, layout: rows, label: A, prefixes: B, start_row: 2, country: DE, prefix_len: 2,
+      ids: { Zone 1: EK-DE-1, Zone 2: EK-DE-2, Zone 3: EK-DE-3, Zone 4: EK-DE-4 } }
+notes: [{ sheet: Bedingungen }]
+ignore_cells:
+  - { sheet: Tarif, range: A1, reason: title }
+  - { sheet: Zonen, range: A1:B1, reason: column headings }

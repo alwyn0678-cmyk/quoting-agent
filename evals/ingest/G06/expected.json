@@ -1,0 +1,576 @@
+{
+  "id": "G06",
+  "title": "Multi-airline air buy CSV: range-header breaks, a duplicate, an at-cost surcharge",
+  "source_name": "lumenstrait-air-buy.csv",
+  "quirks": "a semicolon CSV with decimal commas, \"01/12/2026\" dates (day first only by declaration), breaks named by ranges (\"45-99 kg\" … \"1000+\"), FSC \"incl\" for one airline, SSC \"at cost\" on one row, rows 7 and 9 the same lane with different rates",
+  "tenant": "lumenstrait",
+  "as_of": "2026-11-27",
+  "catalog": {
+    "charge_codes": [
+      "AF",
+      "FSC",
+      "SSC"
+    ]
+  },
+  "lines": [
+    {
+      "mode": "AIR",
+      "carrier": "Kestrelline Air Cargo",
+      "origin": {
+        "iata": "SIN"
+      },
+      "destination": {
+        "iata": "FRA"
+      },
+      "price_kind": "BUY",
+      "valid_from": "2026-12-01",
+      "valid_to": "2027-02-28",
+      "included": [],
+      "charges": [
+        {
+          "code": "AF",
+          "basis": "PER_KG_CHARGEABLE",
+          "currency": "USD",
+          "rate": "4.95",
+          "min": "65",
+          "breaks": [
+            {
+              "min_kg": "45",
+              "rate": "4.75"
+            },
+            {
+              "min_kg": "100",
+              "rate": "4.3"
+            },
+            {
+              "min_kg": "300",
+              "rate": "4.05"
+            },
+            {
+              "min_kg": "500",
+              "rate": "3.65"
+            },
+            {
+              "min_kg": "1000",
+              "rate": "3.45"
+            }
+          ]
+        },
+        {
+          "code": "FSC",
+          "basis": "PER_KG_CHARGEABLE",
+          "currency": "USD",
+          "rate": "1.1"
+        },
+        {
+          "code": "SSC",
+          "basis": "PER_KG_CHARGEABLE",
+          "currency": "USD",
+          "rate": "0.16"
+        }
+      ]
+    },
+    {
+      "mode": "AIR",
+      "carrier": "Kestrelline Air Cargo",
+      "origin": {
+        "iata": "SIN"
+      },
+      "destination": {
+        "iata": "LHR"
+      },
+      "price_kind": "BUY",
+      "valid_from": "2026-12-01",
+      "valid_to": "2027-02-28",
+      "included": [],
+      "charges": [
+        {
+          "code": "AF",
+          "basis": "PER_KG_CHARGEABLE",
+          "currency": "USD",
+          "rate": "4.5",
+          "min": "85",
+          "breaks": [
+            {
+              "min_kg": "45",
+              "rate": "3.95"
+            },
+            {
+              "min_kg": "100",
+              "rate": "3.6"
+            },
+            {
+              "min_kg": "300",
+              "rate": "3.4"
+            },
+            {
+              "min_kg": "500",
+              "rate": "3.2"
+            },
+            {
+              "min_kg": "1000",
+              "rate": "2.85"
+            }
+          ]
+        },
+        {
+          "code": "FSC",
+          "basis": "PER_KG_CHARGEABLE",
+          "currency": "USD",
+          "rate": "1"
+        },
+        {
+          "code": "SSC",
+          "basis": "PER_KG_CHARGEABLE",
+          "currency": "USD",
+          "rate": "0.13"
+        }
+      ]
+    },
+    {
+      "mode": "AIR",
+      "carrier": "Kestrelline Air Cargo",
+      "origin": {
+        "iata": "SIN"
+      },
+      "destination": {
+        "iata": "AMS"
+      },
+      "price_kind": "BUY",
+      "valid_from": "2026-12-01",
+      "valid_to": "2027-02-28",
+      "included": [],
+      "charges": [
+        {
+          "code": "AF",
+          "basis": "PER_KG_CHARGEABLE",
+          "currency": "USD",
+          "rate": "4.75",
+          "min": "90",
+          "breaks": [
+            {
+              "min_kg": "45",
+              "rate": "4.5"
+            },
+            {
+              "min_kg": "100",
+              "rate": "3.95"
+            },
+            {
+              "min_kg": "300",
+              "rate": "3.4"
+            },
+            {
+              "min_kg": "500",
+              "rate": "3.1"
+            },
+            {
+              "min_kg": "1000",
+              "rate": "2.55"
+            }
+          ]
+        },
+        {
+          "code": "FSC",
+          "basis": "PER_KG_CHARGEABLE",
+          "currency": "USD",
+          "rate": "1.1"
+        },
+        {
+          "code": "SSC",
+          "basis": "PER_KG_CHARGEABLE",
+          "currency": "USD",
+          "rate": "0.14"
+        }
+      ]
+    },
+    {
+      "mode": "AIR",
+      "carrier": "Veldtwind Air Cargo",
+      "origin": {
+        "iata": "SIN"
+      },
+      "destination": {
+        "iata": "JNB"
+      },
+      "price_kind": "BUY",
+      "valid_from": "2026-12-01",
+      "valid_to": "2027-02-28",
+      "included": [],
+      "charges": [
+        {
+          "code": "AF",
+          "basis": "PER_KG_CHARGEABLE",
+          "currency": "EUR",
+          "rate": "5.55",
+          "min": "70",
+          "breaks": [
+            {
+              "min_kg": "45",
+              "rate": "5"
+            },
+            {
+              "min_kg": "100",
+              "rate": "4.45"
+            },
+            {
+              "min_kg": "300",
+              "rate": "4.2"
+            },
+            {
+              "min_kg": "500",
+              "rate": "3.8"
+            },
+            {
+              "min_kg": "1000",
+              "rate": "3.55"
+            }
+          ]
+        },
+        {
+          "code": "FSC",
+          "basis": "PER_KG_CHARGEABLE",
+          "currency": "EUR",
+          "rate": "0.85"
+        },
+        {
+          "code": "SSC",
+          "basis": "PER_KG_CHARGEABLE",
+          "currency": "EUR",
+          "rate": "0.15"
+        }
+      ]
+    },
+    {
+      "mode": "AIR",
+      "carrier": "Veldtwind Air Cargo",
+      "origin": {
+        "iata": "SIN"
+      },
+      "destination": {
+        "iata": "CDG"
+      },
+      "price_kind": "BUY",
+      "valid_from": "2026-12-01",
+      "valid_to": "2027-02-28",
+      "included": [],
+      "charges": [
+        {
+          "code": "AF",
+          "basis": "PER_KG_CHARGEABLE",
+          "currency": "EUR",
+          "rate": "4.75",
+          "min": "85",
+          "breaks": [
+            {
+              "min_kg": "45",
+              "rate": "4.35"
+            },
+            {
+              "min_kg": "100",
+              "rate": "3.95"
+            },
+            {
+              "min_kg": "300",
+              "rate": "3.4"
+            },
+            {
+              "min_kg": "500",
+              "rate": "3"
+            },
+            {
+              "min_kg": "1000",
+              "rate": "2.45"
+            }
+          ]
+        },
+        {
+          "code": "FSC",
+          "basis": "PER_KG_CHARGEABLE",
+          "currency": "EUR",
+          "rate": "1"
+        },
+        {
+          "code": "SSC",
+          "basis": "PER_KG_CHARGEABLE",
+          "currency": "EUR",
+          "rate": "0.11"
+        }
+      ]
+    },
+    {
+      "mode": "AIR",
+      "carrier": "Polderwing Cargo",
+      "origin": {
+        "iata": "SIN"
+      },
+      "destination": {
+        "iata": "AMS"
+      },
+      "price_kind": "BUY",
+      "valid_from": "2026-12-01",
+      "valid_to": "2027-02-28",
+      "included": [
+        "FSC"
+      ],
+      "charges": [
+        {
+          "code": "AF",
+          "basis": "PER_KG_CHARGEABLE",
+          "currency": "EUR",
+          "rate": "5.4",
+          "min": "65",
+          "breaks": [
+            {
+              "min_kg": "45",
+              "rate": "4.9"
+            },
+            {
+              "min_kg": "100",
+              "rate": "4.65"
+            },
+            {
+              "min_kg": "300",
+              "rate": "4.3"
+            },
+            {
+              "min_kg": "500",
+              "rate": "4"
+            },
+            {
+              "min_kg": "1000",
+              "rate": "3.55"
+            }
+          ]
+        },
+        {
+          "code": "SSC",
+          "basis": "PER_KG_CHARGEABLE",
+          "currency": "EUR",
+          "rate": "0.12"
+        }
+      ]
+    },
+    {
+      "mode": "AIR",
+      "carrier": "Kestrelline Air Cargo",
+      "origin": {
+        "iata": "SIN"
+      },
+      "destination": {
+        "iata": "ORD"
+      },
+      "price_kind": "BUY",
+      "valid_from": "2026-12-01",
+      "valid_to": "2027-02-28",
+      "included": [],
+      "charges": [
+        {
+          "code": "AF",
+          "basis": "PER_KG_CHARGEABLE",
+          "currency": "USD",
+          "rate": "4.35",
+          "min": "65",
+          "breaks": [
+            {
+              "min_kg": "45",
+              "rate": "4.1"
+            },
+            {
+              "min_kg": "100",
+              "rate": "3.7"
+            },
+            {
+              "min_kg": "300",
+              "rate": "3.25"
+            },
+            {
+              "min_kg": "500",
+              "rate": "2.8"
+            },
+            {
+              "min_kg": "1000",
+              "rate": "2.25"
+            }
+          ]
+        },
+        {
+          "code": "FSC",
+          "basis": "PER_KG_CHARGEABLE",
+          "currency": "USD",
+          "rate": "1"
+        },
+        {
+          "code": "SSC",
+          "basis": "PER_KG_CHARGEABLE",
+          "currency": "USD",
+          "rate": "0.12"
+        }
+      ]
+    },
+    {
+      "mode": "AIR",
+      "carrier": "Veldtwind Air Cargo",
+      "origin": {
+        "iata": "SIN"
+      },
+      "destination": {
+        "iata": "NRT"
+      },
+      "price_kind": "BUY",
+      "valid_from": "2026-12-01",
+      "valid_to": "2027-02-28",
+      "included": [],
+      "charges": [
+        {
+          "code": "AF",
+          "basis": "PER_KG_CHARGEABLE",
+          "currency": "EUR",
+          "rate": "5.25",
+          "min": "80",
+          "breaks": [
+            {
+              "min_kg": "45",
+              "rate": "5"
+            },
+            {
+              "min_kg": "100",
+              "rate": "4.75"
+            },
+            {
+              "min_kg": "300",
+              "rate": "4.25"
+            },
+            {
+              "min_kg": "500",
+              "rate": "4.05"
+            },
+            {
+              "min_kg": "1000",
+              "rate": "3.85"
+            }
+          ]
+        },
+        {
+          "code": "FSC",
+          "basis": "PER_KG_CHARGEABLE",
+          "currency": "EUR",
+          "rate": "0.9"
+        },
+        {
+          "code": "SSC",
+          "basis": "PER_KG_CHARGEABLE",
+          "currency": "EUR",
+          "rate": "0.15"
+        }
+      ]
+    }
+  ],
+  "runs": [
+    {
+      "name": "as sent: the duplicate and the at-cost surcharge block",
+      "file": "sheet.csv",
+      "mapping": "mapping.yaml",
+      "expect": {
+        "status": "blocked",
+        "codes": [
+          "INGEST_DUPLICATE_IN_FILE @csv!I9",
+          "INGEST_SUBJECT_TO_UNRESOLVED @csv!P8"
+        ],
+        "reconciliation": [
+          {
+            "sheet": "csv",
+            "table": 1,
+            "data_rows": 10,
+            "mapped": 9,
+            "skipped": 0,
+            "rejected": 1,
+            "lines": 9,
+            "skipped_by_reason": {},
+            "rejected_by_code": {
+              "INGEST_SUBJECT_TO_UNRESOLVED": 1
+            },
+            "balanced": true
+          }
+        ],
+        "lines": "unscored"
+      }
+    },
+    {
+      "name": "the reviewer drops row 9 (the duplicate of row 7) and excludes the at-cost row 8",
+      "file": "sheet.csv",
+      "mapping": "mapping.yaml",
+      "reviewer": {
+        "exclude_rows": [
+          {
+            "sheet": "csv",
+            "row": 9
+          },
+          {
+            "sheet": "csv",
+            "row": 8
+          }
+        ]
+      },
+      "expect": {
+        "status": "ready",
+        "codes": [],
+        "reconciliation": [
+          {
+            "sheet": "csv",
+            "table": 1,
+            "data_rows": 10,
+            "mapped": 8,
+            "skipped": 2,
+            "rejected": 0,
+            "lines": 8,
+            "skipped_by_reason": {
+              "excluded_by_reviewer": 2
+            },
+            "rejected_by_code": {},
+            "balanced": true
+          }
+        ],
+        "lines": "canonical"
+      }
+    },
+    {
+      "name": "a mapping without date: [DMY]: no date is guessed",
+      "file": "sheet.csv",
+      "mapping": "mapping-no-date-order.yaml",
+      "expect": {
+        "status": "blocked",
+        "codes": [
+          "INGEST_DATE_ORDER_UNDECLARED @csv!E2",
+          "INGEST_DATE_ORDER_UNDECLARED @csv!E3",
+          "INGEST_DATE_ORDER_UNDECLARED @csv!E4",
+          "INGEST_DATE_ORDER_UNDECLARED @csv!E5",
+          "INGEST_DATE_ORDER_UNDECLARED @csv!E6",
+          "INGEST_DATE_ORDER_UNDECLARED @csv!E7",
+          "INGEST_DATE_ORDER_UNDECLARED @csv!E8",
+          "INGEST_DATE_ORDER_UNDECLARED @csv!E9",
+          "INGEST_DATE_ORDER_UNDECLARED @csv!E10",
+          "INGEST_DATE_ORDER_UNDECLARED @csv!E11",
+          "INGEST_NO_LINES"
+        ],
+        "reconciliation": [
+          {
+            "sheet": "csv",
+            "table": 1,
+            "data_rows": 10,
+            "mapped": 0,
+            "skipped": 0,
+            "rejected": 10,
+            "lines": 0,
+            "skipped_by_reason": {},
+            "rejected_by_code": {
+              "INGEST_DATE_ORDER_UNDECLARED": 10
+            },
+            "balanced": true
+          }
+        ],
+        "lines": "none"
+      }
+    }
+  ]
+}

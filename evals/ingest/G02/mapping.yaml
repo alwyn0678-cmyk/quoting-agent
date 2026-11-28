@@ -1,0 +1,38 @@
+# Northwind Lines' customer rate sheet (MSK-RS shape), as Linkport receives it (golden sheet G02).
+mapping: linkport/northwind-ratesheet
+version: 1
+match: { file: [xlsx], sheet: "^BAS \\+ Surcharges$", header_contains: [Receipt, Delivery, Charge, Amount] }
+tariff:
+  id: linkport-northwind
+  mode: FCL
+  price_kind: BUY
+  carrier: { const: Northwind Lines }
+  validity: { from: { column: valid_from }, to: { column: valid_to } }
+tables:
+  - sheet: BAS + Surcharges
+    header_rows: [3]
+    data: { start_row: 4, stop: { blank_rows: 1 } }
+    ignore_columns: [{ header: Commodity, reason: FAK only }]
+    columns:
+      origin: { header: Receipt, parse: place }
+      destination: { header: Delivery, parse: place }
+      equipment: { header: Equipment, parse: equipment }
+      valid_from: { header: Effective, parse: { date: [DMY] } }
+      valid_to: { header: Expiry, parse: { date: [DMY] } }
+      currency: { header: Currency }
+    included: { header: Inclusive Surcharges, codes: { BAF: BAF, LSS: LSS } }
+    long:
+      code: { header: Charge }
+      amount: { header: Amount }
+      freight: BAS
+      charges:
+        BAS: { code: OF, category: FREIGHT, basis: PER_CONTAINER, description: Basic ocean freight }
+        EBS: { code: EBS, category: SURCHARGE, basis: PER_CONTAINER, description: Emergency bunker surcharge }
+        ETS: { code: ETS, category: SURCHARGE, basis: PER_CONTAINER, description: EU ETS surcharge }
+numbers: { decimal: ".", thousands: "," }
+equipment: { aliases: { 20DRY: 22G1, 40HDRY: 45G1 } }
+ignore_sheets:
+  - { sheet: Changed Corridors, reason: "the carrier's own diff against its previous sheet" }
+  - { sheet: Abbreviations, reason: glossary }
+  - { sheet: T&C, reason: terms and conditions }
+ignore_cells: [{ sheet: BAS + Surcharges, range: A1, reason: title }]

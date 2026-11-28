@@ -1,0 +1,329 @@
+{
+  "id": "G11",
+  "title": "Portuguese all-in FAK sheet, included charges by name",
+  "source_name": "ventoleste-fak-allin-pt.xlsx",
+  "quirks": "Portuguese headers, \"1.850,00\" numbers (the confusable twin of G01's \"2,950\"), dd/mm/yyyy dates, the start only as \"Emitido em 25/11/2026\", an included-charges column (\"BAF, THC origem\"), one \"sob consulta\" row",
+  "tenant": "ventoleste",
+  "as_of": "2026-11-27",
+  "catalog": {
+    "charge_codes": [
+      "OF"
+    ]
+  },
+  "lines": [
+    {
+      "mode": "FCL",
+      "carrier": "Atlântico Sul Lines",
+      "origin": {
+        "unlocode": "BRSSZ"
+      },
+      "destination": {
+        "unlocode": "NLRTM"
+      },
+      "equipment": "22G1",
+      "price_kind": "BUY",
+      "valid_from": "2026-11-25",
+      "valid_to": "2027-01-31",
+      "included": [
+        "BAF",
+        "THC_O"
+      ],
+      "charges": [
+        {
+          "code": "OF",
+          "basis": "PER_CONTAINER",
+          "currency": "USD",
+          "rate": "1150"
+        }
+      ]
+    },
+    {
+      "mode": "FCL",
+      "carrier": "Atlântico Sul Lines",
+      "origin": {
+        "unlocode": "BRSSZ"
+      },
+      "destination": {
+        "unlocode": "NLRTM"
+      },
+      "equipment": "45G1",
+      "price_kind": "BUY",
+      "valid_from": "2026-11-25",
+      "valid_to": "2027-01-31",
+      "included": [
+        "BAF",
+        "THC_O"
+      ],
+      "charges": [
+        {
+          "code": "OF",
+          "basis": "PER_CONTAINER",
+          "currency": "USD",
+          "rate": "1850"
+        }
+      ]
+    },
+    {
+      "mode": "FCL",
+      "carrier": "Atlântico Sul Lines",
+      "origin": {
+        "unlocode": "BRSSZ"
+      },
+      "destination": {
+        "unlocode": "BEANR"
+      },
+      "equipment": "22G1",
+      "price_kind": "BUY",
+      "valid_from": "2026-11-25",
+      "valid_to": "2027-01-31",
+      "included": [
+        "BAF",
+        "THC_O"
+      ],
+      "charges": [
+        {
+          "code": "OF",
+          "basis": "PER_CONTAINER",
+          "currency": "USD",
+          "rate": "1200"
+        }
+      ]
+    },
+    {
+      "mode": "FCL",
+      "carrier": "Atlântico Sul Lines",
+      "origin": {
+        "unlocode": "BRSSZ"
+      },
+      "destination": {
+        "unlocode": "BEANR"
+      },
+      "equipment": "45G1",
+      "price_kind": "BUY",
+      "valid_from": "2026-11-25",
+      "valid_to": "2027-01-31",
+      "included": [
+        "BAF",
+        "THC_O"
+      ],
+      "charges": [
+        {
+          "code": "OF",
+          "basis": "PER_CONTAINER",
+          "currency": "USD",
+          "rate": "1900"
+        }
+      ]
+    },
+    {
+      "mode": "FCL",
+      "carrier": "Atlântico Sul Lines",
+      "origin": {
+        "unlocode": "BRSSZ"
+      },
+      "destination": {
+        "unlocode": "DEHAM"
+      },
+      "equipment": "22G1",
+      "price_kind": "BUY",
+      "valid_from": "2026-11-25",
+      "valid_to": "2027-01-31",
+      "included": [
+        "BAF",
+        "THC_O"
+      ],
+      "charges": [
+        {
+          "code": "OF",
+          "basis": "PER_CONTAINER",
+          "currency": "USD",
+          "rate": "1250"
+        }
+      ]
+    },
+    {
+      "mode": "FCL",
+      "carrier": "Atlântico Sul Lines",
+      "origin": {
+        "unlocode": "BRSSZ"
+      },
+      "destination": {
+        "unlocode": "DEHAM"
+      },
+      "equipment": "45G1",
+      "price_kind": "BUY",
+      "valid_from": "2026-11-25",
+      "valid_to": "2027-01-31",
+      "included": [
+        "BAF",
+        "THC_O"
+      ],
+      "charges": [
+        {
+          "code": "OF",
+          "basis": "PER_CONTAINER",
+          "currency": "USD",
+          "rate": "1975"
+        }
+      ]
+    },
+    {
+      "mode": "FCL",
+      "carrier": "Atlântico Sul Lines",
+      "origin": {
+        "unlocode": "BRPNG"
+      },
+      "destination": {
+        "unlocode": "NLRTM"
+      },
+      "equipment": "22G1",
+      "price_kind": "BUY",
+      "valid_from": "2026-11-25",
+      "valid_to": "2027-01-31",
+      "included": [
+        "BAF",
+        "THC_O"
+      ],
+      "charges": [
+        {
+          "code": "OF",
+          "basis": "PER_CONTAINER",
+          "currency": "USD",
+          "rate": "1350"
+        }
+      ]
+    },
+    {
+      "mode": "FCL",
+      "carrier": "Atlântico Sul Lines",
+      "origin": {
+        "unlocode": "BRPNG"
+      },
+      "destination": {
+        "unlocode": "NLRTM"
+      },
+      "equipment": "45G1",
+      "price_kind": "BUY",
+      "valid_from": "2026-11-25",
+      "valid_to": "2027-01-31",
+      "included": [
+        "BAF",
+        "THC_O"
+      ],
+      "charges": [
+        {
+          "code": "OF",
+          "basis": "PER_CONTAINER",
+          "currency": "USD",
+          "rate": "2050"
+        }
+      ]
+    },
+    {
+      "mode": "FCL",
+      "carrier": "Atlântico Sul Lines",
+      "origin": {
+        "unlocode": "BRRIG"
+      },
+      "destination": {
+        "unlocode": "NLRTM"
+      },
+      "equipment": "22G1",
+      "price_kind": "BUY",
+      "valid_from": "2026-11-25",
+      "valid_to": "2027-01-31",
+      "included": [
+        "BAF",
+        "THC_O"
+      ],
+      "charges": [
+        {
+          "code": "OF",
+          "basis": "PER_CONTAINER",
+          "currency": "USD",
+          "rate": "1025"
+        }
+      ]
+    },
+    {
+      "mode": "FCL",
+      "carrier": "Atlântico Sul Lines",
+      "origin": {
+        "unlocode": "BRPNG"
+      },
+      "destination": {
+        "unlocode": "DEHAM"
+      },
+      "equipment": "22G1",
+      "price_kind": "BUY",
+      "valid_from": "2026-11-25",
+      "valid_to": "2027-01-31",
+      "included": [
+        "BAF",
+        "THC_O"
+      ],
+      "charges": [
+        {
+          "code": "OF",
+          "basis": "PER_CONTAINER",
+          "currency": "USD",
+          "rate": "1250"
+        }
+      ]
+    },
+    {
+      "mode": "FCL",
+      "carrier": "Atlântico Sul Lines",
+      "origin": {
+        "unlocode": "BRPNG"
+      },
+      "destination": {
+        "unlocode": "DEHAM"
+      },
+      "equipment": "45G1",
+      "price_kind": "BUY",
+      "valid_from": "2026-11-25",
+      "valid_to": "2027-01-31",
+      "included": [
+        "BAF",
+        "THC_O"
+      ],
+      "charges": [
+        {
+          "code": "OF",
+          "basis": "PER_CONTAINER",
+          "currency": "USD",
+          "rate": "1950"
+        }
+      ]
+    }
+  ],
+  "runs": [
+    {
+      "name": "as sent",
+      "file": "sheet.xlsx",
+      "mapping": "mapping.yaml",
+      "expect": {
+        "status": "ready",
+        "codes": [],
+        "reconciliation": [
+          {
+            "sheet": "Tarifas",
+            "table": 1,
+            "data_rows": 7,
+            "mapped": 6,
+            "skipped": 1,
+            "rejected": 0,
+            "lines": 11,
+            "skipped_by_reason": {
+              "on_request": 1
+            },
+            "rejected_by_code": {},
+            "balanced": true
+          }
+        ],
+        "lines": "canonical"
+      }
+    }
+  ]
+}

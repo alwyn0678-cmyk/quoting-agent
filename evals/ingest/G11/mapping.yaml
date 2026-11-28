@@ -1,0 +1,28 @@
+# Atlântico Sul Lines' all-in FAK tariff in Portuguese, as Ventoleste receives it (golden sheet G11).
+mapping: ventoleste/atlantico-sul-allin
+version: 1
+match: { file: [xlsx], sheet: "^Tarifas$", header_contains: [Origem, Destino, Validade] }
+tariff:
+  id: ventoleste-atlantico-sul
+  mode: FCL
+  price_kind: BUY
+  carrier: { const: Atlântico Sul Lines }
+  currency: { cell: A1, pattern: "valores em ([A-Z]{3})" }
+  validity:
+    from: { cell: A2, pattern: "Emitido em (\\S+)", date: [DMY] }
+    to: { column: valid_to }
+tables:
+  - sheet: Tarifas
+    header_rows: [4]
+    data: { start_row: 5, stop: { blank_rows: 1 } }
+    ignore_columns: [{ header: Observações, reason: free text }]
+    columns:
+      origin: { header: Origem, parse: place }
+      destination: { header: Destino, parse: place }
+      valid_to: { header: Validade, parse: { date: [DMY] } }
+    included: { header: Taxas inclusas, codes: { BAF: BAF, THC origem: THC_O } }
+    unpivot:
+      columns: { "Frete 20'": 22G1, "Frete 40'HC": 45G1 }
+      charge: { code: OF, category: FREIGHT, basis: PER_CONTAINER, description: Frete marítimo (all-in) }
+numbers: { decimal: ",", thousands: "." }
+tokens: { sob consulta: ON_REQUEST }

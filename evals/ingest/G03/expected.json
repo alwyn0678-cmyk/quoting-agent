@@ -1,0 +1,891 @@
+{
+  "id": "G03",
+  "title": "Forwarder's wide FCL buy sheet, carriers per row",
+  "source_name": "elbkai-fcl-q1.xlsx",
+  "quirks": "\"Währung: USD\" in B2, header on row 5, hidden column K \"Int. Kosten\", ports with markers (\"Ningbo*\"), dates mixing Excel serials and \"31.01.2027\", BAF \"incl.\" on the Hanse rows, 40DC blank on two lanes, a merged note row 14 stating a GRI amount",
+  "tenant": "elbkai",
+  "as_of": "2026-11-27",
+  "catalog": {
+    "charge_codes": [
+      "OF",
+      "BAF",
+      "ETS"
+    ]
+  },
+  "lines": [
+    {
+      "mode": "FCL",
+      "carrier": "Northwind Lines",
+      "origin": {
+        "unlocode": "DEHAM"
+      },
+      "destination": {
+        "unlocode": "CNSHA"
+      },
+      "equipment": "22G1",
+      "price_kind": "BUY",
+      "valid_from": "2027-01-01",
+      "valid_to": "2027-03-31",
+      "charges": [
+        {
+          "code": "OF",
+          "basis": "PER_CONTAINER",
+          "rate": "1850",
+          "currency": "USD"
+        },
+        {
+          "code": "BAF",
+          "basis": "PER_CONTAINER",
+          "rate": "420",
+          "currency": "USD"
+        },
+        {
+          "code": "ETS",
+          "basis": "PER_TEU",
+          "rate": "18",
+          "currency": "EUR"
+        }
+      ],
+      "included": []
+    },
+    {
+      "mode": "FCL",
+      "carrier": "Northwind Lines",
+      "origin": {
+        "unlocode": "DEHAM"
+      },
+      "destination": {
+        "unlocode": "CNSHA"
+      },
+      "equipment": "42G1",
+      "price_kind": "BUY",
+      "valid_from": "2027-01-01",
+      "valid_to": "2027-03-31",
+      "charges": [
+        {
+          "code": "OF",
+          "basis": "PER_CONTAINER",
+          "rate": "2950",
+          "currency": "USD"
+        },
+        {
+          "code": "BAF",
+          "basis": "PER_CONTAINER",
+          "rate": "840",
+          "currency": "USD"
+        },
+        {
+          "code": "ETS",
+          "basis": "PER_TEU",
+          "rate": "18",
+          "currency": "EUR"
+        }
+      ],
+      "included": []
+    },
+    {
+      "mode": "FCL",
+      "carrier": "Northwind Lines",
+      "origin": {
+        "unlocode": "DEHAM"
+      },
+      "destination": {
+        "unlocode": "CNSHA"
+      },
+      "equipment": "45G1",
+      "price_kind": "BUY",
+      "valid_from": "2027-01-01",
+      "valid_to": "2027-03-31",
+      "charges": [
+        {
+          "code": "OF",
+          "basis": "PER_CONTAINER",
+          "rate": "3050",
+          "currency": "USD"
+        },
+        {
+          "code": "BAF",
+          "basis": "PER_CONTAINER",
+          "rate": "840",
+          "currency": "USD"
+        },
+        {
+          "code": "ETS",
+          "basis": "PER_TEU",
+          "rate": "18",
+          "currency": "EUR"
+        }
+      ],
+      "included": []
+    },
+    {
+      "mode": "FCL",
+      "carrier": "Northwind Lines",
+      "origin": {
+        "unlocode": "DEHAM"
+      },
+      "destination": {
+        "unlocode": "CNNGB"
+      },
+      "equipment": "22G1",
+      "price_kind": "BUY",
+      "valid_from": "2027-01-01",
+      "valid_to": "2027-03-31",
+      "charges": [
+        {
+          "code": "OF",
+          "basis": "PER_CONTAINER",
+          "rate": "1875",
+          "currency": "USD"
+        },
+        {
+          "code": "BAF",
+          "basis": "PER_CONTAINER",
+          "rate": "420",
+          "currency": "USD"
+        },
+        {
+          "code": "ETS",
+          "basis": "PER_TEU",
+          "rate": "18",
+          "currency": "EUR"
+        }
+      ],
+      "included": []
+    },
+    {
+      "mode": "FCL",
+      "carrier": "Northwind Lines",
+      "origin": {
+        "unlocode": "DEHAM"
+      },
+      "destination": {
+        "unlocode": "CNNGB"
+      },
+      "equipment": "42G1",
+      "price_kind": "BUY",
+      "valid_from": "2027-01-01",
+      "valid_to": "2027-03-31",
+      "charges": [
+        {
+          "code": "OF",
+          "basis": "PER_CONTAINER",
+          "rate": "2990",
+          "currency": "USD"
+        },
+        {
+          "code": "BAF",
+          "basis": "PER_CONTAINER",
+          "rate": "840",
+          "currency": "USD"
+        },
+        {
+          "code": "ETS",
+          "basis": "PER_TEU",
+          "rate": "18",
+          "currency": "EUR"
+        }
+      ],
+      "included": []
+    },
+    {
+      "mode": "FCL",
+      "carrier": "Northwind Lines",
+      "origin": {
+        "unlocode": "DEHAM"
+      },
+      "destination": {
+        "unlocode": "CNNGB"
+      },
+      "equipment": "45G1",
+      "price_kind": "BUY",
+      "valid_from": "2027-01-01",
+      "valid_to": "2027-03-31",
+      "charges": [
+        {
+          "code": "OF",
+          "basis": "PER_CONTAINER",
+          "rate": "3090",
+          "currency": "USD"
+        },
+        {
+          "code": "BAF",
+          "basis": "PER_CONTAINER",
+          "rate": "840",
+          "currency": "USD"
+        },
+        {
+          "code": "ETS",
+          "basis": "PER_TEU",
+          "rate": "18",
+          "currency": "EUR"
+        }
+      ],
+      "included": []
+    },
+    {
+      "mode": "FCL",
+      "carrier": "Northwind Lines",
+      "origin": {
+        "unlocode": "DEBRV"
+      },
+      "destination": {
+        "unlocode": "SGSIN"
+      },
+      "equipment": "22G1",
+      "price_kind": "BUY",
+      "valid_from": "2027-01-01",
+      "valid_to": "2027-03-31",
+      "charges": [
+        {
+          "code": "OF",
+          "basis": "PER_CONTAINER",
+          "rate": "1650",
+          "currency": "USD"
+        },
+        {
+          "code": "BAF",
+          "basis": "PER_CONTAINER",
+          "rate": "390",
+          "currency": "USD"
+        },
+        {
+          "code": "ETS",
+          "basis": "PER_TEU",
+          "rate": "18",
+          "currency": "EUR"
+        }
+      ],
+      "included": []
+    },
+    {
+      "mode": "FCL",
+      "carrier": "Northwind Lines",
+      "origin": {
+        "unlocode": "DEBRV"
+      },
+      "destination": {
+        "unlocode": "SGSIN"
+      },
+      "equipment": "45G1",
+      "price_kind": "BUY",
+      "valid_from": "2027-01-01",
+      "valid_to": "2027-03-31",
+      "charges": [
+        {
+          "code": "OF",
+          "basis": "PER_CONTAINER",
+          "rate": "2790",
+          "currency": "USD"
+        },
+        {
+          "code": "BAF",
+          "basis": "PER_CONTAINER",
+          "rate": "780",
+          "currency": "USD"
+        },
+        {
+          "code": "ETS",
+          "basis": "PER_TEU",
+          "rate": "18",
+          "currency": "EUR"
+        }
+      ],
+      "included": []
+    },
+    {
+      "mode": "FCL",
+      "carrier": "Hanse Ocean Carriers",
+      "origin": {
+        "unlocode": "DEHAM"
+      },
+      "destination": {
+        "unlocode": "CNSHA"
+      },
+      "equipment": "22G1",
+      "price_kind": "BUY",
+      "valid_from": "2027-01-01",
+      "valid_to": "2027-03-31",
+      "charges": [
+        {
+          "code": "OF",
+          "basis": "PER_CONTAINER",
+          "rate": "1790",
+          "currency": "USD"
+        },
+        {
+          "code": "ETS",
+          "basis": "PER_TEU",
+          "rate": "18",
+          "currency": "EUR"
+        }
+      ],
+      "included": [
+        "BAF"
+      ]
+    },
+    {
+      "mode": "FCL",
+      "carrier": "Hanse Ocean Carriers",
+      "origin": {
+        "unlocode": "DEHAM"
+      },
+      "destination": {
+        "unlocode": "CNSHA"
+      },
+      "equipment": "42G1",
+      "price_kind": "BUY",
+      "valid_from": "2027-01-01",
+      "valid_to": "2027-03-31",
+      "charges": [
+        {
+          "code": "OF",
+          "basis": "PER_CONTAINER",
+          "rate": "2890",
+          "currency": "USD"
+        },
+        {
+          "code": "ETS",
+          "basis": "PER_TEU",
+          "rate": "18",
+          "currency": "EUR"
+        }
+      ],
+      "included": [
+        "BAF"
+      ]
+    },
+    {
+      "mode": "FCL",
+      "carrier": "Hanse Ocean Carriers",
+      "origin": {
+        "unlocode": "DEHAM"
+      },
+      "destination": {
+        "unlocode": "CNSHA"
+      },
+      "equipment": "45G1",
+      "price_kind": "BUY",
+      "valid_from": "2027-01-01",
+      "valid_to": "2027-03-31",
+      "charges": [
+        {
+          "code": "OF",
+          "basis": "PER_CONTAINER",
+          "rate": "2990",
+          "currency": "USD"
+        },
+        {
+          "code": "ETS",
+          "basis": "PER_TEU",
+          "rate": "18",
+          "currency": "EUR"
+        }
+      ],
+      "included": [
+        "BAF"
+      ]
+    },
+    {
+      "mode": "FCL",
+      "carrier": "Hanse Ocean Carriers",
+      "origin": {
+        "unlocode": "DEHAM"
+      },
+      "destination": {
+        "unlocode": "MYPKG"
+      },
+      "equipment": "22G1",
+      "price_kind": "BUY",
+      "valid_from": "2027-01-01",
+      "valid_to": "2027-03-31",
+      "charges": [
+        {
+          "code": "OF",
+          "basis": "PER_CONTAINER",
+          "rate": "1720",
+          "currency": "USD"
+        },
+        {
+          "code": "ETS",
+          "basis": "PER_TEU",
+          "rate": "18",
+          "currency": "EUR"
+        }
+      ],
+      "included": [
+        "BAF"
+      ]
+    },
+    {
+      "mode": "FCL",
+      "carrier": "Hanse Ocean Carriers",
+      "origin": {
+        "unlocode": "DEHAM"
+      },
+      "destination": {
+        "unlocode": "MYPKG"
+      },
+      "equipment": "42G1",
+      "price_kind": "BUY",
+      "valid_from": "2027-01-01",
+      "valid_to": "2027-03-31",
+      "charges": [
+        {
+          "code": "OF",
+          "basis": "PER_CONTAINER",
+          "rate": "2810",
+          "currency": "USD"
+        },
+        {
+          "code": "ETS",
+          "basis": "PER_TEU",
+          "rate": "18",
+          "currency": "EUR"
+        }
+      ],
+      "included": [
+        "BAF"
+      ]
+    },
+    {
+      "mode": "FCL",
+      "carrier": "Hanse Ocean Carriers",
+      "origin": {
+        "unlocode": "DEHAM"
+      },
+      "destination": {
+        "unlocode": "MYPKG"
+      },
+      "equipment": "45G1",
+      "price_kind": "BUY",
+      "valid_from": "2027-01-01",
+      "valid_to": "2027-03-31",
+      "charges": [
+        {
+          "code": "OF",
+          "basis": "PER_CONTAINER",
+          "rate": "2920",
+          "currency": "USD"
+        },
+        {
+          "code": "ETS",
+          "basis": "PER_TEU",
+          "rate": "18",
+          "currency": "EUR"
+        }
+      ],
+      "included": [
+        "BAF"
+      ]
+    },
+    {
+      "mode": "FCL",
+      "carrier": "Hanse Ocean Carriers",
+      "origin": {
+        "unlocode": "DEBRV"
+      },
+      "destination": {
+        "unlocode": "VNSGN"
+      },
+      "equipment": "22G1",
+      "price_kind": "BUY",
+      "valid_from": "2027-01-01",
+      "valid_to": "2027-03-31",
+      "charges": [
+        {
+          "code": "OF",
+          "basis": "PER_CONTAINER",
+          "rate": "1900",
+          "currency": "USD"
+        },
+        {
+          "code": "ETS",
+          "basis": "PER_TEU",
+          "rate": "18",
+          "currency": "EUR"
+        }
+      ],
+      "included": [
+        "BAF"
+      ]
+    },
+    {
+      "mode": "FCL",
+      "carrier": "Hanse Ocean Carriers",
+      "origin": {
+        "unlocode": "DEBRV"
+      },
+      "destination": {
+        "unlocode": "VNSGN"
+      },
+      "equipment": "45G1",
+      "price_kind": "BUY",
+      "valid_from": "2027-01-01",
+      "valid_to": "2027-03-31",
+      "charges": [
+        {
+          "code": "OF",
+          "basis": "PER_CONTAINER",
+          "rate": "3150",
+          "currency": "USD"
+        },
+        {
+          "code": "ETS",
+          "basis": "PER_TEU",
+          "rate": "18",
+          "currency": "EUR"
+        }
+      ],
+      "included": [
+        "BAF"
+      ]
+    },
+    {
+      "mode": "FCL",
+      "carrier": "Meridian Container Line",
+      "origin": {
+        "unlocode": "DEHAM"
+      },
+      "destination": {
+        "unlocode": "CNSHA"
+      },
+      "equipment": "22G1",
+      "price_kind": "BUY",
+      "valid_from": "2027-01-01",
+      "valid_to": "2027-03-31",
+      "charges": [
+        {
+          "code": "OF",
+          "basis": "PER_CONTAINER",
+          "rate": "1810",
+          "currency": "USD"
+        },
+        {
+          "code": "BAF",
+          "basis": "PER_CONTAINER",
+          "rate": "410",
+          "currency": "USD"
+        },
+        {
+          "code": "ETS",
+          "basis": "PER_TEU",
+          "rate": "18",
+          "currency": "EUR"
+        }
+      ],
+      "included": []
+    },
+    {
+      "mode": "FCL",
+      "carrier": "Meridian Container Line",
+      "origin": {
+        "unlocode": "DEHAM"
+      },
+      "destination": {
+        "unlocode": "CNSHA"
+      },
+      "equipment": "42G1",
+      "price_kind": "BUY",
+      "valid_from": "2027-01-01",
+      "valid_to": "2027-03-31",
+      "charges": [
+        {
+          "code": "OF",
+          "basis": "PER_CONTAINER",
+          "rate": "2920.00",
+          "currency": "USD"
+        },
+        {
+          "code": "BAF",
+          "basis": "PER_CONTAINER",
+          "rate": "820",
+          "currency": "USD"
+        },
+        {
+          "code": "ETS",
+          "basis": "PER_TEU",
+          "rate": "18",
+          "currency": "EUR"
+        }
+      ],
+      "included": []
+    },
+    {
+      "mode": "FCL",
+      "carrier": "Meridian Container Line",
+      "origin": {
+        "unlocode": "DEHAM"
+      },
+      "destination": {
+        "unlocode": "CNSHA"
+      },
+      "equipment": "45G1",
+      "price_kind": "BUY",
+      "valid_from": "2027-01-01",
+      "valid_to": "2027-03-31",
+      "charges": [
+        {
+          "code": "OF",
+          "basis": "PER_CONTAINER",
+          "rate": "3010",
+          "currency": "USD"
+        },
+        {
+          "code": "BAF",
+          "basis": "PER_CONTAINER",
+          "rate": "820",
+          "currency": "USD"
+        },
+        {
+          "code": "ETS",
+          "basis": "PER_TEU",
+          "rate": "18",
+          "currency": "EUR"
+        }
+      ],
+      "included": []
+    },
+    {
+      "mode": "FCL",
+      "carrier": "Meridian Container Line",
+      "origin": {
+        "unlocode": "DEHAM"
+      },
+      "destination": {
+        "unlocode": "CNNGB"
+      },
+      "equipment": "22G1",
+      "price_kind": "BUY",
+      "valid_from": "2027-01-01",
+      "valid_to": "2027-03-31",
+      "charges": [
+        {
+          "code": "OF",
+          "basis": "PER_CONTAINER",
+          "rate": "1830",
+          "currency": "USD"
+        },
+        {
+          "code": "BAF",
+          "basis": "PER_CONTAINER",
+          "rate": "410",
+          "currency": "USD"
+        },
+        {
+          "code": "ETS",
+          "basis": "PER_TEU",
+          "rate": "18",
+          "currency": "EUR"
+        }
+      ],
+      "included": []
+    },
+    {
+      "mode": "FCL",
+      "carrier": "Meridian Container Line",
+      "origin": {
+        "unlocode": "DEHAM"
+      },
+      "destination": {
+        "unlocode": "CNNGB"
+      },
+      "equipment": "42G1",
+      "price_kind": "BUY",
+      "valid_from": "2027-01-01",
+      "valid_to": "2027-03-31",
+      "charges": [
+        {
+          "code": "OF",
+          "basis": "PER_CONTAINER",
+          "rate": "2940",
+          "currency": "USD"
+        },
+        {
+          "code": "BAF",
+          "basis": "PER_CONTAINER",
+          "rate": "820",
+          "currency": "USD"
+        },
+        {
+          "code": "ETS",
+          "basis": "PER_TEU",
+          "rate": "18",
+          "currency": "EUR"
+        }
+      ],
+      "included": []
+    },
+    {
+      "mode": "FCL",
+      "carrier": "Meridian Container Line",
+      "origin": {
+        "unlocode": "DEHAM"
+      },
+      "destination": {
+        "unlocode": "CNNGB"
+      },
+      "equipment": "45G1",
+      "price_kind": "BUY",
+      "valid_from": "2027-01-01",
+      "valid_to": "2027-03-31",
+      "charges": [
+        {
+          "code": "OF",
+          "basis": "PER_CONTAINER",
+          "rate": "3040",
+          "currency": "USD"
+        },
+        {
+          "code": "BAF",
+          "basis": "PER_CONTAINER",
+          "rate": "820",
+          "currency": "USD"
+        },
+        {
+          "code": "ETS",
+          "basis": "PER_TEU",
+          "rate": "18",
+          "currency": "EUR"
+        }
+      ],
+      "included": []
+    },
+    {
+      "mode": "FCL",
+      "carrier": "Meridian Container Line",
+      "origin": {
+        "unlocode": "DEBRV"
+      },
+      "destination": {
+        "unlocode": "AEJEA"
+      },
+      "equipment": "22G1",
+      "price_kind": "BUY",
+      "valid_from": "2027-01-01",
+      "valid_to": "2027-03-31",
+      "charges": [
+        {
+          "code": "OF",
+          "basis": "PER_CONTAINER",
+          "rate": "1450",
+          "currency": "USD"
+        },
+        {
+          "code": "BAF",
+          "basis": "PER_CONTAINER",
+          "rate": "380",
+          "currency": "USD"
+        },
+        {
+          "code": "ETS",
+          "basis": "PER_TEU",
+          "rate": "18",
+          "currency": "EUR"
+        }
+      ],
+      "included": []
+    },
+    {
+      "mode": "FCL",
+      "carrier": "Meridian Container Line",
+      "origin": {
+        "unlocode": "DEBRV"
+      },
+      "destination": {
+        "unlocode": "AEJEA"
+      },
+      "equipment": "42G1",
+      "price_kind": "BUY",
+      "valid_from": "2027-01-01",
+      "valid_to": "2027-03-31",
+      "charges": [
+        {
+          "code": "OF",
+          "basis": "PER_CONTAINER",
+          "rate": "2350",
+          "currency": "USD"
+        },
+        {
+          "code": "BAF",
+          "basis": "PER_CONTAINER",
+          "rate": "760",
+          "currency": "USD"
+        },
+        {
+          "code": "ETS",
+          "basis": "PER_TEU",
+          "rate": "18",
+          "currency": "EUR"
+        }
+      ],
+      "included": []
+    },
+    {
+      "mode": "FCL",
+      "carrier": "Meridian Container Line",
+      "origin": {
+        "unlocode": "DEBRV"
+      },
+      "destination": {
+        "unlocode": "AEJEA"
+      },
+      "equipment": "45G1",
+      "price_kind": "BUY",
+      "valid_from": "2027-01-01",
+      "valid_to": "2027-03-31",
+      "charges": [
+        {
+          "code": "OF",
+          "basis": "PER_CONTAINER",
+          "rate": "2450",
+          "currency": "USD"
+        },
+        {
+          "code": "BAF",
+          "basis": "PER_CONTAINER",
+          "rate": "760",
+          "currency": "USD"
+        },
+        {
+          "code": "ETS",
+          "basis": "PER_TEU",
+          "rate": "18",
+          "currency": "EUR"
+        }
+      ],
+      "included": []
+    }
+  ],
+  "runs": [
+    {
+      "name": "as sent",
+      "file": "sheet.xlsx",
+      "mapping": "mapping.yaml",
+      "expect": {
+        "status": "needs_acknowledgement",
+        "codes": [
+          "INGEST_HIDDEN_COLUMN_IGNORED @FCL Q1!K5",
+          "INGEST_NOTE_WITH_AMOUNT @FCL Q1!A14"
+        ],
+        "reconciliation": [
+          {
+            "sheet": "FCL Q1",
+            "table": 1,
+            "data_rows": 10,
+            "mapped": 9,
+            "skipped": 1,
+            "rejected": 0,
+            "lines": 25,
+            "skipped_by_reason": {
+              "note": 1
+            },
+            "rejected_by_code": {},
+            "balanced": true
+          }
+        ],
+        "lines": "canonical"
+      }
+    }
+  ]
+}

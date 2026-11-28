@@ -1,0 +1,418 @@
+{
+  "id": "G01",
+  "title": "Carrier FAK tariff, two sub-tables, port groups, until further notice",
+  "source_name": "linkport-fak-asia-neur.xlsx",
+  "quirks": "ONE-FAK shape: merged two-row headers (20'/40'/40' HC over Dry/Reefer), two tables on one sheet, port groups with footnote markers, \"USD 2,950\" cells, validity once per sheet ending \"Until Further Notice\", subject-to remarks, an Outport Additionals add-on table",
+  "tenant": "linkport",
+  "as_of": "2026-11-27",
+  "catalog": {
+    "charge_codes": [
+      "OF"
+    ],
+    "tariffs": [
+      "linkport-local-charges"
+    ]
+  },
+  "lines": [
+    {
+      "mode": "FCL",
+      "carrier": "Aurora Shipping",
+      "origin": {
+        "group": "CN_MAIN"
+      },
+      "destination": {
+        "group": "NEUR_MAIN"
+      },
+      "equipment": "22G1",
+      "price_kind": "BUY",
+      "valid_from": "2026-12-01",
+      "valid_to": "2027-02-28",
+      "charges": [
+        {
+          "code": "OF",
+          "basis": "PER_CONTAINER",
+          "currency": "USD",
+          "rate": "1650"
+        }
+      ]
+    },
+    {
+      "mode": "FCL",
+      "carrier": "Aurora Shipping",
+      "origin": {
+        "group": "CN_MAIN"
+      },
+      "destination": {
+        "group": "NEUR_MAIN"
+      },
+      "equipment": "42G1",
+      "price_kind": "BUY",
+      "valid_from": "2026-12-01",
+      "valid_to": "2027-02-28",
+      "charges": [
+        {
+          "code": "OF",
+          "basis": "PER_CONTAINER",
+          "currency": "USD",
+          "rate": "2850"
+        }
+      ]
+    },
+    {
+      "mode": "FCL",
+      "carrier": "Aurora Shipping",
+      "origin": {
+        "group": "CN_MAIN"
+      },
+      "destination": {
+        "group": "NEUR_MAIN"
+      },
+      "equipment": "45G1",
+      "price_kind": "BUY",
+      "valid_from": "2026-12-01",
+      "valid_to": "2027-02-28",
+      "charges": [
+        {
+          "code": "OF",
+          "basis": "PER_CONTAINER",
+          "currency": "USD",
+          "rate": "2950"
+        }
+      ]
+    },
+    {
+      "mode": "FCL",
+      "carrier": "Aurora Shipping",
+      "origin": {
+        "group": "CN_MAIN"
+      },
+      "destination": {
+        "group": "NEUR_MAIN"
+      },
+      "equipment": "45R1",
+      "price_kind": "BUY",
+      "valid_from": "2026-12-01",
+      "valid_to": "2027-02-28",
+      "charges": [
+        {
+          "code": "OF",
+          "basis": "PER_CONTAINER",
+          "currency": "USD",
+          "rate": "4300"
+        }
+      ]
+    },
+    {
+      "mode": "FCL",
+      "carrier": "Aurora Shipping",
+      "origin": {
+        "group": "SEA_MAIN"
+      },
+      "destination": {
+        "group": "NEUR_MAIN"
+      },
+      "equipment": "22G1",
+      "price_kind": "BUY",
+      "valid_from": "2026-12-01",
+      "valid_to": "2027-02-28",
+      "charges": [
+        {
+          "code": "OF",
+          "basis": "PER_CONTAINER",
+          "currency": "USD",
+          "rate": "1700"
+        }
+      ]
+    },
+    {
+      "mode": "FCL",
+      "carrier": "Aurora Shipping",
+      "origin": {
+        "group": "SEA_MAIN"
+      },
+      "destination": {
+        "group": "NEUR_MAIN"
+      },
+      "equipment": "42G1",
+      "price_kind": "BUY",
+      "valid_from": "2026-12-01",
+      "valid_to": "2027-02-28",
+      "charges": [
+        {
+          "code": "OF",
+          "basis": "PER_CONTAINER",
+          "currency": "USD",
+          "rate": "2700"
+        }
+      ]
+    },
+    {
+      "mode": "FCL",
+      "carrier": "Aurora Shipping",
+      "origin": {
+        "group": "SEA_MAIN"
+      },
+      "destination": {
+        "group": "NEUR_MAIN"
+      },
+      "equipment": "45G1",
+      "price_kind": "BUY",
+      "valid_from": "2026-12-01",
+      "valid_to": "2027-02-28",
+      "charges": [
+        {
+          "code": "OF",
+          "basis": "PER_CONTAINER",
+          "currency": "USD",
+          "rate": "2800"
+        }
+      ]
+    },
+    {
+      "mode": "FCL",
+      "carrier": "Aurora Shipping",
+      "origin": {
+        "group": "SEA_MAIN"
+      },
+      "destination": {
+        "group": "NEUR_MAIN"
+      },
+      "equipment": "45R1",
+      "price_kind": "BUY",
+      "valid_from": "2026-12-01",
+      "valid_to": "2027-02-28",
+      "charges": [
+        {
+          "code": "OF",
+          "basis": "PER_CONTAINER",
+          "currency": "USD",
+          "rate": "4400"
+        }
+      ]
+    },
+    {
+      "mode": "FCL",
+      "carrier": "Aurora Shipping",
+      "origin": {
+        "group": "CN_MAIN"
+      },
+      "destination": {
+        "group": "WMED_MAIN"
+      },
+      "equipment": "22G1",
+      "price_kind": "BUY",
+      "valid_from": "2026-12-01",
+      "valid_to": "2027-02-28",
+      "charges": [
+        {
+          "code": "OF",
+          "basis": "PER_CONTAINER",
+          "currency": "USD",
+          "rate": "1900"
+        }
+      ]
+    },
+    {
+      "mode": "FCL",
+      "carrier": "Aurora Shipping",
+      "origin": {
+        "group": "CN_MAIN"
+      },
+      "destination": {
+        "group": "WMED_MAIN"
+      },
+      "equipment": "42G1",
+      "price_kind": "BUY",
+      "valid_from": "2026-12-01",
+      "valid_to": "2027-02-28",
+      "charges": [
+        {
+          "code": "OF",
+          "basis": "PER_CONTAINER",
+          "currency": "USD",
+          "rate": "2950"
+        }
+      ]
+    },
+    {
+      "mode": "FCL",
+      "carrier": "Aurora Shipping",
+      "origin": {
+        "group": "CN_MAIN"
+      },
+      "destination": {
+        "group": "WMED_MAIN"
+      },
+      "equipment": "45G1",
+      "price_kind": "BUY",
+      "valid_from": "2026-12-01",
+      "valid_to": "2027-02-28",
+      "charges": [
+        {
+          "code": "OF",
+          "basis": "PER_CONTAINER",
+          "currency": "USD",
+          "rate": "3050"
+        }
+      ]
+    },
+    {
+      "mode": "FCL",
+      "carrier": "Aurora Shipping",
+      "origin": {
+        "group": "CN_MAIN"
+      },
+      "destination": {
+        "group": "WMED_MAIN"
+      },
+      "equipment": "45R1",
+      "price_kind": "BUY",
+      "valid_from": "2026-12-01",
+      "valid_to": "2027-02-28",
+      "charges": [
+        {
+          "code": "OF",
+          "basis": "PER_CONTAINER",
+          "currency": "USD",
+          "rate": "4550"
+        }
+      ]
+    },
+    {
+      "mode": "FCL",
+      "carrier": "Aurora Shipping",
+      "origin": {
+        "group": "SEA_MAIN"
+      },
+      "destination": {
+        "group": "WMED_MAIN"
+      },
+      "equipment": "22G1",
+      "price_kind": "BUY",
+      "valid_from": "2026-12-01",
+      "valid_to": "2027-02-28",
+      "charges": [
+        {
+          "code": "OF",
+          "basis": "PER_CONTAINER",
+          "currency": "USD",
+          "rate": "1600"
+        }
+      ]
+    },
+    {
+      "mode": "FCL",
+      "carrier": "Aurora Shipping",
+      "origin": {
+        "group": "SEA_MAIN"
+      },
+      "destination": {
+        "group": "WMED_MAIN"
+      },
+      "equipment": "42G1",
+      "price_kind": "BUY",
+      "valid_from": "2026-12-01",
+      "valid_to": "2027-02-28",
+      "charges": [
+        {
+          "code": "OF",
+          "basis": "PER_CONTAINER",
+          "currency": "USD",
+          "rate": "2900"
+        }
+      ]
+    },
+    {
+      "mode": "FCL",
+      "carrier": "Aurora Shipping",
+      "origin": {
+        "group": "SEA_MAIN"
+      },
+      "destination": {
+        "group": "WMED_MAIN"
+      },
+      "equipment": "45G1",
+      "price_kind": "BUY",
+      "valid_from": "2026-12-01",
+      "valid_to": "2027-02-28",
+      "charges": [
+        {
+          "code": "OF",
+          "basis": "PER_CONTAINER",
+          "currency": "USD",
+          "rate": "3000"
+        }
+      ]
+    },
+    {
+      "mode": "FCL",
+      "carrier": "Aurora Shipping",
+      "origin": {
+        "group": "SEA_MAIN"
+      },
+      "destination": {
+        "group": "WMED_MAIN"
+      },
+      "equipment": "45R1",
+      "price_kind": "BUY",
+      "valid_from": "2026-12-01",
+      "valid_to": "2027-02-28",
+      "charges": [
+        {
+          "code": "OF",
+          "basis": "PER_CONTAINER",
+          "currency": "USD",
+          "rate": "4400"
+        }
+      ]
+    }
+  ],
+  "runs": [
+    {
+      "name": "as sent, closed with the reviewer's valid_to 2027-02-28",
+      "file": "sheet.xlsx",
+      "mapping": "mapping.yaml",
+      "reviewer": {
+        "valid_to": "2027-02-28"
+      },
+      "expect": {
+        "status": "blocked",
+        "preview_status": "blocked",
+        "codes": [
+          "INGEST_UFN @FAK Asia-Europe!A2",
+          "INGEST_SUBJECT_TO_UNRESOLVED @FAK Asia-Europe!A17",
+          "INGEST_SUBJECT_TO_UNRESOLVED @FAK Asia-Europe!A17",
+          "INGEST_SUBJECT_TO_UNRESOLVED @FAK Asia-Europe!A17",
+          "INGEST_TABLE_IGNORED @FAK Asia-Europe!A25"
+        ],
+        "reconciliation": [
+          {
+            "sheet": "FAK Asia-Europe",
+            "table": 1,
+            "data_rows": 2,
+            "mapped": 2,
+            "skipped": 0,
+            "rejected": 0,
+            "lines": 8,
+            "skipped_by_reason": {},
+            "rejected_by_code": {},
+            "balanced": true
+          },
+          {
+            "sheet": "FAK Asia-Europe",
+            "table": 2,
+            "data_rows": 2,
+            "mapped": 2,
+            "skipped": 0,
+            "rejected": 0,
+            "lines": 8,
+            "skipped_by_reason": {},
+            "rejected_by_code": {},
+            "balanced": true
+          }
+        ],
+        "lines": "canonical"
+      }
+    }
+  ]
+}

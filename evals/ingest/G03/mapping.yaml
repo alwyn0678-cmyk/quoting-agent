@@ -1,0 +1,36 @@
+mapping: elbkai/fcl-wide
+version: 1
+match: { file: [xlsx], sheet: "^FCL", header_contains: [POL, POD, 40HC] }
+tariff:
+  id: elbkai-fcl-q1
+  mode: FCL
+  price_kind: BUY
+  carrier: { column: carrier }
+  currency: { cell: B2, pattern: "Währung:\\s*([A-Z]{3})" }
+  validity: { from: { column: valid_from }, to: { column: valid_to } }
+tables:
+  - sheet: FCL Q1
+    header_rows: [5]
+    data: { start_row: 6, stop: { blank_rows: 2 } }
+    skip_rows: [{ col: A, regex: "^\\*{3}", reason: note }]
+    ignore_columns:
+      - { header: "Int. Kosten", reason: internal costs }
+      - { header: Via, reason: transhipment port (informational) }
+      - { header: Remarks, reason: free text }
+    columns:
+      carrier: { header: Carrier }
+      origin: { header: POL, parse: place }
+      destination: { header: POD, parse: place }
+      valid_from: { header: Valid from, parse: { date: [DMY, excel_serial] } }
+      valid_to: { header: Valid to, parse: { date: [DMY, excel_serial] } }
+    unpivot:
+      columns: { 20DC: 22G1, 40DC: 42G1, 40HC: 45G1 }
+      charge: { code: OF, category: FREIGHT, basis: PER_CONTAINER, description: Ocean freight }
+    charges:
+      - { header: BAF 20, code: BAF, category: SURCHARGE, basis: PER_CONTAINER, equipment: [22G1], description: Bunker adjustment factor }
+      - { header: BAF 40, code: BAF, category: SURCHARGE, basis: PER_CONTAINER, equipment: [42G1, 45G1], description: Bunker adjustment factor }
+      - { header: ETS/TEU, code: ETS, category: SURCHARGE, basis: PER_TEU, currency: EUR, description: EU ETS surcharge }
+numbers: { decimal: ",", thousands: "." }
+tokens: { "incl.": INCLUDED, "inkl.": INCLUDED }
+places: { aliases: { HCMC: VNSGN }, strip_markers: "[*†]" }
+ignore_cells: [{ sheet: FCL Q1, range: A1, reason: title }]

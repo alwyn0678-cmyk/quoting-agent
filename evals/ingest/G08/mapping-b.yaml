@@ -1,0 +1,38 @@
+# Fleetkamp Logistik's groupage tariff per 100 kg, zones as rows (golden sheet G08b: the carrier's corrected sheet).
+mapping: elbkai/fleetkamp-per100kg
+version: 2
+match: { file: [xlsx], sheet: "^Tarif$", header_contains: [Zone, Min EUR, Maut %] }
+tariff:
+  id: elbkai-ltl-fleetkamp
+  mode: LTL
+  price_kind: BUY
+  carrier: { const: Fleetkamp Logistik }
+  currency: { const: EUR }
+  validity:
+    from: { cell: A2, pattern: "vom (\\S+)", date: [DMY] }
+    to: { cell: A2, pattern: "bis (\\S+)", date: [DMY] }
+  origin: { const: FK-HH }
+  line:
+    chargeable_weight: { kg_per_m3: "200", kg_per_ldm: "1500" }
+    groupage_limits: { max_cw_kg: "2500" }
+    sources: ["A10"]
+tables:
+  - sheet: Tarif
+    header_rows: [4]
+    data: { start_row: 5, stop: { blank_rows: 1 } }
+    columns: { destination: { header: Zone, parse: place } }
+    band_columns:
+      columns: ["1–100","101–200","201–500","501–1000","1001–2500"]
+      basis: PER_100KG
+      min: { header: Min EUR }
+      from_zero: true
+      charge: { code: FRT, category: FREIGHT, basis: WEIGHT_BAND, description: Groupage freight }
+    charges:
+      - { header: Maut %, code: MAUT, category: SURCHARGE, basis: PCT_OF, percent_of: [FRT], description: Toll (Maut) }
+numbers: { decimal: ",", thousands: "." }
+places: { aliases: { DE-1: FK-DE-1, DE-2: FK-DE-2, PL-1: FK-PL-1, PL-2: FK-PL-2 } }
+zones:
+  - { table: FK-ORIGIN, const: [{ id: FK-HH, country: DE, prefix_len: 2, ranges: [{ from: "20", to: "29" }] }] }
+  - { table: FK-DE, const: [{ id: FK-DE-1, country: DE, prefix_len: 2, ranges: [{ from: "30", to: "59" }] }, { id: FK-DE-2, country: DE, prefix_len: 2, ranges: [{ from: "01", to: "19" }, { from: "60", to: "99" }] }] }
+  - { table: FK-PL, const: [{ id: FK-PL-1, country: PL, prefix_len: 2, ranges: [{ from: "00", to: "49" }] }, { id: FK-PL-2, country: PL, prefix_len: 2, ranges: [{ from: "50", to: "99" }] }] }
+ignore_cells: [{ sheet: Tarif, range: A1, reason: title }]

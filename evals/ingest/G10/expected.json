@@ -1,0 +1,312 @@
+{
+  "id": "G10",
+  "title": "One workbook, two tariffs (FCL and LCL), a read-me and a hidden sheet of old rates",
+  "source_name": "kopjeveld-durban.xlsx",
+  "quirks": "several tabs and tariffs per workbook, currencies in the headers (\"Ocean USD\", \"THC ZAR\") and in a column, Excel date cells beside text dates, a \"Read me\" tab, a hidden sheet of 2025 rates",
+  "tenant": "kopjeveld",
+  "as_of": "2026-11-27",
+  "catalog": {
+    "charge_codes": [
+      "OF",
+      "THC"
+    ]
+  },
+  "lines": [
+    {
+      "mode": "FCL",
+      "carrier": "Cape Meridian Shipping",
+      "origin": {
+        "unlocode": "ZADUR"
+      },
+      "destination": {
+        "unlocode": "NLRTM"
+      },
+      "equipment": "22G1",
+      "price_kind": "BUY",
+      "valid_from": "2026-12-01",
+      "valid_to": "2027-03-31",
+      "charges": [
+        {
+          "code": "OF",
+          "basis": "PER_CONTAINER",
+          "currency": "USD",
+          "rate": "1350"
+        },
+        {
+          "code": "THC",
+          "basis": "PER_CONTAINER",
+          "currency": "ZAR",
+          "rate": "4850"
+        }
+      ]
+    },
+    {
+      "mode": "FCL",
+      "carrier": "Cape Meridian Shipping",
+      "origin": {
+        "unlocode": "ZADUR"
+      },
+      "destination": {
+        "unlocode": "NLRTM"
+      },
+      "equipment": "42G1",
+      "price_kind": "BUY",
+      "valid_from": "2026-12-01",
+      "valid_to": "2027-03-31",
+      "charges": [
+        {
+          "code": "OF",
+          "basis": "PER_CONTAINER",
+          "currency": "USD",
+          "rate": "2225"
+        },
+        {
+          "code": "THC",
+          "basis": "PER_CONTAINER",
+          "currency": "ZAR",
+          "rate": "6950"
+        }
+      ]
+    },
+    {
+      "mode": "FCL",
+      "carrier": "Cape Meridian Shipping",
+      "origin": {
+        "unlocode": "ZADUR"
+      },
+      "destination": {
+        "unlocode": "NLRTM"
+      },
+      "equipment": "45G1",
+      "price_kind": "BUY",
+      "valid_from": "2026-12-01",
+      "valid_to": "2027-03-31",
+      "charges": [
+        {
+          "code": "OF",
+          "basis": "PER_CONTAINER",
+          "currency": "USD",
+          "rate": "2350"
+        },
+        {
+          "code": "THC",
+          "basis": "PER_CONTAINER",
+          "currency": "ZAR",
+          "rate": "6950"
+        }
+      ]
+    },
+    {
+      "mode": "FCL",
+      "carrier": "Cape Meridian Shipping",
+      "origin": {
+        "unlocode": "ZADUR"
+      },
+      "destination": {
+        "unlocode": "CNSHA"
+      },
+      "equipment": "22G1",
+      "price_kind": "BUY",
+      "valid_from": "2026-12-01",
+      "valid_to": "2027-03-31",
+      "charges": [
+        {
+          "code": "OF",
+          "basis": "PER_CONTAINER",
+          "currency": "USD",
+          "rate": "1500"
+        },
+        {
+          "code": "THC",
+          "basis": "PER_CONTAINER",
+          "currency": "ZAR",
+          "rate": "4850"
+        }
+      ]
+    },
+    {
+      "mode": "FCL",
+      "carrier": "Cape Meridian Shipping",
+      "origin": {
+        "unlocode": "ZADUR"
+      },
+      "destination": {
+        "unlocode": "CNSHA"
+      },
+      "equipment": "42G1",
+      "price_kind": "BUY",
+      "valid_from": "2026-12-01",
+      "valid_to": "2027-03-31",
+      "charges": [
+        {
+          "code": "OF",
+          "basis": "PER_CONTAINER",
+          "currency": "USD",
+          "rate": "2225"
+        },
+        {
+          "code": "THC",
+          "basis": "PER_CONTAINER",
+          "currency": "ZAR",
+          "rate": "6950"
+        }
+      ]
+    },
+    {
+      "mode": "FCL",
+      "carrier": "Cape Meridian Shipping",
+      "origin": {
+        "unlocode": "ZADUR"
+      },
+      "destination": {
+        "unlocode": "CNSHA"
+      },
+      "equipment": "45G1",
+      "price_kind": "BUY",
+      "valid_from": "2026-12-01",
+      "valid_to": "2027-03-31",
+      "charges": [
+        {
+          "code": "OF",
+          "basis": "PER_CONTAINER",
+          "currency": "USD",
+          "rate": "2325"
+        },
+        {
+          "code": "THC",
+          "basis": "PER_CONTAINER",
+          "currency": "ZAR",
+          "rate": "6950"
+        }
+      ]
+    },
+    {
+      "mode": "LCL",
+      "carrier": "Cape Meridian Shipping",
+      "origin": {
+        "unlocode": "ZADUR"
+      },
+      "destination": {
+        "unlocode": "NLRTM"
+      },
+      "price_kind": "BUY",
+      "valid_from": "2026-12-01",
+      "valid_to": "2027-03-31",
+      "charges": [
+        {
+          "code": "OF",
+          "basis": "PER_WM",
+          "currency": "USD",
+          "rate": "61",
+          "min": "55"
+        }
+      ]
+    },
+    {
+      "mode": "LCL",
+      "carrier": "Cape Meridian Shipping",
+      "origin": {
+        "unlocode": "ZADUR"
+      },
+      "destination": {
+        "unlocode": "DEHAM"
+      },
+      "price_kind": "BUY",
+      "valid_from": "2026-12-01",
+      "valid_to": "2027-03-31",
+      "charges": [
+        {
+          "code": "OF",
+          "basis": "PER_WM",
+          "currency": "USD",
+          "rate": "56",
+          "min": "85"
+        }
+      ]
+    },
+    {
+      "mode": "LCL",
+      "carrier": "Cape Meridian Shipping",
+      "origin": {
+        "unlocode": "ZADUR"
+      },
+      "destination": {
+        "unlocode": "SGSIN"
+      },
+      "price_kind": "BUY",
+      "valid_from": "2026-12-01",
+      "valid_to": "2027-03-31",
+      "charges": [
+        {
+          "code": "OF",
+          "basis": "PER_WM",
+          "currency": "USD",
+          "rate": "83",
+          "min": "55"
+        }
+      ]
+    },
+    {
+      "mode": "LCL",
+      "carrier": "Cape Meridian Shipping",
+      "origin": {
+        "unlocode": "ZADUR"
+      },
+      "destination": {
+        "unlocode": "CNSHA"
+      },
+      "price_kind": "BUY",
+      "valid_from": "2026-12-01",
+      "valid_to": "2027-03-31",
+      "charges": [
+        {
+          "code": "OF",
+          "basis": "PER_WM",
+          "currency": "USD",
+          "rate": "67",
+          "min": "65"
+        }
+      ]
+    }
+  ],
+  "runs": [
+    {
+      "name": "as sent",
+      "file": "sheet.xlsx",
+      "mapping": "mapping.yaml",
+      "expect": {
+        "status": "needs_acknowledgement",
+        "codes": [
+          "INGEST_HIDDEN_SHEET_IGNORED @Old rates (do not use)!A1"
+        ],
+        "reconciliation": [
+          {
+            "sheet": "FCL ZADUR",
+            "table": 1,
+            "data_rows": 6,
+            "mapped": 6,
+            "skipped": 0,
+            "rejected": 0,
+            "lines": 6,
+            "skipped_by_reason": {},
+            "rejected_by_code": {},
+            "balanced": true
+          },
+          {
+            "sheet": "LCL ZADUR",
+            "table": 2,
+            "data_rows": 4,
+            "mapped": 4,
+            "skipped": 0,
+            "rejected": 0,
+            "lines": 4,
+            "skipped_by_reason": {},
+            "rejected_by_code": {},
+            "balanced": true
+          }
+        ],
+        "lines": "canonical"
+      }
+    }
+  ]
+}

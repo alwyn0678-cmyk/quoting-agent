@@ -1,0 +1,219 @@
+{
+  "id": "G04",
+  "title": "Co-loader LCL tariff per W/M with minimums in money or cbm",
+  "source_name": "linkport-lcl-coloader.xlsx",
+  "quirks": "RIEGE LCL + VGL: W/M rate with a minimum written \"USD 65\" or \"1 cbm\", a currency column, a W/M definition note, a high-volume remark with shared range endpoints and amounts",
+  "tenant": "linkport",
+  "as_of": "2026-11-27",
+  "catalog": {
+    "charge_codes": [
+      "OF"
+    ]
+  },
+  "lines": [
+    {
+      "mode": "LCL",
+      "carrier": "Straits Express Line",
+      "origin": {
+        "unlocode": "NLRTM"
+      },
+      "destination": {
+        "unlocode": "SGSIN"
+      },
+      "price_kind": "BUY",
+      "valid_from": "2026-12-01",
+      "valid_to": "2027-02-28",
+      "charges": [
+        {
+          "code": "OF",
+          "basis": "PER_WM",
+          "currency": "USD",
+          "rate": "48",
+          "min": "65"
+        }
+      ]
+    },
+    {
+      "mode": "LCL",
+      "carrier": "Straits Express Line",
+      "origin": {
+        "unlocode": "NLRTM"
+      },
+      "destination": {
+        "unlocode": "CNSHA"
+      },
+      "price_kind": "BUY",
+      "valid_from": "2026-12-01",
+      "valid_to": "2027-02-28",
+      "charges": [
+        {
+          "code": "OF",
+          "basis": "PER_WM",
+          "currency": "USD",
+          "rate": "61",
+          "min": "61"
+        }
+      ]
+    },
+    {
+      "mode": "LCL",
+      "carrier": "Straits Express Line",
+      "origin": {
+        "unlocode": "NLRTM"
+      },
+      "destination": {
+        "unlocode": "HKHKG"
+      },
+      "price_kind": "BUY",
+      "valid_from": "2026-12-01",
+      "valid_to": "2027-02-28",
+      "charges": [
+        {
+          "code": "OF",
+          "basis": "PER_WM",
+          "currency": "USD",
+          "rate": "50",
+          "min": "65"
+        }
+      ]
+    },
+    {
+      "mode": "LCL",
+      "carrier": "Straits Express Line",
+      "origin": {
+        "unlocode": "NLRTM"
+      },
+      "destination": {
+        "unlocode": "MYPKG"
+      },
+      "price_kind": "BUY",
+      "valid_from": "2026-12-01",
+      "valid_to": "2027-02-28",
+      "charges": [
+        {
+          "code": "OF",
+          "basis": "PER_WM",
+          "currency": "USD",
+          "rate": "46",
+          "min": "46"
+        }
+      ]
+    },
+    {
+      "mode": "LCL",
+      "carrier": "Straits Express Line",
+      "origin": {
+        "unlocode": "DEHAM"
+      },
+      "destination": {
+        "unlocode": "SGSIN"
+      },
+      "price_kind": "BUY",
+      "valid_from": "2026-12-01",
+      "valid_to": "2027-02-28",
+      "charges": [
+        {
+          "code": "OF",
+          "basis": "PER_WM",
+          "currency": "USD",
+          "rate": "49",
+          "min": "70"
+        }
+      ]
+    },
+    {
+      "mode": "LCL",
+      "carrier": "Straits Express Line",
+      "origin": {
+        "unlocode": "DEHAM"
+      },
+      "destination": {
+        "unlocode": "CNNGB"
+      },
+      "price_kind": "BUY",
+      "valid_from": "2026-12-01",
+      "valid_to": "2027-02-28",
+      "charges": [
+        {
+          "code": "OF",
+          "basis": "PER_WM",
+          "currency": "USD",
+          "rate": "46",
+          "min": "46"
+        }
+      ]
+    },
+    {
+      "mode": "LCL",
+      "carrier": "Straits Express Line",
+      "origin": {
+        "unlocode": "BEANR"
+      },
+      "destination": {
+        "unlocode": "SGSIN"
+      },
+      "price_kind": "BUY",
+      "valid_from": "2026-12-01",
+      "valid_to": "2027-02-28",
+      "charges": [
+        {
+          "code": "OF",
+          "basis": "PER_WM",
+          "currency": "USD",
+          "rate": "62",
+          "min": "75"
+        }
+      ]
+    },
+    {
+      "mode": "LCL",
+      "carrier": "Straits Express Line",
+      "origin": {
+        "unlocode": "BEANR"
+      },
+      "destination": {
+        "unlocode": "THLCH"
+      },
+      "price_kind": "BUY",
+      "valid_from": "2026-12-01",
+      "valid_to": "2027-02-28",
+      "charges": [
+        {
+          "code": "OF",
+          "basis": "PER_WM",
+          "currency": "USD",
+          "rate": "57",
+          "min": "57"
+        }
+      ]
+    }
+  ],
+  "runs": [
+    {
+      "name": "as sent",
+      "file": "sheet.xlsx",
+      "mapping": "mapping.yaml",
+      "expect": {
+        "status": "needs_acknowledgement",
+        "codes": [
+          "INGEST_NOTE_WITH_AMOUNT @LCL!A14"
+        ],
+        "reconciliation": [
+          {
+            "sheet": "LCL",
+            "table": 1,
+            "data_rows": 8,
+            "mapped": 8,
+            "skipped": 0,
+            "rejected": 0,
+            "lines": 8,
+            "skipped_by_reason": {},
+            "rejected_by_code": {},
+            "balanced": true
+          }
+        ],
+        "lines": "canonical"
+      }
+    }
+  ]
+}

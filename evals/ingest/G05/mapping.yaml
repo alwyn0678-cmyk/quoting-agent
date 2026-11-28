@@ -1,0 +1,33 @@
+# Kestrelline Air Cargo's published general cargo rates ex SIN, as Lumenstrait receives them (golden sheet G05).
+mapping: lumenstrait/kestrelline-gcr
+version: 1
+match: { file: [xlsx], sheet: "^GCR$", header_contains: [IATA, MIN, NORM] }
+tariff:
+  id: lumenstrait-kestrelline-gcr
+  mode: AIR
+  price_kind: BUY
+  carrier: { const: Kestrelline Air Cargo }
+  currency: { cell: A1, pattern: "rates in ([A-Z]{3})" }
+  validity:
+    from: { cell: A1, pattern: "valid from (\\S+)", date: [DMY] }
+    # The sheet states a start and no end (UZ-GCR): confirmed as open-ended, so a reviewer types the end date.
+    to: { const: until further notice }
+  origin: { const: SIN }
+tables:
+  - sheet: GCR
+    header_rows: [3]
+    data: { start_row: 4, stop: { blank_rows: 1 } }
+    ignore_columns: [{ header: "№", reason: row number }, { header: Direction, reason: city names (the IATA column decides) }]
+    columns: { destination: { header: IATA, parse: place, split: "/" } }
+    breaks:
+      normal: { header: NORM }
+      min: { header: MIN }
+      columns: ["+ 45 kg", "+ 100 kg", "+ 300 kg", "+ 500 kg", "+ 1000 kg"]
+      charge: { code: FRT, category: FREIGHT, basis: PER_KG_CHARGEABLE, description: Air freight }
+constants:
+  - { code: MYC, category: SURCHARGE, basis: PER_KG_GROSS, rate: "0.95", currency: USD, description: Fuel surcharge, source: "GCR!A10" }
+  - { code: SCC, category: SURCHARGE, basis: PER_KG_CHARGEABLE, rate: "0.12", currency: USD, description: Security surcharge, source: "GCR!A11" }
+  - { code: AWC, category: DOCUMENT, basis: PER_SHIPMENT, rate: "25.00", currency: USD, description: Air waybill fee, source: "GCR!A12" }
+numbers: { decimal: ",", thousands: "" }
+notes: [{ sheet: GCR, range: A10:A12 }]
+ignore_cells: [{ sheet: GCR, range: A9, reason: heading }]

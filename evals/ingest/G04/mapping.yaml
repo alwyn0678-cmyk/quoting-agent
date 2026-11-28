@@ -1,0 +1,28 @@
+# Straits Express Line's LCL co-loading tariff, as Linkport receives it (golden sheet G04).
+mapping: linkport/straits-lcl
+version: 1
+match: { file: [xlsx], sheet: "^LCL$", header_contains: [POL, POD, Rate W/M] }
+tariff:
+  id: linkport-straits-lcl
+  mode: LCL
+  price_kind: BUY
+  carrier: { const: Straits Express Line }
+  validity: { from: { cell: A1, pattern: "valid from (\\S+)", date: [DMY] }, to: { column: valid_to } }
+tables:
+  - sheet: LCL
+    header_rows: [4]
+    data: { start_row: 5, stop: { blank_rows: 1 } }
+    ignore_columns: [{ header: Via, reason: transhipment port (informational) }, { header: Remarks, reason: free text }]
+    columns:
+      origin: { header: POL, parse: place }
+      destination: { header: POD, parse: place }
+      currency: { header: Currency }
+      valid_to: { header: Valid until, parse: { date: [DMY] } }
+    freight:
+      header: Rate W/M
+      min: { header: Min }
+      min_unit: wm
+      charge: { code: OF, category: FREIGHT, basis: PER_WM, description: LCL ocean freight }
+numbers: { decimal: ".", thousands: "," }
+notes: [{ sheet: LCL, range: A14 }]
+ignore_cells: [{ sheet: LCL, range: A1:A2, reason: title and the W/M definition (the PER_WM basis) }]

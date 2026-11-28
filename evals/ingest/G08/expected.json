@@ -1,0 +1,308 @@
+{
+  "id": "G08",
+  "title": "Groupage per 100 kg, zones as rows, a band gap the loader names",
+  "source_name": "elbkai-groupage-per100kg.xlsx",
+  "quirks": "zones as rows, weight bands across the header (\"1–100\" … \"1001–2500\", EUR per 100 kg) with a gap between 500 and 502 kg (R27), a minimum column, a toll as a percentage of freight (\"Maut %\")",
+  "tenant": "elbkai",
+  "as_of": "2026-11-27",
+  "catalog": {
+    "charge_codes": [
+      "FRT",
+      "MAUT"
+    ]
+  },
+  "lines": [
+    {
+      "mode": "LTL",
+      "carrier": "Fleetkamp Logistik",
+      "origin": {
+        "zone": "FK-HH"
+      },
+      "destination": {
+        "zone": "FK-DE-1"
+      },
+      "price_kind": "BUY",
+      "valid_from": "2026-12-01",
+      "valid_to": "2027-03-31",
+      "charges": [
+        {
+          "code": "FRT",
+          "basis": "WEIGHT_BAND",
+          "currency": "EUR",
+          "min": "50",
+          "bands": [
+            {
+              "from_kg": "0",
+              "to_kg": "100",
+              "basis": "PER_100KG",
+              "rate": "14.2"
+            },
+            {
+              "from_kg": "101",
+              "to_kg": "200",
+              "basis": "PER_100KG",
+              "rate": "12.5"
+            },
+            {
+              "from_kg": "201",
+              "to_kg": "500",
+              "basis": "PER_100KG",
+              "rate": "11.2"
+            },
+            {
+              "from_kg": "501",
+              "to_kg": "1000",
+              "basis": "PER_100KG",
+              "rate": "9.4"
+            },
+            {
+              "from_kg": "1001",
+              "to_kg": "2500",
+              "basis": "PER_100KG",
+              "rate": "7.7"
+            }
+          ]
+        },
+        {
+          "code": "MAUT",
+          "basis": "PCT_OF",
+          "currency": "EUR",
+          "rate": "0.082"
+        }
+      ]
+    },
+    {
+      "mode": "LTL",
+      "carrier": "Fleetkamp Logistik",
+      "origin": {
+        "zone": "FK-HH"
+      },
+      "destination": {
+        "zone": "FK-DE-2"
+      },
+      "price_kind": "BUY",
+      "valid_from": "2026-12-01",
+      "valid_to": "2027-03-31",
+      "charges": [
+        {
+          "code": "FRT",
+          "basis": "WEIGHT_BAND",
+          "currency": "EUR",
+          "min": "40",
+          "bands": [
+            {
+              "from_kg": "0",
+              "to_kg": "100",
+              "basis": "PER_100KG",
+              "rate": "19.6"
+            },
+            {
+              "from_kg": "101",
+              "to_kg": "200",
+              "basis": "PER_100KG",
+              "rate": "18.4"
+            },
+            {
+              "from_kg": "201",
+              "to_kg": "500",
+              "basis": "PER_100KG",
+              "rate": "16.8"
+            },
+            {
+              "from_kg": "501",
+              "to_kg": "1000",
+              "basis": "PER_100KG",
+              "rate": "15.9"
+            },
+            {
+              "from_kg": "1001",
+              "to_kg": "2500",
+              "basis": "PER_100KG",
+              "rate": "14.3"
+            }
+          ]
+        },
+        {
+          "code": "MAUT",
+          "basis": "PCT_OF",
+          "currency": "EUR",
+          "rate": "0.082"
+        }
+      ]
+    },
+    {
+      "mode": "LTL",
+      "carrier": "Fleetkamp Logistik",
+      "origin": {
+        "zone": "FK-HH"
+      },
+      "destination": {
+        "zone": "FK-PL-1"
+      },
+      "price_kind": "BUY",
+      "valid_from": "2026-12-01",
+      "valid_to": "2027-03-31",
+      "charges": [
+        {
+          "code": "FRT",
+          "basis": "WEIGHT_BAND",
+          "currency": "EUR",
+          "min": "40",
+          "bands": [
+            {
+              "from_kg": "0",
+              "to_kg": "100",
+              "basis": "PER_100KG",
+              "rate": "17.6"
+            },
+            {
+              "from_kg": "101",
+              "to_kg": "200",
+              "basis": "PER_100KG",
+              "rate": "16.4"
+            },
+            {
+              "from_kg": "201",
+              "to_kg": "500",
+              "basis": "PER_100KG",
+              "rate": "15.3"
+            },
+            {
+              "from_kg": "501",
+              "to_kg": "1000",
+              "basis": "PER_100KG",
+              "rate": "13.1"
+            },
+            {
+              "from_kg": "1001",
+              "to_kg": "2500",
+              "basis": "PER_100KG",
+              "rate": "11.3"
+            }
+          ]
+        },
+        {
+          "code": "MAUT",
+          "basis": "PCT_OF",
+          "currency": "EUR",
+          "rate": "0.065"
+        }
+      ]
+    },
+    {
+      "mode": "LTL",
+      "carrier": "Fleetkamp Logistik",
+      "origin": {
+        "zone": "FK-HH"
+      },
+      "destination": {
+        "zone": "FK-PL-2"
+      },
+      "price_kind": "BUY",
+      "valid_from": "2026-12-01",
+      "valid_to": "2027-03-31",
+      "charges": [
+        {
+          "code": "FRT",
+          "basis": "WEIGHT_BAND",
+          "currency": "EUR",
+          "min": "60",
+          "bands": [
+            {
+              "from_kg": "0",
+              "to_kg": "100",
+              "basis": "PER_100KG",
+              "rate": "14"
+            },
+            {
+              "from_kg": "101",
+              "to_kg": "200",
+              "basis": "PER_100KG",
+              "rate": "13.1"
+            },
+            {
+              "from_kg": "201",
+              "to_kg": "500",
+              "basis": "PER_100KG",
+              "rate": "11.5"
+            },
+            {
+              "from_kg": "501",
+              "to_kg": "1000",
+              "basis": "PER_100KG",
+              "rate": "10"
+            },
+            {
+              "from_kg": "1001",
+              "to_kg": "2500",
+              "basis": "PER_100KG",
+              "rate": "8.1"
+            }
+          ]
+        },
+        {
+          "code": "MAUT",
+          "basis": "PCT_OF",
+          "currency": "EUR",
+          "rate": "0.065"
+        }
+      ]
+    }
+  ],
+  "runs": [
+    {
+      "name": "G08 as sent: the band gap at 501 kg withholds the tariff",
+      "file": "sheet.xlsx",
+      "mapping": "mapping.yaml",
+      "expect": {
+        "status": "blocked",
+        "codes": [
+          "INGEST_LOADER_ERROR @Tarif!B5",
+          "INGEST_LOADER_ERROR @Tarif!B6",
+          "INGEST_LOADER_ERROR @Tarif!B7",
+          "INGEST_LOADER_ERROR @Tarif!B8",
+          "INGEST_NO_LINES"
+        ],
+        "reconciliation": [
+          {
+            "sheet": "Tarif",
+            "table": 1,
+            "data_rows": 4,
+            "mapped": 4,
+            "skipped": 0,
+            "rejected": 0,
+            "lines": 4,
+            "skipped_by_reason": {},
+            "rejected_by_code": {},
+            "balanced": true
+          }
+        ],
+        "lines": "none"
+      }
+    },
+    {
+      "name": "G08b, the gap fixed (mapping version 2)",
+      "file": "sheet-b.xlsx",
+      "mapping": "mapping-b.yaml",
+      "expect": {
+        "status": "ready",
+        "codes": [],
+        "reconciliation": [
+          {
+            "sheet": "Tarif",
+            "table": 1,
+            "data_rows": 4,
+            "mapped": 4,
+            "skipped": 0,
+            "rejected": 0,
+            "lines": 4,
+            "skipped_by_reason": {},
+            "rejected_by_code": {},
+            "balanced": true
+          }
+        ],
+        "lines": "canonical"
+      }
+    }
+  ]
+}

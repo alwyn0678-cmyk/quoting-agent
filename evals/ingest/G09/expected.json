@@ -1,0 +1,272 @@
+{
+  "id": "G09",
+  "title": "FTL lane prices from a TMS export: Windows-1252 CSV, no start date",
+  "source_name": "elbkai-ftl-lanes.csv",
+  "quirks": "a semicolon CSV in Windows-1252 with decimal commas, PLZ-2 prefixes as ends, an end date per row and no start date, three rows \"auf Anfrage\"",
+  "tenant": "elbkai",
+  "as_of": "2026-11-27",
+  "catalog": {
+    "charge_codes": [
+      "TRK"
+    ]
+  },
+  "lines": [
+    {
+      "mode": "FTL",
+      "carrier": "Heidewind Transport",
+      "origin": {
+        "zone": "HW-20"
+      },
+      "destination": {
+        "zone": "HW-80"
+      },
+      "price_kind": "BUY",
+      "valid_from": "2026-12-01",
+      "valid_to": "2027-03-31",
+      "charges": [
+        {
+          "code": "TRK",
+          "basis": "PER_TRUCK",
+          "currency": "EUR",
+          "rate": "712.5"
+        }
+      ]
+    },
+    {
+      "mode": "FTL",
+      "carrier": "Heidewind Transport",
+      "origin": {
+        "zone": "HW-20"
+      },
+      "destination": {
+        "zone": "HW-60"
+      },
+      "price_kind": "BUY",
+      "valid_from": "2026-12-01",
+      "valid_to": "2027-03-31",
+      "charges": [
+        {
+          "code": "TRK",
+          "basis": "PER_TRUCK",
+          "currency": "EUR",
+          "rate": "1476"
+        }
+      ]
+    },
+    {
+      "mode": "FTL",
+      "carrier": "Heidewind Transport",
+      "origin": {
+        "zone": "HW-20"
+      },
+      "destination": {
+        "zone": "HW-70"
+      },
+      "price_kind": "BUY",
+      "valid_from": "2026-12-01",
+      "valid_to": "2027-03-31",
+      "charges": [
+        {
+          "code": "TRK",
+          "basis": "PER_TRUCK",
+          "currency": "EUR",
+          "rate": "645.5"
+        }
+      ]
+    },
+    {
+      "mode": "FTL",
+      "carrier": "Heidewind Transport",
+      "origin": {
+        "zone": "HW-22"
+      },
+      "destination": {
+        "zone": "HW-40"
+      },
+      "price_kind": "BUY",
+      "valid_from": "2026-12-01",
+      "valid_to": "2027-03-31",
+      "charges": [
+        {
+          "code": "TRK",
+          "basis": "PER_TRUCK",
+          "currency": "EUR",
+          "rate": "1327"
+        }
+      ]
+    },
+    {
+      "mode": "FTL",
+      "carrier": "Heidewind Transport",
+      "origin": {
+        "zone": "HW-28"
+      },
+      "destination": {
+        "zone": "HW-90"
+      },
+      "price_kind": "BUY",
+      "valid_from": "2026-12-01",
+      "valid_to": "2027-03-31",
+      "charges": [
+        {
+          "code": "TRK",
+          "basis": "PER_TRUCK",
+          "currency": "EUR",
+          "rate": "1286"
+        }
+      ]
+    },
+    {
+      "mode": "FTL",
+      "carrier": "Heidewind Transport",
+      "origin": {
+        "zone": "HW-28"
+      },
+      "destination": {
+        "zone": "HW-01"
+      },
+      "price_kind": "BUY",
+      "valid_from": "2026-12-01",
+      "valid_to": "2027-03-31",
+      "charges": [
+        {
+          "code": "TRK",
+          "basis": "PER_TRUCK",
+          "currency": "EUR",
+          "rate": "787.5"
+        }
+      ]
+    },
+    {
+      "mode": "FTL",
+      "carrier": "Heidewind Transport",
+      "origin": {
+        "zone": "HW-22"
+      },
+      "destination": {
+        "zone": "HW-80"
+      },
+      "price_kind": "BUY",
+      "valid_from": "2026-12-01",
+      "valid_to": "2027-03-31",
+      "charges": [
+        {
+          "code": "TRK",
+          "basis": "PER_TRUCK",
+          "currency": "EUR",
+          "rate": "633"
+        }
+      ]
+    },
+    {
+      "mode": "FTL",
+      "carrier": "Heidewind Transport",
+      "origin": {
+        "zone": "HW-28"
+      },
+      "destination": {
+        "zone": "HW-60"
+      },
+      "price_kind": "BUY",
+      "valid_from": "2026-12-01",
+      "valid_to": "2027-03-31",
+      "charges": [
+        {
+          "code": "TRK",
+          "basis": "PER_TRUCK",
+          "currency": "EUR",
+          "rate": "1220"
+        }
+      ]
+    },
+    {
+      "mode": "FTL",
+      "carrier": "Heidewind Transport",
+      "origin": {
+        "zone": "HW-22"
+      },
+      "destination": {
+        "zone": "HW-70"
+      },
+      "price_kind": "BUY",
+      "valid_from": "2026-12-01",
+      "valid_to": "2027-03-31",
+      "charges": [
+        {
+          "code": "TRK",
+          "basis": "PER_TRUCK",
+          "currency": "EUR",
+          "rate": "1167"
+        }
+      ]
+    }
+  ],
+  "runs": [
+    {
+      "name": "the mapping supplies the start date",
+      "file": "sheet.csv",
+      "mapping": "mapping.yaml",
+      "expect": {
+        "status": "ready",
+        "codes": [],
+        "reconciliation": [
+          {
+            "sheet": "csv",
+            "table": 1,
+            "data_rows": 12,
+            "mapped": 9,
+            "skipped": 3,
+            "rejected": 0,
+            "lines": 9,
+            "skipped_by_reason": {
+              "on_request": 3
+            },
+            "rejected_by_code": {},
+            "balanced": true
+          }
+        ],
+        "lines": "canonical"
+      }
+    },
+    {
+      "name": "read without a start date: no validity, never a reviewer's to supply",
+      "file": "sheet.csv",
+      "mapping": "mapping-no-start.yaml",
+      "expect": {
+        "status": "blocked",
+        "codes": [
+          "INGEST_NO_VALIDITY @csv!A2",
+          "INGEST_NO_VALIDITY @csv!A3",
+          "INGEST_NO_VALIDITY @csv!A4",
+          "INGEST_NO_VALIDITY @csv!A5",
+          "INGEST_NO_VALIDITY @csv!A6",
+          "INGEST_NO_VALIDITY @csv!A7",
+          "INGEST_NO_VALIDITY @csv!A8",
+          "INGEST_NO_VALIDITY @csv!A9",
+          "INGEST_NO_VALIDITY @csv!A10",
+          "INGEST_NO_VALIDITY @csv!A11",
+          "INGEST_NO_VALIDITY @csv!A12",
+          "INGEST_NO_VALIDITY @csv!A13",
+          "INGEST_NO_LINES"
+        ],
+        "reconciliation": [
+          {
+            "sheet": "csv",
+            "table": 1,
+            "data_rows": 12,
+            "mapped": 0,
+            "skipped": 0,
+            "rejected": 12,
+            "lines": 0,
+            "skipped_by_reason": {},
+            "rejected_by_code": {
+              "INGEST_NO_VALIDITY": 12
+            },
+            "balanced": true
+          }
+        ],
+        "lines": "none"
+      }
+    }
+  ]
+}

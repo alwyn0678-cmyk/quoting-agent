@@ -1,0 +1,33 @@
+# Lumenstrait's multi-airline air buy rates, a CSV export (golden sheet G06).
+mapping: lumenstrait/air-buy-csv
+version: 2
+match: { file: [csv], header_contains: [Airline, Orig, Dest, "-45", "1000+"] }
+csv: { delimiter: ";", encoding: utf-8 }
+tariff:
+  id: lumenstrait-air-buy
+  mode: AIR
+  price_kind: BUY
+  carrier: { column: carrier }
+  validity: { from: { column: valid_from }, to: { column: valid_to } }
+tables:
+  - sheet: csv
+    header_rows: [1]
+    data: { start_row: 2 }
+    ignore_columns: [{ header: Via, reason: routing (informational) }]
+    columns:
+      carrier: { header: Airline }
+      origin: { header: Orig, parse: place }
+      destination: { header: Dest, parse: place }
+      valid_from: { header: Valid From, parse: { date: [excel_serial] } }
+      valid_to: { header: Valid To, parse: { date: [excel_serial] } }
+      currency: { header: Currency }
+    breaks:
+      normal: { header: "-45" }
+      min: { header: Min }
+      columns: ["45-99 kg", "100-299 kg", "300-499 kg", "500-999 kg", "1000+"]
+      charge: { code: AF, category: FREIGHT, basis: PER_KG_CHARGEABLE, description: Air freight }
+    charges:
+      - { header: FSC/kg, code: FSC, category: SURCHARGE, basis: PER_KG_CHARGEABLE, description: Fuel surcharge }
+      - { header: SSC/kg, code: SSC, category: SURCHARGE, basis: PER_KG_CHARGEABLE, description: Security surcharge }
+numbers: { decimal: ",", thousands: "" }
+tokens: { incl: INCLUDED, at cost: SUBJECT_TO }
