@@ -440,6 +440,18 @@ export function checkReviewerValidTo(validFroms: readonly string[], validTo: str
   return null;
 }
 
+/** The Activate panel's note under the end date: what activate_rate_import does with it (migration 0038,
+ *  ASSUMPTIONS N14) — it fills only what is open-ended. */
+export function endDateNote(bounds: { min: string; max: string }): string {
+  return `Between ${bounds.min} and ${bounds.max} — at most ${MAX_REVIEWER_SPAN_DAYS} days after the start. It is stored as yours and fills only the open-ended end dates — each tariff and each line that states none; an end the sheet states is kept.`;
+}
+
+/** The Activate panel's note beside the button: what an activation supersedes (migrations 0038–0039,
+ *  ASSUMPTIONS N15) — the mapping's whole active set, which the preview above lists (relatedSnapshots). */
+export function supersessionNote(mappingId: string): string {
+  return `Activating retires every active snapshot listed above — the whole active set of mapping ${mappingId}, and any other with one of this import's tariff ids: one with the same tariff id from that tariff's start date, every other one from this import's earliest start.`;
+}
+
 // ── the activation rule ─────────────────────────────────────────────────────────────────────────
 export interface ActivationRequest {
   importId: string;

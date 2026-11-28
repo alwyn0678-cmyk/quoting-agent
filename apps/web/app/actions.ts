@@ -2,7 +2,9 @@
 
 import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
-import { describeMutationError, describeRateImportError, FLASH_COOKIE, type RateImportAction, type ReviewerAction } from "../src/lib/flash";
+import {
+  describeMutationError, describeRateImportError, FLASH_COOKIE, type RateImportAction, type RateImportContext, type ReviewerAction,
+} from "../src/lib/flash";
 import { createSupabaseServerClient } from "../lib/supabase/server";
 import { approveRequest, archiveRequest, unarchiveRequest, requeueRequest, type RpcCaller } from "../src/lib/approve";
 import { activateRateImport, activationState, getRateImport, rejectRateImport, rejectionReason } from "../src/lib/rates";
@@ -84,24 +86,25 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 /**
  * One reviewer act on a rate import (P2a C3). `mutate` returns a message when the input is refused
  * before any RPC (shown as the flash), or throws the RPC's error (described in plain English, never
- * the database text). Success clears any earlier message. The Rates views always revalidate, so the
- * import's true state renders.
+ * the database text — with what `mutate` noted of the import in `context`, e.g. its mapping). Success
+ * clears any earlier message. The Rates views always revalidate, so the import's true state renders.
  */
 async function runRateMutation(
   action: RateImportAction,
   importId: string,
-  mutate: (client: Awaited<ReturnType<typeof createSupabaseServerClient>>) => Promise<string | null>,
+  mutate: (client: Awaited<ReturnType<typeof createSupabaseServerClient>>, context: RateImportContext) => Promise<string | null>,
 ): Promise<void> {
   if (!UUID_RE.test(importId)) {
     console.error(`${action}_rate_import: missing or malformed importId in form data — ignoring the submission`);
     return;
   }
   let message: string | null;
+  const context: RateImportContext = {};
   try {
-    message = await mutate(await createSupabaseServerClient());
+    message = await mutate(await createSupabaseServerClient(), context);
   } catch (error) {
     console.error(`${action}_rate_import: RPC failed for import ${importId}`, error);
-    message = describeRateImportError(action, error);
+    message = describeRateImportError(action, error, context);
   }
   const jar = await cookies();
   if (message) jar.set(FLASH_COOKIE, message, { maxAge: 15, httpOnly: true, sameSite: "lax", path: "/" });
@@ -120,9 +123,10 @@ async function runRateMutation(
  */
 export async function activateImportAction(formData: FormData): Promise<void> {
   const importId = String(formData.get("importId") ?? "");
-  await runRateMutation("activate", importId, async (client) => {
+  await runRateMutation("activate", importId, async (client, context) => {
     const view = await getRateImport(client, importId);
     if (!view) return "This import is not visible to your account — it may belong to another tenant.";
+    context.mappingId = view.mapping_id; // a stale refusal names it (QA409)
     const acknowledged = formData.getAll("ack").map(String);
     const validTo = String(formData.get("valid_to") ?? "").trim() || null;
     const state = activationState(view.facts, acknowledged, validTo);

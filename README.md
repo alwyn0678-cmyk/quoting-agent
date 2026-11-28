@@ -97,7 +97,7 @@ A rate sheet (.xlsx / .csv) and its saved mapping become canonical tariffs, offl
 report shows the status, every blocking issue and warning with its cell, the row reconciliation, the diff
 against `--previous`, and the path of the full JSON report (exit 1 when blocked). G03 above is a German
 forwarder's wide FCL sheet (hidden column, a GRI note, mixed date formats): 25 lines, two warnings to
-acknowledge. `--upload` stores a draft import; a reviewer activates it in the dashboard. The golden set of
+acknowledge. `--upload` stores the import, ready or blocked by its issues; a reviewer activates it in the dashboard. The golden set of
 twelve messy sheets is in `evals/ingest/` (`npm run eval:ingest`).
 
 ## What it guarantees

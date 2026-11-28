@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { activationState, type ActivationFacts, type IssueGroup } from "../../src/lib/rates";
+import { activationState, endDateNote, supersessionNote, type ActivationFacts, type IssueGroup } from "../../src/lib/rates";
 import { activateImportAction } from "../actions";
 import { IssueBody } from "./RateParts";
 import { SubmitButton } from "./SubmitButton";
@@ -12,7 +12,7 @@ import { SubmitButton } from "./SubmitButton";
  * activation rule (src/lib/rates.ts activationState) allows it. The server action re-runs that rule on
  * a fresh read and the RPC enforces it again, so this panel only explains; it never decides.
  */
-export function ActivatePanel({ facts, warnings }: { facts: ActivationFacts; warnings: IssueGroup[] }) {
+export function ActivatePanel({ facts, warnings, mappingId }: { facts: ActivationFacts; warnings: IssueGroup[]; mappingId: string }) {
   const [acked, setAcked] = useState<string[]>([]);
   const [validTo, setValidTo] = useState("");
   const state = activationState(facts, acked, validTo || null);
@@ -59,10 +59,7 @@ export function ActivatePanel({ facts, warnings }: { facts: ActivationFacts; war
             value={validTo}
             onChange={(e) => setValidTo(e.target.value)}
           />
-          <span className="hint">
-            Between {state.end_date_bounds.min} and {state.end_date_bounds.max} — at most 400 days after the start. It is
-            stored as yours and replaces every tariff&apos;s end date in this import.
-          </span>
+          <span className="hint">{endDateNote(state.end_date_bounds)}</span>
         </div>
       ) : null}
 
@@ -70,7 +67,7 @@ export function ActivatePanel({ facts, warnings }: { facts: ActivationFacts; war
         <SubmitButton className="btn primary" disabled={!state.allowed}>
           ✓ Activate import
         </SubmitButton>
-        {state.allowed ? <span className="hint">Activating supersedes the active snapshots listed above: a same-id one from its tariff&apos;s start date, a retired one from this import&apos;s earliest start.</span> : null}
+        {state.allowed ? <span className="hint">{supersessionNote(mappingId)}</span> : null}
       </div>
       {state.reasons.length > 0 ? (
         <ul className="reasons" aria-live="polite">
