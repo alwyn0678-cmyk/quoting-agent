@@ -266,7 +266,7 @@ every commit's tests, and independent read-only review agents after each group.
 ### Sign-off and deploy (2026-11-27, owner-approved)
 - Alwyn signed off P1a.
 - Full live release gate on HEAD (`7ef28d9`): **pass^3 60/60** (dev 48/48, held-out 12/12), USD 4.63.
-- Hosted project `jigdazbmymvodclrbmjf` was paused (free tier, idle since 22 Oct) → restored. Pre-checks: 0
+- Hosted project `<live-project-ref>` was paused (free tier, idle since 22 Oct) → restored. Pre-checks: 0
   requests, nothing in `sending`/`sent`. Migrations 0023–0033 applied in order, one transaction each, via
   `scripts/db.sh`; all **27/27 SQL proofs pass on the hosted project**. No manual backup was possible on the plan;
   the project held no request data (tenant, seed and reviewer login are reproducible).
@@ -648,13 +648,13 @@ failed row claimed-`'sending'` (not requeued — at-most-once); after the grant 
 ### Vercel redeploy
 The local Vercel CLI was logged into the WRONG account (`alwynvanvuuren6`); `quoteagent-dashboard`
 lives under **`alwyn0678-cmyk`**. Re-authed the CLI to alwyn0678 (device-code login), linked
-`apps/web`→`prj_7qtdv1W…`, deployed latest `main` → `<vercel-deployment>` (READY),
+`apps/web`→`<vercel-project>`, deployed latest `main` → `<vercel-deployment>` (READY),
 aliased to **quoteagent-dashboard.vercel.app**. Verified public: `GET /`→307→`/login`, `/login`→200
 (Linkport sign-in) — the post-1H maritime UI is live, no SSO wall. `main`↔`origin/main` already in sync.
 
 ### Security follow-up (OPEN — now BROADER, more urgent)
 The app now holds **tenant-wide Mail.Read AND Mail.Send** — it could read or send as ANY mailbox in
-owner-domain.example. The prior "only Mail.Read, never Mail.Send" posture is **intentionally superseded**
+the owner's Microsoft 365 tenant. The prior "only Mail.Read, never Mail.Send" posture is **intentionally superseded**
 (with Alwyn's explicit authorization). The Exchange **ApplicationAccessPolicy** scoping appId
 `847d146e` to ONLY `owner@example.com` (now covering BOTH Read and Send) is the top hardening
 item — still needs Exchange Online PowerShell (`ExchangeOnlineManagement` not installed here, sign-in
@@ -738,7 +738,7 @@ No new domain figures — this phase is plumbing + UI; A/A′/C/G unchanged.
 The deferred "end-of-project live batch" run against real services. Env wired this session: the
 Anthropic + Gemini keys were supplied by Alwyn; the Supabase creds (`SUPABASE_URL`, `anon`,
 `service_role`, `PROJECT_REF`) were fetched from the live `quoteagent` project
-(`rbgkfbvkpoekhcfotnhd`, eu-central-1) via the Management API using a personal access token, and
+(`<old-project-ref>`, eu-central-1) via the Management API using a personal access token, and
 written to the gitignored `.env` (+ the public pair to `apps/web/.env.local`). No secrets committed.
 
 ### What ran (all green)
@@ -783,7 +783,7 @@ a fresh client secret minted straight to gitignored `.env`. `GRAPH_TENANT_ID` + 
   reading Outlook on its **own** code path — no human in the transport.
 
 ### Security follow-up (OPEN) — tenant-wide Mail.Read not yet scoped
-The app holds **tenant-wide** `Mail.Read` (it can read every mailbox in owner-domain.example), NOT yet
+The app holds **tenant-wide** `Mail.Read` (it can read every mailbox in the owner's Microsoft 365 tenant), NOT yet
 restricted to the single mailbox. The hardening is an Exchange **ApplicationAccessPolicy**
 (`New-ApplicationAccessPolicy` limiting appId `847d146e` to `owner@example.com`), which needs
 Exchange Online PowerShell — the `ExchangeOnlineManagement` module is not installed here and the
@@ -1044,7 +1044,7 @@ actions (GitHub repo, Vercel deploy, Supabase URL config) were each done under e
 ### Scope
 The LIVE wiring the hermetic ingest (1C.1/1C.2) was gated on (D-21), on `phase-1c-live`, five increments:
 - **L0** self-contained Trigger.dev v4 project at `packages/trigger` (own install root, excluded from the
-  root typecheck — D-19 pattern); QuoteAgent project `proj_gstlipolkkbzftxqzcwg` created via MCP.
+  root typecheck — D-19 pattern); QuoteAgent project `<trigger-project>` created via MCP.
 - **L1** concrete service_role stores (`SupabaseIngestStore`/`SupabaseRunStore`) + a `StubGraphTransport`
   at the real `GraphTransport` seam (corpus = golden fixtures 01/04, ASSUMPTIONS D5); live eval 19/19.
 - **L2** the two tasks: `poll-mailbox` (schedule) → `batchTrigger` `run-request` (durable), concurrencyKey=requestId.

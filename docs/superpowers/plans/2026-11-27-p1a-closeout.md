@@ -149,7 +149,7 @@ new `supabase/migrations/0025_requeue_generation_usage_rpc.sql`, tests `poll.tes
   `parseEmailAddress` will use; list query is paged (≤ 200) and excludes archived unless asked; usage uses the RPC.
 - [ ] Implement: detail panel shows "Will send to <address>" and the exact body; `config.toml`
   `enable_signup = false` (auth + email); seed script reads `QUOTEAGENT_REVIEWER_EMAIL` or argv, refuses an
-  existing account unless `--allow-existing`, no personal email in the repo (`git grep -n "@northscale"` → none
+  existing account unless `--allow-existing`, no personal email in the repo (`git grep -n "@<owner-domain>"` → none
   outside docs that name the owner's account, which become generic); `.gitignore` adds `.env.*`,
   `!.env.example`, `supabase/signing_keys.json`; CI actions pinned to full commit SHAs (resolve with
   `gh api repos/<owner>/<repo>/git/ref/tags/<tag>`), tag kept in a comment; headers
