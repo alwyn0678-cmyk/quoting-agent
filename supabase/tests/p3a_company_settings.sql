@@ -7,7 +7,8 @@
 -- unchanged document writes nothing; another tenant's owner changes only its own settings; the history is readable
 -- by owners and reviewers only and is append-only for every role (update, delete and truncate refused, the owner
 -- included); nobody but the RPC writes the settings (no API role has DML; a direct write by the owner must be a new,
--- valid version and is recorded with no actor). Failures are collected and raised together. Rolls back.
+-- valid version and is recorded with no actor; a row is born at version 1 and is never deleted, the owner included).
+-- Failures are collected and raised together. Rolls back.
 begin;
 
 create temp table cs_failures (msg text) on commit drop;
@@ -16,7 +17,8 @@ grant insert, select on cs_failures, cs_seen to authenticated, service_role, ano
 
 insert into public.tenants (id, name) values
   ('0e400000-0000-4000-8000-0000000000a1','P3a Settings Tenant A'),
-  ('0e400000-0000-4000-8000-0000000000b1','P3a Settings Tenant B');
+  ('0e400000-0000-4000-8000-0000000000b1','P3a Settings Tenant B'),
+  ('0e400000-0000-4000-8000-0000000000c1','P3a Settings Tenant C (no settings row)');
 insert into auth.users (instance_id, id, aud, role, email, created_at, updated_at) values
   ('00000000-0000-0000-0000-000000000000','1e400000-0000-4000-8000-0000000000a1','authenticated','authenticated','owner-a@test.local', now(), now()),
   ('00000000-0000-0000-0000-000000000000','1e400000-0000-4000-8000-0000000000a2','authenticated','authenticated','reviewer-a@test.local', now(), now()),
@@ -336,11 +338,27 @@ begin
     insert into cs_failures values ('a settings row moved to another tenant');
   exception when check_violation then null;
   end;
+  -- a tenant with no row yet: only the guard can refuse this insert (no unique violation to hide behind)
   begin
-    insert into public.company_settings (tenant_id, version) values ((select id from public.tenants where name = 'P3a Settings Tenant A'), 5);
+    insert into public.company_settings (tenant_id, version) values ('0e400000-0000-4000-8000-0000000000c1', 5);
     insert into cs_failures values ('a settings row was born at version 5');
-  exception when check_violation or unique_violation then null;
+  exception when check_violation then
+    if sqlerrm not like 'company_settings: a company''s settings start at version 1%' then
+      insert into cs_failures values (format('the born-at-5 refusal reads %L', sqlerrm));
+    end if;
   end;
+  -- a settings row is never deleted, the owner (postgres) included: change it instead (a new version)
+  begin
+    delete from public.company_settings where tenant_id = '0e400000-0000-4000-8000-0000000000b1';
+    insert into cs_failures values ('a settings row was deleted');
+  exception when check_violation then
+    if sqlerrm not like 'company_settings: a company''s settings are never deleted%' then
+      insert into cs_failures values (format('the delete refusal reads %L', sqlerrm));
+    end if;
+  end;
+  if not exists (select 1 from public.company_settings where tenant_id = '0e400000-0000-4000-8000-0000000000b1') then
+    insert into cs_failures values ('tenant B''s settings row is gone');
+  end if;
   update public.company_settings set quote_currency = 'USD', version = version + 1 where tenant_id = '0e400000-0000-4000-8000-0000000000a1';
   if not exists (select 1 from public.company_settings_history where tenant_id = '0e400000-0000-4000-8000-0000000000a1' and version = 3
                   and changed_by is null and settings ->> 'quote_currency' = 'USD') then

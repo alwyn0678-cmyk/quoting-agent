@@ -67,7 +67,8 @@ select u.email, p.role from public.profiles p join auth.users u on u.id = p.user
 
 The same statement with `'viewer'` makes an account read-only (it still sees every request, quote and
 import of its company, but cannot approve, activate or reject), and with `'reviewer'` restores one. An
-account created later without a role is a reviewer (ASSUMPTIONS P1).
+account created later without a role is a reviewer (ASSUMPTIONS P1). Every role change is recorded in
+`audit_log` (`profile_role_changed`, with who made it — `system` for SQL run without a session).
 
 Known limit (ASSUMPTIONS J1, P3): the service key can write `profiles`, so whoever holds it can make an
 owner. Keep it with the owner until P3b's least-privilege worker.
@@ -82,4 +83,4 @@ update public.company_settings set quote_validity_days = 21, version = version +
 ```
 
 The history (`company_settings_history`) refuses update, delete and truncate for every role, the database
-owner included.
+owner included, and the settings row itself cannot be deleted.

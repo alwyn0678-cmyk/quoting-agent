@@ -30,6 +30,8 @@ begin
     ('guard_company_settings',   false, false, false),
     ('record_company_settings_version', false, false, false),
     ('company_settings_history_append_only', false, false, false),
+    ('company_settings_no_delete', false, false, false),
+    ('audit_profile_role_change', false, false, false),
     -- human reviewer actions: authenticated users only (a worker must never approve or requeue); approve,
     -- activate and reject also need the reviewer or owner role (0040, checked inside each RPC).
     ('approve_request',          false, true,  false),

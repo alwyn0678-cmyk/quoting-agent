@@ -3,7 +3,8 @@
 -- enum is refused; auth_role() is the caller's own role (null without a session); a viewer cannot approve a reply,
 -- activate or reject an import, re-run, archive or restore a request — each refused with the named QA403, nothing
 -- written — yet still reads its tenant's requests and imports; a member of another tenant (a reviewer there) is
--- refused all six on this tenant's rows; a reviewer of the tenant does all six; an owner does too (owner ⊇ reviewer).
+-- refused all six on this tenant's rows; a reviewer of the tenant does all six; an owner does too (owner ⊇ reviewer);
+-- every role change is one audit row (the session's user or the system, the profile, from → to), and only a change is.
 -- Failures are collected and raised together. Rolls back.
 begin;
 
@@ -252,6 +253,27 @@ begin
   if (select array_agg(i.activated_by order by imp.k) filter (where i.status = 'activated') from public.rate_imports i join imp on imp.id = i.id)
      <> array['1e401000-0000-4000-8000-0000000000a2', '1e401000-0000-4000-8000-0000000000a1']::uuid[] then
     insert into role_failures values ('the activations do not name the reviewer and the owner');
+  end if;
+end $$;
+
+-- ── 4. a role change is audited: who (the session's user, else the system), whose, from what to what ──
+update public.profiles set role = 'viewer' where user_id = '1e401000-0000-4000-8000-0000000000a4';   -- owner-run SQL, no session
+select set_config('request.jwt.claims', '{"sub":"1e401000-0000-4000-8000-0000000000a1"}', true);
+update public.profiles set role = 'owner' where user_id = '1e401000-0000-4000-8000-0000000000a4';    -- with the owner's session
+update public.profiles set role = 'owner' where user_id = '1e401000-0000-4000-8000-0000000000a4';    -- no change: no row
+update public.profiles set tenant_id = tenant_id where user_id = '1e401000-0000-4000-8000-0000000000a4'; -- not the role: no row
+select set_config('request.jwt.claims', '', true);
+do $$
+declare v jsonb;
+begin
+  select jsonb_agg(jsonb_build_object('type', a.actor_type, 'uid', a.actor_uid, 'email', a.actor_email, 'detail', a.detail) order by a.seq) into v
+    from public.audit_log a where a.tenant_id = '0e401000-0000-4000-8000-0000000000a1' and a.event = 'profile_role_changed';
+  if v is distinct from jsonb_build_array(
+       jsonb_build_object('type', 'system', 'uid', null, 'email', null,
+         'detail', jsonb_build_object('user_id', '1e401000-0000-4000-8000-0000000000a4', 'from', 'reviewer', 'to', 'viewer')),
+       jsonb_build_object('type', 'user', 'uid', '1e401000-0000-4000-8000-0000000000a1', 'email', 'role-owner@test.local',
+         'detail', jsonb_build_object('user_id', '1e401000-0000-4000-8000-0000000000a4', 'from', 'viewer', 'to', 'owner'))) then
+    insert into role_failures values (format('the role changes are not audited as expected: %s', v));
   end if;
 end $$;
 

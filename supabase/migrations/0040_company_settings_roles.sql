@@ -5,7 +5,8 @@
 --                    column default, so every path that creates a profile today — scripts/seed_demo_login.mjs,
 --                    owner SQL, the evals — keeps today's behaviour). The first owner is set by owner-run SQL
 --                    (docs/setup/p3a-deploy.md; `quoteagent init` in P3b). auth_role() is the caller's role
---                    (SECURITY DEFINER, like auth_tenant_id), for the policies and RPCs below.
+--                    (SECURITY DEFINER, like auth_tenant_id), for the policies and RPCs below. Every role change
+--                    writes an audit row (profile_role_changed: actor or 'system', the profile, from → to).
 --   company_settings  one row per tenant: what the hosted pipeline quotes with (packages/agents
 --                    pipeline/settings.ts). Its column defaults mirror legacyTenantConfig exactly — EUR, every
 --                    reply language with en first, no terms reference, no carrier named, 14 days' validity, no
@@ -17,7 +18,8 @@
 --                    tariff_config_error). A trigger checks every write (company_settings_problems), makes every
 --                    change a new version (version + 1, never edited in place) and stamps the actor from the
 --                    session (updated_by / updated_by_email, plain snapshots like 0029 — null = no session:
---                    the migration seed or owner-run SQL).
+--                    the migration seed or owner-run SQL). A settings row is never deleted (a trigger refuses it,
+--                    the owner included).
 --   company_settings_history  an append-only copy of every version with its actor snapshot, written by a
 --                    trigger on every insert and update — whatever the path — and immutable for every role,
 --                    the owner included (update, delete and truncate are refused).
@@ -57,6 +59,27 @@ set search_path = public
 as $$
   select role from public.profiles where user_id = auth.uid()
 $$;
+
+-- Every role change is an audit row: who changed it (the session's user, else the system — owner SQL, a seed),
+-- whose profile, from what to what. SECURITY DEFINER: the service key's path may write profiles but not audit_log.
+create or replace function public.audit_profile_role_change()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  insert into public.audit_log (tenant_id, request_id, event, actor_id, actor_type, actor_uid, actor_email, detail)
+  values (new.tenant_id, null, 'profile_role_changed', auth.uid(), case when auth.uid() is null then 'system' else 'user' end, auth.uid(),
+          (select u.email from auth.users u where u.id = auth.uid()),
+          jsonb_build_object('user_id', new.user_id, 'from', old.role, 'to', new.role));
+  return null;
+end;
+$$;
+drop trigger if exists profiles_role_audited on public.profiles;
+create trigger profiles_role_audited
+  after update of role on public.profiles
+  for each row when (old.role is distinct from new.role) execute function public.audit_profile_role_change();
 
 -- ── 2. company settings ──────────────────────────────────────────────────────────────────────────
 create table if not exists public.company_settings (
@@ -337,6 +360,17 @@ begin
 end;
 $$;
 
+-- A company's settings row is never deleted, the owner included: it is changed (a new version), never removed.
+create or replace function public.company_settings_no_delete()
+returns trigger
+language plpgsql
+as $$
+begin
+  raise exception 'company_settings: a company''s settings are never deleted — change them instead (a new version)'
+    using errcode = 'check_violation';
+end;
+$$;
+
 create or replace function public.company_settings_history_append_only()
 returns trigger
 language plpgsql
@@ -355,6 +389,10 @@ drop trigger if exists company_settings_versioned on public.company_settings;
 create trigger company_settings_versioned
   after insert or update on public.company_settings
   for each row execute function public.record_company_settings_version();
+drop trigger if exists company_settings_undeletable on public.company_settings;
+create trigger company_settings_undeletable
+  before delete on public.company_settings
+  for each row execute function public.company_settings_no_delete();
 drop trigger if exists company_settings_history_immutable on public.company_settings_history;
 create trigger company_settings_history_immutable
   before update or delete on public.company_settings_history
@@ -900,6 +938,8 @@ revoke all on function public.company_settings_problems(jsonb) from public, anon
 revoke all on function public.guard_company_settings() from public, anon, authenticated, service_role;
 revoke all on function public.record_company_settings_version() from public, anon, authenticated, service_role;
 revoke all on function public.company_settings_history_append_only() from public, anon, authenticated, service_role;
+revoke all on function public.company_settings_no_delete() from public, anon, authenticated, service_role;
+revoke all on function public.audit_profile_role_change() from public, anon, authenticated, service_role;
 revoke all on function public.update_company_settings(jsonb, int) from public, anon, service_role;
 grant execute on function public.update_company_settings(jsonb, int) to authenticated;
 revoke all on function public.approve_request(uuid, text) from public, anon, service_role;
