@@ -3,7 +3,7 @@ import { diffTariffs } from "./diff.js";
 import { G03_CATALOG, G03_MAPPING, G03_SHEETS } from "./testing/golden/g03.js";
 import { codesOf, importSheets } from "./testing/import.js";
 import type { SheetSpec } from "./testing/workbook.js";
-import { BLOCKING_CODES, MAX_REVIEWER_SPAN_DAYS, RATE_JUMP_PCT, WARNING_CODES, activationReport, checkReviewerValidTo } from "./validate.js";
+import { BLOCKING_CODES, MAX_REVIEWER_SPAN_DAYS, RATE_JUMP_PCT, WARNING_CODES, activationReport, checkReviewerValidTo, importIssues, previewReviewerValidTo } from "./validate.js";
 
 /** P2a A5: activation checks (research D6) — every code blocks or warns, the reviewer's end date for an
  *  open validity, and the activation state an import is in. */
@@ -63,24 +63,38 @@ tables:
     unpivot: { columns: { "40' HC": 45G1 }, charge: { code: OF, category: FREIGHT, basis: PER_CONTAINER } }
 numbers: { decimal: ".", thousands: "," }
 `;
-  const go = (reviewerValidTo?: string) => importSheets(UFN_SHEET, UFN_MAPPING, { catalog: { charge_codes: ["OF"] }, ...(reviewerValidTo ? { reviewerValidTo } : {}) });
+  const go = () => importSheets(UFN_SHEET, UFN_MAPPING, { catalog: { charge_codes: ["OF"] } });
 
-  it("'Until Further Notice' blocks every row until the reviewer types an end date (G01 shape)", async () => {
+  it("'Until Further Notice' keeps the rows: the lines and their tariff are open-ended, and INGEST_UFN blocks (G01 shape)", async () => {
     const r = await go();
     expect(codesOf(r)).toEqual(["INGEST_UFN @FAK!A1"]);
-    expect(r.rows.map((o) => o.status)).toEqual(["REJECTED", "REJECTED"]);
+    expect(r.rows.map((o) => o.status)).toEqual(["MAPPED", "MAPPED"]);
+    const t = r.tariffs[0]!;
+    expect([t.valid_from, "valid_to" in t, t.lines.map((l) => [l.valid_from, "valid_to" in l, l.charges[0]!.rate])]).toEqual([
+      "2026-12-01", false, [["2026-12-01", false, "2950"], ["2026-12-01", false, "2990"]],
+    ]);
+    expect(r.lines.map((p) => p.validity)).toEqual([{ from: "FAK!A1", to: "FAK!A1" }, { from: "FAK!A1", to: "FAK!A1" }]);
     expect(activationReport(r, null).status).toBe("blocked");
   });
-  it("with the reviewer's 2027-02-28 the lines import, their end date cited as the reviewer's", async () => {
-    const r = await go("2027-02-28");
-    expect(codesOf(r)).toEqual([]);
-    expect(r.tariffs[0]!.lines.map((l) => [l.valid_from, l.valid_to, l.charges[0]!.rate])).toEqual([["2026-12-01", "2027-02-28", "2950"], ["2026-12-01", "2027-02-28", "2990"]]);
-    expect(r.lines.map((p) => p.validity)).toEqual([{ from: "FAK!A1", to: "reviewer:valid_to" }, { from: "FAK!A1", to: "reviewer:valid_to" }]);
-    expect(activationReport(r, null).status).toBe("ready");
+  it("the reviewer's 2027-02-28 previews what activation stores — the tariff's and every open line's end filled, UFN resolved — and changes nothing stored", async () => {
+    const r = await go();
+    const p = previewReviewerValidTo(r.tariffs, importIssues(r, null), "2027-02-28");
+    expect([p.tariffs[0]!.valid_to, p.tariffs[0]!.lines.map((l) => l.valid_to)]).toEqual(["2027-02-28", ["2027-02-28", "2027-02-28"]]);
+    expect([p.issues, p.activation.status]).toEqual([[], "ready"]);
+    expect("valid_to" in r.tariffs[0]!).toBe(false);
   });
-  it("a reviewer's date past the 400 days is refused and the rows stay blocked", async () => {
-    const r = await go("2028-03-01");
-    expect(codesOf(r)).toEqual(["INGEST_REVIEWER_VALID_TO @reviewer:valid_to", "INGEST_UFN @FAK!A1"]);
+  it("the 400 days run from the tariff's valid_from (the earliest line's), as the RPC measures them; past them the date is refused", async () => {
+    const r = await go();
+    r.tariffs[0]!.lines[1]!.valid_from = "2027-01-01"; // the tariff still starts 2026-12-01
+    const late = previewReviewerValidTo(r.tariffs, importIssues(r, null), "2028-01-20"); // 384 days after the later line, 415 after the tariff
+    expect([late.tariffs, late.issues.map((i) => i.code).sort(), late.activation.status]).toEqual([[], ["INGEST_REVIEWER_VALID_TO", "INGEST_UFN"], "blocked"]);
+    expect(previewReviewerValidTo(r.tariffs, importIssues(r, null), "2028-01-05").activation.status).toBe("ready");
+  });
+  it("a reviewer's date resolves INGEST_UFN only: an import that states its validity refuses it; a missing start is never the reviewer's", async () => {
+    const g03 = await importSheets(G03_SHEETS, G03_MAPPING, { catalog: G03_CATALOG });
+    expect(previewReviewerValidTo(g03.tariffs, importIssues(g03, null), "2027-02-28").issues.map((i) => i.code)).toContain("INGEST_REVIEWER_VALID_TO");
+    const noStart = await importSheets(UFN_SHEET, UFN_MAPPING.replace(`from: { cell: A1, pattern: "valid from (.+?) /" }, `, ""), { catalog: { charge_codes: ["OF"] } });
+    expect([codesOf(noStart).filter((c) => c.startsWith("INGEST_NO_VALIDITY")), noStart.tariffs]).toEqual([["INGEST_NO_VALIDITY @FAK!A3", "INGEST_NO_VALIDITY @FAK!A4"], []]);
   });
 });
 

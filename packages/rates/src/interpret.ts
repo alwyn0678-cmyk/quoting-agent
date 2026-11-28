@@ -1,4 +1,3 @@
-import type { TariffWire } from "../../core/src/tariff/model.js";
 import type { Issue, IssueCode } from "./codes.js";
 import type { MappingSpec } from "./mapping.js";
 import type { PlaceContext } from "./parse/place.js";
@@ -6,18 +5,22 @@ import type { Grid } from "./read/grid.js";
 import { applyConstants, buildTariffs, checkChargeCodes, checkDuplicates, resolveSubjectTo, type LineProvenance } from "./interpret/assemble.js";
 import { Ctx, type InterpretOptions } from "./interpret/context.js";
 import type { LineDraft, RowOutcome } from "./interpret/draft.js";
+import { interpretLong } from "./interpret/long.js";
 import { interpretMatrix } from "./interpret/matrix.js";
 import { interpretRows } from "./interpret/rows.js";
 import { accountSheets } from "./interpret/sheets.js";
 import { buildFrame } from "./interpret/table.js";
 import { buildZones } from "./interpret/zones.js";
+import type { ImportTariff } from "./tariff.js";
 
 /**
  * The interpreter (P2a design §4): grid + mapping + as-of → canonical tariffs, an outcome for every
  * source data row and every issue found. Deterministic and model-free: the mapping is the only thing
  * that gives a cell meaning. Every row ends MAPPED(n lines), SKIPPED(reason) or REJECTED(code, cell),
  * and the counts must add up (research D4); rows that ended before the as-of date are reported, not
- * imported (M19); every line carries its receipt; every tariff returned passes the strict loader.
+ * imported (M19); every line carries its receipt; every tariff returned passes the strict loader. A row
+ * read "until further notice" is imported open-ended (INGEST_UFN, blocking): its lines and its tariff carry
+ * no end date until a reviewer's end date fills them at activation (the database's act).
  */
 
 export type { InterpretOptions, Catalog } from "./interpret/context.js";
@@ -37,8 +40,20 @@ export interface TableReconciliation {
   balanced: boolean;
 }
 
+/** The reconciliation as an import stores it (rate_imports.reconciliation, read by the dashboard). */
+export interface ReconciliationRecord {
+  tables: TableReconciliation[];
+  totals: { mapped: number; skipped: number; rejected: number; lines: number };
+}
+
+export function reconciliationRecord(tables: readonly TableReconciliation[]): ReconciliationRecord {
+  const sum = (k: "mapped" | "skipped" | "rejected" | "lines") => tables.reduce((n, t) => n + t[k], 0);
+  return { tables: [...tables], totals: { mapped: sum("mapped"), skipped: sum("skipped"), rejected: sum("rejected"), lines: sum("lines") } };
+}
+
 export interface InterpretResult {
-  tariffs: TariffWire[];
+  /** Candidate tariffs; open-ended (no valid_to) only under INGEST_UFN. */
+  tariffs: ImportTariff[];
   rows: RowOutcome[];
   issues: Issue[];
   lines: LineProvenance[];
@@ -86,7 +101,7 @@ export function interpret(grid: Grid, mapping: MappingSpec, options: InterpretOp
       if (!r.ok) ctx.addOnce(r.code, r.message, r.ref);
       else if (r.cell.text.trim() === "") ctx.addOnce("INGEST_MAPPING_MISMATCH", "a line constant's source cell is empty", r.cell.ref);
     }
-    const out = spec.layout === "matrix" ? interpretMatrix(ctx, frame, places) : interpretRows(ctx, frame, places);
+    const out = spec.layout === "matrix" ? interpretMatrix(ctx, frame, places) : spec.long ? interpretLong(ctx, frame, places) : interpretRows(ctx, frame, places);
     if (out.expired.length > 0) {
       const list = out.expired.slice(0, 20).map((e) => e.row).join(", ");
       ctx.add("INGEST_EXPIRED_ROWS", `${out.expired.length} row(s) of table ${i + 1} ended before ${options.asOf} and are not imported (rows ${list}${out.expired.length > 20 ? ", …" : ""})`, out.expired[0]!.ref);

@@ -95,7 +95,7 @@ describe("a mapping that does not validate is INGEST_MAPPING_INVALID, naming the
     expect(errors(parseMappingYaml(D2_YAML.replace("carrier:     { header: Carrier }", "carrier_name: { header: Carrier }")))).toMatch(/tables\.0\.columns/);
     expect(errors(parseMappingYaml(D2_YAML.replace("mode: FCL", "mode: AIR")))).toMatch(/an unpivot table does not fit mode AIR/);
     const noFreight = D2_YAML.replace(/    unpivot:\n.*\n.*\n/, "");
-    expect(errors(parseMappingYaml(noFreight))).toMatch(/exactly one of unpivot, freight, breaks and bands/);
+    expect(errors(parseMappingYaml(noFreight))).toMatch(/exactly one of unpivot, freight, breaks, bands, band_columns and long/);
     expect(errors(parseMappingYaml(D2_YAML.replace("  id: elbkai-fcl\n", "")))).toMatch(/id is required/);
   });
   it("YAML syntax errors, aliases (entity expansion) and duplicate keys are refused before the schema runs", () => {

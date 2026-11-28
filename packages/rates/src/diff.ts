@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
 import { Dec } from "../../core/src/money/dec.js";
-import { canonicalJson, type ChargeWire, type RateLineEnd, type RateLineWire, type TariffWire } from "../../core/src/tariff/model.js";
+import { canonicalJson, type ChargeWire, type RateLineEnd, type RateLineWire } from "../../core/src/tariff/model.js";
 import type { LineProvenance } from "./interpret.js";
+import type { ImportTariff } from "./tariff.js";
 
 /**
  * The diff against the active snapshot (research D7, the Maersk "Changed Corridors" shape): every
@@ -39,7 +40,8 @@ export interface DiffSide {
   tariff_id: string;
   line_id: string;
   valid_from: string;
-  valid_to: string;
+  /** null = open-ended (INGEST_UFN): the reviewer's end date fills it at activation. */
+  valid_to: string | null;
   /** The amount as read ("2950 USD", or "bands" / "breaks" for structured freight). */
   amount: string;
   /** The new side's cell ("FCL Q1!G6"); the old side's line receipt. */
@@ -80,15 +82,15 @@ export const endText = (e: RateLineEnd): string =>
 interface Entry {
   key: DiffKey;
   keyText: string;
-  tariff: TariffWire;
+  tariff: ImportTariff;
   line: RateLineWire;
   charge: ChargeWire;
   validFrom: string;
-  validTo: string;
+  validTo: string | null;
   source: string;
 }
 
-function entries(tariffs: readonly TariffWire[], cellOf: (line: RateLineWire, charge: ChargeWire) => string): Entry[] {
+function entries(tariffs: readonly ImportTariff[], cellOf: (line: RateLineWire, charge: ChargeWire) => string): Entry[] {
   return tariffs.flatMap((t) => t.lines.flatMap((l) => l.charges.map((c) => {
     const key: DiffKey = {
       mode: l.mode, carrier: l.carrier, origin: endText(l.origin), destination: endText(l.destination),
@@ -96,7 +98,7 @@ function entries(tariffs: readonly TariffWire[], cellOf: (line: RateLineWire, ch
     };
     return {
       key, keyText: [key.mode, key.carrier, key.origin, key.destination, key.equipment || "–", key.charge, key.price_kind].join(" · "),
-      tariff: t, line: l, charge: c, validFrom: l.valid_from ?? t.valid_from, validTo: l.valid_to ?? t.valid_to, source: cellOf(l, c),
+      tariff: t, line: l, charge: c, validFrom: l.valid_from ?? t.valid_from, validTo: l.valid_to ?? t.valid_to ?? null, source: cellOf(l, c),
     };
   })));
 }
@@ -162,7 +164,7 @@ function pairUp(olds: Entry[], news: Entry[]): { pairs: [Entry, Entry][]; added:
 
 const BUCKET_ORDER: Record<DiffRow["bucket"], number> = { CHANGED: 0, ADDED: 1, REMOVED: 2, VALIDITY_ONLY: 3 };
 
-export function diffTariffs(previous: readonly TariffWire[], next: readonly TariffWire[], provenance: readonly LineProvenance[] = []): DiffReport {
+export function diffTariffs(previous: readonly ImportTariff[], next: readonly ImportTariff[], provenance: readonly LineProvenance[] = []): DiffReport {
   const prov = new Map(provenance.map((p) => [p.line_id, p]));
   const olds = entries(previous, (l) => l.source_ref);
   const news = entries(next, (l, c) => prov.get(l.id)?.charges[c.id] ?? l.source_ref);
@@ -193,9 +195,9 @@ export function diffTariffs(previous: readonly TariffWire[], next: readonly Tari
   return { rows, counts, coverage, hash };
 }
 
-function laneCoverage(previous: readonly TariffWire[], next: readonly TariffWire[]): LaneCoverage[] {
+function laneCoverage(previous: readonly ImportTariff[], next: readonly ImportTariff[]): LaneCoverage[] {
   const lanes = new Map<string, { lane: Omit<LaneCoverage, "before" | "after" | "status">; before: Set<string>; after: Set<string> }>();
-  const add = (tariffs: readonly TariffWire[], which: "before" | "after") => {
+  const add = (tariffs: readonly ImportTariff[], which: "before" | "after") => {
     for (const l of tariffs.flatMap((t) => t.lines)) {
       const lane = { mode: l.mode, carrier: l.carrier, origin: endText(l.origin), destination: endText(l.destination) };
       const k = canonicalJson(lane);

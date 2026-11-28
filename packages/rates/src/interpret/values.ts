@@ -8,7 +8,6 @@ import { parseMoney } from "../parse/number.js";
 import { resolvePlace, type PlaceContext } from "../parse/place.js";
 import { norm } from "../parse/result.js";
 import { splitCell } from "../parse/split.js";
-import { REVIEWER_CELL, checkReviewerValidTo } from "../validate.js";
 import type { Ctx, ReadCell } from "./context.js";
 import type { Frame } from "./table.js";
 
@@ -76,20 +75,26 @@ function dateOrdersOf(frame: Frame, src: Source, what: string): Val<readonly Dat
 
 export interface Validity {
   from: string;
-  to: string;
+  /** null = open-ended ("until further notice", INGEST_UFN): the line is emitted without an end date, and the
+   *  reviewer's end date fills it at activation (the database's act, never the interpreter's). */
+  to: string | null;
   cells: { from: string; to: string };
 }
 
+/** An open end compares after every date. */
+export const endOf = (to: string | null): string => to ?? "9999-12-31";
+
 export function validityOf(ctx: Ctx, frame: Frame, row: number | null): Val<Validity> {
   const spec = frame.tariff.validity;
-  const at = (src: Source | undefined, what: "valid_from" | "valid_to"): Val<{ iso: string; ref: string }> => {
+  const at = (src: Source | undefined, what: "valid_from" | "valid_to"): Val<{ iso: string | null; ref: string }> => {
     const none = what === "valid_from" ? "no valid-from date" : "no end date";
     if (!src) return bad("INGEST_NO_VALIDITY", `${none}: the mapping declares no ${what}`, `${frame.sheet.name}!A${row ?? frame.spec.header_rows[0]}`);
     const v = sourceValue(ctx, frame, src, row, what);
     if (!v.ok) return v;
     if (v.value.text.trim() === "") return bad("INGEST_NO_VALIDITY", `${none}: the cell is blank`, v.value.ref);
     if (what === "valid_to" && UFN_TOKENS.has(norm(v.value.text))) {
-      return bad("INGEST_UFN", `'${v.value.text.trim()}': valid until further notice — a reviewer must type an end date`, v.value.ref);
+      ctx.addOnce("INGEST_UFN", `'${v.value.text.trim()}': valid until further notice — the lines are kept open-ended, and a reviewer types the end date at activation`, v.value.ref);
+      return { ok: true, value: { iso: null, ref: v.value.ref } };
     }
     const orders = dateOrdersOf(frame, src, what);
     if (!orders.ok) return orders;
@@ -98,17 +103,11 @@ export function validityOf(ctx: Ctx, frame: Frame, row: number | null): Val<Vali
   };
   const from = at(spec?.from, "valid_from");
   if (!from.ok) return from;
-  let to = at(spec?.to, "valid_to");
-  // An open end, or none, may be closed by the reviewer's date (D6), within the allowed span.
-  const reviewer = ctx.options.reviewerValidTo;
-  if (!to.ok && reviewer !== undefined && (to.code === "INGEST_UFN" || to.code === "INGEST_NO_VALIDITY")) {
-    const refused = checkReviewerValidTo(from.value.iso, reviewer);
-    if (refused) ctx.addOnce(refused.code, refused.message, REVIEWER_CELL);
-    else to = { ok: true, value: { iso: reviewer, ref: REVIEWER_CELL } };
-  }
+  const to = at(spec?.to, "valid_to");
   if (!to.ok) return to;
-  if (from.value.iso > to.value.iso) return bad("INGEST_UNPARSEABLE_CELL", `valid to ${to.value.iso} is before valid from ${from.value.iso}`, to.value.ref);
-  return { ok: true, value: { from: from.value.iso, to: to.value.iso, cells: { from: from.value.ref, to: to.value.ref } } };
+  const start = from.value.iso!; // a start is never open: UFN is an end-date token
+  if (to.value.iso !== null && start > to.value.iso) return bad("INGEST_UNPARSEABLE_CELL", `valid to ${to.value.iso} is before valid from ${start}`, to.value.ref);
+  return { ok: true, value: { from: start, to: to.value.iso, cells: { from: from.value.ref, to: to.value.ref } } };
 }
 
 /** The table's default currency (a constant or a cell such as "Währung: USD"); its failure is reported once. */
@@ -137,6 +136,19 @@ export function rowCurrencyOf(ctx: Ctx, frame: Frame, row: number): Val<Currency
   if (read.cell.text.trim() === "") return { ok: true, value: undefined };
   const c = currencyIn(read.cell.text);
   return c.ok ? { ok: true, value: c.value } : bad(c.code, c.message, read.cell.ref);
+}
+
+/** An included column's names ("BAF, THC origem") → the declared charge codes; a name not declared rejects the row. */
+export function includedOf(spec: { split: string; codes: Readonly<Record<string, string>> }, cell: Val<ReadCell>): Val<string[]> {
+  if (!cell.ok) return cell;
+  const text = cell.value.text.trim();
+  const codes: string[] = [];
+  for (const name of text.split(spec.split).map(norm).filter((p) => p !== "")) {
+    const hit = Object.entries(spec.codes).find(([k]) => norm(k) === name);
+    if (!hit) return bad("INGEST_UNPARSEABLE_CELL", `'${name}' in '${text.slice(0, 80)}' is not a declared included charge`, cell.value.ref);
+    if (!codes.includes(hit[1])) codes.push(hit[1]);
+  }
+  return { ok: true, value: codes };
 }
 
 export interface Amount {

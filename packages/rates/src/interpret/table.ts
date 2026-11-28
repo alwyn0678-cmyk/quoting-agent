@@ -130,8 +130,12 @@ function findDataRows(sheet: GridSheet, spec: TableSpec): number[] {
   return rows;
 }
 
-/** Why a data row is skipped before it is parsed (a declared skip rule or a hidden row), or null. */
+/** The skip reason of a row a reviewer excluded. */
+export const EXCLUDED_BY_REVIEWER = "excluded_by_reviewer";
+
+/** Why a data row is skipped before it is parsed (a reviewer's exclusion, a declared skip rule or a hidden row), or null. */
 export function skipReason(ctx: Ctx, frame: Frame, row: number): string | null {
+  if (ctx.options.excludeRows?.some((x) => x.sheet === frame.sheet.name && x.row === row)) return EXCLUDED_BY_REVIEWER;
   for (const rule of frame.spec.skip_rows) {
     if ("row" in rule) {
       if (rule.row === row) return rule.reason;

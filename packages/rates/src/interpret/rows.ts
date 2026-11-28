@@ -5,23 +5,25 @@ import type { ChargeWire, RateLineEnd } from "../../../core/src/tariff/model.js"
 import type { IssueCode } from "../codes.js";
 import type { ChargeTemplate } from "../mapping.js";
 import { parseEquipment } from "../parse/equipment.js";
-import { parseDecimal } from "../parse/number.js";
+import { parseDecimal, parsePercent } from "../parse/number.js";
 import type { PlaceContext } from "../parse/place.js";
 import { parseRange, sharedEndpoints } from "../parse/range.js";
 import { valueState, type ValueState } from "../parse/token.js";
 import type { Ctx, ReadCell } from "./context.js";
 import type { ChargeDraft, LineDraft, RowOutcome } from "./draft.js";
 import { checkColumns, skipReason, type Frame } from "./table.js";
-import { amountOf, carrierOf, defaultCurrencyOf, endsOf, rowCurrencyOf, validityOf, type Val } from "./values.js";
+import { amountOf, carrierOf, defaultCurrencyOf, endsOf, includedOf, rowCurrencyOf, validityOf, type Val } from "./values.js";
 
 /**
  * The row layout: each data row is one carrier offer for one lane and becomes one line per offered
- * freight cell — per equipment column (unpivot), or one freight column (LCL, FTL, long-format FCL), or
- * the air N/M/Q-break columns — times each value of a split end cell ("LHR/LGW"). Charge columns add
- * their charge to the lines they apply to (by equipment); "incl." records the code as included on the
- * line; a blank charge cell is no charge; an "on request" charge makes its lines on request; a
- * "subject to" cell blocks. A row with no offered freight is SKIPPED, a row with any failing cell
- * REJECTED with that cell — never half-imported.
+ * freight cell — per equipment column (unpivot), or one freight column (LCL, FTL, FCL with an equipment
+ * column), or the air N/M/Q-break columns, or the road band columns across the header (G08) — times each
+ * value of a split end cell ("LHR/LGW"). Charge columns add their charge to the lines they apply to (by
+ * equipment; a PCT_OF column's cells are percentages of the charges it names); "incl." records the code
+ * as included on the line, as does an included column listing names ("BAF, THC origem"); a blank charge
+ * cell is no charge; an "on request" charge makes its lines on request; a "subject to" cell blocks. A row
+ * with no offered freight is SKIPPED, a row with any failing cell REJECTED with that cell — never
+ * half-imported.
  */
 
 interface Slot {
@@ -60,10 +62,14 @@ export function interpretRows(ctx: Ctx, frame: Frame, places: PlaceContext): Row
   // Claim every column the freight shape and the charge columns name, before any row is read.
   const unpivot = spec.unpivot ? Object.entries(spec.unpivot.columns).map(([h, iso]) => ({ col: frame.locate({ header: [h] }, `unpivot '${h}'`), iso: iso as IsoType })) : [];
   const freightCol = spec.freight ? frame.locate(spec.freight, "freight") : null;
-  const minCol = spec.freight?.min ? frame.locate(spec.freight.min, "freight min") : spec.breaks?.min ? frame.locate(spec.breaks.min, "minimum") : null;
+  const minCol = spec.freight?.min ? frame.locate(spec.freight.min, "freight min")
+    : spec.breaks?.min ? frame.locate(spec.breaks.min, "minimum")
+    : spec.band_columns?.min ? frame.locate(spec.band_columns.min, "band minimum") : null;
   const normalCol = spec.breaks ? frame.locate(spec.breaks.normal, "normal rate") : null;
   const breakCols = (spec.breaks?.columns ?? []).map((h) => ({ header: h, col: frame.locate({ header: [h] }, `break '${h}'`) }));
+  const bandCols = (spec.band_columns?.columns ?? []).map((h) => ({ header: h, col: frame.locate({ header: [h] }, `band '${h}'`) }));
   const chargeCols = spec.charges.map((c) => ({ spec: c, col: frame.locate(c, `charge ${c.code}`) }));
+  const includedCol = spec.included ? frame.locate(spec.included, "included") : null;
   const defaultCurrency = defaultCurrencyOf(ctx, frame);
 
   // Air break minimums come from their headers; headers that share an endpoint are named once.
@@ -81,6 +87,8 @@ export function interpretRows(ctx: Ctx, frame: Frame, places: PlaceContext): Row
       ctx.addOnce("INGEST_RANGE_SHARED_ENDPOINT", `break headers '${breakCols[i]!.header}' and '${breakCols[j]!.header}' share an endpoint`, frame.headerRef(breakCols[j]!.col!));
     }
   }
+  // Road bands across the header ("1–100", "101–200" …) are ranges as written; the loader names a gap or overlap.
+  const bandBounds = spec.band_columns && !frame.fatal ? bandBoundsOf(ctx, frame, bandCols) : [];
   for (const c of chargeCols) {
     if (c.spec.currency && !isCurrency(c.spec.currency)) {
       frame.fatal ??= { code: "INGEST_MAPPING_INVALID", message: `charge ${c.spec.code}: '${c.spec.currency}' is not a supported currency`, ref: frame.headerRef(c.col ?? 1) };
@@ -116,7 +124,7 @@ export function interpretRows(ctx: Ctx, frame: Frame, places: PlaceContext): Row
     if (!destinations.ok) { reject(destinations); continue; }
     const validity = validityOf(ctx, frame, row);
     if (!validity.ok) { reject(validity); continue; }
-    if (validity.value.to < ctx.options.asOf) {
+    if (validity.value.to !== null && validity.value.to < ctx.options.asOf) {
       expired.push({ row, ref: validity.value.cells.to });
       outcomes.push({ ...base, row, status: "SKIPPED", reason: "expired" });
       continue;
@@ -183,7 +191,7 @@ export function interpretRows(ctx: Ctx, frame: Frame, places: PlaceContext): Row
             let equipment: IsoType | undefined;
             if (!failed && spec.columns.equipment) {
               const r = read(frame.roleCol("equipment")!);
-              const e = r.ok ? parseEquipment(r.value.text) : null;
+              const e = r.ok ? parseEquipment(r.value.text, ctx.mapping.equipment?.aliases) : null;
               if (!r.ok) failed = r;
               else if (!e!.ok) failed = { ok: false, code: e!.code, message: e!.message, ref: r.value.ref };
               else equipment = e!.value;
@@ -192,11 +200,33 @@ export function interpretRows(ctx: Ctx, frame: Frame, places: PlaceContext): Row
           }
         }
       }
+    } else if (spec.band_columns) {
+      const banded = bandedFreight(ctx, spec.band_columns, bandCols, bandBounds, read, levels, states);
+      if (!banded.ok) failed = banded;
+      else if (banded.value) {
+        let min: string | null = null;
+        if (minCol !== null) {
+          const m = minimum(ctx, read(minCol), "0", banded.value.freight.currency as Currency, levels, "money");
+          if (!m.ok) failed = m;
+          else min = m.value;
+        }
+        if (!failed) {
+          const freight = min === null ? banded.value.freight : { ...banded.value.freight, min };
+          slots.push({ col: bandCols[0]!.col!, freight, cell: banded.value.cell, charges: [], included: [] });
+        }
+      }
     }
     if (failed) { reject(failed); continue; }
     if (slots.length === 0) {
       outcomes.push({ ...base, row, status: "SKIPPED", reason: states.has("ON_REQUEST") ? "on_request" : "not_offered" });
       continue;
+    }
+
+    // ── What the freight includes, by name ──
+    if (includedCol !== null) {
+      const inc = includedOf(spec.included!, read(includedCol));
+      if (!inc.ok) { reject(inc); continue; }
+      for (const s of slots) s.included.push(...inc.value);
     }
 
     // ── Charge columns ──
@@ -211,6 +241,12 @@ export function interpretRows(ctx: Ctx, frame: Frame, places: PlaceContext): Row
       if (v.state === "NOT_OFFERED") continue;
       if (v.state === "ON_REQUEST") { onRequest = new Set([...onRequest, ...applies]); continue; }
       if (v.state === "INCLUDED") { for (const s of applies) s.included.push(c.spec.code); continue; }
+      if (c.spec.basis === "PCT_OF") {
+        const p = parsePercent(v.state === "NUMBER" ? v.text : r.value.text, ctx.mapping.numbers, r.value.type);
+        if (!p.ok) { failed = { ok: false, code: p.code, message: p.message, ref: r.value.ref }; break; }
+        for (const s of applies) s.charges.push({ wire: chargeOf(c.spec, p.value, s.freight.currency as Currency, { percent_of: [...c.spec.percent_of!] }), cell: r.value.ref });
+        continue;
+      }
       const a = amountOf(ctx, r.value, { ...levels, header: c.spec.currency as Currency | undefined });
       if (!a.ok) { failed = a; break; }
       for (const s of applies) s.charges.push({ wire: chargeOf(c.spec, a.value.amount, a.value.currency), cell: r.value.ref });
@@ -236,7 +272,7 @@ export function interpretRows(ctx: Ctx, frame: Frame, places: PlaceContext): Row
           validFrom: validity.value.from, validTo: validity.value.to, validityCells: validity.value.cells,
           constants: { ...lineConstants(frame), ...(transit.value !== undefined ? { transit_days: transit.value } : {}) },
           charges: [{ wire: s.freight, cell: s.cell }, ...s.charges],
-          included: [...s.included], cell: s.cell,
+          included: [...new Set(s.included)], cell: s.cell,
         });
       });
     }
@@ -262,7 +298,60 @@ function minimum(ctx: Ctx, r: Val<ReadCell>, rate: string, currency: Currency, l
   return { ok: true, value: a.value.amount };
 }
 
-function transitOf(ctx: Ctx, frame: Frame, row: number): Val<number | undefined> {
+/** The band columns' bounds from their headers, as written; a shared endpoint is named, a bad header is fatal. */
+function bandBoundsOf(ctx: Ctx, frame: Frame, cols: readonly { header: string; col: number | null }[]): { from: string; to: string | null }[] {
+  const spec = frame.spec.band_columns!;
+  const ranges = cols.map((b) => parseRange(b.header, ctx.mapping.numbers));
+  const bounds: { from: string; to: string | null }[] = [];
+  ranges.forEach((r, i) => {
+    if (!r.ok || r.value.from === null) {
+      frame.fatal ??= { code: "INGEST_UNPARSEABLE_CELL", message: `band header '${cols[i]!.header}' does not give a lower weight`, ref: frame.headerRef(cols[i]!.col!) };
+    }
+    bounds.push(r.ok && r.value.from !== null ? { from: r.value.from, to: r.value.to } : { from: "0", to: null });
+  });
+  for (const [i, j] of sharedEndpoints(ranges.flatMap((r) => (r.ok ? [r.value] : [])))) {
+    ctx.addOnce("INGEST_RANGE_SHARED_ENDPOINT", `band headers '${cols[i]!.header}' and '${cols[j]!.header}' share an endpoint`, frame.headerRef(cols[j]!.col!));
+  }
+  const first = bounds[0];
+  if (spec.from_zero && first && !frame.fatal) {
+    const from = Dec.parse(first.from);
+    if (from.cmp(Dec.ONE) === 0) bounds[0] = { ...first, from: "0" };
+    else if (!from.isZero()) frame.fatal = { code: "INGEST_MAPPING_MISMATCH", message: `from_zero: the first band '${cols[0]!.header}' starts at ${first.from} kg, not 1 kg`, ref: frame.headerRef(cols[0]!.col!) };
+  }
+  return bounds;
+}
+
+/** One row's band cells → its WEIGHT_BAND freight (null when no band is offered), in one currency. */
+function bandedFreight(
+  ctx: Ctx, spec: NonNullable<Frame["spec"]["band_columns"]>, cols: readonly { col: number | null }[], bounds: readonly { from: string; to: string | null }[],
+  read: (col: number) => Val<ReadCell>, levels: { column?: Currency; default?: Currency }, states: Set<ValueState>,
+): Val<{ freight: ChargeWire; cell: string } | null> {
+  const bands: NonNullable<ChargeWire["bands"]> = [];
+  let currency: Currency | null = null;
+  let cell: string | null = null;
+  for (const [i, b] of cols.entries()) {
+    const r = read(b.col!);
+    if (!r.ok) return r;
+    const v = valueState(r.value.text, ctx.mapping.tokens, "not_offered");
+    states.add(v.state);
+    if (v.state === "NOT_OFFERED" || v.state === "ON_REQUEST") continue;
+    if (v.state !== "NUMBER") {
+      return { ok: false, code: v.state === "SUBJECT_TO" ? "INGEST_SUBJECT_TO_UNRESOLVED" : "INGEST_UNPARSEABLE_CELL", message: `band rate '${r.value.text.trim()}' is not an amount`, ref: r.value.ref };
+    }
+    const a = amountOf(ctx, r.value, levels);
+    if (!a.ok) return a;
+    if (currency && a.value.currency !== currency) return { ok: false, code: "INGEST_CURRENCY_CONFLICT", message: `band in ${a.value.currency}, the row's other bands in ${currency}`, ref: r.value.ref };
+    currency = a.value.currency;
+    cell ??= r.value.ref;
+    const { from, to } = bounds[i]!;
+    bands.push({ from_kg: from, ...(to === null ? {} : { to_kg: to }), basis: spec.basis, rate: a.value.amount });
+  }
+  if (bands.length === 0) return { ok: true, value: null };
+  const t = spec.charge;
+  return { ok: true, value: { cell: cell!, freight: { id: t.code, code: t.code, description: t.description ?? t.code, category: t.category, basis: t.basis, currency: currency!, bands } } };
+}
+
+export function transitOf(ctx: Ctx, frame: Frame, row: number): Val<number | undefined> {
   if (!frame.spec.columns.transit_days) return { ok: true, value: undefined };
   const r = ctx.read(frame.sheet, row, frame.roleCol("transit_days")!);
   if (!r.ok) return { ok: false, code: r.code, message: r.message, ref: r.ref };

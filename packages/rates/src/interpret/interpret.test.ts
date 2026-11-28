@@ -100,10 +100,15 @@ describe("validity (M8, M14, M19)", () => {
     expect(r.issues[0]!.message).toMatch(/2 row\(s\) of table 1 ended before 2026-11-27 .*rows 3, 4/);
     expect(r.tariffs[0]!.lines.every((l) => l.destination && "unlocode" in l.destination && l.destination.unlocode === "CNSHA")).toBe(true);
   });
-  it("'Until Further Notice' is INGEST_UFN and a blank end is INGEST_NO_VALIDITY: both reject the row with the cell", async () => {
+  it("'Until Further Notice' is INGEST_UFN on a row kept open-ended; a blank end is INGEST_NO_VALIDITY and rejects the row with the cell", async () => {
     const r = await run([ROW({ 3: "Until Further Notice" }), ROW({ 2: "Ningbo", 3: null })]);
-    expect(r.rows.map((o) => o.status === "REJECTED" && [o.code, o.cell])).toEqual([["INGEST_UFN", "Rates!D2"], ["INGEST_NO_VALIDITY", "Rates!D3"]]);
-    expect(r.tariffs).toEqual([]);
+    expect(r.rows.map((o) => (o.status === "REJECTED" ? [o.code, o.cell] : o.status))).toEqual(["MAPPED", ["INGEST_NO_VALIDITY", "Rates!D3"]]);
+    expect(codesOf(r)).toEqual(["INGEST_NO_VALIDITY @Rates!D3", "INGEST_UFN @Rates!D2"]);
+    expect(r.tariffs[0]!.lines.map((l) => [l.valid_from, l.valid_to])).toEqual([["2026-12-01", undefined], ["2026-12-01", undefined]]);
+  });
+  it("an out-of-range serial in a validity cell (123456789) is INGEST_UNPARSEABLE_CELL, never a crash", async () => {
+    const r = await importSheets(fclSheet([ROW({ 3: 123456789 })]), FCL().replace("{ date: [DMY] }", "{ date: [DMY, excel_serial] }"), { catalog: CAT });
+    expect(codesOf(r)).toEqual(["INGEST_UNPARSEABLE_CELL @Rates!D2"]);
   });
   it("a numeric date under an undeclared order is INGEST_DATE_ORDER_UNDECLARED, never guessed", async () => {
     const r = await importSheets(fclSheet([ROW({ 3: "03/31/2027" })]), FCL().replace("{ date: [DMY] }", "{ date: [excel_serial] }"), { catalog: CAT });

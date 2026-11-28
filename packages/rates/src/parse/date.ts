@@ -22,15 +22,18 @@ function iso(y: number, m: number, d: number, raw: string): Parsed<string> {
   return isIsoDate(s) ? ok(s) : unparseable(`'${raw}' is not a calendar date`);
 }
 
+/** Excel serials of 2000-01-01 and 2099-12-31 (1900 date system). */
+const SERIAL_2000 = 36_526;
+const SERIAL_2099 = 73_050;
+
 function fromSerial(text: string, raw: string): Parsed<string> {
   if (!/^\d+$/.test(text)) return unparseable(`'${raw}' is not a whole-day Excel serial (it has a time part or is not a number)`);
   const n = Number(text);
+  // Checked before any Date is built: a huge serial (123456789) is past what a Date can hold (a RangeError).
+  if (!Number.isSafeInteger(n) || n < SERIAL_2000 || n > SERIAL_2099) return unparseable(`Excel serial ${text} is outside 2000–2099`);
   // Excel counts 1900-02-29, which never existed: serials from 61 are days since 1899-12-30.
   const day = n >= 61 ? n - 25_569 : n - 25_568;
-  const s = new Date(day * 86_400_000).toISOString().slice(0, 10);
-  const year = Number(s.slice(0, 4));
-  if (year < 2000 || year > 2099) return unparseable(`Excel serial ${n} is ${s}, outside 2000–2099`);
-  return ok(s);
+  return ok(new Date(day * 86_400_000).toISOString().slice(0, 10));
 }
 
 export function parseDate(text: string, orders: readonly DateOrder[], typed?: CellType): Parsed<string> {

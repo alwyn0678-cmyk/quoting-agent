@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { RateLineWire, TariffWire } from "../../core/src/tariff/model.js";
 import { diffTariffs } from "./diff.js";
 import type { InterpretResult } from "./interpret.js";
+import type { ImportTariff } from "./tariff.js";
 import { G03_CATALOG, G03_MAPPING, G03_SHEETS } from "./testing/golden/g03.js";
 import { importSheets } from "./testing/import.js";
 
@@ -12,7 +13,7 @@ const find = (t: TariffWire, carrier: string, pod: string, equipment: string): R
   t.lines.find((l) => l.carrier === carrier && "unlocode" in l.destination && l.destination.unlocode === pod && l.equipment === equipment && l.origin && "unlocode" in l.origin)!;
 
 /** The previous snapshot: G03 as it was before this sheet — three freight rates, one validity, one more lane, two fewer lines. */
-function previousOf(next: readonly TariffWire[]): TariffWire[] {
+function previousOf(next: readonly ImportTariff[]): TariffWire[] {
   const prev = structuredClone(next) as TariffWire[];
   const t = prev[0]!;
   find(t, "Northwind Lines", "CNSHA", "45G1").charges[0]!.rate = "2400"; // → 3050: +27.08 %

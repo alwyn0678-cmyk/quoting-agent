@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseDecimal, parseMoney, statesAmount, type NumberLocale } from "./number.js";
+import { parseDecimal, parseMoney, parsePercent, statesAmount, type NumberLocale } from "./number.js";
 import { currencyIn, pickCurrency } from "./currency.js";
 import { parseDate } from "./date.js";
 import { bandsFromUpperBounds, parseRange, sharedEndpoints } from "./range.js";
@@ -91,10 +91,12 @@ describe("dates: declared orders and Excel serials; an undeclared order is never
     expect(val(parseDate("1st January 2026", []))).toBe("2026-01-01");
     expect(val(parseDate("2026-12-01", []))).toBe("2026-12-01");
   });
-  it("not a real date, a two-digit year, a serial outside 2000–2099 or with a time part is unparseable", () => {
-    for (const [t, typed] of [["31.02.2027", undefined], ["31.12.26", undefined], ["2950", "number"], ["46388.5", "number"], ["valid till Until Further Notice", undefined]] as const) {
+  it("not a real date, a two-digit year, a serial outside 2000–2099 (123456789 too — never a RangeError) or with a time part is unparseable", () => {
+    for (const [t, typed] of [["31.02.2027", undefined], ["31.12.26", undefined], ["2950", "number"], ["46388.5", "number"], ["valid till Until Further Notice", undefined],
+      ["123456789", "number"], ["123456789", undefined], ["99999999999999999999", "number"], ["36525", "number"], ["73051", "number"]] as const) {
       expect(val(parseDate(t, ["DMY", "excel_serial"], typed))).toBe("ERR INGEST_UNPARSEABLE_CELL");
     }
+    expect([val(parseDate("36526", ["excel_serial"], "number")), val(parseDate("73050", ["excel_serial"], "number"))]).toEqual(["2000-01-01", "2099-12-31"]);
   });
 });
 
@@ -190,5 +192,24 @@ describe("tokens → value states (D3, M6, M7)", () => {
     expect(valueState("  ", {}, "not_offered")).toEqual({ state: "NOT_OFFERED" });
     expect(valueState("", { "": "INCLUDED" }, "not_offered")).toEqual({ state: "INCLUDED" });
     expect(valueState("", { "": "INCLUDED" }, "zero")).toEqual({ state: "NUMBER", text: "0" });
+  });
+});
+
+describe("P2a C1a: header bands, percentages and the mapping's own equipment spellings", () => {
+  it("G08's band headers read as written, en dash and all: '1–100', '101–200', '502–1000', '1001–2500'", () => {
+    expect(["1–100", "101–200", "201–500", "502–1000", "1001–2500"].map((h) => val(parseRange(h, DE)))).toEqual([
+      { from: "1", to: "100" }, { from: "101", to: "200" }, { from: "201", to: "500" }, { from: "502", to: "1000" }, { from: "1001", to: "2500" },
+    ]);
+  });
+  it("a percentage as written becomes its fraction, exactly: 'Maut %' 8,2 → 0.082; a stored number is refused (Excel keeps 8,2 % as 0.082)", () => {
+    expect(["8,2", "8,2 %", "12%", "0"].map((t) => val(parsePercent(t, DE)))).toEqual(["0.082", "0.082", "0.12", "0"]);
+    expect(val(parsePercent("8.2", DE))).toBe("ERR INGEST_UNPARSEABLE_CELL");
+    expect(val(parsePercent("8.2", DE, "number"))).toBe("ERR INGEST_UNPARSEABLE_CELL");
+  });
+  it("mapping aliases win and compare compacted: '20DRY', '40HDRY', '40FT' (XEN-VAL), and a layout's own '40' meaning high cube", () => {
+    const aliases = { "20DRY": "22G1", "40 HDRY": "45G1", "40FT": "42G1", "40": "45G1" };
+    expect(["20dry", "40HDRY", "40 ft", "40"].map((t) => val(parseEquipment(t, aliases)))).toEqual(["22G1", "45G1", "42G1", "45G1"]);
+    expect(val(parseEquipment("40"))).toBe("42G1");
+    expect(val(parseEquipment("40XX", aliases))).toBe("ERR INGEST_UNPARSEABLE_CELL");
   });
 });

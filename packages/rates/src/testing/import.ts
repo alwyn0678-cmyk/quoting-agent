@@ -18,7 +18,7 @@ export async function importSheets(
     asOf: options.asOf ?? "2026-11-27",
     catalog: options.catalog ?? { charge_codes: [] },
     ...(options.version ? { version: options.version } : {}),
-    ...(options.reviewerValidTo ? { reviewerValidTo: options.reviewerValidTo } : {}),
+    ...(options.excludeRows ? { excludeRows: options.excludeRows } : {}),
   });
 }
 

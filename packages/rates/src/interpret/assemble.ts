@@ -1,14 +1,20 @@
-import { ROAD_MODES, canonicalJson, loadTariff, type ChargeWire, type RateLineWire, type TariffWire } from "../../../core/src/tariff/model.js";
+import { ROAD_MODES, canonicalJson, loadTariff, type ChargeWire, type RateLineWire } from "../../../core/src/tariff/model.js";
+import { addDays } from "../../../core/src/time/dates.js";
+import { closeTariff, type ImportTariff } from "../tariff.js";
+import { MAX_REVIEWER_SPAN_DAYS } from "../validate.js";
 import type { Ctx } from "./context.js";
 import type { LineDraft } from "./draft.js";
 import { uniqueIds } from "./rows.js";
+import { endOf } from "./values.js";
 import type { ZonesResult } from "./zones.js";
 
 /**
  * Line drafts → canonical tariffs. Person-confirmed constants join the lines they apply to, subject-to
  * charges are resolved or block, every charge code must be the tenant's, duplicate keys with
  * overlapping validity block, and each tariff must pass the strict `loadTariff` — whose every error
- * becomes INGEST_LOADER_ERROR carrying the cell of the line (or zone) it names. Each line's receipt is
+ * becomes INGEST_LOADER_ERROR carrying the cell of the line (or zone) it names. An open-ended tariff
+ * (INGEST_UFN) is checked closed at the latest end a reviewer may give it (valid_from + 400 days), so
+ * what the loader refuses then it would refuse under any reviewer date; it is returned open. Each line's receipt is
  * its `source_ref`: `sha256:<file> · <sheet>!<cell> · <mapping>@<version>` (research D4).
  */
 
@@ -22,6 +28,7 @@ export interface LineProvenance {
   charges: Record<string, string>;
   /** Charge codes included in the freight ("incl."), for the freight charge's receipt (D3). */
   included: string[];
+  /** The cells the validity came from (for an open end, the cell that says "until further notice"). */
   validity: { from: string; to: string };
 }
 
@@ -96,7 +103,7 @@ export function checkDuplicates(ctx: Ctx, drafts: readonly LineDraft[]): void {
   }
   for (const group of groups.values()) {
     group.forEach((b, j) => {
-      const a = group.slice(0, j).find((x) => x.validFrom <= b.validTo && b.validFrom <= x.validTo);
+      const a = group.slice(0, j).find((x) => x.validFrom <= endOf(b.validTo) && b.validFrom <= endOf(x.validTo));
       if (!a) return;
       const where = (d: LineDraft) => (d.row === null ? d.cell : `row ${d.row}`);
       ctx.addOnce("INGEST_DUPLICATE_IN_FILE", `${where(b)} repeats ${where(a)}: same carrier, lane${b.equipment ? " and equipment" : ""}, overlapping validity`, b.cell);
@@ -108,8 +115,8 @@ const sourceRef = (ctx: Ctx, cell: string): string =>
   `sha256:${ctx.grid.file.sha256} · ${cell} · ${ctx.mapping.mapping}@${ctx.mapping.version}`;
 
 /** Drafts → tariffs that pass the loader, and every line's provenance. */
-export function buildTariffs(ctx: Ctx, drafts: readonly LineDraft[], zones: ZonesResult): { tariffs: TariffWire[]; lines: LineProvenance[] } {
-  const tariffs: TariffWire[] = [];
+export function buildTariffs(ctx: Ctx, drafts: readonly LineDraft[], zones: ZonesResult): { tariffs: ImportTariff[]; lines: LineProvenance[] } {
+  const tariffs: ImportTariff[] = [];
   const lines: LineProvenance[] = [];
   const version = ctx.options.version ?? `m${ctx.mapping.version}-${ctx.grid.file.sha256.slice(0, 12)}`;
   for (const id of [...new Set(drafts.map((d) => d.tariffId))]) {
@@ -124,19 +131,20 @@ export function buildTariffs(ctx: Ctx, drafts: readonly LineDraft[], zones: Zone
       });
       return {
         id: d.id, offer_id: offerId(d.carrier), mode: d.mode, carrier: d.carrier, origin: d.origin, destination: d.destination,
-        ...(d.equipment ? { equipment: d.equipment } : {}), priority: d.priority, valid_from: d.validFrom, valid_to: d.validTo,
+        ...(d.equipment ? { equipment: d.equipment } : {}), priority: d.priority, valid_from: d.validFrom, ...(d.validTo !== null ? { valid_to: d.validTo } : {}),
         ...d.constants, price_kind: d.priceKind, charges: charges.map((c) => c.wire), source_ref: ref,
       };
     });
     const road = ds.some((d) => ROAD_MODES.has(d.mode));
-    const wire: TariffWire = {
+    const open = ds.some((d) => d.validTo === null);
+    const wire: ImportTariff = {
       id, tenant_id: ctx.options.tenantId, version, source: { kind: "rate-import", ref: `sha256:${ctx.grid.file.sha256}` },
-      valid_from: ds.map((d) => d.validFrom).sort()[0]!, valid_to: ds.map((d) => d.validTo).sort().at(-1)!,
+      valid_from: ds.map((d) => d.validFrom).sort()[0]!, ...(open ? {} : { valid_to: ds.map((d) => d.validTo!).sort().at(-1)! }),
       port_groups: road || ds.every((d) => d.mode === "AIR") ? {} : ctx.mapping.places.groups,
       ...(road ? { zone_tables: zones.tables } : {}),
       lines: wireLines,
     };
-    const loaded = loadTariff(wire);
+    const loaded = loadTariff(open ? closeTariff(wire, addDays(wire.valid_from, MAX_REVIEWER_SPAN_DAYS)) : wire);
     if (loaded.ok) {
       tariffs.push(wire);
       lines.push(...prov.values());

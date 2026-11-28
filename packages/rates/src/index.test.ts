@@ -33,4 +33,20 @@ describe("importRateFile: file → grid → fingerprint → interpreter → diff
     expect(r.result.issues[0]!.message).toMatch(/elbkai\/fcl-wide@1 does not fit this file: no sheet name matches/);
     expect(r.activation.status).toBe("blocked");
   });
+  it("stores ONE complete issue list: the interpreter's, the diff's warnings against the previous snapshot and INGEST_NO_LINES", async () => {
+    const bytes = await xlsxBytes(G03_SHEETS);
+    const first = await importRateFile({ name: "elbkai-fcl-q1.xlsx", bytes }, mapping(), options);
+    const previous = structuredClone(first.result.tariffs);
+    previous[0]!.lines[0]!.charges[0]!.rate = "1400"; // 1400 → 1850: +32.14 %
+    previous[0]!.lines.push({ ...structuredClone(previous[0]!.lines[1]!), id: "old-nyc", destination: { unlocode: "USNYC" } });
+    const r = await importRateFile({ name: "elbkai-fcl-q1.xlsx", bytes }, mapping(), { ...options, previous });
+    expect(r.issues.map((i) => i.code)).toEqual(["INGEST_NOTE_WITH_AMOUNT", "INGEST_HIDDEN_COLUMN_IGNORED", "INGEST_RATE_JUMP", "INGEST_LANE_DROPPED"]);
+    expect(r.activation.unacknowledged).toEqual(["INGEST_HIDDEN_COLUMN_IGNORED", "INGEST_LANE_DROPPED", "INGEST_NOTE_WITH_AMOUNT", "INGEST_RATE_JUMP"]);
+    const refused = await importRateFile({ name: "elbkai-fcl-q1.xlsm", bytes }, mapping(), options);
+    expect(refused.issues.map((i) => [i.code, i.severity])).toEqual([["INGEST_FILE_TYPE", "block"], ["INGEST_NO_LINES", "block"]]);
+  });
+  it("stores the reconciliation as an object: the per-table counts and their totals", async () => {
+    const r = await importRateFile({ name: "elbkai-fcl-q1.xlsx", bytes: await xlsxBytes(G03_SHEETS) }, mapping(), options);
+    expect(r.reconciliation).toEqual({ tables: r.result.reconciliation, totals: { mapped: 9, skipped: 1, rejected: 0, lines: 25 } });
+  });
 });

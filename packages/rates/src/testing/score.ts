@@ -1,5 +1,6 @@
 import { Dec } from "../../../core/src/money/dec.js";
-import { canonicalJson, type RateLineEnd, type RateLineWire, type TariffWire } from "../../../core/src/tariff/model.js";
+import { canonicalJson, type RateLineEnd, type RateLineWire } from "../../../core/src/tariff/model.js";
+import type { ImportTariff } from "../tariff.js";
 
 /**
  * Golden-set scoring (research D8): a produced line is correct when its key (mode, carrier, ends,
@@ -27,7 +28,8 @@ export interface ExpectedLine {
   equipment?: string;
   price_kind: "BUY" | "SELL";
   valid_from: string;
-  valid_to: string;
+  /** null = open-ended (until further notice). */
+  valid_to: string | null;
   charges: ExpectedCharge[];
 }
 
@@ -52,10 +54,10 @@ export function lineSignature(l: ExpectedLine): string {
 }
 
 /** A produced line as an expected one (its validity defaulted to its tariff's). */
-export function asExpected(t: TariffWire, l: RateLineWire): ExpectedLine {
+export function asExpected(t: ImportTariff, l: RateLineWire): ExpectedLine {
   return {
     mode: l.mode, carrier: l.carrier, origin: l.origin, destination: l.destination, ...(l.equipment ? { equipment: l.equipment } : {}),
-    price_kind: l.price_kind, valid_from: l.valid_from ?? t.valid_from, valid_to: l.valid_to ?? t.valid_to,
+    price_kind: l.price_kind, valid_from: l.valid_from ?? t.valid_from, valid_to: l.valid_to ?? t.valid_to ?? null,
     charges: l.charges.map((c) => ({
       code: c.code, basis: c.basis, currency: c.currency,
       ...(c.rate !== undefined ? { rate: c.rate } : {}), ...(c.min !== undefined ? { min: c.min } : {}), ...(c.max !== undefined ? { max: c.max } : {}),
@@ -72,7 +74,7 @@ export interface LineScore {
   unexpected: string[];
 }
 
-export function scoreLines(expected: readonly ExpectedLine[], tariffs: readonly TariffWire[]): LineScore {
+export function scoreLines(expected: readonly ExpectedLine[], tariffs: readonly ImportTariff[]): LineScore {
   const want = expected.map(lineSignature);
   const got = tariffs.flatMap((t) => t.lines.map((l) => lineSignature(asExpected(t, l))));
   const pool = [...want];

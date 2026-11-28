@@ -96,10 +96,21 @@ const ChargeColumnSchema = ChargeTemplateSchema.extend({
   equipment: z.array(Iso).min(1).max(20).optional(),
   /** The charge's currency when the header states it ("THC ZAR"); a cell prefix may not disagree. */
   currency: z.string().length(3).optional(),
+  /** PCT_OF only: the charges it is a percentage of ("Maut %" of the freight); its cells are percentages as written. */
+  percent_of: z.array(ChargeCode).min(1).max(10).optional(),
   blank: z.enum(["not_offered", "zero"]).default("not_offered"),
-}).strict().refine(hasOneLocator, ONE_LOCATOR);
+}).strict().refine(hasOneLocator, ONE_LOCATOR)
+  .refine((c) => (c.basis === "PCT_OF") === (c.percent_of !== undefined), "percent_of goes with basis PCT_OF, and only there");
 
 const LocatorSchema = z.object(locator).strict().refine(hasOneLocator, ONE_LOCATOR);
+
+/** A column listing the charges the freight includes ("BAF, LSS"; "BAF, THC origem"), by their declared names. */
+const IncludedSchema = z.object({
+  ...locator,
+  split: z.string().min(1).max(3).default(","),
+  /** Each name the column may hold → the charge code recorded as included (D3); any other name rejects the row. */
+  codes: z.record(z.string().min(1).max(60), ChargeCode),
+}).strict().refine(hasOneLocator, ONE_LOCATOR);
 
 const TariffPartSchema = z.object({
   id: TariffId,
@@ -166,10 +177,32 @@ const TableSchema = z.object({
     basis: z.enum(["PER_100KG", "PER_SHIPMENT"]),
     charge: ChargeTemplateSchema,
   }).strict().optional(),
+  /** Road rows: one LTL line per row, its WEIGHT_BAND freight's bands from header columns ("1–100", "101–200" …
+   *  EUR per 100 kg; research G08), each header a range as written (the loader names a gap or an overlap). */
+  band_columns: z.object({
+    columns: z.array(z.string().min(1).max(120)).min(1).max(50),
+    basis: z.enum(["PER_100KG", "PER_SHIPMENT"]),
+    min: LocatorSchema.optional(),
+    /** The first band's "1 kg" reads as 0 kg (chargeable weight is whole kg ≥ 1, so nothing is priced differently). */
+    from_zero: z.boolean().default(false),
+    charge: ChargeTemplateSchema,
+  }).strict().optional(),
+  /** Long format, one row per charge (research G02, MSK-RS): rows with the same carrier, ends, equipment and
+   *  validity make one line; the code column names each row's charge, the amount column holds it. */
+  long: z.object({
+    code: LocatorSchema,
+    amount: LocatorSchema,
+    /** The sheet's code for the freight ("BAS"); a line needs exactly one freight row. */
+    freight: z.string().min(1).max(60),
+    /** Each code the column may hold → its charge; any other code rejects the row (INGEST_UNKNOWN_CHARGE_CODE). */
+    charges: z.record(z.string().min(1).max(60), ChargeTemplateSchema),
+  }).strict().refine((l) => Object.hasOwn(l.charges, l.freight), "freight names one of the long table's charges").optional(),
   charges: z.array(ChargeColumnSchema).max(40).default([]),
+  included: IncludedSchema.optional(),
 }).strict()
-  .refine((t) => [t.unpivot, t.freight, t.breaks, t.bands].filter(Boolean).length === 1, "exactly one of unpivot, freight, breaks and bands")
-  .refine((t) => (t.layout === "matrix") === (t.bands !== undefined), "bands go with layout: matrix, and only there");
+  .refine((t) => [t.unpivot, t.freight, t.breaks, t.bands, t.band_columns, t.long].filter(Boolean).length === 1, "exactly one of unpivot, freight, breaks, bands, band_columns and long")
+  .refine((t) => (t.layout === "matrix") === (t.bands !== undefined), "bands go with layout: matrix, and only there")
+  .refine((t) => !t.long || t.charges.length === 0, "a long table's charges come from its code column, not charge columns");
 export type TableSpec = z.infer<typeof TableSchema>;
 
 const ConstantSchema = ChargeTemplateSchema.extend({
@@ -244,6 +277,9 @@ export const MappingSchema = z.object({
     groups: z.record(z.string().min(1).max(80).regex(idPattern), z.array(Unlocode).min(1).max(500)).default({}),
     strip_markers: regex.optional(),
   }).strict().default({ aliases: {}, groups: {} }),
+  /** Equipment spellings of this layout → ISO 6346 ("20DRY", "40HDRY", "40FT"; research M16), person-confirmed;
+   *  they win over the built-in tables. */
+  equipment: z.object({ aliases: z.record(z.string().min(1).max(60), Iso) }).strict().optional(),
   zones: z.array(ZoneSourceSchema).max(20).default([]),
   notes: z.array(z.object(sheetRange).strict()).max(20).default([]),
   ignore_sheets: z.array(z.object({ sheet: z.string().min(1).max(31), reason }).strict()).max(50).default([]),
@@ -262,13 +298,14 @@ export const MappingSchema = z.object({
     }
     // The freight shape fits the mode: container columns, air breaks, the road band matrix.
     const mode = merged.mode;
-    const shape = t.unpivot ? "unpivot" : t.breaks ? "breaks" : t.bands ? "bands" : "freight";
+    const shape = t.unpivot ? "unpivot" : t.breaks ? "breaks" : t.bands ? "bands" : t.band_columns ? "band_columns" : t.long ? "long" : "freight";
+    const single = shape === "freight" || shape === "long";
     const fits = mode === undefined ? true
       : shape === "unpivot" ? CONTAINER_MODES.has(mode)
       : shape === "breaks" ? mode === "AIR"
-      : shape === "bands" ? mode === "LTL"
+      : shape === "bands" || shape === "band_columns" ? mode === "LTL"
       : mode !== "AIR" && mode !== "LTL" && (!CONTAINER_MODES.has(mode) || t.columns.equipment !== undefined);
-    if (!fits) ctx.addIssue({ code: "custom", path: ["tables", i], message: `${shape === "unpivot" ? "an" : "a"} ${shape} table does not fit mode ${mode}${shape === "freight" && mode && CONTAINER_MODES.has(mode) ? " without an equipment column" : ""}` });
+    if (!fits) ctx.addIssue({ code: "custom", path: ["tables", i], message: `${shape === "unpivot" ? "an" : "a"} ${shape} table does not fit mode ${mode}${single && mode && CONTAINER_MODES.has(mode) ? " without an equipment column" : ""}` });
   });
 });
 

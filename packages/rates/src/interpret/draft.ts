@@ -29,7 +29,8 @@ export interface LineDraft {
   destination: RateLineEnd;
   equipment?: IsoType;
   validFrom: string;
-  validTo: string;
+  /** null = open-ended (INGEST_UFN): the line carries no valid_to until the reviewer's end date fills it. */
+  validTo: string | null;
   /** The cells the validity came from. */
   validityCells: { from: string; to: string };
   /** Person-confirmed line constants (LTL CW rule and limits, FTL truck, AIR divisor, transit days). */

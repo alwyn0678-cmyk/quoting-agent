@@ -28,8 +28,9 @@ export interface InterpretOptions {
   catalog: Catalog;
   /** The snapshot version written on every tariff; default `m<mapping version>-<sha256 prefix>`. */
   version?: string;
-  /** A reviewer's end date for an open-ended or end-less validity (≤ 400 days after its start), stored as theirs. */
-  reviewerValidTo?: string;
+  /** Data rows a reviewer excludes from this import ("don't import these rates", research XEN-UP): each is
+   *  SKIPPED(excluded_by_reviewer), never read. */
+  excludeRows?: readonly { sheet: string; row: number }[];
 }
 
 /** A cell as the interpreter reads it: shown text and type (a formula's cached result when allowed). */

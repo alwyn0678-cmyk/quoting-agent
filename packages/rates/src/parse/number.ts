@@ -1,3 +1,4 @@
+import { Dec } from "../../../core/src/money/dec.js";
 import { CURRENCIES, isCurrency, type Currency } from "../../../core/src/money/money.js";
 import type { CellType } from "../read/grid.js";
 import { ok, unparseable, type Parsed } from "./result.js";
@@ -48,6 +49,19 @@ export function parseDecimal(text: string, locale: NumberLocale, typed?: CellTyp
   const m = plainRe.exec(t) ?? grouped?.exec(t) ?? null;
   if (!m) return unparseable(`'${text.trim()}' is not a number in the declared locale (decimal '${locale.decimal}', thousands '${locale.thousands}')`);
   return bounded(m[1]!.split(locale.thousands || "\u0000").join(""), m[2], text.trim());
+}
+
+/**
+ * A percentage as written ("8,2", "8,2 %", "12%") → its fraction ("0.082"), exactly (a PCT_OF rate). A stored
+ * number is refused: Excel stores a cell shown as "8,2 %" as 0.082 and one typed 8,2 as 8.2, and the grid
+ * does not keep the cell's format — so the two cannot be told apart (fail closed; ASSUMPTIONS.md O2).
+ */
+export function parsePercent(text: string, locale: NumberLocale, typed?: CellType): Parsed<string> {
+  if (typed === "number") return unparseable(`'${text.trim()}' is a stored number in a percent column: write it as text ("8,2" or "8,2 %"), since Excel stores 8,2 % as 0.082`);
+  const n = parseDecimal(text.replace(/\s*%\s*$/, ""), { ...locale, strip: [] });
+  if (!n.ok) return unparseable(`'${text.trim()}' is not a percentage in the declared locale`);
+  const d = Dec.parse(n.value);
+  return ok(Dec.of(d.coef, d.scale + 2).toString());
 }
 
 const SYMBOLS: Readonly<Record<string, Currency>> = { "€": "EUR", "£": "GBP" };

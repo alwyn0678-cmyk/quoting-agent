@@ -50,7 +50,7 @@ export function interpretMatrix(ctx: Ctx, frame: Frame, places: PlaceContext): R
     return r.ok ? r.value : null;
   });
   if (tableFail) ctx.addOnce(tableFail.code, tableFail.message, tableFail.ref);
-  const expiredTable = !tableFail && validity!.ok && validity!.value.to < ctx.options.asOf;
+  const expiredTable = !tableFail && validity!.ok && validity!.value.to !== null && validity!.value.to < ctx.options.asOf;
 
   const perLine: { bands: Band[]; currency: Currency | null }[] = columns.map(() => ({ bands: [], currency: null }));
   let prevUpper: Dec | null = null;
