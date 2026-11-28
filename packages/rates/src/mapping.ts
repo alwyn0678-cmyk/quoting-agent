@@ -8,7 +8,8 @@ import {
 import { isIsoType } from "../../core/src/places/equipment.js";
 import { ZoneWireSchema } from "../../core/src/places/zones.js";
 import { issue, type Issue } from "./codes.js";
-import type { Grid } from "./read/grid.js";
+import { READ_LIMITS } from "./read/checks.js";
+import { parseRange, type Grid } from "./read/grid.js";
 
 /**
  * A mapping template (research D2): a versioned, declarative spec of one partner's sheet layout that the
@@ -36,7 +37,14 @@ const ChargeCode = z.string().regex(/^[A-Z0-9_]{1,24}$/, "upper-case letters, di
 const ColLetter = z.string().regex(/^[A-Z]{1,3}$/);
 /** "B2" (the table's own sheet) or "Sheet name!B2". */
 const CellAddr = z.string().regex(/^(?:[^!]{1,31}!)?[A-Z]{1,3}[1-9]\d{0,6}$/, "a cell address: B2 or Sheet!B2");
-const RangeAddr = z.string().regex(/^[A-Z]{1,3}[1-9]\d{0,6}(?::[A-Z]{1,3}[1-9]\d{0,6})?$/, "a range: A1:C40");
+/** The most cells a mapping range may cover: the largest sheet the reader accepts (READ_LIMITS). */
+export const MAX_RANGE_CELLS = READ_LIMITS.maxRowsPerSheet * READ_LIMITS.maxColsPerSheet;
+const rangeCells = (r: string): number => {
+  const c = parseRange(r);
+  return c ? (c.bottom - c.top + 1) * (c.right - c.left + 1) : Infinity;
+};
+const RangeAddr = z.string().regex(/^[A-Z]{1,3}[1-9]\d{0,6}(?::[A-Z]{1,3}[1-9]\d{0,6})?$/, "a range: A1:C40")
+  .refine((r) => rangeCells(r) <= MAX_RANGE_CELLS, `a range of at most ${MAX_RANGE_CELLS} cells (the largest sheet read)`);
 const Unlocode = z.string().regex(/^[A-Z]{2}[A-Z2-9]{3}$/);
 const Iso = z.string().refine(isIsoType, "an ISO 6346 equipment code from the core table (22G1, 42G1, 45G1, …)");
 const headers = z.union([z.string().min(1).max(120), z.array(z.string().min(1).max(120)).min(1).max(10)]).transform((h) => (Array.isArray(h) ? h : [h]));

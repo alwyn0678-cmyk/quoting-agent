@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { loadTariff } from "../../../core/src/tariff/model.js";
+import { parseMappingYaml } from "../mapping.js";
 import { codesOf, importSheets } from "../testing/import.js";
 import { scoreLines } from "../testing/score.js";
 import { G03_SHEETS, G03_MAPPING, G03_CATALOG, G03_EXPECTED, G03_HANSE } from "../testing/golden/g03.js";
@@ -59,5 +60,31 @@ describe("G03 elbkai-fcl-q1.xlsx — the German forwarder's wide FCL sheet", () 
     expect([t.tenant_id, t.source.kind, t.valid_from, t.valid_to]).toEqual(["elbkai", "rate-import", "2027-01-01", "2027-03-31"]);
     expect(loadTariff(t).ok).toBe(true);
     expect(new Set(t.lines.map((l) => l.offer_id))).toEqual(new Set(["NORTHWIND_LINES", "HANSE_OCEAN_CARRIERS", "MERIDIAN_CONTAINER_LINE"]));
+  });
+});
+
+describe("mapping ranges are capped before anything is allocated (P2a review)", () => {
+  const ranged = (range: string) => G03_MAPPING.replace("ignore_cells: [{ sheet: FCL Q1, range: A1, reason: title }]",
+    `ignore_cells: [{ sheet: FCL Q1, range: "${range}", reason: title }]`);
+  const errors = (yaml: string) => {
+    const m = parseMappingYaml(yaml);
+    return m.ok ? [] : m.issues.map((i) => `${i.code} ${i.message}`);
+  };
+
+  it("a range of more cells than the largest sheet read (5,000 × 256) is INGEST_MAPPING_INVALID: A1:XFD1048576 no longer throws, A1:ZZ20000 no longer takes seconds", () => {
+    for (const range of ["A1:XFD1048576", "A1:ZZ20000"]) {
+      expect(errors(ranged(range))).toEqual([expect.stringMatching(/^INGEST_MAPPING_INVALID ignore_cells\.0\.range: .*at most 1280000 cells/)]);
+    }
+    const notes = G03_MAPPING.replace("ignore_cells:", `notes: [{ sheet: FCL Q1, range: "A1:XFD1048576" }]\nignore_cells:`);
+    expect(errors(notes)).toEqual([expect.stringMatching(/^INGEST_MAPPING_INVALID notes\.0\.range/)]);
+  });
+
+  it("a range within the cap but past the sheet, or an end row far past it, is read only over the sheet's used area", async () => {
+    const t0 = Date.now();
+    const wide = await importSheets(G03_SHEETS, ranged("A1:IV5000"), { catalog: G03_CATALOG });
+    const deep = await importSheets(G03_SHEETS, G03_MAPPING.replace("data: { start_row: 6, stop: { blank_rows: 2 } }", "data: { start_row: 6, end_row: 900000000 }"), { catalog: G03_CATALOG });
+    expect(Date.now() - t0).toBeLessThan(3000);
+    expect(wide.tariffs[0]!.lines).toHaveLength(25);
+    expect(deep.tariffs[0]!.lines).toHaveLength(25);
   });
 });

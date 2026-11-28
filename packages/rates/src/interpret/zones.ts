@@ -63,7 +63,7 @@ export function buildZones(ctx: Ctx, sources: readonly ZoneSourceSpec[]): ZonesR
     const entries: { label: string; labelRef: string; cells: ReadCell[] }[] = [];
     if (src.layout === "rows") {
       const [lc, pc] = [colNumber(src.label)!, colNumber(src.prefixes)!];
-      for (let r = src.start_row; r <= (src.end_row ?? sheet.rowCount); r++) {
+      for (let r = src.start_row; r <= Math.min(src.end_row ?? sheet.rowCount, sheet.rowCount); r++) {
         const label = ctx.read(sheet, r, lc);
         const list = ctx.read(sheet, r, pc);
         if (!label.ok || !list.ok) continue; // a formula: already reported as blocking

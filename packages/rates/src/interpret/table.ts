@@ -116,7 +116,8 @@ const rowHasContent = (sheet: GridSheet, row: number): boolean => {
 
 function findDataRows(sheet: GridSheet, spec: TableSpec): number[] {
   const rows: number[] = [];
-  const last = spec.data.end_row ?? sheet.rowCount;
+  // Rows past the sheet's used area are empty: an end row far beyond it reads no further.
+  const last = Math.min(spec.data.end_row ?? sheet.rowCount, sheet.rowCount);
   let blanks = 0;
   for (let r = spec.data.start_row; r <= last; r++) {
     if (!rowHasContent(sheet, r)) {

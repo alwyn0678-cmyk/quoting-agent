@@ -46,6 +46,8 @@ export class Ctx {
   readonly issues: Issue[] = [];
   private readonly reported = new Set<string>();
   private readonly accounted = new Map<string, Set<string>>();
+  /** Sheets a declaration names, even where it covers only empty cells past the sheet's used area. */
+  private readonly declared = new Set<string>();
 
   constructor(readonly grid: Grid, readonly mapping: MappingSpec, readonly options: InterpretOptions) {}
 
@@ -71,13 +73,17 @@ export class Ctx {
     set.add(address(row, col));
   }
 
+  /** Account a range, capped at the sheet's used area: cells past it are empty, so nothing is allocated for them. */
   accountRange(sheet: string, top: number, left: number, bottom: number, right: number): void {
-    for (let r = top; r <= bottom; r++) for (let c = left; c <= right; c++) this.account(sheet, r, c);
+    this.declared.add(sheet);
+    const used = this.sheet(sheet);
+    const [lastRow, lastCol] = [Math.min(bottom, used?.rowCount ?? 0), Math.min(right, used?.colCount ?? 0)];
+    for (let r = top; r <= lastRow; r++) for (let c = left; c <= lastCol; c++) this.account(sheet, r, c);
   }
 
   /** Whether the interpreter read or a declaration covered any cell of this sheet. */
   touched(sheet: string): boolean {
-    return (this.accounted.get(sheet)?.size ?? 0) > 0;
+    return this.declared.has(sheet) || (this.accounted.get(sheet)?.size ?? 0) > 0;
   }
 
   isAccounted(sheet: string, addr: string): boolean {
