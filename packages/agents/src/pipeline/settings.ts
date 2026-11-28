@@ -11,8 +11,8 @@ import type { CarrierPolicy, TenantConfig } from "./tenant.js";
 
 /**
  * The hosted tenant's configuration from its company settings (P3a-1, migration 0040), read once when a run's
- * dependencies are built: quote currency, reply languages, terms reference, which carriers replies name, quote
- * validity and margin rules (through the core loadMarginRules, so a rule it refuses is the tenant's
+ * dependencies are built: quote currency, reply languages, terms reference, which carriers replies name and the
+ * owner's names for them (the trusted carrier registry), quote validity and margin rules (through the core loadMarginRules, so a rule it refuses is the tenant's
  * configuration error, never a silent drop). What the settings do not hold stays legacyTenantConfig's: the
  * name, signature and locale (`base`), three options at most, no port groups.
  *
@@ -28,7 +28,7 @@ import type { CarrierPolicy, TenantConfig } from "./tenant.js";
 
 /** The columns the worker reads (the LLM caps, the switch and the retention policy are read by P3a-5 / P3b). */
 export const COMPANY_SETTINGS_COLUMNS =
-  "tenant_id, version, quote_currency, reply_languages, terms_ref, show_carriers, quote_validity_days, margin_rules, fx_source, fuel_sources";
+  "tenant_id, version, quote_currency, reply_languages, terms_ref, show_carriers, carrier_labels, quote_validity_days, margin_rules, fx_source, fuel_sources";
 
 /** At most this many options per quote — legacyTenantConfig's, not a company setting. */
 export const HOSTED_MAX_OPTIONS = 3;
@@ -39,6 +39,9 @@ export interface CompanySettings {
   reply_languages: Language[];
   terms_ref: string | null;
   show_carriers: CarrierPolicy;
+  /** The owner's carrier names: tariff carrier (as tariffs give it) → the name replies print. The only source of a
+   *  printed carrier name — a carrier without an entry is never named (invariant 3: tariff text is untrusted). */
+  carrier_labels: Record<string, string>;
   quote_validity_days: number;
   margin_rules: MarginRule[];
   fx_source: "ecb" | "manual";
@@ -75,6 +78,19 @@ export function isTermsRef(s: string): boolean {
   return n >= 1 && n <= 80 && !/[\u0000-\u001f\u007f-\u009f]/.test(s) && s === s.replace(/^ +| +$/g, "");
 }
 
+const CONTROL = /[\u0000-\u001f\u007f-\u009f]/;
+
+/** A carrier label, as 0040's company_settings_problems and the dashboard state it: 1–40 characters (code points) of
+ *  letters, digits, spaces and & . , ' ( ) - — no control character, no surrounding space. */
+export function isCarrierLabel(s: string): boolean {
+  return /^[\p{L}\p{N} &.,'()-]{1,40}$/u.test(s) && s === s.replace(/^ +| +$/g, "");
+}
+/** The carrier a label is for, exactly as tariffs give it (core: 1–80 characters): never printed, only matched. */
+export function isCarrierKey(s: string): boolean {
+  const n = [...s].length;
+  return n >= 1 && n <= 80 && !CONTROL.test(s);
+}
+
 const CompanySettingsRowSchema = z
   .object({
     tenant_id: z.string(),
@@ -87,6 +103,15 @@ const CompanySettingsRowSchema = z
       .refine((l) => new Set(l).size === l.length, "a language is listed twice"),
     terms_ref: z.string().refine(isTermsRef, "one line of 1–80 characters, without control characters or surrounding spaces").nullable(),
     show_carriers: z.object({ sea: z.boolean(), air: z.boolean(), road: z.boolean() }).strict(),
+    carrier_labels: z
+      .array(
+        z.object({
+          carrier: z.string().refine(isCarrierKey, "1–80 characters, without control characters"),
+          label: z.string().refine(isCarrierLabel, "1–40 letters, digits, spaces or & . , ' ( ) - (no surrounding space)"),
+        }).strict(),
+      )
+      .max(200)
+      .refine((l) => new Set(l.map((e) => e.carrier)).size === l.length, "a carrier is listed twice"),
     quote_validity_days: z.number().int().min(1).max(90),
     margin_rules: z.unknown(),
     fx_source: z.enum(["ecb", "manual"]),
@@ -126,6 +151,7 @@ export function parseCompanySettings(tenantId: string, row: unknown | null): Loa
       reply_languages: r.reply_languages,
       terms_ref: r.terms_ref,
       show_carriers: r.show_carriers,
+      carrier_labels: Object.fromEntries(r.carrier_labels.map((e) => [e.carrier, e.label])),
       quote_validity_days: r.quote_validity_days,
       margin_rules: rules.rules,
       fx_source: r.fx_source,
@@ -155,7 +181,7 @@ export function settingsTenantConfig(
   const tenant: SettingsTenant = { id: tenantId, settings: s };
   return {
     id: tenantId,
-    presentation: { ...base, terms_ref: s.terms_ref },
+    presentation: { ...base, terms_ref: s.terms_ref, carrier_labels: s.carrier_labels },
     reply_languages: s.reply_languages,
     show_carriers: s.show_carriers,
     pricing: async (as_of) => {

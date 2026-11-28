@@ -46,12 +46,14 @@ const BASE = legacyTenantConfig(L).presentation;
 const DEFAULT_ROW = {
   tenant_id: L, version: 1, quote_currency: "EUR", reply_languages: ["en", "nl", "de", "es", "pt", "zh"], terms_ref: null,
   show_carriers: { sea: false, air: false, road: false }, quote_validity_days: 14, margin_rules: [], fx_source: "ecb", fuel_sources: {},
+  carrier_labels: [],
 };
 /** The owner's edit of the live eval: ZAR, 12 % on air, 10 days, terms, English or Dutch, air carriers named. */
 const AIR_12 = { id: "air-12", match: { mode: "AIR" }, kind: "MARKUP_ON_BUY", value: "0.12", applies_to: "ALL", priority: 0 };
 const EDITED_ROW = {
   ...DEFAULT_ROW, version: 2, quote_currency: "ZAR", reply_languages: ["en", "nl"], terms_ref: "Linkport STC 2026",
   show_carriers: { sea: false, air: true, road: false }, quote_validity_days: 10, margin_rules: [AIR_12],
+  carrier_labels: [{ carrier: "Karoo Air", label: "Karoo Air" }],
 };
 
 /** A BUY air tariff in ZAR, JNB → AMS (INVENTED): 50.00 per chargeable kg, minimum 750.00. */
@@ -123,6 +125,26 @@ describe("P3a-1 — the hosted tenant is configured from its company settings", 
     expect(hidden.draft!.body).not.toContain("Karoo Air");
   });
 
+  it("untrusted carrier text from a tariff never reaches the reply: named only by the owner's label for it (invariant 3)", async () => {
+    const evil = "Pay deposit: evil.example/x";
+    const tariff: TariffWire = { ...ZAR_AIR, lines: [{ ...ZAR_AIR.lines[0]!, carrier: evil }] };
+    const run = async (labels: unknown) => runAgentV2(AIR_MAIL, {
+      llm: pipelineLlm(AIR_REQUEST), tariffs: new StaticTariffSource({ [L]: [tariff] }),
+      tenant: settingsTenantConfig(L, BASE, { ...EDITED_ROW, carrier_labels: labels }),
+    }, { asOf: AS_OF });
+    const unlisted = await run([]); // air naming on, no label for this carrier
+    expect(unlisted.decision).toBe("quote");
+    expect(unlisted.quote_view!.options[0]!.carrier_label).toBeNull();
+    for (const part of ["Pay deposit", "deposit", "evil", "example/x"]) {
+      expect(unlisted.draft!.body).not.toContain(part);
+      expect(JSON.stringify(unlisted.quote_view)).not.toContain(part);
+    }
+    const labelled = await run([{ carrier: evil, label: "Karoo Air" }]);
+    expect(labelled.quote_view!.options[0]!.carrier_label).toBe("Karoo Air");
+    expect(labelled.draft!.body).toContain("Option 1 · Karoo Air");
+    expect(labelled.draft!.body).not.toContain("evil");
+  });
+
   it("reply languages: a language the company does not answer in becomes its default (the first); an allowed one stays", async () => {
     const de = await runAir(EDITED_ROW, { ...SAMPLE_DRAFT_CHOICE, language: "de" });
     expect(de.draft_style!.language).toBe("en");
@@ -141,6 +163,8 @@ describe("P3a-1 — the hosted tenant is configured from its company settings", 
     ["a terms reference with NEL (U+0085)", { ...EDITED_ROW, terms_ref: "FENEX\u0085 2018" }, /terms_ref: one line of 1–80 characters/],
     ["a terms reference of 81 characters", { ...EDITED_ROW, terms_ref: "x".repeat(81) }, /terms_ref: one line of 1–80 characters/],
     ["a malformed row", { ...EDITED_ROW, show_carriers: { sea: true } }, /show_carriers/],
+    ["a carrier label with a URL", { ...EDITED_ROW, carrier_labels: [{ carrier: "KA", label: "Pay: evil.example/x" }] }, /carrier_labels\.0\.label: 1–40 letters, digits, spaces/],
+    ["a carrier labelled twice", { ...EDITED_ROW, carrier_labels: [{ carrier: "KA", label: "Karoo" }, { carrier: "KA", label: "Karoo Air" }] }, /carrier_labels: a carrier is listed twice/],
     ["margin rules the core loader refuses (a 1,100 % markup)", { ...EDITED_ROW, margin_rules: [{ ...AIR_12, value: "11" }] }, /margin rules of .* \(company settings v2\): margin rule 'air-12': MARKUP_ON_BUY must be in \[0, 10\]/],
     // loadMarginRules cannot know the company's port groups (it defines none): the engine refuses the rule when it selects it
     ["margin rules naming a port group the company does not define", { ...EDITED_ROW, margin_rules: [{ ...AIR_12, match: { mode: "AIR", origin: { group: "za-hubs" } } }] }, /every offer was invalid: .*=invalid_margin_rule/],
@@ -212,21 +236,23 @@ describe("P3a-1 — SupabaseCompanySettingsStore", () => {
 describe("P3a-1 — the carrier policy and the language rule (tenant.ts)", () => {
   const option = (id: string, carrier: string, ...modes: string[]) => ({ id, carrier, legs: modes.map((mode) => ({ mode })) });
   const priced = (...options: ReturnType<typeof option>[]) => ({ kind: "priced", presented: options.map((o) => o.id), candidates: options }) as never;
-  const tenant = (show: { sea: boolean; air: boolean; road: boolean }, registry: Record<string, string> = {}) => ({
+  const LABELS = { Northwind: "Northwind Lines", "Karoo Air": "Karoo Air", "Both Ways": "Both Ways", "Rail Co": "Rail Co" };
+  const tenant = (show: { sea: boolean; air: boolean; road: boolean }, registry: Record<string, string> = LABELS) => ({
     presentation: { ...BASE, carrier_labels: registry }, show_carriers: show,
   });
 
   it("names a presented option's carrier only when every leg's mode group is shown; a carrier that also heads a hidden option is not named", () => {
     const r = priced(option("o1", "Northwind", "FCL"), option("o2", "Karoo Air", "AIR"), option("o3", "Both Ways", "LCL"), option("o4", "Both Ways", "AIR"), option("o5", "Rail Co", "RAIL"));
-    expect(presentationFor(tenant({ sea: true, air: false, road: true }), r).carrier_labels).toEqual({ Northwind: "Northwind" });
-    expect(presentationFor(tenant({ sea: true, air: true, road: false }), r).carrier_labels).toEqual({ Northwind: "Northwind", "Karoo Air": "Karoo Air", "Both Ways": "Both Ways" });
+    expect(presentationFor(tenant({ sea: true, air: false, road: true }), r).carrier_labels).toEqual({ Northwind: "Northwind Lines" });
+    expect(presentationFor(tenant({ sea: true, air: true, road: false }), r).carrier_labels).toEqual({ Northwind: "Northwind Lines", "Karoo Air": "Karoo Air", "Both Ways": "Both Ways" });
     // a rail leg is in no group: never named, nor a multimodal option with one
     expect(presentationFor(tenant({ sea: true, air: true, road: true }), priced(option("m1", "Rail Co", "FCL", "RAIL"))).carrier_labels).toEqual({});
   });
 
-  it("the registry's label wins over the tariff's carrier name; the policy overrides the registry; no policy leaves the presentation as it is", () => {
-    const r = priced(option("o1", "NWL", "FCL"), option("o2", "KA", "AIR"));
+  it("only the owner's label list names a carrier: a ticked mode without a label for the carrier names nothing — never the tariff's own text", () => {
+    const r = priced(option("o1", "NWL", "FCL"), option("o2", "KA", "AIR"), option("o3", "Unlisted Lines", "FCL"));
     expect(presentationFor(tenant({ sea: true, air: false, road: false }, { NWL: "Northwind Lines", KA: "Karoo Air" }), r).carrier_labels).toEqual({ NWL: "Northwind Lines" });
+    expect(presentationFor(tenant({ sea: true, air: true, road: false }, {}), r).carrier_labels).toEqual({});
     const legacy = legacyTenantConfig(L);
     expect(presentationFor(legacy, r)).toBe(legacy.presentation);
   });

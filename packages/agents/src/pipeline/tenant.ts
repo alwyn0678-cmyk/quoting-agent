@@ -47,10 +47,11 @@ export function replyChoice(tenant: Pick<TenantConfig, "reply_languages">, choic
 const CARRIER_GROUP: Readonly<Record<string, keyof CarrierPolicy>> = { FCL: "sea", LCL: "sea", BARGE: "sea", AIR: "air", LTL: "road", FTL: "road" };
 
 /**
- * The presentation a reply is rendered with. With a carrier policy, an option's carrier is named (by its
- * registry label, else as the tariff names it) when the policy shows every one of its legs' mode groups; a
- * carrier that also heads an option the policy hides is not named at all (fail closed). The core renderer
- * still never names a road haulier (ASSUMPTIONS L75), whatever the policy says.
+ * The presentation a reply is rendered with. With a carrier policy, an option's carrier is named — by the TRUSTED,
+ * owner-authored registry's label for it, never by the tariff's own text (invariant 3) — when the policy shows every
+ * one of its legs' mode groups and the registry has an entry for the carrier; a carrier without an entry, or one that
+ * also heads an option the policy hides, is not named at all (fail closed). The core renderer still never names a
+ * road haulier (ASSUMPTIONS L75), whatever the policy says.
  */
 export function presentationFor(tenant: Pick<TenantConfig, "presentation" | "show_carriers">, result: PricingResult): TenantPresentation {
   const policy = tenant.show_carriers;
@@ -69,7 +70,7 @@ export function presentationFor(tenant: Pick<TenantConfig, "presentation" | "sho
   const registry = tenant.presentation.carrier_labels;
   const carrier_labels: Record<string, string> = {};
   for (const c of shown) {
-    if (!hidden.has(c)) carrier_labels[c] = Object.hasOwn(registry, c) ? registry[c]! : c;
+    if (!hidden.has(c) && Object.hasOwn(registry, c)) carrier_labels[c] = registry[c]!;
   }
   return { ...tenant.presentation, carrier_labels };
 }

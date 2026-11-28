@@ -20,7 +20,8 @@ import { loadTariff, type TariffWire } from "../packages/core/src/tariff/model.j
  *   3. a BUY air tariff in ZAR (JNB → AMS, INVENTED rates) is stored by the worker path and activated by the owner;
  *   4. with the defaults (no margin rules), a request on that lane escalates as the engine names it — the hosted
  *      tenant never prices at cost;
- *   5. the owner edits the settings (ZAR, 12 % on air, 10 days, terms, English or Dutch, air carriers named):
+ *   5. the owner edits the settings (ZAR, 12 % on air, 10 days, terms, English or Dutch, air carriers named, a label for
+ *      Karoo Air):
  *      version + 1, one history row with the owner, one audit row; a stale write is refused (QA409);
  *   6. the next quote — productionRunDeps built afresh, as the next Trigger run does — uses them: ZAR 11,200.00
  *      (the ZAR 10,000.00 buy + 12 %), valid 10 days, the terms stated, the carrier named, a German email
@@ -69,14 +70,15 @@ const codeOf = (e: unknown): unknown => (e as { code?: unknown } | null)?.code;
 /** 0040's column defaults as a settings document (update_company_settings takes the whole document). */
 const DEFAULTS = {
   quote_currency: "EUR", reply_languages: ["en", "nl", "de", "es", "pt", "zh"], terms_ref: null,
-  show_carriers: { sea: false, air: false, road: false }, quote_validity_days: 14, margin_rules: [], fx_source: "ecb", fuel_sources: {},
+  show_carriers: { sea: false, air: false, road: false }, carrier_labels: [], quote_validity_days: 14, margin_rules: [], fx_source: "ecb", fuel_sources: {},
   llm_caps: { per_call_usd: 0.5, daily_usd: 20, monthly_usd: 300 }, llm_enabled: true,
   retention: { raw_mail_days: 90, non_quote_mail_days: 30, pseudonymise_after_days: 90, receipts_years: 7, archive_of_record: false, commercial_years: 7, auto_purge: false },
 };
 const AIR_12 = { id: "air-12", match: { mode: "AIR" }, kind: "MARKUP_ON_BUY", value: "0.12", applies_to: "ALL", priority: 0 };
 const EDITED = {
   ...DEFAULTS, quote_currency: "ZAR", reply_languages: ["en", "nl"], terms_ref: "Linkport STC 2026",
-  show_carriers: { sea: false, air: true, road: false }, quote_validity_days: 10, margin_rules: [AIR_12],
+  show_carriers: { sea: false, air: true, road: false }, carrier_labels: [{ carrier: "Karoo Air", label: "Karoo Air" }],
+  quote_validity_days: 10, margin_rules: [AIR_12],
 };
 const docOf = (row: Record<string, unknown>) => Object.fromEntries(Object.keys(DEFAULTS).map((k) => [k, row[k]]));
 
@@ -188,7 +190,7 @@ async function main(): Promise<void> {
     const stale = (await readSettings(owner)).version as number;
     const saved = await save(owner, EDITED);
     check("the edit is the next version and names what changed", saved.version === stale + 1
-      && isDeepStrictEqual(saved.changed, ["margin_rules", "quote_currency", "quote_validity_days", "reply_languages", "show_carriers", "terms_ref"]), saved);
+      && isDeepStrictEqual(saved.changed, ["carrier_labels", "margin_rules", "quote_currency", "quote_validity_days", "reply_languages", "show_carriers", "terms_ref"]), saved);
     const hist = must(await owner.from("company_settings_history").select("version, changed_by_email, settings").eq("tenant_id", L).eq("version", saved.version).single(), "history row").data as Record<string, unknown>;
     check("the history keeps the version with its owner", hist.changed_by_email === EMAIL_OWNER && isDeepStrictEqual(hist.settings, EDITED), hist.changed_by_email);
     const audit = must(await owner.from("audit_log").select("event, actor_email, detail").eq("event", "company_settings_updated").order("created_at", { ascending: false }).limit(1).single(), "audit row").data as Record<string, unknown>;
@@ -204,7 +206,7 @@ async function main(): Promise<void> {
     check("in ZAR: the ZAR 10,000.00 buy + 12 % = ZAR 11,200.00", after.quote_view?.quote_currency === "ZAR" && isDeepStrictEqual(opt?.total, { minor: "1120000", currency: "ZAR" }), opt?.total);
     check("valid 10 days (min of the tariff's end and the as-of + 10)", opt?.valid_until === "2026-12-07", opt?.valid_until);
     check("the receipt names the margin rule and the activated tariff", JSON.stringify(after.pricing).includes('"margin_rule_id":"air-12"') && JSON.stringify(after.pricing).includes(`"tariff_id":"${TARIFF_ID}"`));
-    check("the terms are stated and the air carrier named", (after.draft?.body ?? "").includes("All business is subject to our Linkport STC 2026.") && opt?.carrier_label === "Karoo Air");
+    check("the terms are stated and the air carrier named (by the owner's label)", (after.draft?.body ?? "").includes("All business is subject to our Linkport STC 2026.") && opt?.carrier_label === "Karoo Air");
     check("a German email is answered in English (German is not a reply language)", after.draft_style?.language === "en");
 
     // ── 7. rules the core loader refuses ──

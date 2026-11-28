@@ -2,7 +2,7 @@
 
 import { startTransition, useActionState, useState, type FormEvent, type ReactNode } from "react";
 import {
-  blankFuelSource, blankMarginRule, CATEGORIES, CATEGORY_LABEL, CATEGORY_SHORT, KIND_HINT, CURRENCIES, docFromDraft, draftFromDoc, FUEL_SOURCE_LABEL, FUEL_SOURCES,
+  blankCarrierLabel, blankFuelSource, blankMarginRule, MAX_CARRIER_LABELS, CATEGORIES, CATEGORY_LABEL, CATEGORY_SHORT, KIND_HINT, CURRENCIES, docFromDraft, draftFromDoc, FUEL_SOURCE_LABEL, FUEL_SOURCES,
   KIND_LABEL, KINDS, LANGUAGE_LABEL, LANGUAGES, MAX_FUEL_SERIES, MAX_MARGIN_RULES, MODES, TERMS_MAX,
   type CompanySettingsDoc, type FieldErrors, type MarginRuleDraft, type SettingsDraft, type SettingsFormState,
 } from "../../src/lib/settings";
@@ -82,7 +82,7 @@ export function SettingsForm({ doc, version, editable }: { doc: CompanySettingsD
                 {LANGUAGES.map((l) => <option key={l} value={l}>{LANGUAGE_LABEL[l]}</option>)}
               </select>
             </Field>
-            <Field group label="Name the carrier in replies" hint="Per mode. Sea covers FCL, LCL and barge; rail carriers are never named; replies never name a road haulier, whatever is ticked." wide>
+            <Field group label="Name the carrier in replies" hint="Per mode, and only carriers with a name in the list below — never a tariff's own text. Sea covers FCL, LCL and barge; rail carriers are never named; replies never name a road haulier, whatever is ticked." wide>
               <div className="ticks">
                 {(["sea", "air", "road"] as const).map((m) => (
                   <label key={m} className="tick">
@@ -93,6 +93,57 @@ export function SettingsForm({ doc, version, editable }: { doc: CompanySettingsD
               </div>
             </Field>
           </div>
+        </section>
+
+        <section className="sgroup">
+          <h2>Carrier names</h2>
+          <p className="hint">
+            The name a reply prints for each carrier, written by you. A carrier is named only if it is listed here and its mode is ticked above;
+            anything else stays unnamed. Carrier: exactly as your tariffs give it. Name: 1–40 letters, digits, spaces or &amp; . , &apos; ( ) -.
+          </p>
+          {errors.carrier_labels ? <p className="ferr">{errors.carrier_labels}</p> : null}
+          {draft.carrier_labels.length === 0 ? (
+            <div className="emptyrules">No carrier names — replies name no carrier.</div>
+          ) : (
+            <div className="tablewrap">
+              <table className="rt rules labels">
+                <thead>
+                  <tr>
+                    <th>Carrier (as tariffs give it)</th>
+                    <th>Name in replies</th>
+                    {editable ? <th aria-label="Remove" /> : null}
+                  </tr>
+                </thead>
+                <tbody>
+                  {draft.carrier_labels.map((e, i) => {
+                    const setLabel = (patch: Partial<typeof e>) => set("carrier_labels", draft.carrier_labels.map((x, j) => (j === i ? { ...x, ...patch } : x)));
+                    return (
+                      <tr key={i}>
+                        <Cell label="Carrier (as tariffs give it)" error={errors[`carrier_labels.${i}.carrier`]}>
+                          <input className="mono wide" value={e.carrier} onChange={(ev) => setLabel({ carrier: ev.target.value })} placeholder="KAROO AIR CARGO" aria-label={`Carrier ${i + 1}`} />
+                        </Cell>
+                        <Cell label="Name in replies" error={errors[`carrier_labels.${i}.label`]}>
+                          <input className="wide" value={e.label} onChange={(ev) => setLabel({ label: ev.target.value })} placeholder="Karoo Air" aria-label={`Carrier ${i + 1} name in replies`} />
+                        </Cell>
+                        {editable ? (
+                          <td className="rm">
+                            <button type="button" className="btn ghost small" onClick={() => set("carrier_labels", draft.carrier_labels.filter((_, j) => j !== i))} aria-label={`Remove carrier name ${i + 1}`}>
+                              ✕
+                            </button>
+                          </td>
+                        ) : null}
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+          {editable && draft.carrier_labels.length < MAX_CARRIER_LABELS ? (
+            <button type="button" className="btn ghost small addrow" onClick={() => set("carrier_labels", [...draft.carrier_labels, blankCarrierLabel()])}>
+              + Add carrier name
+            </button>
+          ) : null}
         </section>
 
         <section className="sgroup">

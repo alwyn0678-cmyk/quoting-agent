@@ -14,6 +14,7 @@ const llm = { client: pipelineLlm(null), routing: { extraction: "anthropic/claud
 const DEFAULT_SETTINGS_ROW = {
   tenant_id: LINKPORT_TENANT_ID, version: 1, quote_currency: "EUR", reply_languages: ["en", "nl", "de", "es", "pt", "zh"], terms_ref: null,
   show_carriers: { sea: false, air: false, road: false }, quote_validity_days: 14, margin_rules: [], fx_source: "ecb", fuel_sources: {},
+  carrier_labels: [],
 };
 
 /** The settings read productionRunDeps makes: from("company_settings").select(…).eq("tenant_id", id).maybeSingle(). */

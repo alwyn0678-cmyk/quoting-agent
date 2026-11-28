@@ -41,7 +41,8 @@ export interface TenantPresentation {
   signature: string;
   /** Trusted, admin-authored name of the tenant's trading conditions. */
   terms_ref: string | null;
-  /** Trusted registry: tariff carrier key → display label. Carriers not listed are not named; road
+  /** Trusted, owner-authored registry: tariff carrier key → display label (hosted: company_settings.carrier_labels,
+   *  validated; never the tariff's own text, which is untrusted). Carriers not listed are not named; road
    *  options name none (carrierLabel). */
   carrier_labels: Readonly<Record<string, string>>;
   /**

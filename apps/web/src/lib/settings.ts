@@ -42,6 +42,10 @@ export const FUEL_SOURCE_LABEL: Record<(typeof FUEL_SOURCES)[number], string> = 
 export const CONTROL_CHARS = /[\u0000-\u001f\u007f-\u009f]/;
 
 export const MAX_MARGIN_RULES = 500;
+export const MAX_CARRIER_LABELS = 200;
+/** A carrier label: 1–40 characters (code points) of letters, digits, spaces and & . , ' ( ) -, no surrounding space —
+ *  one rule with 0040's company_settings_problems and the worker (isCarrierLabel; a test compares them). */
+export const CARRIER_LABEL = /^[\p{L}\p{N} &.,'()-]{1,40}$/u;
 export const MAX_FUEL_SERIES = 50;
 export const TERMS_MAX = 80;
 
@@ -57,11 +61,19 @@ export interface MarginRuleWire {
   applies_to: "ALL" | Category[];
   priority: number;
 }
+export interface CarrierLabel {
+  /** The carrier exactly as tariffs give it (matched, never printed). */
+  carrier: string;
+  /** The name replies print. */
+  label: string;
+}
 export interface CompanySettingsDoc {
   quote_currency: string;
   reply_languages: string[];
   terms_ref: string | null;
   show_carriers: { sea: boolean; air: boolean; road: boolean };
+  /** The owner's carrier names — the only name a reply prints for a carrier. */
+  carrier_labels: CarrierLabel[];
   quote_validity_days: number;
   margin_rules: MarginRuleWire[];
   fx_source: "ecb" | "manual";
@@ -79,11 +91,11 @@ export interface CompanySettingsDoc {
   };
 }
 export const SETTINGS_KEYS = [
-  "quote_currency", "reply_languages", "terms_ref", "show_carriers", "quote_validity_days", "margin_rules",
+  "quote_currency", "reply_languages", "terms_ref", "show_carriers", "carrier_labels", "quote_validity_days", "margin_rules",
   "fx_source", "fuel_sources", "llm_caps", "llm_enabled", "retention",
 ] as const satisfies readonly (keyof CompanySettingsDoc)[];
 export const SETTING_LABEL: Record<(typeof SETTINGS_KEYS)[number], string> = {
-  quote_currency: "Quote currency", reply_languages: "Reply languages", terms_ref: "Terms reference", show_carriers: "Carriers named",
+  quote_currency: "Quote currency", reply_languages: "Reply languages", terms_ref: "Terms reference", show_carriers: "Carriers named", carrier_labels: "Carrier names",
   quote_validity_days: "Quote validity", margin_rules: "Margin rules", fx_source: "FX source", fuel_sources: "Fuel index sources",
   llm_caps: "LLM spend caps", llm_enabled: "LLM switch", retention: "Retention policy",
 };
@@ -116,6 +128,7 @@ export interface SettingsDraft {
   default_language: string;
   terms_ref: string;
   show_carriers: { sea: boolean; air: boolean; road: boolean };
+  carrier_labels: CarrierLabel[];
   quote_validity_days: string;
   margin_rules: MarginRuleDraft[];
   fx_source: string;
@@ -141,6 +154,7 @@ export const blankMarginRule = (): MarginRuleDraft => ({
   applies_to: [...CATEGORIES], priority: "0",
 });
 export const blankFuelSource = (): FuelSourceDraft => ({ series: "", source: "eu_weekly_oil_bulletin", taxes: "with" });
+export const blankCarrierLabel = (): CarrierLabel => ({ carrier: "", label: "" });
 
 // ── exact decimal text ───────────────────────────────────────────────────────────────────────────────────
 const DECIMAL = /^(\d+)(?:\.(\d+))?$/;
@@ -226,6 +240,7 @@ export function draftFromDoc(doc: CompanySettingsDoc): SettingsDraft {
     default_language: doc.reply_languages[0] ?? "en",
     terms_ref: doc.terms_ref ?? "",
     show_carriers: { ...doc.show_carriers },
+    carrier_labels: doc.carrier_labels.map((e) => ({ ...e })),
     quote_validity_days: String(doc.quote_validity_days),
     margin_rules: doc.margin_rules.map(ruleDraft),
     fx_source: doc.fx_source,
@@ -362,6 +377,21 @@ export function docFromDraft(d: SettingsDraft): { ok: true; doc: CompanySettings
     if (id && ids.indexOf(id) !== i) errors[`margin_rules.${i}.id`] = "Another rule already has this id.";
   });
 
+  if (d.carrier_labels.length > MAX_CARRIER_LABELS) errors.carrier_labels = `At most ${MAX_CARRIER_LABELS} carrier names.`;
+  const carrier_labels: CarrierLabel[] = [];
+  const named = new Set<string>();
+  d.carrier_labels.forEach((e, i) => {
+    const carrier = e.carrier.trim();
+    const n = [...carrier].length;
+    if (n < 1 || n > 80 || CONTROL_CHARS.test(carrier)) errors[`carrier_labels.${i}.carrier`] = "The carrier exactly as tariffs give it (1–80 characters).";
+    else if (named.has(carrier)) errors[`carrier_labels.${i}.carrier`] = "This carrier already has a name above.";
+    named.add(carrier);
+    if (!CARRIER_LABEL.test(e.label) || e.label !== e.label.replace(/^ +| +$/g, "")) {
+      errors[`carrier_labels.${i}.label`] = "1–40 letters, digits, spaces or & . , ' ( ) - (no leading or trailing space).";
+    }
+    carrier_labels.push({ carrier, label: e.label });
+  });
+
   if (d.fx_source !== "ecb" && d.fx_source !== "manual") errors.fx_source = "Pick where FX rates come from.";
 
   if (d.fuel_sources.length > MAX_FUEL_SERIES) errors.fuel_sources = `At most ${MAX_FUEL_SERIES} fuel index series.`;
@@ -413,6 +443,7 @@ export function docFromDraft(d: SettingsDraft): { ok: true; doc: CompanySettings
       reply_languages,
       terms_ref: terms === "" ? null : terms,
       show_carriers: { sea: d.show_carriers.sea === true, air: d.show_carriers.air === true, road: d.show_carriers.road === true },
+      carrier_labels,
       quote_validity_days: validity!,
       margin_rules: rules as MarginRuleWire[],
       fx_source: d.fx_source as "ecb" | "manual",
@@ -457,6 +488,8 @@ export function draftFromJson(text: string): SettingsDraft | null {
   const ruleKeys = ["id", "mode", "origin", "destination", "kind", "value", "currency", "min_amount", "min_currency", "priority"] as const;
   if (!Array.isArray(x.margin_rules) || x.margin_rules.length > MAX_MARGIN_RULES
       || !x.margin_rules.every((r) => obj(r) && fields(r, ruleKeys, str) && strs(r.applies_to))) return null;
+  if (!Array.isArray(x.carrier_labels) || x.carrier_labels.length > MAX_CARRIER_LABELS
+      || !x.carrier_labels.every((e) => obj(e) && fields(e, ["carrier", "label"] as const, str))) return null;
   if (!Array.isArray(x.fuel_sources) || x.fuel_sources.length > MAX_FUEL_SERIES
       || !x.fuel_sources.every((f) => obj(f) && fields(f, ["series", "source", "taxes"] as const, str))) return null;
   const pick = <K extends string>(o: Record<string, unknown>, keys: readonly K[]) => Object.fromEntries(keys.map((k) => [k, o[k]])) as Record<K, never>;
@@ -466,6 +499,7 @@ export function draftFromJson(text: string): SettingsDraft | null {
     default_language: x.default_language as string,
     terms_ref: x.terms_ref as string,
     show_carriers: pick(sc, ["sea", "air", "road"]),
+    carrier_labels: (x.carrier_labels as Record<string, unknown>[]).map((e) => pick(e, ["carrier", "label"])),
     quote_validity_days: x.quote_validity_days as string,
     margin_rules: (x.margin_rules as Record<string, unknown>[]).map((r) => ({ ...pick(r, ruleKeys), applies_to: [...(r.applies_to as string[])] })),
     fx_source: x.fx_source as string,
@@ -518,7 +552,7 @@ export function changedSettings(prev: Record<string, unknown> | null, next: Reco
 export function docFromRow(row: Record<string, unknown>): CompanySettingsDoc | null {
   const doc = Object.fromEntries(SETTINGS_KEYS.map((k) => [k, row[k]])) as unknown as CompanySettingsDoc;
   const ok = typeof doc.quote_currency === "string" && Array.isArray(doc.reply_languages) && (doc.terms_ref === null || typeof doc.terms_ref === "string")
-    && obj(doc.show_carriers) && typeof doc.quote_validity_days === "number" && Array.isArray(doc.margin_rules) && typeof doc.fx_source === "string"
+    && obj(doc.show_carriers) && Array.isArray(doc.carrier_labels) && typeof doc.quote_validity_days === "number" && Array.isArray(doc.margin_rules) && typeof doc.fx_source === "string"
     && obj(doc.fuel_sources) && obj(doc.llm_caps) && typeof doc.llm_enabled === "boolean" && obj(doc.retention);
   return ok ? doc : null;
 }

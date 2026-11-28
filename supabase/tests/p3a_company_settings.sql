@@ -45,7 +45,7 @@ begin
      is distinct from ('EUR', array['en','nl','de','es','pt','zh'], null::text, '{"sea":false,"air":false,"road":false}'::jsonb, 14, '[]'::jsonb, 1) then
     insert into cs_failures values (format('the defaults do not mirror legacyTenantConfig: %s', public.company_settings_doc(s)));
   end if;
-  if (s.fx_source, s.fuel_sources, s.llm_enabled) is distinct from ('ecb', '{}'::jsonb, true)
+  if (s.fx_source, s.fuel_sources, s.llm_enabled, s.carrier_labels) is distinct from ('ecb', '{}'::jsonb, true, '[]'::jsonb)
      or s.llm_caps <> '{"per_call_usd":0.5,"daily_usd":20,"monthly_usd":300}'::jsonb
      or s.retention <> '{"raw_mail_days":90,"non_quote_mail_days":30,"pseudonymise_after_days":90,"receipts_years":7,"archive_of_record":false,"commercial_years":7,"auto_purge":false}'::jsonb then
     insert into cs_failures values (format('the stored-for-later defaults changed: %s', public.company_settings_doc(s)));
@@ -85,6 +85,14 @@ begin
     ('terms with DEL',     jsonb_set(d, '{terms_ref}', to_jsonb(U&'FENEX\007F'::text)),        'terms_ref must be'),
     ('terms with a C1',    jsonb_set(d, '{terms_ref}', to_jsonb(U&'FENEX\009F'::text)),        'terms_ref must be'),
     ('carriers',           jsonb_set(d, '{show_carriers}', '{"sea":true,"air":false}'),    'show_carriers must be'),
+    ('labels not a list',  jsonb_set(d, '{carrier_labels}', '{}'),                         'carrier_labels must be a list'),
+    ('label with a URL',   jsonb_set(d, '{carrier_labels}', '[{"carrier":"KA","label":"Pay deposit: evil.example/x"}]'), 'carrier_labels #1 (KA): the label must be 1–40'),
+    ('label of 41',        jsonb_set(d, '{carrier_labels}', jsonb_build_array(jsonb_build_object('carrier','KA','label',repeat('a',41)))), 'carrier_labels #1 (KA): the label must be 1–40'),
+    ('label with a NEL',   jsonb_set(d, '{carrier_labels}', jsonb_build_array(jsonb_build_object('carrier','KA','label',U&'Karoo\0085Air'))), 'carrier_labels #1 (KA): the label must be 1–40'),
+    ('label padded',       jsonb_set(d, '{carrier_labels}', '[{"carrier":"KA","label":" Karoo Air"}]'), 'carrier_labels #1 (KA): the label must be 1–40'),
+    ('label extra key',    jsonb_set(d, '{carrier_labels}', '[{"carrier":"KA","label":"Karoo","note":"x"}]'), 'carrier_labels #1 must be { carrier, label }'),
+    ('carrier with a tab', jsonb_set(d, '{carrier_labels}', jsonb_build_array(jsonb_build_object('carrier',E'K\tA','label','Karoo'))), 'carrier_labels #1: the carrier must be'),
+    ('carrier twice',      jsonb_set(d, '{carrier_labels}', '[{"carrier":"KA","label":"Karoo"},{"carrier":"KA","label":"Karoo Air"}]'), 'carrier_labels: carrier "KA" is listed 2 times'),
     ('validity 0',         jsonb_set(d, '{quote_validity_days}', '0'),                     'quote_validity_days must be'),
     ('validity 91',        jsonb_set(d, '{quote_validity_days}', '91'),                    'quote_validity_days must be'),
     ('validity 1.5',       jsonb_set(d, '{quote_validity_days}', '1.5'),                   'quote_validity_days must be'),
@@ -104,6 +112,11 @@ begin
       insert into cs_failures values (format('shape check (%s): expected a problem starting %L, got %s', c.label, c.expected, p));
     end if;
   end loop;
+  -- carrier labels: letters of any script, digits, spaces and & . , ' ( ) -; the carrier key is as tariffs give it
+  if cardinality(public.company_settings_problems(jsonb_set(d, '{carrier_labels}',
+       '[{"carrier":"Atlântico Sul Lines","label":"Atlântico Sul Lines"},{"carrier":"ONEY: ocean/network","label":"O''Neill & Sons, Ltd. (Asia)-1"},{"carrier":"北海","label":"北海航运"}]'))) <> 0 then
+    insert into cs_failures values ('valid carrier labels were refused');
+  end if;
   -- terms_ref counts code points (as the dashboard and the worker do): 80 accented or 60 astral characters are fine
   if cardinality(public.company_settings_problems(jsonb_set(d, '{terms_ref}', to_jsonb(repeat(U&'\00E9', 80))))) <> 0
      or cardinality(public.company_settings_problems(jsonb_set(d, '{terms_ref}', to_jsonb(repeat(U&'\+01F600', 60))))) <> 0 then

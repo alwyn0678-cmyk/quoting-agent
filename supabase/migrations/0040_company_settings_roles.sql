@@ -9,7 +9,8 @@
 --                    writes an audit row (profile_role_changed: actor or 'system', the profile, from → to).
 --   company_settings  one row per tenant: what the hosted pipeline quotes with (packages/agents
 --                    pipeline/settings.ts). Its column defaults mirror legacyTenantConfig exactly — EUR, every
---                    reply language with en first, no terms reference, no carrier named, 14 days' validity, no
+--                    reply language with en first, no terms reference, no carrier named (and no carrier label: the
+--                    owner's carrier_labels is the only source of a printed carrier name), 14 days' validity, no
 --                    margin rules — so a tenant prices as before until its owner edits them; every tenant that
 --                    exists now gets that row (the Linkport seed adds its own on a fresh local stack). FX source,
 --                    fuel sources, LLM caps, the LLM switch and the retention policy are stored for P3a-2…P3b,
@@ -90,6 +91,9 @@ create table if not exists public.company_settings (
   terms_ref           text,
   -- name the carrier in replies, per mode group (sea: FCL/LCL/barge, air, road: LTL/FTL)
   show_carriers       jsonb not null default '{"sea": false, "air": false, "road": false}',
+  -- the owner's carrier names: [{ carrier (exactly as tariffs give it), label (what replies print) }]. The ONLY source
+  -- of a printed carrier name: tariff text is untrusted (invariant 3), so an unlisted carrier is never named
+  carrier_labels      jsonb not null default '[]',
   quote_validity_days int  not null default 14,
   margin_rules        jsonb not null default '[]',
   fx_source           text not null default 'ecb',
@@ -114,7 +118,7 @@ create table if not exists public.company_settings_history (
   primary key (tenant_id, version)
 );
 
--- The settings document: the eleven settings, as update_company_settings takes them and the history keeps them.
+-- The settings document: the twelve settings, as update_company_settings takes them and the history keeps them.
 create or replace function public.company_settings_doc(s public.company_settings)
 returns jsonb
 language sql
@@ -123,7 +127,7 @@ set search_path = public
 as $$
   select jsonb_build_object(
     'quote_currency', s.quote_currency, 'reply_languages', to_jsonb(s.reply_languages), 'terms_ref', s.terms_ref,
-    'show_carriers', s.show_carriers, 'quote_validity_days', s.quote_validity_days, 'margin_rules', s.margin_rules,
+    'show_carriers', s.show_carriers, 'carrier_labels', s.carrier_labels, 'quote_validity_days', s.quote_validity_days, 'margin_rules', s.margin_rules,
     'fx_source', s.fx_source, 'fuel_sources', s.fuel_sources, 'llm_caps', s.llm_caps, 'llm_enabled', s.llm_enabled,
     'retention', s.retention)
 $$;
@@ -137,7 +141,7 @@ immutable
 set search_path = public
 as $$
 declare
-  c_keys       constant text[] := array['fuel_sources', 'fx_source', 'llm_caps', 'llm_enabled', 'margin_rules', 'quote_currency',
+  c_keys       constant text[] := array['carrier_labels', 'fuel_sources', 'fx_source', 'llm_caps', 'llm_enabled', 'margin_rules', 'quote_currency',
                                         'quote_validity_days', 'reply_languages', 'retention', 'show_carriers', 'terms_ref'];
   c_currencies constant text[] := array['EUR', 'USD', 'GBP', 'CNY', 'SGD', 'ZAR', 'BRL', 'HKD', 'INR', 'JPY'];
   c_languages  constant text[] := array['en', 'nl', 'de', 'es', 'pt', 'zh'];
@@ -195,6 +199,40 @@ begin
   end if;
   if not coalesce(v_ok, false) then
     v := v || 'show_carriers must be { sea, air, road }, each true or false'::text;
+  end if;
+
+  -- carrier_labels: the owner's names for carriers, ≤ 200. Each { carrier, label }: the carrier as tariffs give it (1–80
+  -- characters, no control character; never printed), the label 1–40 characters of letters, digits, spaces and
+  -- & . , ' ( ) - with no surrounding space — the same rule as the dashboard and the worker (isCarrierLabel)
+  v_x := p -> 'carrier_labels';
+  if jsonb_typeof(v_x) is distinct from 'array' then
+    v := v || 'carrier_labels must be a list of { carrier, label }'::text;
+  elsif jsonb_array_length(v_x) > 200 then
+    v := v || 'carrier_labels may name at most 200 carriers'::text;
+  else
+    for v_e, v_i in select e, ord from jsonb_array_elements(v_x) with ordinality x(e, ord) loop
+      v_ref := format('carrier_labels #%s', v_i)
+               || case when jsonb_typeof(v_e -> 'carrier') = 'string' then format(' (%s)', left(v_e ->> 'carrier', 80)) else '' end;
+      v_ok := false;
+      if jsonb_typeof(v_e) = 'object' then
+        v_ok := (select array_agg(k order by k collate "C") from jsonb_object_keys(v_e) k) = array['carrier', 'label'];
+      end if;
+      if not coalesce(v_ok, false) then
+        v := v || format('carrier_labels #%s must be { carrier, label }', v_i);
+        continue;
+      end if;
+      if not coalesce(jsonb_typeof(v_e -> 'carrier') = 'string' and length(v_e ->> 'carrier') between 1 and 80
+                      and (v_e ->> 'carrier') !~ '[\u0001-\u001f\u007f-\u009f]', false) then
+        v := v || format('carrier_labels #%s: the carrier must be 1–80 characters as tariffs give it, without control characters', v_i);
+      end if;
+      if not coalesce(jsonb_typeof(v_e -> 'label') = 'string' and (v_e ->> 'label') ~ '^[[:alnum:] &.,''()-]{1,40}$'
+                      and (v_e ->> 'label') = btrim(v_e ->> 'label', ' '), false) then
+        v := v || (v_ref || ': the label must be 1–40 letters, digits, spaces or & . , '' ( ) - (no surrounding space)');
+      end if;
+    end loop;
+    v := v || array(select format('carrier_labels: carrier "%s" is listed %s times', left(e ->> 'carrier', 80), count(*))
+                      from jsonb_array_elements(v_x) e where jsonb_typeof(e -> 'carrier') = 'string'
+                     group by e ->> 'carrier' having count(*) > 1 order by 1);
   end if;
 
   -- quote_validity_days: a whole number of days, 1–90
@@ -474,6 +512,7 @@ begin
          reply_languages     = array(select e from jsonb_array_elements_text(p_settings -> 'reply_languages') with ordinality x(e, ord) order by ord),
          terms_ref           = p_settings ->> 'terms_ref',
          show_carriers       = p_settings -> 'show_carriers',
+         carrier_labels      = p_settings -> 'carrier_labels',
          quote_validity_days = (p_settings ->> 'quote_validity_days')::int,
          margin_rules        = p_settings -> 'margin_rules',
          fx_source           = p_settings ->> 'fx_source',

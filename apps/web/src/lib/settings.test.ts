@@ -11,6 +11,7 @@ import { CURRENCIES as CORE_CURRENCIES } from "../../../../packages/core/src/mon
 import { LANGUAGES as CORE_LANGUAGES } from "../../../../packages/core/src/draft/phrasebook.js";
 import { ChargeCategorySchema, TariffModeSchema } from "../../../../packages/core/src/tariff/model.js";
 import { loadMarginRules, MarginRuleWireSchema } from "../../../../packages/core/src/margin/margin.js";
+import { isCarrierLabel } from "../../../../packages/agents/src/pipeline/settings.js";
 
 // apps/web builds as CommonJS (no import.meta): resolve from this file's directory
 const MIGRATION = readFileSync(join(__dirname, "../../../../supabase/migrations/0040_company_settings_roles.sql"), "utf8");
@@ -18,7 +19,7 @@ const MIGRATION = readFileSync(join(__dirname, "../../../../supabase/migrations/
 /** Migration 0040's defaults as a document (= legacyTenantConfig, plus what later steps read). */
 const DEFAULTS: CompanySettingsDoc = {
   quote_currency: "EUR", reply_languages: ["en", "nl", "de", "es", "pt", "zh"], terms_ref: null,
-  show_carriers: { sea: false, air: false, road: false }, quote_validity_days: 14, margin_rules: [], fx_source: "ecb", fuel_sources: {},
+  show_carriers: { sea: false, air: false, road: false }, carrier_labels: [], quote_validity_days: 14, margin_rules: [], fx_source: "ecb", fuel_sources: {},
   llm_caps: { per_call_usd: 0.5, daily_usd: 20, monthly_usd: 300 }, llm_enabled: true,
   retention: { raw_mail_days: 90, non_quote_mail_days: 30, pseudonymise_after_days: 90, receipts_years: 7, archive_of_record: false, commercial_years: 7, auto_purge: false },
 };
@@ -169,6 +170,23 @@ describe("P3a-1 settings — draft ⇄ document", () => {
     expect(errorsOf(draft({ retention: { ...r, receipts_years: "31" } }))["retention.receipts_years"]).toMatch(/1 to 30/);
   });
 
+  it("carrier names: the owner's label per carrier (the only name a reply prints); one rule with the database and the worker", () => {
+    const ok = docFromDraft(draft({ carrier_labels: [{ carrier: " ONEY: ocean/network ", label: "O'Neill & Sons, Ltd. (Asia)-1" }, { carrier: "北海", label: "北海航运" }] }));
+    expect(ok.ok && ok.doc.carrier_labels).toEqual([{ carrier: "ONEY: ocean/network", label: "O'Neill & Sons, Ltd. (Asia)-1" }, { carrier: "北海", label: "北海航运" }]);
+    const bad = (label: string) => errorsOf(draft({ carrier_labels: [{ carrier: "KA", label }] }))["carrier_labels.0.label"];
+    for (const label of ["Pay deposit: evil.example/x", "a".repeat(41), "Karoo\u0085Air", "", "Karoo Air!"]) expect(bad(label)).toMatch(/1–40 letters, digits, spaces/);
+    expect(bad("a".repeat(40))).toBeUndefined();
+    expect(errorsOf(draft({ carrier_labels: [{ carrier: "", label: "Karoo" }] }))["carrier_labels.0.carrier"]).toMatch(/as tariffs give it/);
+    const twice = errorsOf(draft({ carrier_labels: [{ carrier: "KA", label: "Karoo" }, { carrier: "KA", label: "Karoo Air" }] }));
+    expect(twice["carrier_labels.1.carrier"]).toMatch(/already has a name/);
+  });
+
+  it("…and the dashboard's label rule is the worker's (isCarrierLabel), case by case", () => {
+    for (const label of ["Karoo Air", "Atlântico Sul Lines", "O'Neill & Sons, Ltd. (Asia)-1", "北海航运", "a".repeat(40), "a".repeat(41), "Pay: x/y", "Karoo\u0085Air", " Karoo", "Karoo!", ""]) {
+      expect(errorsOf(draft({ carrier_labels: [{ carrier: "KA", label }] }))["carrier_labels.0.label"] === undefined).toBe(isCarrierLabel(label));
+    }
+  });
+
   it("fuel sources: one entry per series, named as tariffs name it", () => {
     const ok = docFromDraft(draft({ fuel_sources: [{ series: "WOB-DE-DIESEL", source: "eu_weekly_oil_bulletin", taxes: "without" }] }));
     expect(ok.ok && ok.doc.fuel_sources).toEqual({ "WOB-DE-DIESEL": { source: "eu_weekly_oil_bulletin", taxes: "without" } });
@@ -184,7 +202,7 @@ describe("P3a-1 settings — draft ⇄ document", () => {
 
 describe("P3a-1 settings — the posted draft is untrusted", () => {
   it("a draft survives the trip; anything else is refused (null), extra keys dropped", () => {
-    const d = draft({ margin_rules: [rule()], fuel_sources: [blankFuelSource()] });
+    const d = draft({ margin_rules: [rule()], fuel_sources: [blankFuelSource()], carrier_labels: [{ carrier: "KA", label: "Karoo Air" }] });
     expect(draftFromJson(JSON.stringify(d))).toEqual(d);
     expect(draftFromJson(JSON.stringify({ ...d, role: "owner", margin_rules: [{ ...rule(), extra: 1 }] }))).toEqual(d);
     for (const bad of ["", "{", "[]", "null", JSON.stringify({ ...d, llm_enabled: "yes" }), JSON.stringify({ ...d, margin_rules: [{ ...rule(), value: 12 }] }),

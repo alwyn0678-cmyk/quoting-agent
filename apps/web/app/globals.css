@@ -532,6 +532,8 @@ table.rt.rules input.short { min-width: 58px; max-width: 72px; }
 table.rt.rules input.tiny { min-width: 50px; max-width: 58px; }
 table.rt.rules select { min-width: 76px; }
 table.rt.rules td.rm { vertical-align: middle; }
+table.rt.rules.labels { max-width: 760px; }
+table.rt.rules.labels input.wide { min-width: 240px; }
 .withunit { display: flex; align-items: center; gap: 6px; }
 .sform .withunit input { min-width: 60px; max-width: 84px; }
 .sform .withunit select { min-width: 70px; max-width: 74px; }
@@ -614,6 +616,7 @@ table.rt.historytable .chip { margin-left: 8px; }
   table.rt.rules .withunit select { flex: 0 0 96px; width: 96px; }
   table.rt.rules td:first-child { padding-left: 0; }
   table.rt.rules select.kind { min-width: 0; }
+  table.rt.rules.labels input.wide { min-width: 0; }
   .ticks.tight { width: auto; }
   table.rt.historytable { min-width: 0 !important; }
   table.rt.historytable td { white-space: normal !important; }
