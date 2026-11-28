@@ -12,6 +12,8 @@ import {
   activateRateImport,
   rejectRateImport,
   rejectionReason,
+  endDateNote,
+  supersessionNote,
   IMPORT_PAGE_SIZE,
   MAPPING_IMPORT_LIMIT,
   SNAPSHOT_LIMIT,
@@ -242,6 +244,24 @@ const FACTS: ActivationFacts = {
   diff_readable: true,
   tariffs_readable: true,
 };
+
+describe("P2a final review — what the Activate panel says activation does (activate_rate_import, 0038–0039)", () => {
+  it("the reviewer's end date fills only the open-ended end dates; an end the sheet states is kept", () => {
+    const note = endDateNote({ min: "2026-12-01", max: "2028-01-05" });
+    expect(note).toMatch(/fills only the open-ended end dates/);
+    expect(note).toMatch(/an end the sheet states is kept/);
+    expect(note).not.toMatch(/replaces every tariff/i);
+    expect(note).toContain("Between 2026-12-01 and 2028-01-05");
+  });
+
+  it("activating retires the mapping's whole active set, by name — the set the preview lists", () => {
+    const note = supersessionNote("sup/linkport");
+    expect(note).toMatch(/the whole active set of mapping sup\/linkport/);
+    expect(note).toMatch(/listed above/);
+    expect(note).toMatch(/same tariff id.*from that tariff's start date/);
+    expect(note).toMatch(/every other one from this import's earliest start/);
+  });
+});
 
 describe("P2a C3 — when Activate is enabled (the same rule in the browser and the server action)", () => {
   it("is disabled until every warning code is acknowledged, then sends exactly the import's warning codes", () => {

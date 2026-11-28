@@ -52,10 +52,15 @@ begin
     ('mark_run_error',           false, false, true),
     ('get_rate_card',            false, false, true),
     -- rate ingestion (0036): the CLI/worker stores an import; the worker reads the effective snapshots.
-    -- create_rate_import has two overloads (0036's, kept working, and 0038's with provenance); the loop
-    -- below checks every overload against this row, and the signature check after it pins both.
+    -- create_rate_import has three overloads (0036's and 0038's, kept working, and 0039's with the diff
+    -- base); the loop below checks every overload against this row, and the signature check after it pins them.
     ('create_rate_import',       false, false, true),
-    ('get_tariff_snapshots',     false, false, true);
+    ('get_tariff_snapshots',     false, false, true),
+    -- rate ingestion (0039): the CLI reads the mapping's active set to diff a new sheet against it.
+    ('get_mapping_active_snapshots', false, false, true),
+    -- rate ingestion (0039): internal to create_rate_import / activate_rate_import (SECURITY DEFINER): no API role.
+    ('rate_mapping_active_set',  false, false, false),
+    ('rate_activation_lock_key', false, false, false);
 
   for r in
     select p.oid, p.proname
@@ -80,12 +85,14 @@ begin
     end if;
   end loop;
 
-  -- Overloads: create_rate_import is exactly 0036's 12-argument signature and 0038's with p_provenance.
+  -- Overloads: create_rate_import is exactly 0036's 12-argument signature, 0038's with p_provenance and
+  -- 0039's with p_diff_base.
   if to_regprocedure('public.create_rate_import(uuid, text, text, text, int, jsonb, text, jsonb, jsonb, jsonb, jsonb, text)') is null
      or to_regprocedure('public.create_rate_import(uuid, text, text, text, int, jsonb, text, jsonb, jsonb, jsonb, jsonb, text, jsonb)') is null
+     or to_regprocedure('public.create_rate_import(uuid, text, text, text, int, jsonb, text, jsonb, jsonb, jsonb, jsonb, text, jsonb, jsonb)') is null
      or (select count(*) from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-          where n.nspname = 'public' and p.proname = 'create_rate_import') <> 2 then
-    v_fail := v_fail || E'\n  create_rate_import: expected exactly the 0036 (12-argument) and 0038 (13-argument, provenance) signatures';
+          where n.nspname = 'public' and p.proname = 'create_rate_import') <> 3 then
+    v_fail := v_fail || E'\n  create_rate_import: expected exactly the 0036 (12-argument), 0038 (13-argument, provenance) and 0039 (14-argument, diff base) signatures';
   end if;
 
   -- Every application function must be owned by postgres (the migration role whose default

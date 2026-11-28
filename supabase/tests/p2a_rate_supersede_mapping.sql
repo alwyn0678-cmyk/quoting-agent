@@ -4,9 +4,10 @@
 -- renamed tariff id (a quarter in the id) supersedes the old one; snapshots from a different mapping, and
 -- another tenant's snapshots of the same mapping id, are untouched; the activation result names each
 -- superseded snapshot with its cause; the old import is retired; get_tariff_snapshots keeps the retired
--- snapshots in effect until the new valid_from and returns none of them after; an import of the same
--- mapping created before that activation is refused as stale (QA409: its diff was computed against the
--- retired set), while one of another mapping is not. Failures are collected and raised together. Rolls back.
+-- snapshots in effect until the new valid_from and returns none of them after (the renamed tariff beside
+-- them before its own valid_from); an import of the same mapping created before that activation
+-- is refused as stale (QA409: its diff base is the retired set, 0039), while one of another mapping is not.
+-- Failures are collected and raised together. Rolls back.
 begin;
 
 create temp table map_failures (msg text) on commit drop;
@@ -29,18 +30,23 @@ returns jsonb language sql immutable as $$
   select jsonb_build_object(
     'id', p_id, 'tenant_id', p_tenant::text, 'version', p_version, 'source', jsonb_build_object('kind', 'sheet', 'ref', 'proof'),
     'valid_from', p_from, 'valid_to', p_to, 'port_groups', '{}'::jsonb,
+    'canonical_hash', encode(sha256(convert_to(p_tenant::text || p_id || p_version, 'UTF8')), 'hex'),
     'lines', jsonb_build_array(jsonb_build_object('id', p_id || ':' || p_version, 'offer_id', 'o1', 'mode', p_mode, 'carrier', 'Proof Carrier',
       'origin', jsonb_build_object('iata', 'AMS'), 'destination', jsonb_build_object('iata', 'JFK'), 'priority', 0,
       'price_kind', 'BUY', 'source_ref', 'proof!A1',
       'charges', jsonb_build_array(jsonb_build_object('id', 'AF', 'code', 'AF', 'description', 'Freight',
         'category', 'FREIGHT', 'basis', 'PER_KG_CHARGEABLE', 'rate', '2.50', 'currency', 'EUR')))))
 $$;
+-- each import names the mapping's active set it was diffed against, read as the CLI reads it (0039)
 create function pg_temp.new_import(p_tenant uuid, p_mapping text, p_mapping_version int, p_tariffs jsonb, p_sha text)
 returns uuid language sql as $$
   select public.create_rate_import(p_tenant, p_sha, 'proof.xlsx', p_mapping, p_mapping_version,
     jsonb_build_object('mapping', p_mapping, 'version', p_mapping_version), 'fp-proof', '[]'::jsonb,
     '{"tables":[{"sheet":"Rates","table":1,"data_rows":1,"mapped":1,"skipped":0,"rejected":0,"lines":1,"skipped_by_reason":{},"rejected_by_code":{},"balanced":true}],"totals":{"mapped":1,"skipped":0,"rejected":0,"lines":1}}'::jsonb,
-    p_tariffs, '{"added":[]}'::jsonb, 'proof')
+    p_tariffs, '{"added":[]}'::jsonb, 'proof',
+    '{}'::jsonb, (select jsonb_build_object('mapping_id', p_mapping, 'snapshots',
+                    coalesce(jsonb_agg(jsonb_build_object('id', s.snapshot_id, 'content_hash', s.content_hash)), '[]'::jsonb))
+                    from public.get_mapping_active_snapshots(p_tenant, p_mapping) s))
 $$;
 create function pg_temp.effective(p_tenant uuid, p_mode text, p_as_of date) returns text language sql as $$
   select coalesce(string_agg(s.tariff_id || '@' || s.version, ',' order by s.tariff_id), '')
@@ -139,6 +145,8 @@ do $$
 declare a uuid := '0e368000-0000-4000-8000-0000000000a1'; r record;
 begin
   for r in select * from (values
+    -- the renamed Q2 tariff comes back beside the Q1 one before its own valid_from: the engine checks it
+    -- against the request's ready date (0039: p2a_rate_effective_read.sql)
     ('AIR', '2027-03-15'::date, 'lp-air-2027q1@v1,lp-air-2027q2@v1,other-air@v1'),
     ('AIR', '2027-04-10'::date, 'lp-air-2027q2@v1,other-air@v1'),
     ('LTL', '2027-03-15'::date, 'lp-ltl@v1'),

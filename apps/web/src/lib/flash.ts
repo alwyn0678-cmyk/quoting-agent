@@ -31,16 +31,22 @@ export function describeMutationError(action: ReviewerAction, error: unknown): s
 
 export type RateImportAction = "activate" | "reject";
 
-/** activate_rate_import: a newer snapshot of one of the import's tariffs was activated after the import
- *  was created, so its diff (and rate-jump warnings) are stale (migration 0036, ASSUMPTIONS N4). */
+/** activate_rate_import: the import's diff is stale — the active snapshots of its mapping are no longer
+ *  the diff base it names, or one of its tariff ids was activated again through another mapping after it
+ *  was created (migrations 0036, 0038, 0039; ASSUMPTIONS N4, N17). */
 const STALE_DIFF = "QA409";
+/** The fragment of 0039's mapping refusal (the other QA409 is the tariff-id one). */
+const STALE_BASE_FRAGMENT = "diff base is stale";
+/** rate_mappings.mapping_id's own check (migration 0036): only such an id is put into a message. */
+const MAPPING_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,119}$/;
 /** tariff_snapshots_one_active: two activations of the same tariff raced. */
 const UNIQUE_VIOLATION = "23505";
 
 /**
  * The refusals activate_rate_import / reject_rate_import raise (check_violation), matched by a fragment
- * of their own text in migration 0036 — a test asserts every fragment still occurs there. The text
- * itself is never shown: it names ids and codes, and can leak schema details.
+ * of their own text in the migrations, first match wins — a test asserts every fragment still occurs
+ * there and every such refusal, in any migration, is matched. The text itself is never shown: it names
+ * ids and codes, and can leak schema details.
  */
 export const RATE_RPC_REFUSALS: readonly [fragment: string, message: string][] = [
   ["has warnings the reviewer has not acknowledged", "Acknowledge every warning before activating — the database refused an activation with an unacknowledged warning."],
@@ -48,7 +54,13 @@ export const RATE_RPC_REFUSALS: readonly [fragment: string, message: string][] =
   ["a reviewer end date resolves INGEST_UFN only", "This import states its own validity, so it takes no end date — reload and activate it without one."],
   ["states no end date (INGEST_UFN)", "Enter the end date for its open-ended (until further notice) validity before activating."],
   ["is more than 400 days after", "That end date is more than 400 days after a tariff's start — pick an earlier one."],
+  // 0038: the end date must make every snapshot load (it never extends a tariff past a line's own end)
+  ["the line would outlast its tariff", "A line of this sheet ends after that end date, and a tariff cannot end before its lines — pick an end date on or after that line's own end, or fix the sheet and re-run the import."],
+  ["the line would end before it starts", "A line without an end date starts after that end date, so it would end before it starts — pick a later end date."],
+  ["would fill nothing", "This import is marked until further notice, but none of its tariffs is open-ended, so an end date would change nothing — re-run the import."],
   ["before it starts", "That end date is before a tariff's start — pick a later one."],
+  // 0039: a tariff without loadTariff's hash (which quote receipts name) cannot become a snapshot
+  ["carries no canonical_hash", "This import was made by an older version of the import tool and lacks the tariff fingerprints quotes are checked against — re-run the import, then activate the new one."],
   ["was already activated — a new snapshot needs a new version", "One of its tariff versions is already active, so it cannot be activated again — re-run the import with a new version."],
   ["carries no tariffs", "This import carries no tariffs, so there is nothing to activate."],
   ["not activatable", "This import was already activated, rejected or superseded — the page now shows its current state."],
@@ -59,11 +71,22 @@ export const RATE_RPC_REFUSALS: readonly [fragment: string, message: string][] =
   ["caller has no tenant", "Your account is not linked to a forwarder, so it cannot act on rate imports."],
 ];
 
-export function describeRateImportError(action: RateImportAction, error: unknown): string {
+/** What the page knew of the import when the action ran: its mapping, to name it in a stale refusal. */
+export interface RateImportContext {
+  mappingId?: string | null;
+}
+
+export function describeRateImportError(action: RateImportAction, error: unknown, context: RateImportContext = {}): string {
   const e = error as { code?: unknown; message?: unknown } | null;
   const code = e?.code;
   if (code === STALE_DIFF) {
-    return "This import changed since you opened it — reload. A newer version of one of its tariffs was activated, so its diff is out of date: re-run the import before activating.";
+    const text = typeof e?.message === "string" ? e.message : "";
+    const known = typeof context.mappingId === "string" && MAPPING_ID_RE.test(context.mappingId) ? context.mappingId : null;
+    const mapping = known ? `mapping ${known}` : "its mapping";
+    const why = text.includes(STALE_BASE_FRAGMENT)
+      ? `Another import of ${mapping} was activated after this one was made, so the active tariffs its diff was computed against have changed`
+      : `One of its tariffs was activated again through another mapping after this import was made, so its diff against ${mapping} is out of date`;
+    return `This import changed since you opened it — reload. ${why}: re-run the import before activating.`;
   }
   if (code === UNIQUE_VIOLATION) {
     return "Another activation of the same tariff happened at the same moment — reload to see which one is now active.";

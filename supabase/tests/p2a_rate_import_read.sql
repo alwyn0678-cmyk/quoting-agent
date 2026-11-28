@@ -31,6 +31,7 @@ $$;
 create function pg_temp.tariff(p_tenant uuid, p_id text, p_from text, p_to text, p_lines jsonb) returns jsonb language sql immutable as $$
   select jsonb_strip_nulls(jsonb_build_object('id', p_id, 'tenant_id', p_tenant::text, 'version', 'v1',
     'source', jsonb_build_object('kind', 'sheet', 'ref', 'proof'), 'valid_from', p_from, 'valid_to', p_to,
+    'canonical_hash', case when p_to is not null then encode(sha256(convert_to(p_tenant::text || p_id, 'UTF8')), 'hex') end,
     'port_groups', '{}'::jsonb, 'lines', p_lines))
 $$;
 

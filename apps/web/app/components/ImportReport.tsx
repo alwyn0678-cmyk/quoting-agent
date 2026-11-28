@@ -422,7 +422,7 @@ export function ImportReport({ view, related }: { view: ImportView; related: Sup
       {pending ? (
         <div className="reviewbox">
           <div className="sectlabel">Your review</div>
-          <ActivatePanel facts={view.facts} warnings={view.warnings} />
+          <ActivatePanel facts={view.facts} warnings={view.warnings} mappingId={view.mapping_id} />
           <details className="rejectbox" open={otherBlocking}>
             <summary>Reject this import…</summary>
             <form action={rejectImportAction}>

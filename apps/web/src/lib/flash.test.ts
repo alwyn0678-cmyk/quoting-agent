@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describeMutationError, describeRateImportError, RATE_RPC_REFUSALS } from "./flash.js";
 
@@ -66,10 +66,73 @@ describe("P2a C3 — rate-import activation and rejection refusals read as plain
     expect(msg).not.toMatch(/fetch failed/);
   });
 
-  it("every refusal fragment matched here is raised by migration 0036 (guards drift between the SQL and the messages)", () => {
-    // apps/web builds as CommonJS (no import.meta): resolve from this file's directory
-    const sql = readFileSync(join(__dirname, "../../../../supabase/migrations/0036_rate_ingestion.sql"), "utf8");
+  it("every refusal fragment matched here is raised by a migration (guards drift between the SQL and the messages)", () => {
+    const sql = MIGRATIONS.join("\n");
     const missing = RATE_RPC_REFUSALS.map(([fragment]) => fragment).filter((f) => !sql.includes(f));
     expect(missing).toEqual([]);
   });
+
+  it("every refusal activate_rate_import / reject_rate_import raises, in any migration, has its own message (QA409 is matched by code)", () => {
+    const unmatched = RPC_REFUSALS_IN_SQL.filter((r) => !r.qa409 && !RATE_RPC_REFUSALS.some(([fragment]) => r.text.includes(fragment)));
+    expect(RPC_REFUSALS_IN_SQL.length).toBeGreaterThan(20); // the scan found the refusals of 0036, 0038 and 0039
+    expect(unmatched.map((r) => r.text)).toEqual([]);
+  });
 });
+
+describe("P2a final review — the refusals 0038 and 0039 added, and the stale import's mapping", () => {
+  it("each new activation refusal gets its own message, never the database text", () => {
+    const cases: [string, RegExp][] = [
+      ["activate_rate_import: line air:l2 of tariff air ends (2027-06-30) after the reviewer end date 2027-02-28 — the line would outlast its tariff",
+        /a line of this sheet ends after that end date/i],
+      ["activate_rate_import: line air:l2 of tariff air starts (2027-03-01) after the reviewer end date 2027-02-28 — the line would end before it starts",
+        /a line without an end date starts after that end date/i],
+      ["activate_rate_import: no tariff of 6f0c is open-ended, so a reviewer end date would fill nothing — re-run the import",
+        /none of its tariffs is open-ended/i],
+      ["activate_rate_import: tariff air of 6f0c carries no canonical_hash (loadTariff's content hash, which quote receipts name) — re-run the import",
+        /made by an older version of the import tool/i],
+    ];
+    for (const [message, expected] of cases) {
+      const msg = describeRateImportError("activate", { code: "23514", message });
+      expect(msg).toMatch(expected);
+      expect(msg).not.toMatch(/activate_rate_import|6f0c|air:l2|canonical_hash|INGEST_/);
+    }
+    // a line that would end before it starts is not the generic "end date before a tariff's start"
+    expect(describeRateImportError("activate", { code: "23514", message: cases[1]![0] })).not.toMatch(/before a tariff's start/i);
+  });
+
+  it("the stale refusals (QA409) name the import's mapping, say why, and say to reload and re-run", () => {
+    const base = describeRateImportError("activate", {
+      code: "QA409",
+      message: "activate_rate_import: the active snapshots of mapping sup/linkport changed after import 6f0c was created, so its diff base is stale — re-run the import so its diff is current",
+    }, { mappingId: "sup/linkport" });
+    expect(base).toMatch(/^This import changed since you opened it — reload/);
+    expect(base).toMatch(/another import of mapping sup\/linkport was activated/i);
+    expect(base).toMatch(/re-run the import/i);
+    const sameId = describeRateImportError("activate", {
+      code: "QA409",
+      message: "activate_rate_import: a tariff of 6f0c was activated again after this import was created, through another mapping than sup/linkport — re-run the import so its diff is current",
+    }, { mappingId: "sup/linkport" });
+    expect(sameId).toMatch(/^This import changed since you opened it — reload/);
+    expect(sameId).toMatch(/through another mapping/i);
+    expect(sameId).toContain("mapping sup/linkport");
+    for (const m of [base, sameId]) expect(m).not.toMatch(/activate_rate_import|6f0c/);
+  });
+
+  it("without a readable mapping id the stale message stands, naming no mapping", () => {
+    const stale = { code: "QA409", message: "activate_rate_import: … diff base is stale …" };
+    expect(describeRateImportError("activate", stale)).toMatch(/^This import changed since you opened it — reload.*of its mapping/);
+    expect(describeRateImportError("activate", stale, { mappingId: "<b>x</b>" })).not.toContain("<b>");
+  });
+});
+
+// apps/web builds as CommonJS (no import.meta): resolve from this file's directory
+const MIGRATIONS_DIR = join(__dirname, "../../../../supabase/migrations");
+const MIGRATIONS = readdirSync(MIGRATIONS_DIR).filter((f) => f.endsWith(".sql")).sort().map((f) => readFileSync(join(MIGRATIONS_DIR, f), "utf8"));
+/** Every `raise exception 'activate_rate_import: …'` / `'reject_rate_import: …'` literal in the migrations,
+ *  and whether that raise uses the stale code QA409 (described by code, not by text). */
+const RPC_REFUSALS_IN_SQL = MIGRATIONS.flatMap((sql) =>
+  [...sql.matchAll(/raise exception '((?:activate|reject)_rate_import: (?:[^']|'')*)'([^;]*);/g)].map((m) => ({
+    text: m[1]!.replace(/''/g, "'"),
+    qa409: m[2]!.includes("'QA409'"),
+  })),
+);

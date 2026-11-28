@@ -11,7 +11,9 @@
 -- loadTariff's validity rules (a date a line would outlast, or that ends a line before it starts, is
 -- refused); it is refused when it would fill nothing; INGEST_NO_VALIDITY is never resolved by it; it is
 -- attributed to the reviewer on the snapshot (reviewer_valid_to, provenance.reviewer) and in the audit
--- row; each snapshot carries its own lines' provenance. Failures are collected and raised together. Rolls back.
+-- row; each snapshot carries its own lines' provenance. 0039: the snapshot's tariff is the import's without
+-- its canonical_hash (stored beside it: p2a_rate_canonical_hash.sql). Failures are collected and raised
+-- together. Rolls back.
 begin;
 
 create temp table act_failures (msg text) on commit drop;
@@ -29,11 +31,13 @@ insert into public.profiles (user_id, tenant_id) values
   ('1e362000-0000-4000-8000-0000000000a1','0e362000-0000-4000-8000-0000000000a1'),
   ('1e362000-0000-4000-8000-0000000000b1','0e362000-0000-4000-8000-0000000000b1');
 
+-- (with a canonical_hash when it states its end — any 64-hex here; the producer stores loadTariff's: 0039)
 create function pg_temp.tariff(p_tenant uuid, p_id text, p_version text, p_from text, p_to text, p_mode text default 'AIR')
 returns jsonb language sql immutable as $$
   select jsonb_strip_nulls(jsonb_build_object(
     'id', p_id, 'tenant_id', p_tenant::text, 'version', p_version, 'source', jsonb_build_object('kind', 'sheet', 'ref', 'proof'),
     'valid_from', p_from, 'valid_to', p_to, 'port_groups', '{}'::jsonb,
+    'canonical_hash', case when p_to is not null then encode(sha256(convert_to(p_tenant::text || p_id || p_version, 'UTF8')), 'hex') end,
     'lines', jsonb_build_array(jsonb_build_object('id', p_id || ':l1', 'offer_id', 'o1', 'mode', p_mode, 'carrier', 'Proof Carrier',
       'origin', jsonb_build_object('iata', 'AMS'), 'destination', jsonb_build_object('iata', 'JFK'), 'priority', 0,
       'price_kind', 'BUY', 'source_ref', 'proof!A1',
@@ -226,7 +230,7 @@ begin
                      or activated_by is distinct from '1e362000-0000-4000-8000-0000000000a1'
                      or valid_from <> '2026-12-01' or valid_to <> '2027-02-28'
                      or modes is distinct from case tariff_id when 'air' then array['AIR'] else array['LTL'] end
-                     or tariff is distinct from (select t from jsonb_array_elements(v_imp.tariffs) t where t ->> 'id' = tariff_id))) then
+                     or tariff is distinct from (select t - 'canonical_hash' from jsonb_array_elements(v_imp.tariffs) t where t ->> 'id' = tariff_id))) then
     insert into act_failures values ('a snapshot does not hold the import''s tariff, its hash, dates, modes or reviewer');
   end if;
   -- 0038: each snapshot carries the import's provenance for its own lines (so a receipt links a priced line to its cell)
