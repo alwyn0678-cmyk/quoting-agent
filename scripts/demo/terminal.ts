@@ -1,0 +1,38 @@
+import { spawnSync } from "node:child_process";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import type { TerminalRecording } from "../../apps/demo/src/data/types.js";
+
+/**
+ * The demo's "Run it yourself" terminal (apps/demo public/data/terminal/<id>.json): the CLI's real output for
+ * one golden fixture, captured here at export time and committed as data — never typed by hand. It is what
+ * `npm start` prints in replay mode (recorded model responses, the pinned mock world): the same entry point
+ * (`node --import tsx apps/cli/src/main.ts`), run without the .env file, in an environment that holds only
+ * PATH, HOME and the replay settings, so no key can reach it and nothing is spent.
+ */
+
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
+
+export const TERMINAL_FIXTURE = "m29-linkport-air-volume-wins";
+/** Replay for every model role: the extractor and the drafter as well as the default. */
+export const REPLAY_ENV = { QUOTEAGENT_MODEL: "demo/replay", QUOTEAGENT_EXTRACT_MODEL: "demo/replay", QUOTEAGENT_DRAFT_MODEL: "demo/replay" } as const;
+
+/** The command a reader runs in a clone (shown and copied by the page), for the fixture's file. */
+export const terminalCommand = (fixture: string) =>
+  `${Object.entries(REPLAY_ENV)
+    .map(([k, v]) => `${k}=${v}`)
+    .join(" ")} npm start -s -- evals/fixtures/${fixture}.json`;
+
+export function recordTerminal(fixture: string = TERMINAL_FIXTURE): TerminalRecording {
+  const env: NodeJS.ProcessEnv = { PATH: process.env.PATH, HOME: process.env.HOME, QUOTEAGENT_UNLOCODE: "off", ...REPLAY_ENV };
+  const r = spawnSync(process.execPath, ["--import", "tsx", "apps/cli/src/main.ts", `evals/fixtures/${fixture}.json`], {
+    cwd: ROOT,
+    env,
+    encoding: "utf8",
+    timeout: 120_000,
+  });
+  if (r.status !== 0) throw new Error(`terminal: the CLI exited ${r.status} on ${fixture}: ${(r.stderr || r.stdout).slice(-400)}`);
+  const output = r.stdout.replace(/\s+$/, "").split("\n");
+  if (!output[0]?.startsWith("DEMO MODE")) throw new Error(`terminal: ${fixture} did not run in replay mode`);
+  return { version: 1, id: fixture.split("-")[0]!, fixture, env: { ...REPLAY_ENV }, command: terminalCommand(fixture), output };
+}

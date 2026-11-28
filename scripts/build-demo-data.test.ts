@@ -3,6 +3,7 @@ import { SENSITIVE_KEYS } from "../packages/agents/src/pipeline/output.js";
 import { buildDemoData, checkDemoFiles, demoFiles, loadFixture, DEMO_DATA_DIR, type DemoData } from "./demo/export.js";
 import { DEMO_EXAMPLES } from "./demo/examples.js";
 import { buildIngestData, type IngestData } from "./demo/ingest.js";
+import { TERMINAL_FIXTURE, recordTerminal } from "./demo/terminal.js";
 import type { DemoTrace } from "../apps/demo/src/data/types.js";
 import { heroFacts } from "../apps/demo/src/beats.js";
 import { brushes } from "../apps/demo/src/brush.js";
@@ -196,6 +197,8 @@ describe("demo exporter — confidentiality, faithfulness, freshness", () => {
     for (const [name, text] of Object.entries(files)) {
       // The rate-import walkthrough has its own test below (its sheet is input data that holds buy rates).
       if (name.startsWith("ingest/")) continue;
+      // The terminal is the CLI's printed text, checked in its own test below.
+      if (name.startsWith("terminal/")) continue;
       // A trace is checked against its own run's buy amounts; the index (totals only) against every run's.
       const id = name.replace(/^traces\/|\.json$/g, "");
       const buys = name === "index.json" ? all : new Set([...buysOf.get(id)!, ...lineSellsOf.get(id)!]);
@@ -212,6 +215,28 @@ describe("demo exporter — confidentiality, faithfulness, freshness", () => {
       for (const b of buys) expect(values.has(b), `${name}: buy amount ${b}`).toBe(false);
     }
   });
+
+  it("the terminal is the CLI's own replay-mode output for its fixture: recorded, priced as the golden set expects, no buy amount", () => {
+    const t = data.terminal;
+    expect(t.fixture).toBe(TERMINAL_FIXTURE);
+    // Every model role replays: no key can be used, nothing is spent.
+    expect(t.env).toEqual({ QUOTEAGENT_MODEL: "demo/replay", QUOTEAGENT_EXTRACT_MODEL: "demo/replay", QUOTEAGENT_DRAFT_MODEL: "demo/replay" });
+    expect(t.command).toBe(`QUOTEAGENT_MODEL=demo/replay QUOTEAGENT_EXTRACT_MODEL=demo/replay QUOTEAGENT_DRAFT_MODEL=demo/replay npm start -s -- evals/fixtures/${TERMINAL_FIXTURE}.json`);
+    expect(t.output[0]).toMatch(/^DEMO MODE — replaying recorded model responses/);
+    expect(t.output.at(-1)).toMatch(/^\[demo\] usage above is from the recorded run/);
+    // The total it prints is the fixture's expected quote, and the run's own option 1.
+    const f = loadFixture(TERMINAL_FIXTURE);
+    const total = f.expected.quote!.total;
+    expect(t.output).toContain(`[option 1] AIR Amsterdam (AMS) → New York (JFK) — ${f.expected.quote!.currency} ${total} (valid until 2026-11-04, Polderwing Cargo)`);
+    expect(trace(TERMINAL_FIXTURE).pricing!.options[0]!.total.major).toBe(total);
+    // A cost-based offer: none of the run's buy amounts or line sells is printed.
+    const run = data.runs.find((r) => r.id === TERMINAL_FIXTURE)!;
+    const hidden = new Set([...buyAmounts(run.output.pricing), ...costBasedLineSells(run.output)]);
+    expect(hidden.size).toBeGreaterThan(3);
+    for (const line of t.output) for (const b of hidden) expect(numberTokens(line).includes(b), `${line}: ${b}`).toBe(false);
+    // Captured, not typed: a second recording prints the same lines.
+    expect(recordTerminal().output).toEqual(t.output);
+  }, 60_000);
 
   it("what the site derives for display (the hero replay, the share card) holds no SENSITIVE_KEYS key and no buy amount", () => {
     const id = HERO_EXAMPLE;
@@ -316,7 +341,7 @@ describe("demo exporter — the rate-import walkthrough (G03)", () => {
 
   it("is deterministic: a second export is byte-identical", async () => {
     const again = await buildIngestData();
-    const files = (d: IngestData) => demoFiles({ index: data.index, traces: [], ingest: d });
+    const files = (d: IngestData) => demoFiles({ index: data.index, traces: [], ingest: d, terminal: data.terminal });
     expect(files(again)).toEqual(files(data.ingest));
   }, 60_000);
 

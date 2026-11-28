@@ -483,3 +483,20 @@ export interface IngestIndex {
   version: 1;
   walkthroughs: { id: string; tab: string; title: string; status: IngestActivation["status"] }[];
 }
+
+// --- The "Run it yourself" terminal (public/data/terminal/<id>.json, scripts/demo/terminal.ts) ----------
+
+/** One real CLI run in replay mode, captured at export time: the command a reader types, and its output verbatim. */
+export interface TerminalRecording {
+  version: 1;
+  /** Short id of the run ("m29"). */
+  id: string;
+  /** The golden-set fixture it runs (evals/fixtures/<fixture>.json). */
+  fixture: string;
+  /** The replay settings the command sets: no key, nothing spent. */
+  env: Record<string, string>;
+  /** The command, as a reader runs it in a clone. */
+  command: string;
+  /** Standard output, line by line, exactly as printed. */
+  output: string[];
+}
