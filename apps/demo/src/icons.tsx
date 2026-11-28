@@ -46,6 +46,10 @@ const PATHS: Record<string, ReactElement> = {
     </>
   ),
   arrow: <path d="M5 12h13m-5-5 5 5-5 5" />,
+  out: <path d="M7.5 16.5 16.5 7.5M9 7.5h7.5V15" />,
+  // The triangle sits 1 unit right of centre: its visual mass, not its box, is centred.
+  play: <path d="M8.5 5.8v12.4a.6.6 0 0 0 .9.5l9.6-6.2a.6.6 0 0 0 0-1L9.4 5.3a.6.6 0 0 0-.9.5Z" />,
+  pause: <path d="M8.5 5.5v13M15.5 5.5v13" />,
   down: <path d="m6 9 6 6 6-6" />,
   stop: (
     <>

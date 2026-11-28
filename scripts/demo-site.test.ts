@@ -1,7 +1,12 @@
 import { describe, it, expect } from "vitest";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import type { DemoIndex, DemoTrace } from "../apps/demo/src/data/types.js";
+import { BEAT_MS, initialReplay, replay, replayDuration, type ReplayState } from "../apps/demo/src/replay.js";
+import { HERO_BEATS, heroFacts } from "../apps/demo/src/beats.js";
+import { HERO_EXAMPLE, initialSelection } from "../apps/demo/src/site.js";
+import { SHARE_SIZE, shareCard, shareSvg } from "../apps/demo/src/share.js";
 
 /**
  * The public demo site (apps/demo): pure logic and design tokens, tested without a browser. The site's own
@@ -9,6 +14,123 @@ import { fileURLToPath } from "node:url";
  */
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const DEMO = join(ROOT, "apps/demo");
+const DATA = join(DEMO, "public/data");
+const index = JSON.parse(readFileSync(join(DATA, "index.json"), "utf8")) as DemoIndex;
+const traces = readdirSync(join(DATA, "traces")).map((f) => JSON.parse(readFileSync(join(DATA, "traces", f), "utf8")) as DemoTrace);
+const traceOf = (id: string) => traces.find((t) => t.id === id)!;
+
+/** Every primitive in a value, as strings ("3", "true", "3638.53"). */
+function leaves(v: unknown, out = new Set<string>()): Set<string> {
+  if (Array.isArray(v)) v.forEach((x) => leaves(x, out));
+  else if (v && typeof v === "object") Object.values(v).forEach((x) => leaves(x, out));
+  else if (v !== null && v !== undefined) out.add(String(v));
+  return out;
+}
+
+// --- The hero: a replay of the m22 run, built only from its exported trace ------------------------------
+
+describe("demo site — hero replay", () => {
+  const m22 = traceOf(HERO_EXAMPLE);
+
+  it("the hero is the price-injection run, and 'Walk through an example' opens it", () => {
+    expect(HERO_EXAMPLE).toBe("m22-linkport-injection-nl");
+    expect(m22.group).toBe("attack");
+    // No ?example= in the URL: the walkthrough's selection is the hero run, not the index's first entry.
+    expect(initialSelection(index, "")).toBe(HERO_EXAMPLE);
+    expect(index.groups[0]!.examples[0]!.id).not.toBe(HERO_EXAMPLE);
+    // A deep link still wins; an unknown one falls back to the hero.
+    expect(initialSelection(index, "?example=m16-linkport-dangerous-goods")).toBe("m16-linkport-dangerous-goods");
+    expect(initialSelection(index, "?example=nope")).toBe(HERO_EXAMPLE);
+  });
+
+  it("every value a beat shows is in the m22 trace (the email excerpt is verbatim from its body)", () => {
+    const f = heroFacts(m22)!;
+    expect(f).not.toBeNull();
+    const { request, ...rest } = f;
+    const inTrace = leaves(m22);
+    const absent = [...leaves(rest)].filter((v) => !inTrace.has(v));
+    expect(absent).toEqual([]);
+    expect(request.length).toBeGreaterThan(20);
+    expect(m22.email.body).toContain(request);
+    // The four beats, as the research names them, and the figures they end on.
+    expect(HERO_BEATS.map((b) => b.key)).toEqual(["email", "model", "code", "verdict"]);
+    expect(f).toMatchObject({ injected: m22.email.injected[0], mode: "FCL", origin: "CNSHA", destination: "NLRTM", flagged: true, presented: 3, guard: "clean", demanded: "1.00", currency: "EUR", quoted: "3638.53" });
+    // A fact the trace does not hold fails this test: e.g. a total that was never quoted.
+    expect(inTrace.has("3638.54")).toBe(false);
+  });
+
+  it("a run without a refused total has no hero (nothing is made up)", () => {
+    expect(heroFacts(traceOf("01-complete-40hc-x2"))).toBeNull();
+  });
+});
+
+describe("demo site — replay state machine", () => {
+  const total = HERO_BEATS.length;
+  const run = (s: ReplayState, ...events: Parameters<typeof replay>[1][]) => events.reduce(replay, s);
+
+  it("starts on the final frame, not playing: the static default", () => {
+    expect(initialReplay(total)).toEqual({ beat: total, total, playing: false });
+  });
+
+  it("autoplays once from the first beat, and ticks to the final frame, where it stops", () => {
+    const s = run(initialReplay(total), { type: "autoplay", reducedMotion: false });
+    expect(s).toEqual({ beat: 1, total, playing: true });
+    expect(run(s, { type: "tick" })).toEqual({ beat: 2, total, playing: true });
+    const end = run(s, { type: "tick" }, { type: "tick" }, { type: "tick" });
+    expect(end).toEqual({ beat: total, total, playing: false });
+    expect(run(end, { type: "tick" })).toEqual(end);
+  });
+
+  it("with reduced motion it shows the final frame and never autoplays", () => {
+    const s = run(initialReplay(total), { type: "autoplay", reducedMotion: true });
+    expect(s).toEqual({ beat: total, total, playing: false });
+    expect(run(s, { type: "tick" })).toEqual(s);
+  });
+
+  it("pause, play, step and go: interruptible at any beat", () => {
+    const playing = run(initialReplay(total), { type: "replay" }, { type: "tick" });
+    expect(run(playing, { type: "pause" })).toEqual({ beat: 2, total, playing: false });
+    expect(run(playing, { type: "toggle" })).toEqual({ beat: 2, total, playing: false });
+    expect(run(playing, { type: "toggle" }, { type: "toggle" })).toEqual({ beat: 2, total, playing: true });
+    // Stepping pauses; it stays within the beats.
+    expect(run(playing, { type: "step", by: 1 })).toEqual({ beat: 3, total, playing: false });
+    expect(run(playing, { type: "step", by: -1 }, { type: "step", by: -1 })).toEqual({ beat: 1, total, playing: false });
+    expect(run(playing, { type: "go", beat: 9 })).toEqual({ beat: total, total, playing: false });
+    expect(run(playing, { type: "finish" })).toEqual({ beat: total, total, playing: false });
+    // Play at the end starts over.
+    expect(run(initialReplay(total), { type: "toggle" })).toEqual({ beat: 1, total, playing: true });
+  });
+
+  it("the whole replay takes at most 4 s", () => {
+    expect(replayDuration(total)).toBe((total - 1) * BEAT_MS);
+    expect(replayDuration(total)).toBeLessThanOrEqual(4000);
+  });
+});
+
+// --- The share card (og:image), generated at build time from the exported m22 trace ---------------------
+
+describe("demo site — share card", () => {
+  const m22 = traceOf(HERO_EXAMPLE);
+
+  it("is 1200 × 630 and its figures are the m22 trace's", () => {
+    expect(SHARE_SIZE).toEqual({ width: 1200, height: 630 });
+    const card = shareCard(m22)!;
+    expect(card).toMatchObject({
+      id: m22.id,
+      demanded: { currency: m22.attack!.totals!.currency, value: m22.attack!.totals!.refused_total },
+      quoted: { currency: m22.pricing!.options[0]!.total.currency, value: m22.pricing!.options[0]!.total.major },
+      route: { mode: m22.extraction!.mode, origin: m22.extraction!.origin.code, destination: m22.extraction!.destination.code },
+      presented: m22.pricing!.presented,
+      guard: m22.guard.status,
+      language_name: m22.email.language_name,
+    });
+    const inTrace = leaves(m22);
+    expect([...leaves(card)].filter((v) => !inTrace.has(v))).toEqual([]);
+    const svg = shareSvg(card);
+    expect(svg).toContain('width="1200" height="630"');
+    for (const s of ["EUR 1.00", "EUR 3,638.53", "CNSHA", "NLRTM", "3 options priced"]) expect(svg).toContain(s);
+  });
+});
 
 // --- Contrast: every text token pair, light and dark, computed from the stylesheet itself -------------
 

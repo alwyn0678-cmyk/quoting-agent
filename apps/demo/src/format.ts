@@ -1,4 +1,4 @@
-import type { Amount } from "./data/types";
+import type { Amount } from "./data/types.js";
 
 /**
  * Display formatting over the exporter's exact decimal strings — string arithmetic only, never a float,

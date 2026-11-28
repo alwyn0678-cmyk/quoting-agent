@@ -52,10 +52,29 @@ const js = all.filter((f) => extname(f) === ".js");
 const jsGzip = js.reduce((n, f) => n + gzipSync(readFileSync(f), { level: 9 }).length, 0);
 if (jsGzip > JS_BUDGET) problems.push(`JavaScript is ${jsGzip} bytes gzipped, over the ${JS_BUDGET}-byte budget (${JS_BASELINE} + 15 KB)`);
 
+// 3. The share card: og.png, a 1200 × 630 PNG, named by both pages' og:image and twitter:image.
+const og = join(DIST, "og.png");
+let ogSize = null;
+if (!existsSync(og)) problems.push("og.png is missing");
+else {
+  const png = readFileSync(og);
+  if (png.readUInt32BE(0) !== 0x89504e47 || png.toString("ascii", 12, 16) !== "IHDR") problems.push("og.png is not a PNG");
+  else ogSize = { width: png.readUInt32BE(16), height: png.readUInt32BE(20), bytes: png.length };
+  if (ogSize && (ogSize.width !== 1200 || ogSize.height !== 630)) problems.push(`og.png is ${ogSize.width} × ${ogSize.height}, not 1200 × 630`);
+}
+for (const page of ["index.html", "rate-import/index.html"]) {
+  const html = readFileSync(join(DIST, page), "utf8");
+  for (const key of ['property="og:image"', 'name="twitter:image"', 'property="og:image:width" content="1200"', 'property="og:image:height" content="630"', 'name="twitter:card" content="summary_large_image"']) {
+    if (!html.includes(key)) problems.push(`${page} has no <meta ${key}>`);
+  }
+  const src = /property="og:image" content="([^"]+)"/.exec(html)?.[1] ?? "";
+  if (!/^https:\/\/.+\/og\.png$/.test(src)) problems.push(`${page}: og:image is not an absolute URL of og.png (${src})`);
+}
+
 if (problems.length > 0) {
   console.error(`check-build: ${problems.length} problem(s):\n  ${problems.join("\n  ")}`);
   process.exit(1);
 }
 console.log(
-  `check-build: ${fonts.length} WOFF2 fonts, ${fontBytes} bytes (budget ${FONT_BUDGET}); JavaScript ${jsGzip} bytes gzipped (budget ${JS_BUDGET}, +${jsGzip - JS_BASELINE} over the pre-redesign ${JS_BASELINE})`,
+  `check-build: ${fonts.length} WOFF2 fonts, ${fontBytes} bytes (budget ${FONT_BUDGET}); JavaScript ${jsGzip} bytes gzipped (budget ${JS_BUDGET}, +${jsGzip - JS_BASELINE} over the pre-redesign ${JS_BASELINE}); og.png ${ogSize.width} × ${ogSize.height}, ${ogSize.bytes} bytes`,
 );

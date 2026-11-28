@@ -4,6 +4,9 @@ import { buildDemoData, checkDemoFiles, demoFiles, loadFixture, DEMO_DATA_DIR, t
 import { DEMO_EXAMPLES } from "./demo/examples.js";
 import { buildIngestData, type IngestData } from "./demo/ingest.js";
 import type { DemoTrace } from "../apps/demo/src/data/types.js";
+import { heroFacts } from "../apps/demo/src/beats.js";
+import { shareCard, shareSvg, shareAlt } from "../apps/demo/src/share.js";
+import { HERO_EXAMPLE } from "../apps/demo/src/site.js";
 
 /**
  * The public demo's exporter (scripts/build-demo-data.ts): the real v2 pipeline over curated golden-set
@@ -208,6 +211,22 @@ describe("demo exporter — confidentiality, faithfulness, freshness", () => {
     }
   });
 
+  it("what the site derives for display (the hero replay, the share card) holds no SENSITIVE_KEYS key and no buy amount", () => {
+    const id = HERO_EXAMPLE;
+    const run = data.runs.find((r) => r.id === id)!;
+    const buys = new Set([...buyAmounts(run.output.pricing), ...costBasedLineSells(run.output)]);
+    expect(buys.size).toBeGreaterThan(5); // m22 is cost-based: its line buys and sells exist, and must stay out
+    const t = trace(id);
+    const card = shareCard(t)!;
+    const derived: Record<string, unknown> = { hero: heroFacts(t), card, svg: shareSvg(card), alt: shareAlt(card) };
+    for (const [name, value] of Object.entries(derived)) {
+      expect(value, name).toBeTruthy();
+      const { keys, strings } = walkJson(value);
+      for (const k of SENSITIVE_KEYS) expect(keys.has(k), `${name}: key ${k}`).toBe(false);
+      for (const s of strings) for (const b of buys) expect(numberTokens(s).includes(b), `${name}: buy amount ${b}`).toBe(false);
+    }
+  });
+
   it("covers every curated example, and fails the build when an example's outcome differs from its fixture expectation", async () => {
     expect(data.traces.map((t) => t.fixture.id)).toEqual(DEMO_EXAMPLES.map((e) => e.fixture));
     const flipped = (id: string) => {
@@ -324,6 +343,23 @@ describe("demo exporter — the rate-import walkthrough (G03)", () => {
     }
   });
 });
+
+/** Every key and every string value in a value. */
+function walkJson(v: unknown): { keys: Set<string>; strings: string[] } {
+  const keys = new Set<string>();
+  const strings: string[] = [];
+  const walk = (x: unknown): void => {
+    if (Array.isArray(x)) x.forEach(walk);
+    else if (x && typeof x === "object") for (const [k, y] of Object.entries(x)) (keys.add(k), walk(y));
+    else if (typeof x === "string") strings.push(x);
+    else if (typeof x === "number") strings.push(String(x));
+  };
+  walk(v);
+  return { keys, strings };
+}
+
+/** The numbers in a text, as plain decimals ("EUR 3,638.53" → "3638.53"; "363853" stays). */
+const numberTokens = (s: string) => [...s.matchAll(/\d[\d,]*(?:\.\d+)?/g)].map((m) => m[0].replace(/,/g, ""));
 
 /** Every buy amount of a run, as minor and major strings: line buys and BUY-side FX receipts. */
 function buyAmounts(pricing: unknown): Set<string> {

@@ -5,10 +5,12 @@
  */
 import { renderToString } from "react-dom/server";
 import type { DemoIndex, DemoTrace, IngestIndex, IngestWalkthrough } from "./data/types";
-import { Picker } from "./App";
+import { HeroReplay, Picker } from "./App";
 import { TraceView } from "./Trace";
 import { Walkthrough } from "./RateImport";
 import { money, num } from "./format";
+import { HERO_BEATS, heroFacts } from "./beats";
+import { HERO_EXAMPLE, initialSelection } from "./site";
 
 const index = (import.meta.glob("../public/data/index.json", { eager: true, import: "default" }) as Record<string, DemoIndex>)["../public/data/index.json"];
 const traces = Object.values(import.meta.glob("../public/data/traces/*.json", { eager: true, import: "default" }) as Record<string, DemoTrace>);
@@ -25,6 +27,24 @@ expect(entries.length === traces.length, `index lists ${entries.length} examples
 
 const picker = renderToString(<Picker index={index} selected={entries[0]!.id} onSelect={() => {}} />);
 for (const e of entries) expect(picker.includes(esc(e.title)), `picker card for ${e.id}`);
+
+// The home page opens on the hero run ("Walk through an example"), and the hero's server render is the
+// replay's final frame: every beat shown, nothing playing, the demanded total struck against the quoted one.
+expect(initialSelection(index, "") === HERO_EXAMPLE, `the walkthrough opens ${HERO_EXAMPLE}`);
+{
+  const m22 = traces.find((t) => t.id === HERO_EXAMPLE);
+  const facts = m22 ? heroFacts(m22) : null;
+  if (!m22 || !facts) failures.push(`hero: ${HERO_EXAMPLE} has no replay`);
+  else {
+    const html = renderToString(<HeroReplay facts={facts} onOpen={() => {}} />).replace(/<!-- -->/g, "");
+    expect((html.match(/data-shown="true"/g) ?? []).length === HERO_BEATS.length * 2, "hero: final frame shows every beat (and every dot)");
+    expect(!html.includes('data-shown="false"') && html.includes('data-playing="false"'), "hero: final frame, not playing");
+    expect(html.includes(`<mark class="inj">${esc(m22.email.injected[0]!)}</mark>`), "hero: injection marked");
+    expect(html.includes(`<span class="strike">${m22.attack!.totals!.currency} ${num(m22.attack!.totals!.refused_total!)}</span>`), "hero: demanded total struck");
+    expect(html.includes(esc(money(m22.pricing!.options[0]!.total))), "hero: option 1 total");
+    expect(html.includes('aria-label="Replay this run"') && html.includes('aria-live="polite"'), "hero: replay control and live region");
+  }
+}
 
 for (const t of traces) {
   const html = renderToString(<TraceView trace={t} />);
@@ -100,4 +120,4 @@ for (const entry of ingestIndex.walkthroughs) {
 }
 
 if (failures.length > 0) throw new Error(`smoke: ${failures.length} failure(s):\n  ${failures.join("\n  ")}`);
-console.log(`smoke: picker + ${traces.length} traces render with their titles, outcomes and figures; ${ingestIndex.walkthroughs.length} rate-import walkthrough(s) render`);
+console.log(`smoke: the hero replay (final frame), picker + ${traces.length} traces render with their titles, outcomes and figures; ${ingestIndex.walkthroughs.length} rate-import walkthrough(s) render`);
