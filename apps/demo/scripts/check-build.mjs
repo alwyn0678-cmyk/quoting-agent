@@ -12,10 +12,10 @@ const DIST = resolve(HERE, "../dist");
 const KB = 1024;
 /** Fonts: Geist and Geist Mono (variable, one file each), Latin subset (Control tower, 2026-11-28). */
 export const FONT_BUDGET = 120 * KB;
-/** JavaScript, gzip level 9, every chunk: 94,540 bytes before the Instrument redesign, plus 15 KB then; the
- *  Control tower adds its own pages' entries (runs, docs), the pipeline, the lane map and the terminal: 15 KB more. */
+/** JavaScript, gzip level 9, every chunk: 94,540 bytes before the Instrument redesign, plus at most 15 KB (the
+ *  Control tower, with its pipeline, lane map and terminal, still fits it). */
 export const JS_BASELINE = 94_540;
-export const JS_BUDGET = JS_BASELINE + 30 * KB;
+export const JS_BUDGET = JS_BASELINE + 15 * KB;
 /** The pages every build must hold. */
 export const PAGES = ["index.html", "runs/index.html", "rate-import/index.html", "docs/case-study/index.html", "docs/architecture/index.html", "docs/evals/index.html", "docs/assumptions/index.html"];
 
@@ -74,7 +74,7 @@ if (!REPO_PUBLIC) for (const f of everything.filter((x) => TEXT_EXT.has(extname(
 // 3. JavaScript budget (gzip).
 const js = all.filter((f) => extname(f) === ".js");
 const jsGzip = js.reduce((n, f) => n + gzipSync(readFileSync(f), { level: 9 }).length, 0);
-if (jsGzip > JS_BUDGET) problems.push(`JavaScript is ${jsGzip} bytes gzipped, over the ${JS_BUDGET}-byte budget (${JS_BASELINE} + 30 KB)`);
+if (jsGzip > JS_BUDGET) problems.push(`JavaScript is ${jsGzip} bytes gzipped, over the ${JS_BUDGET}-byte budget (${JS_BASELINE} + 15 KB)`);
 
 // 4. The share card: og.png, a 1200 × 630 PNG, named by every page's og:image and twitter:image.
 const og = join(DIST, "og.png");

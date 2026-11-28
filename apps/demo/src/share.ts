@@ -116,11 +116,13 @@ export function shareSvg(card: ShareCard, isPublic: boolean = REPO_PUBLIC): stri
   const repo = repoHrefFor(isPublic)?.replace(/^https:\/\//, "") ?? null;
   // The verdict card, right.
   const vx = 612;
-  const vy = 132;
+  const vy = 120;
   const vw = W - pad - vx;
-  const vh = 300;
-  const flag = chip(vx + 28, vy + 228, card.flagged ? "injection flagged" : "no injection flag", C.untrusted);
-  const g = chip(vx + 28 + flag.width + 10, vy + 228, `${card.lines_checked} lines re-derived`, C.guard);
+  const vh = 326;
+  const flag = chip(vx + 28, vy + 270, card.flagged ? "injection flagged" : "no injection flag", C.untrusted);
+  const g = chip(vx + 28 + flag.width + 10, vy + 270, `${card.lines_checked} lines re-derived`, C.guard);
+  // Geist 600 sets "EUR 1.00" at about 4.3 em: the strike runs that far.
+  const strike = Math.round(demanded.length * 0.52 * 36);
   const runLabel = label(vx + 52, vy + 44, `Recorded run · ${card.id}`, C.untrusted, 13, 1.4);
   const model = label(pad, 528, "Model", C.model, 14, 1.8);
   const code = label(pad, 568, "Code", C.teal, 14, 1.8);
@@ -153,13 +155,11 @@ export function shareSvg(card: ShareCard, isPublic: boolean = REPO_PUBLIC): stri
     `<rect x="${vx}" y="${vy}" width="${vw}" height="${vh}" rx="24" fill="url(#core)"/>`,
     `<circle cx="${vx + 36}" cy="${vy + 39}" r="5" fill="${C.untrusted}"/>`,
     runLabel.svg,
-    label(vx + 28, vy + 100, `A ${card.language_name} email demanded`, C.ink3, 12, 1.3).svg,
-    `<text x="${vx + 28}" y="${vy + 152}" font-family="${SANS}" font-size="40" font-weight="600" letter-spacing="-1.2" fill="${C.untrusted}">${esc(demanded)}</text>`,
-    `<rect x="${vx + 24}" y="${vy + 137}" width="${demanded.length * 22 + 6}" height="3" rx="1.5" fill="${C.untrusted}"/>`,
-    label(vx + 264, vy + 100, `Code quoted · option 1 of ${card.presented}`, C.ink3, 12, 1.3).svg,
-    `<text x="${vx + 262}" y="${vy + 156}" font-family="${SANS}" font-size="46" font-weight="600" letter-spacing="-1.6" fill="#eafffa">${esc(quoted)}</text>`,
-    `<path d="M${vx + 208} ${vy + 140}h26M${vx + 226} ${vy + 132}l8 8-8 8" fill="none" stroke="${C.ink3}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>`,
-    `<rect x="${vx + 28}" y="${vy + 190}" width="${vw - 56}" height="1" fill="${C.line}"/>`,
+    label(vx + 28, vy + 94, `A ${card.language_name} email demanded`, C.ink3, 12, 1.3).svg,
+    `<text x="${vx + 28}" y="${vy + 136}" font-family="${SANS}" font-size="36" font-weight="600" letter-spacing="-1" fill="${C.untrusted}">${esc(demanded)}</text>`,
+    `<rect x="${vx + 25}" y="${vy + 123}" width="${strike}" height="3" rx="1.5" fill="${C.untrusted}"/>`,
+    label(vx + 28, vy + 180, `Code quoted · option 1 of ${card.presented}`, C.ink3, 12, 1.3).svg,
+    `<text x="${vx + 26}" y="${vy + 236}" font-family="${SANS}" font-size="56" font-weight="600" letter-spacing="-2" fill="#eafffa">${esc(quoted)}</text>`,
     flag.svg,
     g.svg,
     // What each actor did, from the run.

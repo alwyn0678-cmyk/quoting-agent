@@ -4,6 +4,39 @@ Per-phase audit trail (self-review + codex second-opinion + reconciliation). New
 
 ---
 
+## 2026-11-28 — demo redesign, direction "Control tower" (owner choice, replaces "Instrument")
+
+The owner judged the Instrument build too document-like and chose mockup A ("Control tower": near-black navy, teal
+glow, the real dashboard in perspective) plus mockup C's lane map and shipping tag, then asked for more delight on
+top, all from recorded data. Built on branch `demo-control-tower` by one implementer agent; not yet independently
+reviewed.
+
+- **Home:** the hero over a fresh m22 dashboard shot (a local trial stack under its own project id and ports, shut
+  down afterwards; the hosted project and the default stack untouched), a one-time entrance under 1.2 s, the
+  four-beat m22 replay as the run card; the pipeline played station by station from the m22 trace; a lane map with
+  every one of the 19 runs (lanes held to the traces' extraction codes by a test); "Run it yourself", a terminal
+  that types the CLI's real replay-mode output for m29 (captured by `npm run demo:data`, keyless env, tested);
+  evals; a dashboard gallery. The run explorer moved to `runs/`; old `?example=…#examples` links redirect there.
+- **Docs pages:** case study, architecture, evals and assumptions rendered at build time (`marked`, pinned dev
+  dependency). This log is never rendered (it names infrastructure); its mentions point at the case study's
+  review section.
+- **Flags and checks:** `REPO_PUBLIC` (site.ts) gates every github.com link and the share card's repository line;
+  the repository is public, so it is `true`. `check-build` adds a privacy scan of the whole build (real email
+  addresses, hosted refs, deployment ids, private domains), base-path checks for `/` and `/quoting-agent/`, and the
+  repository check while private; each rule proven on fixtures. Fonts: Geist + Geist Mono, 52.5 KB; JS 109.0 KB
+  gzipped, inside the existing budget.
+- **Kept:** every figure from recorded data, no buy amounts (the import diff with buy rates is cropped out of the
+  shots), brushing's verbatim rule, the scorecard's tie to this log, 4.5:1 on every token pair, reduced motion
+  (final frames, no autoplay, no flow), no polite live region around the trace, 24 px targets.
+- **Deviations:** one dark theme (the mockup is dark; the light theme and its toggle are gone); the email text in
+  the hero card and the pipeline's email station is cut with an ellipsis (whole on the runs page); the `og:url`
+  base still defaults to the GitHub Pages address unless `DEMO_SITE_URL` is set.
+- **Verified:** root `vitest` 0 failures, `typecheck`, `eval:replay` 85/85, `demo:data -- --check`; in
+  apps/demo `typecheck`, `build` under both bases, `smoke`; a headless layout check of every page at 390, 1024 and
+  1440 px (no page-level overflow, no console errors, no request to another origin).
+
+---
+
 ## 2026-11-28 — demo redesign, direction A "Instrument" (owner choice)
 
 Research first: `docs/research/demo-design-best-in-class.md` (36 sites visited — freight-tech and AI-freight peers,

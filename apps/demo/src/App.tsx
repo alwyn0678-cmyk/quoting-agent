@@ -613,7 +613,7 @@ function Explore({ index }: { index: DemoIndex | null }) {
             The real dashboard. <span className="dim">The recorded runs. The docs.</span>
           </h2>
         </div>
-        <ul className="gallery" aria-label="Screens of the dashboard, on a local stack with the fictional tenant">
+        <ul className="gallery" aria-label="Screens of the dashboard, on a local stack with the fictional tenant" tabIndex={0}>
           {SHOTS.map((s, i) => (
             <li key={s.src} className="shot" data-reveal style={{ "--reveal-delay": `${i * 60}ms` } as CSSProperties}>
               <figure>

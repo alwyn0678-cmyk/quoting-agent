@@ -4,7 +4,7 @@ import { useJson } from "./data/load";
 import { Icon, type IconName } from "./icons";
 import { date, money, num } from "./format";
 import { OptionCard, Why } from "./Trace";
-import { PAGES, RepoLink, Shell } from "./Shell";
+import { BASE, PAGES, RepoLink, Shell } from "./Shell";
 import { colLetter, local, parseCell, rowExcerpt } from "./excerpt";
 
 /** From 1100 px the sheet stays in view beside the steps; below it, a reference opens an excerpt in place. */
@@ -1014,6 +1014,20 @@ function Activation({ w }: { w: IngestWalkthrough }) {
           </li>
         ))}
       </ul>
+      <figure className="ri-shots">
+        <div className="ri-shots-row">
+          <div className="shot-frame">
+            <img src={`${BASE}shots/rates-review.webp`} width={1600} height={607} alt="The dashboard's review panel for the G03 import: two warnings, each acknowledged by name with a ticked checkbox, and the Activate import button." loading="lazy" decoding="async" />
+          </div>
+          <div className="shot-frame">
+            <img src={`${BASE}shots/rates-activated.webp`} width={1600} height={712} alt="The same import after activation: status Activated, who activated it and which warnings they acknowledged, and its reconciliation of 10 source rows." loading="lazy" decoding="async" />
+          </div>
+        </div>
+        <figcaption className="small muted">
+          The same sheet in the dashboard, uploaded to a local trial stack where no earlier quarter is active: only the sheet's own two warnings wait for a person, who
+          acknowledges each by name and activates it.
+        </figcaption>
+      </figure>
       <Why label="Why this page has no database">
         <p>
           This page is static: the states above are what <code className="code">packages/rates</code> computes for this import, and the five rules are the database's (the

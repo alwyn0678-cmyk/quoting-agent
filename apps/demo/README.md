@@ -1,28 +1,35 @@
 # QuoteAgent public demo
 
-A static, keyless page that walks a visitor through recorded QuoteAgent runs: the email, the model's
-structured reading, the code checks, pricing with its working, the independent guard, the reply in the
-customer's language, and the human approval step. No server, no API key, no analytics.
+A static, keyless site built from recorded QuoteAgent runs: no server, no API key, no analytics. The data in
+`public/data/` is produced by the real v2 pipeline in replay mode (recorded model responses, the pinned mock world).
+Every forwarder, carrier, rate and customer is fictional. The look is direction "Control tower" (near-black navy, a
+teal glow); type is Geist and Geist Mono, self-hosted WOFF2 (Latin subset, SIL OFL; see NOTICE).
 
-The data in `public/data/` is produced by the real v2 pipeline in replay mode (recorded model responses,
-the pinned mock world). Every forwarder, carrier, rate and customer is fictional.
+## Pages
 
-The home page opens on the price-injection run (m22): its hero card replays the run in four beats built
-only from the exported trace (`src/beats.ts`, `src/replay.ts`; the final frame is the static default and
-reduced motion never autoplays), and "Walk through an example" opens it. In a run's trace, hovering or
-focusing an extracted value highlights its verbatim words in the email (`src/brush.ts`: exact substrings
-only, never fuzzy). Type is Instrument Sans and IBM Plex Mono, self-hosted WOFF2 (Latin subset, SIL OFL;
-see NOTICE).
+- **Home** (`index.html`): the hero over the real dashboard (a product shot of the m22 quote, taken on a local trial
+  stack) with the m22 run card, which replays the price-injection run in four beats built only from its exported
+  trace (`src/beats.ts`, `src/replay.ts`; the final frame is the static default, reduced motion never autoplays).
+  Then the pipeline played station by station from the same trace (`src/pipeline.ts`), a lane map of every recorded
+  run (`src/lanes.ts`, held to the traces by a test; picking a lane shows its total or why it stopped), "Run it
+  yourself" (a terminal that types the CLI's real replay-mode output for m29, `public/data/terminal/`), the evals
+  and a gallery of the dashboard (`public/shots/`).
+- **Recorded runs** (`runs/`): pick an email, follow it through the pipeline. Hovering or focusing an extracted
+  value highlights its verbatim words in the email (`src/brush.ts`: exact substrings only, never fuzzy).
+  `?example=<id>` deep-links a run; an old `?example=…#examples` link to the home page redirects here.
+- **Rate import** (`rate-import/`): golden sheet G03 (`evals/ingest/G03`, a German forwarder's FCL buy sheet)
+  through the real `packages/rates` import, offline, in six steps: the sheet as sent with its quirks numbered; the
+  saved mapping; the importer's issues and the row reconciliation; the change report against a previous quarter;
+  activation and what the database enforces; and a quote whose receipt traces option 1's freight to cell
+  `FCL Q1!I9`. From 1100 px the sheet stays in view beside the steps; below that, a reference opens an inline
+  excerpt of the sheet's own cells (`src/excerpt.ts`).
+- **Docs** (`docs/<slug>/`): the case study, architecture, evals and assumptions, rendered from `docs/*.md` at build
+  time (`scripts/docs.ts`, `marked`). Links to other documents stay on the site; `docs/AUDIT_LOG.md` is never
+  rendered (it names infrastructure) and its mentions point at the case study's review section.
 
-A second page, `rate-import/` ("Rate import" in the nav, linked from the home hero), walks one golden rate
-sheet from the carrier's spreadsheet to a priced quote: G03 (`evals/ingest/G03`, a German forwarder's FCL buy
-sheet) through the real `packages/rates` import, offline. Six steps: the sheet as sent, with its quirks numbered
-on the grid; the saved mapping; the importer's issues and the row reconciliation; the change report against a
-previous quarter; activation and what the database enforces; and a quote priced from the imported tariff whose
-receipt traces option 1's freight to cell `FCL Q1!I9`. From 1100 px the sheet stays in view beside the steps
-and a cell reference lights its cell there; below that, a reference opens an inline excerpt of the sheet's
-own cells (`src/excerpt.ts`). Two inputs are made for the page and say so: the previous quarter (G03's sheet at Q4 dates and rates)
-and the request email, priced on its gold reading (no model call; the rest is the real pipeline).
+`REPO_PUBLIC` in `src/site.ts` gates every github.com link (the source button, "Read the source", the clone
+command, repository files named on the pages, the share card's repository line). While it is `false` nothing on the
+site names the repository; `check-build` fails the build if anything does.
 
 ## Rebuild the data
 
@@ -30,42 +37,41 @@ From the repository root:
 
 ```bash
 npm ci
-npm run demo:data            # writes apps/demo/public/data (index.json, traces/<fixture>.json, ingest/*.json)
+npm run demo:data            # writes apps/demo/public/data (index, traces, ingest walkthrough, terminal recording)
 npm run demo:data -- --check # writes nothing; fails if the committed data is stale (CI runs this)
 ```
 
-The examples are listed in `scripts/demo/examples.ts`. The export fails if any example no longer passes
-its golden-set expectation. Only the customer-facing projection is exported: no buy prices, margins,
-tariff ids or hashes (tested in `scripts/build-demo-data.test.ts`).
+The examples are listed in `scripts/demo/examples.ts`. The export fails if any example no longer passes its
+golden-set expectation. Only the customer-facing projection is exported: no buy prices, margins, tariff ids or
+hashes (tested in `scripts/build-demo-data.test.ts`). The terminal recording (`scripts/demo/terminal.ts`) runs the
+CLI's entry point without the .env file, in an environment holding only PATH, HOME and the replay settings.
 
-The walkthrough is built by `scripts/demo/ingest.ts` into `public/data/ingest/` (`index.json`, `g03.json`). It
-fails if G03's issues or reconciliation no longer match `evals/ingest/G03/expected.json`, or if option 1's
-freight no longer traces to `FCL Q1!I9`. G03 is a buy sheet: its rates appear only in the sheet grid, as the
-carrier's own input. The change report carries Δ% and cells, never amounts; the mapping is shown without its
-comment lines (one restates a sheet amount); the quote is totals-only. A test walks every walkthrough file for
-`SENSITIVE_KEYS` and for any buy amount outside the sheet, and checks that a second export is byte-identical.
+The walkthrough is built by `scripts/demo/ingest.ts` into `public/data/ingest/`. G03 is a buy sheet: its rates
+appear only in the sheet grid, as the carrier's own input. The change report carries Δ% and cells, never amounts;
+the quote is totals-only. The product shots crop out the dashboard's import diff, which lists buy rates.
 
 ## Run the site locally
 
 ```bash
 cd apps/demo
 npm ci
-npm run dev        # http://localhost:5173/quoting-agent/ (walkthrough: /quoting-agent/rate-import/)
-npm run build      # static files in dist/ (index.html, rate-import/index.html, og.png), then scripts/check-build.mjs:
-                   # nothing loaded from another origin, only self-hosted WOFF2 fonts within 90 KB, JS within the
-                   # budget, og.png 1200 × 630 and its meta tags
+npm run dev        # http://localhost:5173/quoting-agent/
+npm run build      # static files in dist/, then scripts/check-build.mjs: every page present; nothing loaded from
+                   # another origin; only self-hosted WOFF2 fonts within 120 KB; JS within its budget; og.png;
+                   # every page reference under the base; a privacy scan (no real email address, no hosted
+                   # project refs or deployment ids); no github.com while REPO_PUBLIC is false
+DEMO_BASE=/ npm run build   # the same site served at a domain root (Vercel)
 npx vite preview   # serve dist/ at http://localhost:4173/quoting-agent/
 npm run typecheck
-npm run smoke      # server-renders the hero replay, every example and the walkthrough: figures, rail, brushing, layout
+npm run smoke      # server-renders the hero, the pipeline, the lane map, the terminal, every run, the walkthrough
+                   # and the docs: figures, links, the repository flag
 ```
 
 ## Publish
 
-`.github/workflows/demo-pages.yml` builds and deploys to GitHub Pages. It runs only when started by hand
-(workflow_dispatch), after Pages is enabled for the repository with GitHub Actions as the source. The
-Vite `base` is `/quoting-agent/` for the GitHub Pages project page; set `DEMO_BASE=/` to serve the site at a domain's root (Vercel).
-
-The share card (`og.png`) is rendered at build time from the exported m22 trace (`src/share.ts`,
+`.github/workflows/demo-pages.yml` builds and deploys to GitHub Pages when started by hand. The Vite `base` is
+`/quoting-agent/` for the GitHub Pages project page; set `DEMO_BASE=/` to serve the site at a domain's root
+(Vercel). The share card (`og.png`) is rendered at build time from the exported m22 trace (`src/share.ts`,
 `scripts/og.ts`: resvg in WebAssembly, with the card's own fonts). Its `og:image` must be an absolute URL; it
-defaults to `https://alwyn0678-cmyk.github.io/quoting-agent/`. Set `DEMO_SITE_URL` at build time if the page
-is served elsewhere.
+defaults to `https://alwyn0678-cmyk.github.io/quoting-agent/`. Set `DEMO_SITE_URL` at build time if the page is
+served elsewhere.
