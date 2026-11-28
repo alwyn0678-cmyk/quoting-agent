@@ -161,6 +161,14 @@ describe("P2a C3 — an import's report as the reviewer sees it", () => {
     ]);
   });
 
+  it("an open-ended (UFN) tariff's diff stays readable: its sides carry no valid_to", () => {
+    const { valid_to: _none, ...open } = tariff("2026-12", "2026-12-01", "unused", [line("a", "CNSHA", "DEHAM", "22G1", "2950")]);
+    const diff = JSON.parse(JSON.stringify(diffTariffs([], [open as TariffWire]))) as unknown;
+    const view = buildImportView(raw({ status: "blocked", issues: [{ code: "INGEST_UFN", severity: "block" }], diff }));
+    expect(view.diff?.rows[0]?.new).toMatchObject({ amount: "2950 USD", valid_from: "2026-12-01", valid_to: null });
+    expect(view.facts.diff_readable).toBe(true);
+  });
+
   it("a diff that is not in the report shape is unreadable — and an unreadable diff cannot be activated", () => {
     for (const diff of [{}, { added: ["elbkai-fcl"], removed: [], changed: [] }, { ...REAL_DIFF, rows: [{ bucket: "CHANGED" }] }, { ...REAL_DIFF, counts: { ADDED: "1" } }]) {
       const view = buildImportView(raw({ diff }));
@@ -241,7 +249,9 @@ describe("P2a C3 — when Activate is enabled (the same rule in the browser and 
     const blocked = { ...FACTS, status: "blocked", warning_codes: [], blocking_codes: ["INGEST_UFN", "INGEST_UNKNOWN_PLACE"] };
     const state = activationState(blocked, [], "2027-02-28");
     expect(state.allowed).toBe(false);
-    expect(state.reasons.join(" ")).toMatch(/blocked by INGEST_UNKNOWN_PLACE/i);
+    expect(state.reasons.join(" ")).toMatch(/blocking issues above \(1 kind\)/i);
+    // the end date only matters once INGEST_UFN is the one blocker: no prompt for a field that is not shown
+    expect(activationState(blocked, [], null).reasons.join(" ")).not.toMatch(/end date/i);
     expect(activationState({ ...blocked, blocking_codes: ["INGEST_NO_VALIDITY"] }, [], "2027-02-28").allowed).toBe(false);
   });
 

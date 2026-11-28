@@ -101,7 +101,8 @@ const BUCKET_ORDER: Record<DiffBucket, number> = { CHANGED: 0, ADDED: 1, REMOVED
 export interface DiffSideView {
   amount: string;
   valid_from: string;
-  valid_to: string;
+  /** null: open-ended — an INGEST_UFN tariff has no end until the reviewer gives one. */
+  valid_to: string | null;
   /** The new side's sheet cell; the old side's line receipt. */
   source: string;
 }
@@ -145,8 +146,10 @@ export function parseDiffCounts(x: unknown): DiffCounts | null {
 
 function parseSide(x: unknown): DiffSideView | null | undefined {
   if (x === null) return null;
-  if (!isObj(x) || !isStr(x.amount) || !isStr(x.valid_from) || !isStr(x.valid_to) || !isStr(x.source)) return undefined;
-  return { amount: x.amount, valid_from: x.valid_from, valid_to: x.valid_to, source: x.source };
+  if (!isObj(x)) return undefined;
+  const validTo = x.valid_to ?? null; // absent on an open-ended (UFN) tariff's side
+  if (!isStr(x.amount) || !isStr(x.valid_from) || !(validTo === null || isStr(validTo)) || !isStr(x.source)) return undefined;
+  return { amount: x.amount, valid_from: x.valid_from, valid_to: validTo, source: x.source };
 }
 
 function parseChange(x: unknown): DiffChangeView | null {
@@ -473,12 +476,16 @@ export function activationState(facts: ActivationFacts, acknowledged: readonly s
     reasons.push(NOT_ACTIVATABLE[facts.status] ?? `This import is ${facts.status} — it cannot be activated.`);
   }
   if (!facts.issues_readable) reasons.push("Its issues could not be read — re-run the import.");
-  if (otherBlocking.length > 0) reasons.push(`Blocked by ${otherBlocking.join(", ")} — fix the sheet or the mapping and re-run the import.`);
+  if (otherBlocking.length > 0) {
+    const n = otherBlocking.length;
+    reasons.push(`Resolve the blocking issues above (${n} kind${n === 1 ? "" : "s"}) — fix the sheet or the mapping and re-run the import.`);
+  }
   if (!facts.tariffs_readable) reasons.push("Its tariffs could not be read — re-run the import.");
   else if (facts.tariff_count === 0) reasons.push("It carries no tariffs, so there is nothing to activate.");
   if (!facts.diff_readable) reasons.push("Its diff could not be read, so there is nothing to review — re-run the import.");
   let endDate: string | null = null;
-  if (ufn) {
+  // the end date resolves INGEST_UFN only once it is the import's one blocker (the panel shows the field then)
+  if (ufn && otherBlocking.length === 0) {
     const why = validTo ? checkReviewerValidTo(facts.valid_froms, validTo) : "Enter the end date for its open-ended (until further notice) validity.";
     if (why) reasons.push(why);
     else endDate = validTo;

@@ -71,10 +71,9 @@ export async function AppShell({
             {subtitle ? <p>{subtitle}</p> : null}
           </div>
         </header>
-        <div className="pane">
-          {flash ? <FlashNote message={flash} /> : null}
-          {children}
-        </div>
+        {/* its own row above the pane: inside the flex-row pane it became a column beside the content */}
+        {flash ? <FlashNote message={flash} /> : null}
+        <div className="pane">{children}</div>
       </main>
     </div>
   );

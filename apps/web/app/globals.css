@@ -277,7 +277,7 @@ a { color: var(--teal-300); text-decoration: none; }
 }
 
 .flashnote {
-  margin: 0 0 14px; background: rgba(199, 154, 75, 0.14); border: 1px solid var(--esc-bd);
+  margin: 14px 26px 0; background: rgba(199, 154, 75, 0.14); border: 1px solid var(--esc-bd);
   border-left: 4px solid var(--esc); border-radius: var(--radius); padding: 10px 14px;
   font-size: 13px; color: var(--text); line-height: 1.5;
 }
@@ -407,8 +407,10 @@ table.rt td.file a { font-weight: 700; word-break: break-word; }
 table.rt tbody tr:hover { background: rgba(255, 255, 255, 0.03); }
 table.rt tr.past td { opacity: 0.72; }
 table.rt tr.dropped td { background: rgba(200, 55, 45, 0.08); }
-table.rt .keytext { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; color: var(--ink); min-width: 240px; }
-table.rt .chip { margin-left: 4px; }
+table.rt .keytext { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; color: var(--ink); min-width: 200px; max-width: 300px; }
+table.rt.diff td.num { white-space: nowrap; }
+/* hundreds of blurred chips in one table are costly to paint; the table's own glass is enough */
+table.rt .chip { margin-left: 4px; -webkit-backdrop-filter: none; backdrop-filter: none; }
 table.rt td > .chip:first-child { margin-left: 0; }
 table.imports td:nth-child(2) { white-space: nowrap; }
 .snapcell { display: flex; flex-direction: column; gap: 2px; }
@@ -418,6 +420,8 @@ code.cell {
   background: rgba(199, 154, 75, 0.12); border: 1px solid rgba(199, 154, 75, 0.28); white-space: nowrap;
 }
 .cell.none { font-size: 11px; color: var(--faint); font-style: italic; }
+/* a line receipt can be long (file · sheet!cell): wrap it inside tables rather than widen them */
+table.rt code.cell { white-space: normal; overflow-wrap: anywhere; max-width: 240px; }
 
 .issues { display: flex; flex-direction: column; gap: 10px; }
 .issue {
@@ -492,6 +496,22 @@ code.cell {
   .ack { flex-direction: row; min-width: 0; }
   .reviewbox { padding: 2px 14px 16px; }
   .dhdr { gap: 4px 8px; }
+  .nav a { padding: 7px 9px; font-size: 13px; }
+  .flashnote { margin: 12px 16px 0; }
+  /* report tables scroll sideways inside their wrapper instead of squeezing every cell */
+  table.rt:not(.imports) { min-width: 640px; }
+  table.rt.diff { min-width: 900px; }
+  table.rt:not(.imports) td { white-space: nowrap; }
+  table.rt td.keytext { white-space: normal; }
+  /* the imports list becomes one card per import */
+  table.rt.imports, table.rt.imports tbody, table.rt.imports tr, table.rt.imports td { display: block; width: 100%; }
+  table.rt.imports thead { display: none; }
+  table.rt.imports tr { padding: 10px 14px; border-bottom: 1px solid rgba(255, 255, 255, 0.08); }
+  table.rt.imports tr:last-child { border-bottom: none; }
+  table.rt.imports td { display: flex; justify-content: space-between; gap: 12px; padding: 3px 0; border: none; text-align: right; }
+  table.rt.imports td::before { content: attr(data-label); color: var(--muted); font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.4px; text-align: left; flex-shrink: 0; padding-top: 2px; }
+  table.rt.imports td.file { display: block; text-align: left; padding-bottom: 6px; font-size: 14px; }
+  table.rt.imports td.file::before { content: none; }
 }
 
 /* --------------------------------------------------------- Reduced motion */

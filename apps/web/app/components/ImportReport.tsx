@@ -12,6 +12,11 @@ const DIFF_ROWS_SHOWN = 300;
 const PENDING = new Set(["draft", "blocked", "ready"]);
 
 const signed = (d: string) => (d.startsWith("-") || /^0+(\.0+)?$/.test(d) ? d : `+${d}`);
+/** Δ % to two places for a steady column — padding only (the producer already rounds to 2 dp). */
+const pct2 = (p: string) => {
+  const [int, frac = ""] = p.split(".");
+  return frac.length >= 2 ? p : `${int}.${frac.padEnd(2, "0")}`;
+};
 const validity = (from: string, to: string | null) => `${from} → ${to ?? "until further notice"}`;
 
 const BUCKET: Record<DiffRowView["bucket"], { cls: string; text: string }> = {
@@ -62,8 +67,8 @@ function Tariffs({ view, rows }: { view: ImportView; rows: TariffRowView[] }) {
         <tbody>
           {rows.map((r) => (
             <tr key={r.head.id}>
-              <td className="mono">{r.head.id}</td>
-              <td>{r.head.version}</td>
+              <td className="mono nowrap">{r.head.id}</td>
+              <td className="nowrap">{r.head.version}</td>
               <td>{r.head.modes.join(", ")}</td>
               <td className="nowrap">{validity(r.head.valid_from, r.head.valid_to)}</td>
               <td className="num">{r.head.lines}</td>
@@ -106,7 +111,7 @@ function DiffTable({ view }: { view: ImportView }) {
             <thead>
               <tr>
                 <th>Change</th>
-                <th>Line (mode · carrier · origin · destination · equipment · charge · price kind)</th>
+                <th title="mode · carrier · origin · destination · equipment · charge · price kind">Line</th>
                 <th>Old</th>
                 <th>New</th>
                 <th className="num">Δ</th>
@@ -152,7 +157,7 @@ function DiffTable({ view }: { view: ImportView }) {
                   </td>
                   <td className="num">
                     {r.changes.map((c, j) => (
-                      <div key={j}>{c.delta_pct !== null ? `${signed(c.delta_pct)} %` : <span className="muted">—</span>}</div>
+                      <div key={j}>{c.delta_pct !== null ? `${signed(pct2(c.delta_pct))} %` : <span className="muted">—</span>}</div>
                     ))}
                     {r.changes.length === 0 ? <span className="muted">—</span> : null}
                   </td>
@@ -374,7 +379,9 @@ export function ImportReport({ view, rows }: { view: ImportView; rows: TariffRow
       <div className="sectlabel">Tariffs in this import</div>
       <Tariffs view={view} rows={rows} />
 
-      <div className="sectlabel">Diff against the active snapshot — sorted by |Δ %|</div>
+      <div className="sectlabel">
+        {pending ? "Diff against the active snapshot" : "Diff as reviewed — against the snapshot active when the import was made"} — sorted by |Δ %|
+      </div>
       <DiffTable view={view} />
 
       {pending ? (

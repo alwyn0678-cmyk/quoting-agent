@@ -60,19 +60,27 @@ export default async function RatesPage({
               <tbody>
                 {page.items.map((i) => (
                   <tr key={i.id}>
-                    <td className="file">
+                    <td className="file" data-label="File">
                       <Link href={`/rates/${i.id}`}>{i.file_name}</Link>
                     </td>
-                    <td className="mono">
+                    <td className="mono" data-label="Mapping">
                       {i.mapping_id} <span className="muted">v{i.mapping_version}</span>
                     </td>
-                    <td className="nowrap">{utc(i.created_at)}</td>
-                    <td>
+                    <td className="nowrap" data-label="Uploaded">
+                      {utc(i.created_at)}
+                    </td>
+                    <td data-label="Status">
                       <RateChip chip={i.chip} />
                     </td>
-                    <td className={`num ${i.blocking ? "bad" : ""}`}>{i.blocking ?? "—"}</td>
-                    <td className={`num ${i.warnings ? "warnn" : ""}`}>{i.warnings ?? "—"}</td>
-                    <td className="muted">{diffSummary(i.diff)}</td>
+                    <td className={`num ${i.blocking ? "bad" : ""}`} data-label="Blocking">
+                      {i.blocking ?? "—"}
+                    </td>
+                    <td className={`num ${i.warnings ? "warnn" : ""}`} data-label="Warnings">
+                      {i.warnings ?? "—"}
+                    </td>
+                    <td className="muted" data-label="Diff">
+                      {diffSummary(i.diff)}
+                    </td>
                   </tr>
                 ))}
               </tbody>
