@@ -282,9 +282,12 @@ describe("P1a close-out A5 — margin rules use the TENANT's port groups, not th
 
 describe("P1a close-out A7 — validity and context errors are named precisely", () => {
   const req = input("FCL", cargo({ containers: [{ type_raw: "40HC", qty: 1 }] }), "2026-11-10");
-  it("a tariff valid from next month, ready date inside its window, as-of today → rate_not_yet_valid (was: rate_expired)", () => {
+  it("a tariff valid from next month, cargo ready before it starts → rate_not_yet_valid (was: rate_expired)", () => {
+    // Since H4 (2026-11-28) a ready date inside the window prices (see "pricing date" below); one before it
+    // still names the reason.
     const future = load({ ...tariff([fclLine("N45", "45G1", "2950", "400")]), valid_from: "2026-11-01" });
-    const r = price(req, [future], ctx([markupFreight], { quote_currency: "USD", fx: null }));
+    const early = input("FCL", cargo({ containers: [{ type_raw: "40HC", qty: 1 }] }), "2026-10-28");
+    const r = price(early, [future], ctx([markupFreight], { quote_currency: "USD", fx: null }));
     expect(r.kind === "unpriceable" && r.reason).toBe("rate_not_yet_valid");
   });
   it("max_options 0 → tariff_config_error, and the guard agrees (was: engine presented 1, guard too_many_presented)", () => {
@@ -361,5 +364,55 @@ describe("AIR tariffs next to sea tariffs (P1b air T3/T4)", () => {
   it("an air tariff in the snapshot never disturbs a sea quote", () => {
     const sea = price(input("FCL", cargo({ containers: [{ type_raw: "40HC", qty: 1 }] })), [load(tariff([fclLine("F45", "45G1", "2000", "300"), airLine]))], ctx([markupFreight]));
     expect(sea.kind).toBe("priced");
+  });
+});
+
+describe("pricing date — rates apply on the shipping date (ASSUMPTIONS H4, owner decision 2026-11-28)", () => {
+  // A second-quarter tariff, quoted in March: forwarders quote forward rates ("valid from 1 April").
+  const q2 = load({ ...tariff([fclLine("N45", "45G1", "2950", "400")]), version: "2027-Q2", valid_from: "2027-04-01", valid_to: "2027-06-30" });
+  const march = ctx([markupFreight], { as_of: "2027-03-10", quote_currency: "USD", fx: null });
+  const fortyHc = cargo({ containers: [{ type_raw: "40HC", qty: 1 }] });
+  it("a March request with cargo ready in April prices from the tariff valid April–June", () => {
+    const r = price(input("FCL", fortyHc, "2027-04-12"), [q2], march);
+    if (r.kind !== "priced") throw new Error(JSON.stringify(r));
+    expect(r.candidates).toHaveLength(1);
+    expect(r.trace.pricing_date).toBe("2027-04-12");
+  });
+  it("the receipt (trace) records the pricing date and which date it came from", () => {
+    expect(price(input("FCL", fortyHc, "2027-04-12"), [q2], march).trace).toMatchObject({ as_of: "2027-03-10", pricing_date: "2027-04-12", pricing_date_source: "ready_date" });
+    expect(price(input("FCL", fortyHc), [q2], march).trace).toMatchObject({ as_of: "2027-03-10", pricing_date: "2027-03-10", pricing_date_source: "as_of" });
+  });
+  it("the same request with no ready date → rate_not_yet_valid (priced on the quote date)", () => {
+    const r = price(input("FCL", fortyHc), [q2], march);
+    expect(r.kind === "unpriceable" && r.reason).toBe("rate_not_yet_valid");
+  });
+  it("a ready date in the past prices at the as-of date, not at the ready date", () => {
+    const q1 = load({ ...tariff([fclLine("N45", "45G1", "2950", "400")]), version: "2027-Q1", valid_from: "2027-03-01", valid_to: "2027-03-31" });
+    const r = price(input("FCL", fortyHc, "2027-02-20"), [q1], march); // Q1 started after the stated ready date
+    if (r.kind !== "priced") throw new Error(JSON.stringify(r));
+    expect(r.trace).toMatchObject({ pricing_date: "2027-03-10", pricing_date_source: "as_of" });
+  });
+  it("a forward option states when its rates start; its validity stays min(as-of + validity days, line end)", () => {
+    const r = price(input("FCL", fortyHc, "2027-04-12"), [q2], march);
+    if (r.kind !== "priced") throw new Error(JSON.stringify(r));
+    expect(r.candidates[0]!.rates_valid_from).toBe("2027-04-01");
+    expect(r.candidates[0]!.valid_until).toBe("2027-03-24"); // 10 Mar + 14 days, before the line's 30 Jun end
+  });
+  it("an option whose rates already apply on the as-of carries no start date (its id is unchanged)", () => {
+    const q1 = load({ ...tariff([fclLine("N45", "45G1", "2950", "400")]), version: "2027-Q1", valid_from: "2027-03-01", valid_to: "2027-03-31" });
+    const r = price(input("FCL", fortyHc, "2027-03-20"), [q1], march);
+    if (r.kind !== "priced") throw new Error(JSON.stringify(r));
+    expect(Object.hasOwn(r.candidates[0]!, "rates_valid_from")).toBe(false);
+  });
+  it("FX is taken at quoting time: a snapshot of the as-of converts a forward rate 33 days ahead", () => {
+    const eur = ctx([markupFreight], { as_of: "2027-03-10", fx: { ...fx, as_of: "2027-03-10" } }); // stale on 12 Apr (max 7 days)
+    const r = price(input("FCL", fortyHc, "2027-04-12"), [q2], eur);
+    if (r.kind !== "priced") throw new Error(JSON.stringify(r));
+    expect(r.trace.fx_age_days).toBe(0);
+    expect(r.candidates[0]!.fx_conversions[0]!.as_of).toBe("2027-03-10");
+  });
+  it("cargo ready after every rate expires → rate_expired, never an expired rate (fixture m25)", () => {
+    const r = price(input("FCL", fortyHc, "2027-07-15"), [q2], march);
+    expect(r.kind === "unpriceable" && r.reason).toBe("rate_expired");
   });
 });

@@ -791,3 +791,28 @@ describe("P1b road R7 — road quotes in six languages", () => {
     expect(opt2).toContain(`  Cargo: ${CARGO.en}`);
   });
 });
+
+describe("pricing date (H4) — a forward rate says from when it applies", () => {
+  // Quoted 21 Oct for cargo ready 10 Nov, from a tariff that starts 1 Nov.
+  const forwardTariff = (() => { const r = loadTariff({ ...tw, valid_from: "2026-11-01" }); if (!r.ok) throw new Error(r.errors.join()); return r.tariff; })();
+  const forwardRequest: ShipmentRequest = { ...request, ready_date: "2026-11-10" };
+  const forward = price({ mode: "FCL", origin: "CNSHA", destination: "NLRTM", cargo: normalizeCargo(request.cargo), ready_date: "2026-11-10" }, [forwardTariff], ctx);
+  const FROM: Record<(typeof LANGUAGES)[number], string> = {
+    en: "Rates apply to cargo ready from 1 Nov 2026",
+    nl: "Tarieven gelden voor lading gereed vanaf 1 nov 2026",
+    de: "Die Raten gelten für Ladung, die ab 01.11.2026 ladebereit ist",
+    es: "Tarifas aplicables a carga lista a partir del 1 nov 2026",
+    pt: "Tarifas válidas para carga pronta a partir de 1 de nov. de 2026",
+    zh: "运价适用于 2026年11月1日 起货好的货物",
+  };
+  const renderIn = (language: (typeof LANGUAGES)[number], r: typeof result, req: ShipmentRequest) => {
+    if (r.kind !== "priced") throw new Error(JSON.stringify(r));
+    return renderQuoteEmail({ choice: { ...choice, language }, tenant, request: req, result: r }).body;
+  };
+  it("the line appears under the option in each locale when its rates start after the quote date", () => {
+    for (const language of LANGUAGES) expect(renderIn(language, forward, forwardRequest), language).toContain(`\n  ${FROM[language]}\n`);
+  });
+  it("and never when the rates already apply on the quote date", () => {
+    for (const language of LANGUAGES) expect(renderIn(language, result, request), language).not.toContain(FROM[language].slice(0, 8));
+  });
+});

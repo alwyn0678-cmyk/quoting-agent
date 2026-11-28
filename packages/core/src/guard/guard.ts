@@ -37,7 +37,9 @@ export type GuardViolation =
   | "container_count"
   | "line_set_mismatch"
   | "lane_mismatch"
-  | "over_capacity";
+  | "over_capacity"
+  | "pricing_date_mismatch"
+  | "rate_validity";
 
 export function guardPricing(input: PriceInput, tariffs: readonly Tariff[], ctx: PricingContext, result: PricingResult): GuardViolation[] {
   const again = price(input, tariffs, ctx);
@@ -77,7 +79,11 @@ export function guardPricing(input: PriceInput, tariffs: readonly Tariff[], ctx:
  *    duplicated or foreign line is a violation even when every sum was adjusted to match;
  *  - margin adjustments recomputed from the tenant rule (→ line_recompute): MARGIN_FLAT = the FLAT
  *    fee; MARGIN_ADJ = min_margin − (sell − buy) of the charge lines, each converted once per currency
- *    subtotal, when that shortfall is positive.
+ *    subtotal, when that shortfall is positive;
+ *  - the pricing date recomputed here from the request and the as-of (ASSUMPTIONS.md H4): the trace
+ *    must state it and its source (→ pricing_date_mismatch), every option's rate lines must be valid on
+ *    it, and an option states the start of its rates exactly when they start after the as-of — the
+ *    draft's "Rates apply to cargo ready from …" (→ rate_validity).
  */
 export function checkInvariants(
   input: PriceInput,
@@ -92,7 +98,14 @@ export function checkInvariants(
   if (result.presented.length > ctx.max_options) v.add("too_many_presented");
   const hashes = new Map(tariffs.map((t) => [t.id, t.content_hash]));
   const facts = recomputeFacts(input, tariffs, ctx);
+  // The pricing date, from the request alone: the ready date when stated on or after the as-of.
+  const ready = input.ready_date !== null && input.ready_date >= ctx.as_of ? input.ready_date : null;
+  const pricingDate = ready ?? ctx.as_of;
+  if (result.trace.pricing_date !== pricingDate || result.trace.pricing_date_source !== (ready ? "ready_date" : "as_of")) {
+    v.add("pricing_date_mismatch");
+  }
   for (const o of result.candidates) {
+    checkRateValidity(o, facts, pricingDate, ctx.as_of, v);
     checkOption(o, result.quote_currency, hashes, ctx.as_of, ctx.fx, v);
     checkLines(o, facts, v);
     checkLegQuantities(o, facts, v);
@@ -178,6 +191,16 @@ function composedLines(o: RouteOption, f: Facts): RateLine[] | null {
     byId.set(rl.id, rl);
   }
   return [...byId.values()].sort((a, b) => cmpStr(a.equipment ?? "", b.equipment ?? ""));
+}
+
+/** Every rate line of the option is valid (inclusive) on the pricing date recomputed by the guard, and
+ *  the option names the latest start of its lines exactly when that is after the as-of. */
+function checkRateValidity(o: RouteOption, f: Facts, pricingDate: string, asOf: string, v: Set<GuardViolation>): void {
+  const composed = composedLines(o, f);
+  if (!composed || composed.length === 0) return; // already a line_set_mismatch
+  if (composed.some((rl) => pricingDate < rl.valid_from || rl.valid_to < pricingDate)) v.add("rate_validity");
+  const start = composed.map((rl) => rl.valid_from).sort(cmpStr).at(-1)!;
+  if ((o.rates_valid_from ?? null) !== (start > asOf ? start : null)) v.add("rate_validity");
 }
 
 function checkLineSet(o: RouteOption, f: Facts, v: Set<GuardViolation>): void {

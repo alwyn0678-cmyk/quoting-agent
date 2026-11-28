@@ -114,12 +114,22 @@ export interface RouteOption {
   totals: { by_currency: Money[]; quote: Money };
   fx_conversions: FxReceipt[];
   transit_days: number | null;
+  /** How long the offer stands: min(as-of + the tenant's validity days, every rate line's end). */
   valid_until: string;
+  /** A forward rate only — its rate lines start after the as-of: the latest start among them. The draft
+   *  states it ("Rates apply to cargo ready from …"). Absent otherwise, so every other option keeps its
+   *  exact previous shape (and id). */
+  rates_valid_from?: string;
 }
 
 export interface PricingTrace {
+  /** The quote date: FX and fuel-index freshness and the quote's validity are measured from it. */
   as_of: string;
+  /** The date every rate line must be valid on: the cargo ready date when the request states one on or
+   *  after the as-of, else the as-of (ASSUMPTIONS.md H4). */
   pricing_date: string;
+  /** Which date the pricing date is. */
+  pricing_date_source: "ready_date" | "as_of";
   considered: number;
   excluded: { key: string; reason: string }[];
   margin_rule_ids: string[];

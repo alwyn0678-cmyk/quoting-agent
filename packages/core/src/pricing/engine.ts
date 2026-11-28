@@ -407,17 +407,28 @@ export function price(
       onInternalError?.(err);
     }
     const trace: PricingTrace = {
-      as_of: ctx.as_of, pricing_date: ctx.as_of, considered: 0, excluded: [], margin_rule_ids: [], fx_age_days: null,
+      as_of: ctx.as_of, ...pricingDate(ctx.as_of, input.ready_date), considered: 0, excluded: [], margin_rule_ids: [], fx_age_days: null,
     };
     return { kind: "unpriceable", reason: "tariff_config_error", detail, trace };
   }
 }
 
+/**
+ * The pricing date (ASSUMPTIONS.md H4, owner decision 2026-11-28): carriers price on the shipping date,
+ * so a rate line must be valid on the cargo ready date when the request states one on or after the
+ * quote date; otherwise — no ready date, or one already past — on the as-of. Only that date is checked.
+ * FX and the fuel index are still taken at quoting time (their freshness is measured from the as-of).
+ */
+function pricingDate(asOf: string, ready: string | null): Pick<PricingTrace, "pricing_date" | "pricing_date_source"> {
+  return ready !== null && ready >= asOf ? { pricing_date: ready, pricing_date_source: "ready_date" } : { pricing_date: asOf, pricing_date_source: "as_of" };
+}
+
 function priceOrThrow(input: PriceInput, tariffs: readonly Tariff[], ctx: PricingContext): PricingResult {
-  const pricing_date = maxDate(ctx.as_of, input.ready_date ?? ctx.as_of);
+  const { pricing_date, pricing_date_source } = pricingDate(ctx.as_of, input.ready_date);
   const trace: PricingTrace = {
     as_of: ctx.as_of,
     pricing_date,
+    pricing_date_source,
     considered: 0,
     excluded: [],
     margin_rule_ids: [],
@@ -442,7 +453,6 @@ function priceOrThrow(input: PriceInput, tariffs: readonly Tariff[], ctx: Pricin
     origin: input.origin,
     destination: input.destination,
     equipment,
-    as_of: ctx.as_of,
     pricing_date,
   });
   trace.considered = match.trace.considered;
@@ -674,6 +684,8 @@ function sellOffer(
   const by_currency = [...subtotals(all(), (l) => l.sell).entries()].map(([ccy, minor]) => money(minor, ccy));
   const ends = offer.lines.flatMap((ml) => [ml.line.valid_to, ml.tariff.valid_to]);
   const valid_until = ends.reduce(minDate, addDays(ctx.as_of, ctx.quote_validity_days));
+  // A line starts no earlier than its tariff (load), so the lines' latest start is the option's.
+  const rates_valid_from = offer.lines.map((ml) => ml.line.valid_from).reduce(maxDate);
   const transits = offer.lines.map((ml) => ml.line.transit_days);
   const transit_days = transits.every((t) => t !== null) ? Math.max(...(transits as number[])) : null;
   const option: Omit<RouteOption, "id"> = {
@@ -687,6 +699,8 @@ function sellOffer(
     fx_conversions,
     transit_days,
     valid_until,
+    // Only a forward rate carries the key: every other option keeps its exact previous shape and id.
+    ...(rates_valid_from > ctx.as_of ? { rates_valid_from } : {}),
   };
   // The id hashes the whole commercial option (tariff hash, quantities, lines, totals, FX, validity).
   const id = createHash("sha256").update(JSON.stringify(toWire({ tariff_hash: offer.tariff.content_hash, option }))).digest("hex");
