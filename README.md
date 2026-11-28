@@ -94,11 +94,13 @@ model the golden set wasn't recorded on is stamped `evaluated: false`.
 npm run rates -- import evals/ingest/G03/sheet.xlsx --mapping evals/ingest/G03/mapping.yaml --tenant elbkai --as-of 2026-11-27
 ```
 A rate sheet (.xlsx / .csv) and its saved mapping become canonical tariffs, offline and without a model: the
-report shows the status, every blocking issue and warning with its cell, the row reconciliation, the diff
-against `--previous`, and the path of the full JSON report (exit 1 when blocked). G03 above is a German
-forwarder's wide FCL sheet (hidden column, a GRI note, mixed date formats): 25 lines, two warnings to
-acknowledge. `--upload` stores a draft import; a reviewer activates it in the dashboard. The golden set of
-twelve messy sheets is in `evals/ingest/` (`npm run eval:ingest`).
+report shows the status, every blocking issue and warning with its cell, the row reconciliation, what the
+diff was computed against and the diff, and the path of the full JSON report (exit 1 when blocked). G03 above
+is a German forwarder's wide FCL sheet (hidden column, a GRI note, mixed date formats): 25 lines, two warnings
+to acknowledge. `--upload` stores the import, ready or blocked, diffed against the tenant's active snapshots of
+that mapping in the database (`--previous` is for offline previews); a reviewer activates it in the dashboard,
+and the activated tariffs price quotes. The golden set of twelve messy sheets is in `evals/ingest/`
+(`npm run eval:ingest`).
 
 ## What it guarantees
 - **Every price is code** — bigint decimals in ISO-4217 minor units, one rounding per line, one FX conversion
@@ -116,19 +118,21 @@ twelve messy sheets is in `evals/ingest/` (`npm run eval:ingest`).
 - **Tenant isolation in Postgres** — RLS on every table; table, sequence and function grants linted in CI.
 
 ## Production status
-The pricing core, safety model and evals are production-grade. Not yet: importing a forwarder's own rate
-sheets (next — P2), a one-command self-hosted install with a least-privilege worker role and spend cap (P3),
-and an email loop that asks one clarifying question and resumes (P4). Known limits are logged, not hidden:
+The pricing core, safety model and evals are production-grade, and a forwarder's own rate sheets import
+through saved mappings (above). Not yet: a one-command self-hosted install with a least-privilege worker role
+and spend cap (P3), and an email loop that asks one clarifying question and resumes (P4). Known limits are logged, not hidden:
 [`docs/ASSUMPTIONS.md`](docs/ASSUMPTIONS.md) lists every invented rate, rule and lexicon (the dangerous-goods
 scan is a best-effort backstop under the quote's "priced as non-hazardous" line); the worker still uses
 Supabase's service key (P3 replaces it); the Trigger.dev worker inherits advisories through `@trigger.dev/*`.
 
 ## Tests and evals
 ```bash
-npm test               # 1,243 hermetic unit tests — no keys, no network
+npm test               # 1,542 hermetic unit tests — no keys, no network
 npm run eval:replay    # the full pipeline over all 85 recorded runs (what CI runs; must be exact)
+npm run eval:ingest    # the twelve golden rate sheets through their mappings: precision = recall = 100 %
 npm run eval:gate      # live release gate, pass^3 (needs a key; billed)
-supabase start && npm run db:test   # 29 SQL proofs on a fresh local database (Docker)
+supabase start && npm run db:test   # 37 SQL proofs on a fresh local database (Docker)
+npm run eval:ingest-e2e   # rate sheet → stored import → reviewer activation → hosted price, on that local stack
 ```
 
 ## Layout
