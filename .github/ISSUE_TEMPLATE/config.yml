@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security vulnerability (privately)
+    url: https://github.com/alwyn0678-cmyk/quoting-agent/security/advisories/new
+    about: Prompt injections that move a price or recipient, approval bypasses, tenant leaks. Please do not file these as public issues; see SECURITY.md.
+  - name: Try it first (live demo, no key)
+    url: https://quoteagent-demo.vercel.app
+    about: Recorded runs of the real pipeline, including the prompt-injection run and a rate-sheet import.

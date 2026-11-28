@@ -1,0 +1,74 @@
+name: New mode or rate-sheet format
+description: A transport mode, a surcharge, or a carrier/forwarder rate-sheet layout QuoteAgent should handle.
+title: "[mode/format] "
+labels: ["domain", "enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This is where freight knowledge goes in. Every pricing rule in QuoteAgent comes from a **primary source**
+        (a published tariff, the carrier's own rules, a regulation) and at least one **worked example**, which
+        becomes a test. Until it is checked, the rule is logged as an assumption in
+        [docs/ASSUMPTIONS.md](https://github.com/alwyn0678-cmyk/quoting-agent/blob/main/docs/ASSUMPTIONS.md).
+
+        **Fictional numbers only**, unless the source is public and you may share it. Don't attach a real
+        customer's tariff.
+  - type: dropdown
+    id: kind
+    attributes:
+      label: What is it?
+      options:
+        - A new transport mode or sub-mode (e.g. express zones, US LTL density class, drayage, rail, barge, ULD, sea-air)
+        - A new charge or surcharge on an existing mode (e.g. an accessorial, a fuel or currency floater)
+        - A rate-sheet layout that does not import today (Excel / CSV / TMS export)
+        - A change to an existing pricing rule
+    validations:
+      required: true
+  - type: textarea
+    id: rule
+    attributes:
+      label: How it is priced
+      description: The rule, step by step. Include chargeable quantity, rounding, minimums, breaks or bands, and which currency it is in.
+      placeholder: |
+        Chargeable weight = max(gross kg, volume m³ × 333). Rated per 100 kg in weight bands; the band's minimum
+        applies when lower. Diesel floater: % of freight, by the monthly index of the month before shipment.
+    validations:
+      required: true
+  - type: textarea
+    id: source
+    attributes:
+      label: Primary source
+      description: Where the rule is written down. Give a link, the document title and section, or the carrier's published conditions. Say "none found" if that is the case; that is useful too.
+    validations:
+      required: true
+  - type: textarea
+    id: example
+    attributes:
+      label: A worked example (input → expected price)
+      description: One shipment and the price you would quote, line by line. This becomes the acceptance test.
+      placeholder: |
+        Input: 3 pallets 120×80×150 cm, 960 kg total, NL-5928 → DE-60311, not stackable
+        Chargeable: loading metres 1.2 → 1,850 kg (1 ldm = 1,850 kg in this tariff)
+        Freight: band 1,500–2,000 kg, EUR 9.40 / 100 kg → EUR 173.90
+        Diesel 14.5 % → EUR 25.22 · Total EUR 199.12
+    validations:
+      required: true
+  - type: textarea
+    id: layout
+    attributes:
+      label: Rate-sheet layout (for a format request)
+      description: Header rows, one row per lane or lanes as columns, merged cells, notes like "GRI not included", date and number formats, hidden columns, several tables per sheet. Attach a small sample with invented numbers if you can.
+  - type: input
+    id: frequency
+    attributes:
+      label: How common is this?
+      description: E.g. "every NL groupage carrier we use publishes it this way" or "one key account".
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before submitting
+      options:
+        - label: The numbers here are fictional, or come from a public source that may be shared.
+          required: true
+        - label: Understood that the rule stays logged in docs/ASSUMPTIONS.md as an assumption until it is checked against its source.
+          required: true
