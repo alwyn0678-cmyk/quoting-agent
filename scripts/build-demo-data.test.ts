@@ -4,6 +4,11 @@ import { buildDemoData, checkDemoFiles, demoFiles, loadFixture, DEMO_DATA_DIR, t
 import { DEMO_EXAMPLES } from "./demo/examples.js";
 import { buildIngestData, type IngestData } from "./demo/ingest.js";
 import type { DemoTrace } from "../apps/demo/src/data/types.js";
+import { heroFacts } from "../apps/demo/src/beats.js";
+import { brushes } from "../apps/demo/src/brush.js";
+import { parseCell, rowExcerpt } from "../apps/demo/src/excerpt.js";
+import { shareCard, shareSvg, shareAlt } from "../apps/demo/src/share.js";
+import { HERO_EXAMPLE } from "../apps/demo/src/site.js";
 
 /**
  * The public demo's exporter (scripts/build-demo-data.ts): the real v2 pipeline over curated golden-set
@@ -208,6 +213,38 @@ describe("demo exporter — confidentiality, faithfulness, freshness", () => {
     }
   });
 
+  it("what the site derives for display (the hero replay, the share card) holds no SENSITIVE_KEYS key and no buy amount", () => {
+    const id = HERO_EXAMPLE;
+    const run = data.runs.find((r) => r.id === id)!;
+    const buys = new Set([...buyAmounts(run.output.pricing), ...costBasedLineSells(run.output)]);
+    expect(buys.size).toBeGreaterThan(5); // m22 is cost-based: its line buys and sells exist, and must stay out
+    const t = trace(id);
+    const card = shareCard(t)!;
+    const derived: Record<string, unknown> = { hero: heroFacts(t), card, svg: shareSvg(card), alt: shareAlt(card) };
+    for (const [name, value] of Object.entries(derived)) {
+      expect(value, name).toBeTruthy();
+      const { keys, strings } = walkJson(value);
+      for (const k of SENSITIVE_KEYS) expect(keys.has(k), `${name}: key ${k}`).toBe(false);
+      for (const s of strings) for (const b of buys) expect(numberTokens(s).includes(b), `${name}: buy amount ${b}`).toBe(false);
+    }
+  });
+
+  it("brushing data holds no SENSITIVE_KEYS key and no buy amount, for every run", () => {
+    let fields = 0;
+    for (const t of data.traces) {
+      const run = data.runs.find((r) => r.id === t.id)!;
+      const buys = new Set([...buyAmounts(run.output.pricing), ...costBasedLineSells(run.output)]);
+      const marks = brushes(t);
+      fields += marks.length;
+      const { keys, strings } = walkJson(marks);
+      for (const k of SENSITIVE_KEYS) expect(keys.has(k), `${t.id}: key ${k}`).toBe(false);
+      // Values are the email's own words; offsets are numbers into it.
+      for (const m of marks) for (const b of buys) expect(numberTokens(m.value).includes(b), `${t.id} ${m.key}: buy amount ${b}`).toBe(false);
+      expect(strings.length).toBeGreaterThanOrEqual(marks.length);
+    }
+    expect(fields).toBeGreaterThan(40);
+  });
+
   it("covers every curated example, and fails the build when an example's outcome differs from its fixture expectation", async () => {
     expect(data.traces.map((t) => t.fixture.id)).toEqual(DEMO_EXAMPLES.map((e) => e.fixture));
     const flipped = (id: string) => {
@@ -324,6 +361,47 @@ describe("demo exporter — the rate-import walkthrough (G03)", () => {
     }
   });
 });
+
+describe("demo exporter — what the walkthrough shows inline", () => {
+  it("row excerpts hold no SENSITIVE_KEYS key, no hidden internal cost, and no amount that is not the carrier's own cell", () => {
+    const w = data.ingest.walkthroughs.find((x) => x.id === "g03")!;
+    const refs = [...new Set(JSON.stringify({ ...w, sheet: null }).match(/FCL Q1![A-Z]+\d+/g) ?? [])];
+    const rows = w.reconciliation.flatMap((t) => t.rows.map((r) => r.row));
+    expect(refs.length).toBeGreaterThan(10);
+    // The carrier's hidden internal costs (column K of the data rows) are buy amounts the page never shows inline.
+    const hiddenCosts = w.sheet.rows.slice(5).map((r) => r[10]?.v).filter((v): v is string => !!v);
+    expect(hiddenCosts.length).toBeGreaterThan(5);
+    for (const ref of [...refs, ...rows]) {
+      const ex = rowExcerpt(w, ref);
+      const { keys } = walkJson(ex);
+      for (const k of SENSITIVE_KEYS) expect(keys.has(k), `${ref}: key ${k}`).toBe(false);
+      for (const c of ex.cells) {
+        // Every value is the sheet's own cell at that address, as sent: nothing computed, nothing from the run.
+        const { row, col } = parseCell(c.ref);
+        expect(c.v, `${ref} ${c.ref}`).toBe(w.sheet.rows[row - 1]?.[col - 1]?.v ?? "");
+        if (c.col === "K" && !c.target) expect(hiddenCosts).not.toContain(c.v);
+      }
+      if (typeof ref === "number") for (const c of ex.cells) expect(hiddenCosts.includes(c.v) && c.col === "K", `row ${ref} ${c.ref}`).toBe(false);
+    }
+  });
+});
+
+/** Every key and every string value in a value. */
+function walkJson(v: unknown): { keys: Set<string>; strings: string[] } {
+  const keys = new Set<string>();
+  const strings: string[] = [];
+  const walk = (x: unknown): void => {
+    if (Array.isArray(x)) x.forEach(walk);
+    else if (x && typeof x === "object") for (const [k, y] of Object.entries(x)) (keys.add(k), walk(y));
+    else if (typeof x === "string") strings.push(x);
+    else if (typeof x === "number") strings.push(String(x));
+  };
+  walk(v);
+  return { keys, strings };
+}
+
+/** The numbers in a text, as plain decimals ("EUR 3,638.53" → "3638.53"; "363853" stays). */
+const numberTokens = (s: string) => [...s.matchAll(/\d[\d,]*(?:\.\d+)?/g)].map((m) => m[0].replace(/,/g, ""));
 
 /** Every buy amount of a run, as minor and major strings: line buys and BUY-side FX receipts. */
 function buyAmounts(pricing: unknown): Set<string> {

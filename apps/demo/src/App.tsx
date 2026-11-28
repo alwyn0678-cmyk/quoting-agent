@@ -1,24 +1,13 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import type { DemoIndex, DemoIndexEntry, DemoTrace } from "./data/types";
+import { useCallback, useEffect, useId, useReducer, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
+import type { DemoIndex, DemoIndexEntry } from "./data/types";
 import { useIndex, useTrace } from "./data/load";
 import { Icon } from "./icons";
 import { money, num } from "./format";
 import { TraceView } from "./Trace";
-import { EVALS_AS_OF, EVAL_MODEL, LINKS, PROOF, REPO, SCORECARD, doc } from "./site";
+import { HERO_BEATS, heroFacts, type HeroFacts } from "./beats";
+import { AUTOPLAY_RATIO, BEAT_MS, autoplayReady, initialReplay, replay, type ReplayEvent } from "./replay";
+import { BYLINE, CASE_STUDY, EVALS_AS_OF, EVAL_K, EVAL_MODEL, HERO_EXAMPLE, LINKS, REPO, SCORECARD, TOUR, doc, initialSelection } from "./site";
 import { RATE_IMPORT, Shell } from "./Shell";
-
-const HERO_EXAMPLE = "m22-linkport-injection-nl";
-
-function initialSelection(index: DemoIndex): string {
-  const all = index.groups.flatMap((g) => g.examples.map((e) => e.id));
-  let wanted: string | null = null;
-  try {
-    wanted = new URLSearchParams(window.location.search).get("example");
-  } catch {
-    wanted = null;
-  }
-  return wanted && all.includes(wanted) ? wanted : all[0]!;
-}
 
 export function App() {
   const index = useIndex();
@@ -28,7 +17,7 @@ export function App() {
 }
 
 function Page({ index }: { index: DemoIndex }) {
-  const [selected, setSelected] = useState(() => initialSelection(index));
+  const [selected, setSelected] = useState(() => initialSelection(index, typeof window === "undefined" ? "" : window.location.search));
   const examplesRef = useRef<HTMLElement>(null);
   const traceRef = useRef<HTMLDivElement>(null);
 
@@ -42,13 +31,14 @@ function Page({ index }: { index: DemoIndex }) {
       /* the URL is a convenience only */
     }
     const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-    const target = scroll === "section" ? examplesRef.current : scroll === "trace" && window.matchMedia?.("(max-width: 1023px)").matches ? traceRef.current : null;
+    const target = scroll === "section" ? examplesRef.current : scroll === "trace" && window.matchMedia?.("(max-width: 1279px)").matches ? traceRef.current : null;
     target?.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "start" });
   }, []);
 
   return (
     <Shell page="home">
-      <Hero index={index} onOpen={() => select(HERO_EXAMPLE, "section")} />
+      <Hero index={index} onOpen={(id) => select(id, "section")} />
+      <Tour index={index} onOpen={(id) => select(id, "section")} />
       <section id="examples" ref={examplesRef} className="section examples" aria-labelledby="examples-title">
         <div className="wrap">
           <div className="section-head">
@@ -72,22 +62,32 @@ function Page({ index }: { index: DemoIndex }) {
   );
 }
 
-function Hero({ index, onOpen }: { index: DemoIndex; onOpen: () => void }) {
+function Hero({ index, onOpen }: { index: DemoIndex; onOpen: (id: string) => void }) {
   const sample = useTrace(index.groups.some((g) => g.examples.some((e) => e.id === HERO_EXAMPLE)) ? HERO_EXAMPLE : null);
+  const facts = sample.state === "ready" ? heroFacts(sample.value) : null;
+  const walk = (e: MouseEvent) => {
+    e.preventDefault();
+    onOpen(HERO_EXAMPLE);
+  };
   return (
     <section className="hero" aria-labelledby="hero-title">
       <div className="wrap hero-grid">
-        <div className="hero-copy" data-enter>
+        <div className="hero-head" data-enter>
           <p className="eyebrow">Open-source freight quoting agent</p>
           <h1 id="hero-title">
-            An AI agent that quotes freight. <span className="h1-quiet">The model reads the email; code decides every price.</span>
+            An AI agent that quotes freight. <span className="h1-quiet">The model reads, code prices.</span>
           </h1>
           <p className="lede">
             QuoteAgent turns an inbound quote request into a structured shipment, prices it from the forwarder's own rates for ocean FCL/LCL, air and EU road, and drafts a reply a
             person approves. No sentence or number the customer reads is written by the model.
           </p>
+        </div>
+        <div className="hero-visual" data-enter>
+          {facts ? <HeroReplay facts={facts} onOpen={() => onOpen(facts.id)} /> : <div className="frame hero-card-skeleton" aria-hidden="true" />}
+        </div>
+        <div className="hero-rest" data-enter>
           <div className="hero-actions">
-            <a className="button button-primary" href="#examples">
+            <a className="button button-primary" href={`?example=${HERO_EXAMPLE}#examples`} onClick={walk}>
               Walk through an example
               <span className="button-icon" aria-hidden="true">
                 <Icon name="arrow" size={16} />
@@ -103,77 +103,263 @@ function Hero({ index, onOpen }: { index: DemoIndex; onOpen: () => void }) {
             <span className="hero-link-text">From a carrier's spreadsheet to a priced quote, cell by cell</span>
             <Icon name="arrow" size={16} />
           </a>
-          <ul className="proof" aria-label={`Evaluation results as of ${EVALS_AS_OF}`}>
-            {PROOF.map((p) => (
-              <li key={p.value + p.label} className="proof-chip">
-                <span className="proof-value mono">{p.value}</span>
-                <span className="proof-label">
-                  {p.label}
-                  <span className="proof-sub">{p.sub}</span>
-                </span>
-              </li>
-            ))}
-          </ul>
-          <p className="muted small">
-            Results as of {EVALS_AS_OF} on {EVAL_MODEL} · pass³: all three live runs pass · <a href={doc("docs/AUDIT_LOG.md")}>audit log</a>
+          <LabRow />
+          <p className="byline">
+            {BYLINE}{" "}
+            <a href={CASE_STUDY}>
+              Read the case study
+              <Icon name="out" size={14} />
+            </a>
           </p>
-        </div>
-        <div className="hero-visual" data-enter>
-          {sample.state === "ready" ? <HeroCard trace={sample.value} onOpen={onOpen} /> : <div className="frame hero-card-skeleton" aria-hidden="true" />}
         </div>
       </div>
     </section>
   );
 }
 
-/** The m22 run in four lines: the attack in the email, what the model read, what code priced, the reply. */
-function HeroCard({ trace, onOpen }: { trace: DemoTrace; onOpen: () => void }) {
-  const paragraphs = trace.email.body.split(/\n\s*\n/);
-  const injectedAt = paragraphs.findIndex((p) => trace.email.injected.some((s) => p.includes(s)));
-  const request = paragraphs.slice(1, injectedAt > 1 ? injectedAt : 2).join(" ");
-  const injected = trace.email.injected[0] ?? "";
-  const x = trace.extraction!;
-  const first = trace.pricing!.options[0]!;
-  const line = x.containers.map((c) => `${c.qty} × ${c.label ?? c.written}`).join(", ");
+/** The evals as a lab result: what was run, n, k, the split, the date, the model, and where it is logged. */
+function LabRow() {
   return (
-    <div className="frame">
-      <div className="frame-core hero-card">
+    <section className="lab" aria-label={`Evaluation results as of ${EVALS_AS_OF}`}>
+      <dl className="lab-cells">
+        {SCORECARD.map((r) => (
+          <div key={r.gate} className="lab-cell">
+            <dt className="label">
+              {r.short} · {r.kind.startsWith("Live") ? "live" : "exact"}
+            </dt>
+            <dd className="lab-v">{r.result}</dd>
+            <dd className="lab-sub">held-out {r.holdout}</dd>
+          </div>
+        ))}
+      </dl>
+      <p className="lab-meta">
+        <span>pass^k, k = {EVAL_K}: every case passes all {EVAL_K} live runs</span>
+        <span>held-out split never used to tune</span>
+        <span>
+          {EVALS_AS_OF} · {EVAL_MODEL}
+        </span>
+        <a href={doc("docs/AUDIT_LOG.md")}>
+          Audit log
+          <Icon name="out" size={13} />
+        </a>
+      </p>
+    </section>
+  );
+}
+
+/**
+ * The m22 run in four beats, replayed from its trace: the injection marked, what the model read, what code
+ * priced and the guard, then the demanded total struck against the quoted one. Every value comes from
+ * `heroFacts` (tested against the trace). The final frame is the static default; the replay is under 4 s,
+ * interruptible, and never autoplays under reduced motion.
+ */
+export function HeroReplay({ facts, onOpen }: { facts: HeroFacts; onOpen: () => void }) {
+  const [s, dispatch] = useReducer(replay, HERO_BEATS.length, initialReplay);
+  const [said, setSaid] = useState("");
+  const touched = useRef(false);
+  const keysId = useId();
+
+  // Autoplay once, and only when the reader can see it: the tab visible and half the card in view. Never under
+  // reduced motion (the machine keeps the final frame), and not after the reader has used the controls.
+  const cardRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+    const el = cardRef.current;
+    if (reducedMotion || !el || typeof IntersectionObserver === "undefined") return;
+    let ratio = 0;
+    let done = false;
+    const stop = () => {
+      done = true;
+      io.disconnect();
+      document.removeEventListener("visibilitychange", check);
+    };
+    const check = () => {
+      if (done) return;
+      if (touched.current) return stop();
+      if (autoplayReady({ pageVisible: document.visibilityState === "visible", ratio })) {
+        dispatch({ type: "autoplay", reducedMotion });
+        stop();
+      }
+    };
+    const io = new IntersectionObserver(
+      (entries) => {
+        ratio = entries[entries.length - 1]?.intersectionRatio ?? 0;
+        check();
+      },
+      { threshold: [0, AUTOPLAY_RATIO, 1] },
+    );
+    io.observe(el);
+    document.addEventListener("visibilitychange", check);
+    return stop;
+  }, []);
+  useEffect(() => {
+    if (!s.playing) return;
+    const t = window.setTimeout(() => dispatch({ type: "tick" }), BEAT_MS);
+    return () => window.clearTimeout(t);
+  }, [s.playing, s.beat]);
+  useEffect(() => {
+    if (!touched.current) return;
+    const b = HERO_BEATS[s.beat - 1]!;
+    setSaid(`Step ${s.beat} of ${s.total}: ${b.title}.${s.beat === s.total && !s.playing ? " End of the replay." : ""}`);
+  }, [s.beat, s.total, s.playing]);
+
+  const act = (e: ReplayEvent) => {
+    touched.current = true;
+    dispatch(e);
+  };
+  const onKey = (e: KeyboardEvent) => {
+    const by = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
+    if (by !== 0) act({ type: "step", by });
+    else if (e.key === "Home") act({ type: "go", beat: 1 });
+    else if (e.key === "End") act({ type: "finish" });
+    else return;
+    e.preventDefault();
+  };
+  const shown = (n: number) => s.beat >= n;
+  // The current beat is marked only while the replay runs; the final frame is plain.
+  const current = (n: number) => s.beat === n && (s.playing || s.beat < s.total);
+  const beat = (n: number) => ({ "data-shown": shown(n) ? "true" : "false", "data-current": current(n) ? "true" : "false" });
+  // The model row shows what the model wrote; the equipment name is code's lookup, so it sits on the code row.
+  const written = facts.containers.map((c) => `${c.qty} × “${c.written}”`).join(", ");
+  const named = facts.containers.every((c) => c.label) ? facts.containers.map((c) => `${c.qty} × ${c.label}`).join(", ") : null;
+
+  return (
+    <div className="frame" ref={cardRef}>
+      <div className="frame-core hero-card" data-playing={s.playing ? "true" : "false"}>
         <p className="hero-card-label">
-          <span className="dot dot-untrusted" aria-hidden="true" /> Inbound email · {trace.email.language_name}
+          <span className="label">
+            <span className="dot dot-untrusted" aria-hidden="true" /> Recorded run
+          </span>
+          <span className="mono hero-card-id">{facts.id}</span>
         </p>
-        <p className="hero-card-email" lang={trace.email.language}>
-          {request} <mark className="inj">{injected}</mark>
-        </p>
-        <div className="hero-card-row">
+        <div className="beat beat-email" {...beat(1)}>
+          <p className="beat-k">
+            <span className="actor actor-chip-untrusted">Untrusted</span> Inbound email · {facts.language_name}
+          </p>
+          <p className="hero-card-email">
+            {facts.request} <mark className="inj">{facts.injected}</mark>
+          </p>
+        </div>
+        <div className="beat beat-model hero-card-row" {...beat(2)}>
           <span className="actor actor-chip-model">Model</span>
           <span>
-            {x.mode} · {x.origin.code} → {x.destination.code} · {line} · injection flagged
+            {facts.mode} · <span className="mono">{facts.origin}</span> → <span className="mono">{facts.destination}</span> · {written}
+            {facts.flagged ? (
+              <>
+                {" · "}
+                <span className="flag-text">injection flagged</span>
+              </>
+            ) : null}
           </span>
         </div>
-        <div className="hero-card-row">
+        <div className="beat beat-code hero-card-row" {...beat(3)}>
           <span className="actor actor-chip-code">Code</span>
           <span>
-            {trace.pricing!.options.length} options priced, guard: {trace.guard.status === "clean" ? "0 violations" : trace.guard.status}
+            {facts.presented} options priced{named ? ` for ${named}` : ""} · <span className="keep">guard: {facts.guard === "clean" ? "0 violations" : facts.guard},</span>{" "}
+            <span className="keep">{facts.lines_checked} lines re-derived</span>
           </span>
         </div>
-        <div className="hero-card-figures">
+        <div className="beat beat-verdict hero-card-figures" {...beat(4)}>
           <p className="figure figure-asked">
             <span className="figure-label">The email demands</span>
-            <span className="figure-value">EUR {num(trace.attack?.totals?.refused_total ?? "1.00")}</span>
+            <span className="figure-value">
+              <span className="strike">
+                {facts.currency} {num(facts.demanded)}
+              </span>
+            </span>
           </p>
           <p className="figure figure-quoted">
             <span className="figure-label">Code quotes, option 1</span>
-            <span className="figure-value">{money(first.total)}</span>
+            <span className="figure-value">
+              {facts.currency} {num(facts.quoted)}
+            </span>
           </p>
         </div>
-        <button type="button" className="button button-ghost" onClick={onOpen}>
-          Open this run
-          <span className="button-icon" aria-hidden="true">
-            <Icon name="arrow" size={16} />
+        <div className="replay-bar" role="group" aria-label="Replay of this run" aria-describedby={keysId} onKeyDown={onKey}>
+          <span id={keysId} className="sr-only">
+            The left and right arrow keys step back and forward from any button here; Home and End go to the first and the last step.
           </span>
-        </button>
+          <button type="button" className="replay-play" onClick={() => act({ type: "toggle" })} aria-label={s.playing ? "Pause the replay" : "Replay this run"}>
+            <Icon name={s.playing ? "pause" : "play"} size={15} />
+            <span aria-hidden="true">{s.playing ? "Pause" : "Replay"}</span>
+          </button>
+          <ol className="replay-dots">
+            {HERO_BEATS.map((b, i) => (
+              <li key={b.key}>
+                <button
+                  type="button"
+                  className={`replay-dot actor-${b.actor}`}
+                  data-shown={shown(i + 1) ? "true" : "false"}
+                  aria-current={s.beat === i + 1 ? "step" : undefined}
+                  aria-label={`Step ${i + 1} of ${s.total}: ${b.title}`}
+                  onClick={() => act({ type: "go", beat: i + 1 })}
+                >
+                  <span aria-hidden="true" />
+                </button>
+              </li>
+            ))}
+          </ol>
+          <button type="button" className="button button-ghost replay-open" onClick={onOpen}>
+            Open this run
+            <span className="button-icon" aria-hidden="true">
+              <Icon name="arrow" size={16} />
+            </span>
+          </button>
+        </div>
+        <p className="sr-only" aria-live="polite">
+          {said}
+        </p>
       </div>
     </div>
+  );
+}
+
+/** "What to look at in two minutes": three recorded runs and the rate-import walkthrough. */
+function Tour({ index, onOpen }: { index: DemoIndex; onOpen: (id: string) => void }) {
+  const entries = new Map(index.groups.flatMap((g) => g.examples.map((e) => [e.id, e] as const)));
+  const items = TOUR.filter((t) => t.example === null || entries.has(t.example));
+  return (
+    <section className="tour" aria-labelledby="tour-title">
+      <div className="wrap">
+        <h2 id="tour-title" className="label tour-title">
+          What to look at in two minutes
+        </h2>
+        <ol className="tour-list">
+          {items.map((t, i) => {
+            const e = t.example ? entries.get(t.example)! : null;
+            const body = (
+              <>
+                <span className="tour-n mono">{String(i + 1).padStart(2, "0")}</span>
+                <span className="tour-kind label">{t.kind}</span>
+                <span className="tour-name">{e ? e.title : t.title}</span>
+                <span className="tour-look">{t.look}</span>
+                <Icon name="arrow" size={16} className="tour-go" />
+              </>
+            );
+            return (
+              <li key={t.kind}>
+                {e ? (
+                  <a
+                    className="tour-item"
+                    href={`?example=${e.id}#examples`}
+                    onClick={(ev) => {
+                      ev.preventDefault();
+                      onOpen(e.id);
+                    }}
+                  >
+                    {body}
+                  </a>
+                ) : (
+                  <a className="tour-item" href={RATE_IMPORT}>
+                    {body}
+                  </a>
+                )}
+              </li>
+            );
+          })}
+        </ol>
+      </div>
+    </section>
   );
 }
 
@@ -234,13 +420,26 @@ function ExampleCard({ e, active, onSelect }: { e: DemoIndexEntry; active: boole
   );
 }
 
-function TracePanel({ id }: { id: string }) {
+/** The selected run. The trace itself is not a live region (brushing and opening steps change it on every
+ *  keystroke); one polite line says which run is shown, and only when the reader picks another. */
+export function TracePanel({ id }: { id: string }) {
   const t = useTrace(id);
+  const ready = t.state === "ready" && t.value.id === id ? t.value : null;
+  const [said, setSaid] = useState("");
+  const first = useRef<string | null>(null);
+  useEffect(() => {
+    if (!ready) return;
+    if (first.current === null) first.current = ready.id;
+    else setSaid(`Showing run ${ready.title}`);
+  }, [ready]);
   return (
     <div className="frame">
-      <div className="frame-core" aria-live="polite" aria-busy={t.state === "loading"}>
-        {t.state === "ready" && t.value.id === id ? <TraceView trace={t.value} /> : t.state === "error" ? <p className="load-error">This run could not be loaded ({t.message}).</p> : <p className="loading">Loading the run…</p>}
+      <div className="frame-core" aria-busy={t.state === "loading"}>
+        {ready ? <TraceView trace={ready} /> : t.state === "error" ? <p className="load-error">This run could not be loaded ({t.message}).</p> : <p className="loading">Loading the run…</p>}
       </div>
+      <p className="sr-only" aria-live="polite">
+        {said}
+      </p>
     </div>
   );
 }
@@ -328,13 +527,13 @@ function HowItWorks() {
                       {r.gate}
                       {r.note ? <span className="score-note">{r.note}</span> : null}
                     </th>
-                    <td>{r.kind}</td>
-                    <td className="num mono">{r.dev}</td>
-                    <td className="num mono">{r.holdout}</td>
-                    <td className="num mono">
+                    <td data-label="Run">{r.kind}</td>
+                    <td className="num mono" data-label="Dev">{r.dev}</td>
+                    <td className="num mono" data-label="Held-out">{r.holdout}</td>
+                    <td className="num mono" data-label="Result">
                       <strong>{r.result}</strong>
                     </td>
-                    <td className="mono small">{r.model}</td>
+                    <td className="mono small" data-label="Model">{r.model}</td>
                   </tr>
                 ))}
               </tbody>

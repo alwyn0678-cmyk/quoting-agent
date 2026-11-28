@@ -1,5 +1,58 @@
-/* QuoteAgent demo — one restrained system: warm neutral paper, ink, and four semantic hues that mark who
-   acts at each step (untrusted input, the model, code, a person). System font stacks: no web fonts. */
+/* QuoteAgent demo, direction "Instrument": a calibrated instrument on warm paper. Warm neutral paper, ink, a
+   highlighter, and four semantic hues that mark who acts at each step (untrusted input, the model, code, a person).
+   Type: Instrument Sans (variable) for text and display, IBM Plex Mono for labels, codes, cells and ids. Both are
+   self-hosted WOFF2, Latin subset only (SIL OFL 1.1, see NOTICE); other scripts (the Chinese reply) keep the system
+   font through unicode-range. The fallbacks are metric-adjusted (size-adjust and overrides from each face's average
+   width and vertical metrics against Arial and Courier New), so the swap barely moves a line. */
+
+@font-face {
+  font-family: "Instrument Sans";
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url("@fontsource-variable/instrument-sans/files/instrument-sans-latin-wght-normal.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: "IBM Plex Mono";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("@fontsource/ibm-plex-mono/files/ibm-plex-mono-latin-400-normal.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: "IBM Plex Mono";
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url("@fontsource/ibm-plex-mono/files/ibm-plex-mono-latin-500-normal.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+/* Instrument Sans: average width 458/1000, ascent 970, descent 250; Arial 913/2048, so size-adjust 102.74 %. */
+@font-face {
+  font-family: "Instrument Sans Fallback";
+  src: local("Arial"), local("ArialMT"), local("Helvetica");
+  size-adjust: 102.74%;
+  ascent-override: 94.42%;
+  descent-override: 24.33%;
+  line-gap-override: 0%;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+/* IBM Plex Mono: average width 600/1000, ascent 1025, descent 275; Courier New 1229/2048, so 99.98 %. */
+@font-face {
+  font-family: "IBM Plex Mono Fallback";
+  src: local("Courier New"), local("CourierNewPSMT");
+  size-adjust: 99.98%;
+  ascent-override: 102.52%;
+  descent-override: 27.5%;
+  line-gap-override: 0%;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
 
 :root {
   color-scheme: light;
@@ -23,13 +76,16 @@
   --escalate-soft: #f9ecdb;
   --human: #15171b;
   --human-soft: #ebebe8;
+  --highlight: #fff0b3;
   --focus: #2c52c4;
   --shadow: 0 1px 0 rgba(255, 255, 255, 0.7) inset, 0 24px 48px -32px rgba(21, 23, 27, 0.28);
   --ease: cubic-bezier(0.32, 0.72, 0, 1);
   --radius: 14px;
-  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
-  --font-display: -apple-system, BlinkMacSystemFont, "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
-  --font-mono: ui-monospace, "SF Mono", SFMono-Regular, "Cascadia Code", "JetBrains Mono", Menlo, Consolas, monospace;
+  --font-sans: "Instrument Sans", "Instrument Sans Fallback", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  --font-display: var(--font-sans);
+  --font-mono: "IBM Plex Mono", "IBM Plex Mono Fallback", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --display-weight: 600;
+  --display-tracking: -0.03em;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -55,6 +111,7 @@
     --escalate-soft: rgba(243, 180, 100, 0.13);
     --human: #ecedef;
     --human-soft: rgba(236, 237, 239, 0.1);
+    --highlight: #524313;
     --focus: #95afff;
     --shadow: 0 1px 0 rgba(255, 255, 255, 0.04) inset, 0 24px 48px -28px rgba(0, 0, 0, 0.7);
   }
@@ -82,6 +139,7 @@
   --escalate-soft: rgba(243, 180, 100, 0.13);
   --human: #ecedef;
   --human-soft: rgba(236, 237, 239, 0.1);
+  --highlight: #524313;
   --focus: #95afff;
   --shadow: 0 1px 0 rgba(255, 255, 255, 0.04) inset, 0 24px 48px -28px rgba(0, 0, 0, 0.7);
 }
@@ -105,7 +163,16 @@ body {
   font-size: 16px;
   line-height: 1.55;
   -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;
+}
+
+/* Only Plex Mono 400 and 500 are loaded: a heavier mono request takes 500, never a smeared fake bold. */
+.mono,
+code,
+pre,
+.code {
+  font-synthesis-weight: none;
 }
 
 h1,
@@ -141,7 +208,16 @@ a:hover {
 .mono {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
-  letter-spacing: -0.01em;
+  letter-spacing: 0;
+}
+
+/* An instrument marking: mono, small, upper case, open tracking. Labels, not prose. */
+.label {
+  font-family: var(--font-mono);
+  font-size: 0.6875rem;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
 }
 
 .muted {
@@ -296,24 +372,31 @@ a:hover {
 .eyebrow {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   margin-bottom: 18px;
-  padding: 5px 11px;
-  border-radius: 999px;
-  background: var(--tint);
   color: var(--ink-2);
+  font-family: var(--font-mono);
   font-size: 0.75rem;
-  font-weight: 600;
-  letter-spacing: 0.08em;
+  font-weight: 500;
+  letter-spacing: 0.07em;
   text-transform: uppercase;
+}
+
+/* A calibration tick: a short rule ending in a square mark. */
+.eyebrow::before {
+  content: "";
+  flex: none;
+  width: 18px;
+  height: 7px;
+  background: linear-gradient(var(--accent), var(--accent)) right / 7px 7px no-repeat, linear-gradient(var(--line-2), var(--line-2)) left center / 11px 1px no-repeat;
 }
 
 h1 {
   font-family: var(--font-display);
   font-size: clamp(2.125rem, 1.45rem + 2.4vw, 3.25rem);
-  font-weight: 680;
-  line-height: 1.04;
-  letter-spacing: -0.036em;
+  font-weight: var(--display-weight);
+  line-height: 1.05;
+  letter-spacing: var(--display-tracking);
   text-wrap: balance;
 }
 
@@ -326,9 +409,9 @@ h1 {
 h2 {
   font-family: var(--font-display);
   font-size: clamp(1.75rem, 1.2rem + 2.2vw, 2.625rem);
-  font-weight: 660;
+  font-weight: var(--display-weight);
   line-height: 1.08;
-  letter-spacing: -0.032em;
+  letter-spacing: var(--display-tracking);
   text-wrap: balance;
 }
 
@@ -436,34 +519,73 @@ h2 {
 /* ---- Hero ---- */
 
 .hero {
-  padding-block: 48px 72px;
+  padding-block: 32px 56px;
 }
 
 @media (min-width: 1024px) {
   .hero {
-    padding-block: 72px 104px;
+    padding-block: 64px 72px;
   }
 }
 
+/* Phones read head → the run → the actions: the proof sits right after the lede, inside the first screen.
+   From 1024 px the run takes the right column beside both. */
 .hero-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 48px;
+  grid-template-areas: "head" "visual" "rest";
+  gap: 28px;
+}
+
+.hero-head {
+  grid-area: head;
+}
+
+.hero-visual {
+  grid-area: visual;
+  min-width: 0;
+}
+
+.hero-rest {
+  grid-area: rest;
+  min-width: 0;
 }
 
 @media (min-width: 1024px) {
   .hero-grid {
-    grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
-    gap: 56px;
-    align-items: center;
+    grid-template-columns: minmax(0, 1.02fr) minmax(0, 0.98fr);
+    grid-template-areas: "head visual" "rest visual";
+    grid-template-rows: auto 1fr;
+    column-gap: 56px;
+    row-gap: 0;
+    align-items: start;
   }
+
+  .hero-head h1 {
+    font-size: clamp(2.5rem, 1.2rem + 2.3vw, 3.25rem);
+  }
+}
+
+.hero-head .lede {
+  margin-top: 16px;
+}
+
+/* Two tones in one run of text, so the headline stays within three lines. */
+.hero-head .h1-quiet {
+  display: inline;
+  margin: 0;
 }
 
 .hero-actions {
   display: flex;
   flex-wrap: wrap;
   gap: 12px;
-  margin-top: 32px;
+}
+
+@media (min-width: 1024px) {
+  .hero-actions {
+    margin-top: 32px;
+  }
 }
 
 @media (max-width: 479px) {
@@ -499,14 +621,109 @@ h2 {
   border-radius: 999px;
   background: var(--accent);
   color: var(--bg);
-  font-size: 0.75rem;
-  font-weight: 650;
-  letter-spacing: 0.02em;
+  font-family: var(--font-mono);
+  font-size: 0.6875rem;
+  font-weight: 500;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
 }
 
 .hero-link .icon {
   flex: none;
   color: var(--accent);
+}
+
+/* The evals as a lab result: readouts in mono under instrument labels, the method on one line under them. */
+.lab {
+  margin-top: 36px;
+  border-top: 1.5px solid var(--ink);
+}
+
+.lab-cells {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin: 0;
+}
+
+.lab-cell {
+  display: grid;
+  align-content: start;
+  gap: 2px;
+  padding: 12px 10px 12px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.lab-cell + .lab-cell {
+  padding-left: 12px;
+  border-left: 1px solid var(--line);
+}
+
+.lab-cell dt {
+  color: var(--ink-3);
+  white-space: nowrap;
+}
+
+.lab-cell dd {
+  margin: 0;
+}
+
+.lab-v {
+  color: var(--accent);
+  font-family: var(--font-mono);
+  font-size: 1.375rem;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+  line-height: 1.25;
+}
+
+.lab-sub {
+  color: var(--ink-3);
+  font-family: var(--font-mono);
+  font-size: 0.6875rem;
+}
+
+.lab-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 14px;
+  padding-top: 8px;
+  color: var(--ink-3);
+  font-family: var(--font-mono);
+  font-size: 0.6875rem;
+  line-height: 1.7;
+}
+
+.lab-meta a,
+.byline a {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  min-height: 24px;
+  color: var(--ink-2);
+}
+
+@media (max-width: 479px) {
+  .lab-cells {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .lab-cell:nth-child(3) {
+    padding-left: 0;
+    border-left: 0;
+  }
+}
+
+.byline {
+  margin-top: 18px;
+  color: var(--ink-3);
+  font-size: 0.875rem;
+  text-wrap: pretty;
+}
+
+.byline a {
+  min-height: 24px;
+  font-weight: 550;
 }
 
 .proof {
@@ -532,7 +749,7 @@ h2 {
 .proof-value {
   font-family: var(--font-display);
   font-size: 1.625rem;
-  font-weight: 650;
+  font-weight: var(--display-weight);
   line-height: 1.1;
   letter-spacing: -0.03em;
   font-variant-numeric: tabular-nums;
@@ -587,27 +804,229 @@ h2 {
 .hero-card {
   display: grid;
   gap: 16px;
-  padding: 22px;
+  padding: 18px;
 }
 
 @media (min-width: 640px) {
   .hero-card {
-    padding: 28px;
+    padding: 26px 28px 22px;
   }
 }
 
 .hero-card-skeleton {
-  min-height: 380px;
+  min-height: 520px;
 }
 
 .hero-card-label {
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px dashed var(--line-2);
+  color: var(--ink-3);
+}
+
+.hero-card-label .label {
+  display: inline-flex;
   align-items: center;
   gap: 8px;
+}
+
+.hero-card-id {
+  min-width: 0;
+  color: var(--ink-3);
+  font-size: 0.6875rem;
+  overflow-wrap: anywhere;
+}
+
+.beat-k {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin-bottom: 8px;
   color: var(--ink-3);
   font-size: 0.8125rem;
-  font-weight: 600;
-  letter-spacing: 0.02em;
+}
+
+/* The replay: a beat appears (opacity, a short rise); its numbers never count. The current beat carries a
+   rule in its actor's colour while the replay runs. The final frame (every beat shown) is the default. */
+.beat {
+  position: relative;
+  transition: opacity 320ms var(--ease), transform 320ms var(--ease);
+}
+
+.beat[data-shown="false"] {
+  opacity: 0;
+  transform: translateY(6px);
+}
+
+.beat::before {
+  content: "";
+  position: absolute;
+  left: -12px;
+  top: 2px;
+  bottom: 2px;
+  width: 2px;
+  border-radius: 2px;
+  background: var(--beat, var(--ink));
+  opacity: 0;
+  transition: opacity 180ms var(--ease);
+}
+
+@media (min-width: 640px) {
+  .beat::before {
+    left: -16px;
+  }
+}
+
+.beat[data-current="true"]::before {
+  opacity: 1;
+}
+
+.beat-email {
+  --beat: var(--untrusted);
+}
+
+.beat-model {
+  --beat: var(--model);
+}
+
+.beat-code,
+.beat-verdict {
+  --beat: var(--accent);
+}
+
+/* The injected passage is marked with a sweep when its beat plays. */
+.beat-email[data-current="true"] mark.inj {
+  animation: sweep 600ms var(--ease) both;
+}
+
+@keyframes sweep {
+  from {
+    background-size: 0% 100%;
+  }
+  to {
+    background-size: 100% 100%;
+  }
+}
+
+.hero-card mark.inj {
+  background: linear-gradient(var(--untrusted-mark), var(--untrusted-mark)) left / 100% 100% no-repeat;
+}
+
+.flag-text {
+  color: var(--untrusted);
+  font-weight: 550;
+}
+
+/* Demanded, struck: the strike is drawn across when the verdict appears. */
+.strike {
+  position: relative;
+  display: inline-block;
+}
+
+.strike::after {
+  content: "";
+  position: absolute;
+  left: -2px;
+  right: -2px;
+  top: 52%;
+  height: 2.5px;
+  border-radius: 2px;
+  background: currentColor;
+  transform-origin: left center;
+  transition: transform 320ms var(--ease) 160ms;
+}
+
+.beat[data-shown="false"] .strike::after {
+  transform: scaleX(0);
+  transition: none;
+}
+
+.replay-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 4px;
+  padding-top: 4px;
+}
+
+.replay-play {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 16px 0 13px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--ink);
+  color: var(--bg);
+  font: inherit;
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  font-weight: 500;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: transform 160ms var(--ease), opacity 160ms var(--ease);
+}
+
+.replay-play:active {
+  transform: scale(0.96);
+}
+
+.replay-dots {
+  display: flex;
+  margin: 0 auto 0 4px;
+  padding: 0;
+  list-style: none;
+}
+
+/* A 10 px mark in a 44 px target. */
+.replay-dot {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
+.replay-dot > span {
+  width: 10px;
+  height: 10px;
+  border-radius: 999px;
+  box-shadow: inset 0 0 0 1.5px var(--dot, var(--ink-3));
+  transition: background-color 180ms var(--ease), transform 180ms var(--ease);
+}
+
+.replay-dot.actor-untrusted {
+  --dot: var(--untrusted);
+}
+
+.replay-dot.actor-model {
+  --dot: var(--model);
+}
+
+.replay-dot.actor-code {
+  --dot: var(--accent);
+}
+
+.replay-dot[data-shown="true"] > span {
+  background: var(--dot);
+}
+
+.replay-dot[aria-current="step"] > span {
+  transform: scale(1.3);
+}
+
+.replay-open {
+  min-height: 44px;
 }
 
 .dot {
@@ -658,13 +1077,17 @@ h2 {
 
 .figure-label {
   color: var(--ink-3);
-  font-size: 0.8125rem;
+  font-family: var(--font-mono);
+  font-size: 0.6875rem;
+  font-weight: 500;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
 }
 
 .figure-value {
   font-family: var(--font-display);
   font-size: clamp(1.5rem, 1.15rem + 1.3vw, 2rem);
-  font-weight: 650;
+  font-weight: var(--display-weight);
   letter-spacing: -0.03em;
   font-variant-numeric: tabular-nums;
   line-height: 1.15;
@@ -672,13 +1095,147 @@ h2 {
 
 .figure-asked .figure-value {
   color: var(--untrusted);
-  text-decoration: line-through;
-  text-decoration-thickness: 2px;
 }
 
 .figure-quoted {
   justify-self: end;
   text-align: right;
+}
+
+/* ---- What to look at in two minutes ---- */
+
+.tour {
+  padding-block: 0 56px;
+}
+
+@media (min-width: 1024px) {
+  .tour {
+    padding-block: 0 88px;
+  }
+}
+
+h2.tour-title {
+  margin-bottom: 10px;
+  color: var(--ink-3);
+  font-size: 0.6875rem;
+  font-weight: 500;
+  line-height: 1.5;
+  letter-spacing: 0.06em;
+}
+
+.tour-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  padding: 0;
+  border-top: 1.5px solid var(--ink);
+  list-style: none;
+}
+
+@media (min-width: 720px) {
+  .tour-list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 1100px) {
+  .tour-list {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+.tour-list > li {
+  display: flex;
+  border-bottom: 1px solid var(--line);
+}
+
+@media (min-width: 720px) {
+  .tour-list > li:nth-child(even) {
+    border-left: 1px solid var(--line);
+  }
+}
+
+@media (min-width: 1100px) {
+  .tour-list > li + li {
+    border-left: 1px solid var(--line);
+  }
+}
+
+.tour-item {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-areas: "n kind go" "name name name" "look look look";
+  align-content: start;
+  gap: 4px 10px;
+  width: 100%;
+  padding: 14px 4px 16px 0;
+  text-decoration: none;
+  transition: background-color 200ms var(--ease);
+}
+
+@media (min-width: 720px) {
+  .tour-item {
+    padding: 16px 18px 18px;
+  }
+
+  .tour-list > li:nth-child(odd) .tour-item {
+    padding-left: 0;
+  }
+}
+
+@media (min-width: 1100px) {
+  .tour-list > li:nth-child(odd) .tour-item {
+    padding-left: 18px;
+  }
+
+  .tour-list > li:first-child .tour-item {
+    padding-left: 0;
+  }
+}
+
+.tour-n {
+  grid-area: n;
+  color: var(--ink-3);
+  font-size: 0.75rem;
+}
+
+.tour-kind {
+  grid-area: kind;
+  align-self: center;
+  color: var(--ink-3);
+}
+
+.tour-go {
+  grid-area: go;
+  color: var(--ink-3);
+  transition: transform 220ms var(--ease), color 220ms var(--ease);
+}
+
+.tour-name {
+  grid-area: name;
+  margin-top: 4px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 1.3;
+  text-wrap: balance;
+}
+
+.tour-look {
+  grid-area: look;
+  color: var(--ink-2);
+  font-size: 0.875rem;
+  line-height: 1.45;
+  text-wrap: pretty;
+}
+
+.tour-item:hover .tour-name {
+  text-decoration: underline;
+  text-decoration-color: var(--line-2);
+  text-underline-offset: 0.2em;
+}
+
+.tour-item:hover .tour-go {
+  color: var(--ink);
+  transform: translateX(3px);
 }
 
 /* ---- Actor chips ---- */
@@ -688,9 +1245,10 @@ h2 {
   align-items: center;
   padding: 2px 8px;
   border-radius: 999px;
+  font-family: var(--font-mono);
   font-size: 0.6875rem;
-  font-weight: 650;
-  letter-spacing: 0.06em;
+  font-weight: 500;
+  letter-spacing: 0.05em;
   text-transform: uppercase;
   white-space: nowrap;
 }
@@ -747,7 +1305,7 @@ h2 {
   gap: 28px;
 }
 
-@media (min-width: 1024px) {
+@media (min-width: 1280px) {
   .examples-grid {
     grid-template-columns: 330px minmax(0, 1fr);
     gap: 32px;
@@ -766,7 +1324,7 @@ h2 {
   min-width: 0;
 }
 
-@media (min-width: 1024px) {
+@media (min-width: 1280px) {
   .picker {
     position: sticky;
     top: 16px;
@@ -816,7 +1374,7 @@ h2 {
   }
 }
 
-@media (min-width: 1024px) {
+@media (min-width: 1280px) {
   .picker-list {
     display: grid;
     gap: 8px;
@@ -944,11 +1502,15 @@ h2 {
   overflow-wrap: anywhere;
 }
 
+.tag.mono {
+  font-size: 0.6875rem;
+}
+
 .trace-title {
   margin-top: 16px;
   font-family: var(--font-display);
   font-size: clamp(1.375rem, 1.1rem + 1vw, 1.75rem);
-  font-weight: 660;
+  font-weight: var(--display-weight);
   line-height: 1.15;
   letter-spacing: -0.028em;
 }
@@ -984,6 +1546,7 @@ h2 {
 
 .verdict {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 8px;
   margin-top: 20px;
   padding: 16px 18px;
@@ -1012,19 +1575,242 @@ h2 {
   color: var(--ink-2);
 }
 
-.trace-tools {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 4px 16px;
-  margin-top: 20px;
-  padding-top: 12px;
+/* The run's record, in mono: what was run, on what, when. Only fields the export carries. */
+.run-head {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin: 0 0 16px;
+  border-top: 1.5px solid var(--ink);
+  border-bottom: 1px solid var(--line);
+}
+
+@media (min-width: 640px) {
+  .run-head {
+    grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 1fr);
+  }
+}
+
+.run-head > div {
+  display: grid;
+  align-content: start;
+  gap: 1px;
+  min-width: 0;
+  padding: 7px 10px 8px 0;
+}
+
+.run-head > div:nth-child(n + 3) {
   border-top: 1px solid var(--line);
 }
 
-.trace-tools .muted {
+@media (min-width: 640px) {
+  .run-head > div:nth-child(n + 3) {
+    border-top: 0;
+  }
+
+  .run-head > div:nth-child(n + 4) {
+    border-top: 1px solid var(--line);
+  }
+}
+
+.run-head dt {
+  color: var(--ink-3);
+  font-family: var(--font-mono);
+  font-size: 0.625rem;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.run-head dd {
+  margin: 0;
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
   overflow-wrap: anywhere;
+}
+
+/* The step rail: seven marks in the actor colours, sticky while the run scrolls. A stop is an amber square;
+   a step not reached is an empty ring. */
+.trace-rail {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 20px -16px 0;
+  padding: 0 16px;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  background: color-mix(in srgb, var(--surface) 94%, transparent);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+}
+
+@media (min-width: 640px) {
+  .trace-rail {
+    margin-inline: -28px;
+    padding-inline: 28px;
+  }
+}
+
+.trace-rail ol {
+  position: relative;
+  display: flex;
+  flex: 1;
+  justify-content: space-between;
+  min-width: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* The line the marks sit on. */
+.trace-rail ol::before {
+  content: "";
+  position: absolute;
+  left: 22px;
+  right: 22px;
+  top: 17px;
+  height: 1px;
+  background: var(--line-2);
+}
+
+@media (min-width: 640px) {
+  .trace-rail ol::before {
+    top: 15.5px;
+  }
+}
+
+.rail-step {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  gap: 2px;
+  min-width: 44px;
+  min-height: 52px;
+  padding: 12px 2px 6px;
+  border: 0;
+  background: none;
+  color: var(--ink-3);
+  font: inherit;
+  cursor: pointer;
+}
+
+.rail-mark {
+  width: 11px;
+  height: 11px;
+  border-radius: 999px;
+  background: var(--mark, var(--ink-3));
+  box-shadow: 0 0 0 3px var(--surface);
+  transition: transform 180ms var(--ease);
+}
+
+.rail-step.actor-untrusted {
+  --mark: var(--untrusted);
+}
+
+.rail-step.actor-model {
+  --mark: var(--model);
+}
+
+.rail-step.actor-code {
+  --mark: var(--accent);
+}
+
+.rail-step.actor-human {
+  --mark: var(--human);
+}
+
+.rail-stopped .rail-mark {
+  width: 12px;
+  height: 12px;
+  border-radius: 2px;
+  background: var(--escalate);
+}
+
+.rail-skipped .rail-mark {
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1.5px var(--line-2), 0 0 0 3px var(--surface);
+}
+
+.rail-n {
+  font-family: var(--font-mono);
+  font-size: 0.6875rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.rail-t {
+  display: none;
+}
+
+@media (min-width: 640px) {
+  .rail-step {
+    grid-template-columns: auto auto;
+    grid-template-rows: 32px auto;
+    justify-items: start;
+    column-gap: 5px;
+    row-gap: 0;
+    min-height: 56px;
+    padding-top: 10px;
+  }
+
+  .rail-mark {
+    grid-column: 1 / -1;
+    justify-self: center;
+    align-self: start;
+  }
+
+  .rail-t {
+    display: block;
+    font-size: 0.75rem;
+    white-space: nowrap;
+  }
+
+  .rail-step.actor-human .rail-t {
+    max-width: 5.5em;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+
+.rail-step:hover {
+  color: var(--ink);
+}
+
+.rail-step:hover .rail-mark,
+.rail-step[aria-current="step"] .rail-mark {
+  transform: scale(1.3);
+}
+
+.rail-step[aria-current="step"] {
+  color: var(--ink);
+}
+
+.rail-step[aria-current="step"]::after {
+  content: "";
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: -1px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--mark, var(--ink));
+}
+
+.rail-stopped[aria-current="step"]::after {
+  background: var(--escalate);
+}
+
+.rail-all {
+  flex: none;
+  font-size: 0.75rem;
+}
+
+@media (max-width: 639px) {
+  .rail-all {
+    display: none;
+  }
 }
 
 /* ---- Stepper ---- */
@@ -1054,6 +1840,45 @@ h2 {
 
 .step:last-child::before {
   display: none;
+}
+
+/* A step reached from the rail stops below the sticky rail. */
+.step {
+  scroll-margin-top: 64px;
+}
+
+/* From 1024 px, with both open: the email and the extraction side by side, linked by brushing. */
+@media (min-width: 1024px) {
+  .steps[data-pair="true"] {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    column-gap: 20px;
+  }
+
+  .steps[data-pair="true"] > .step {
+    grid-column: 1 / -1;
+  }
+
+  .steps[data-pair="true"] > .step:nth-child(1) {
+    grid-column: 1;
+  }
+
+  .steps[data-pair="true"] > .step:nth-child(2) {
+    grid-column: 2;
+  }
+
+  .steps[data-pair="true"] > .step:nth-child(2)::before {
+    display: none;
+  }
+
+  .steps[data-pair="true"] > .step:nth-child(2) .kv-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+  }
+
+  .steps[data-pair="true"] > .step:nth-child(2) .kv-row dt {
+    font-size: 0.8125rem;
+  }
 }
 
 @media (max-width: 639px) {
@@ -1304,6 +2129,107 @@ mark.inj {
   box-shadow: inset 0 -1.5px 0 var(--untrusted);
 }
 
+/* Brushing: the email's own words for the field in focus, swept in with the highlighter. */
+mark.hl {
+  background: linear-gradient(var(--highlight), var(--highlight)) left / 100% 100% no-repeat;
+  box-shadow: inset 0 -1.5px 0 color-mix(in srgb, var(--escalate) 55%, transparent);
+  animation: sweep 320ms var(--ease) both;
+}
+
+mark.inj mark.hl {
+  padding: 0;
+}
+
+.brush {
+  display: inline;
+  padding: 3px 2px;
+  border: 0;
+  border-radius: 3px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: inherit;
+  text-decoration: underline dotted;
+  text-decoration-color: color-mix(in srgb, var(--escalate) 70%, transparent);
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 0.22em;
+  cursor: help;
+  transition: background-color 160ms var(--ease);
+}
+
+.brush:hover,
+.brush[aria-pressed="true"] {
+  background: var(--highlight);
+  text-decoration-style: solid;
+}
+
+.brush-hint {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  color: var(--ink-3);
+  font-size: 0.8125rem;
+  line-height: 1.45;
+  text-wrap: pretty;
+}
+
+.brush-key {
+  flex: none;
+  width: 18px;
+  height: 0.75em;
+  border-radius: 2px;
+  background: var(--highlight);
+  box-shadow: inset 0 -1.5px 0 color-mix(in srgb, var(--escalate) 55%, transparent);
+}
+
+/* "Why": the reasoning behind a step, folded. */
+.why {
+  border-left: 2px solid var(--line-2);
+}
+
+.why > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 10px 0 12px;
+  color: var(--ink-3);
+  cursor: pointer;
+  list-style: none;
+}
+
+.why > summary::-webkit-details-marker {
+  display: none;
+}
+
+.why > summary:hover {
+  color: var(--ink);
+}
+
+.why-caret {
+  transition: transform 200ms var(--ease);
+}
+
+.why[open] .why-caret {
+  transform: rotate(180deg);
+}
+
+.why-body {
+  padding: 0 0 4px 12px;
+  color: var(--ink-2);
+  font-size: 0.875rem;
+  line-height: 1.55;
+  animation: reveal 320ms var(--ease) both;
+}
+
+.why-body p + p {
+  margin-top: 6px;
+}
+
+.legend {
+  color: var(--ink-2);
+}
+
 mark.engine {
   background: var(--accent-soft);
   box-shadow: inset 0 -1.5px 0 var(--accent);
@@ -1468,9 +2394,10 @@ mark.engine {
 }
 
 .check-title {
-  font-size: 0.8125rem;
-  font-weight: 650;
-  letter-spacing: 0.04em;
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  font-weight: 500;
+  letter-spacing: 0.05em;
   text-transform: uppercase;
   color: var(--ink-3);
 }
@@ -1523,6 +2450,11 @@ mark.engine {
 
 .working strong,
 .working .nowrap {
+  white-space: nowrap;
+}
+
+/* Keep a short phrase on one line (hero card rows). */
+.keep {
   white-space: nowrap;
 }
 
@@ -1693,7 +2625,7 @@ mark.engine {
 .option-total {
   font-family: var(--font-display);
   font-size: 1.25rem;
-  font-weight: 650;
+  font-weight: var(--display-weight);
   letter-spacing: -0.02em;
   font-variant-numeric: tabular-nums;
 }
@@ -1730,9 +2662,10 @@ td:last-child {
 
 thead th {
   color: var(--ink-3);
-  font-size: 0.75rem;
-  font-weight: 600;
-  letter-spacing: 0.04em;
+  font-family: var(--font-mono);
+  font-size: 0.6875rem;
+  font-weight: 500;
+  letter-spacing: 0.05em;
   text-transform: uppercase;
   white-space: nowrap;
 }
@@ -1754,7 +2687,7 @@ tfoot th {
 tfoot td strong {
   font-family: var(--font-display);
   font-size: 1rem;
-  font-weight: 650;
+  font-weight: var(--display-weight);
   letter-spacing: -0.01em;
 }
 
@@ -1951,6 +2884,58 @@ tfoot td strong {
   font-size: 0.9375rem;
 }
 
+/* Phones: one block per gate, each value labelled (no sideways scrolling). */
+@media (max-width: 639px) {
+  .score {
+    min-width: 0;
+  }
+
+  .score thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .score tr {
+    display: block;
+    padding: 12px 0;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .score tbody tr:last-child {
+    border-bottom: 0;
+  }
+
+  .score tbody th {
+    display: block;
+    padding: 0 0 6px;
+    border: 0;
+  }
+
+  .score td {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 2px 0;
+    border: 0;
+    text-align: right;
+    white-space: normal;
+  }
+
+  .score td::before {
+    content: attr(data-label);
+    flex: none;
+    color: var(--ink-3);
+    font-family: var(--font-sans);
+    font-size: 0.8125rem;
+    text-align: left;
+  }
+}
+
 .score tbody tr:last-child th,
 .score tbody tr:last-child td {
   border-bottom: 0;
@@ -2053,10 +3038,6 @@ tfoot td strong {
     gap: 48px;
     align-items: center;
   }
-
-  .ri-toc {
-    grid-column: 1 / -1;
-  }
 }
 
 .ri-hero-copy {
@@ -2115,9 +3096,10 @@ tfoot td strong {
 
 .mini-k {
   color: var(--ink-3);
+  font-family: var(--font-mono);
   font-size: 0.6875rem;
-  font-weight: 650;
-  letter-spacing: 0.07em;
+  font-weight: 500;
+  letter-spacing: 0.06em;
   text-transform: uppercase;
 }
 
@@ -2143,74 +3125,281 @@ tfoot td strong {
   font-size: 1.375rem;
 }
 
-.ri-toc {
-  margin-top: 28px;
+/* Sticky 01–06 progress. Phones show the numbers and the current step's name; wider screens every name. */
+.ri-progress {
+  position: sticky;
+  top: 0;
+  z-index: 6;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  background: color-mix(in srgb, var(--bg) 92%, transparent);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
 }
 
-.ri-toc ol {
+.ri-progress-inner {
   display: flex;
-  gap: 8px;
-  margin: 0 -16px;
-  padding: 2px 16px 8px;
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+}
+
+.ri-progress ol {
+  display: flex;
+  flex: none;
+  gap: 2px;
+  padding: 0;
   list-style: none;
-  overflow-x: auto;
-  scrollbar-width: thin;
+}
+
+.ri-progress a {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: 44px;
+  min-height: 44px;
+  padding-inline: 6px;
+  border-radius: 10px;
+  color: var(--ink-3);
+  font-size: 0.8125rem;
+  text-decoration: none;
+  transition: color 180ms var(--ease), background-color 180ms var(--ease);
+}
+
+.ri-progress a:hover {
+  color: var(--ink);
+  background: var(--tint);
+}
+
+.ri-progress-n {
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.ri-progress-t {
+  display: none;
+  white-space: nowrap;
+}
+
+.ri-progress a[aria-current="step"] {
+  color: var(--ink);
+}
+
+.ri-progress a[aria-current="step"]::after {
+  content: "";
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: 2px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--accent);
+}
+
+.ri-progress-now {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ink-2);
+  font-size: 0.8125rem;
+  font-weight: 550;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (min-width: 1100px) {
+  .ri-progress ol {
+    flex: 1;
+    justify-content: space-between;
+  }
+
+  .ri-progress a {
+    padding-inline: 10px 12px;
+  }
+
+  .ri-progress-t {
+    display: inline;
+  }
+
+  .ri-progress-now {
+    display: none;
+  }
+}
+
+/* The steps. Below 1100 px they stack, the sheet inside step 1. From 1100 px the sheet holds the left column,
+   sticky under the progress bar, while step 1's quirks and steps 2–6 scroll on the right. */
+.ri-step {
+  padding-block: 40px;
+  border-top: 1px solid var(--line);
 }
 
 @media (min-width: 640px) {
-  .ri-toc ol {
-    flex-wrap: wrap;
-    margin: 0;
-    padding: 0;
-    overflow: visible;
+  .ri-step {
+    padding-block: 56px;
   }
-}
-
-.ri-toc a {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 44px;
-  padding-inline: 14px 16px;
-  border-radius: 999px;
-  background: var(--surface);
-  box-shadow: inset 0 0 0 1px var(--line);
-  font-size: 0.875rem;
-  white-space: nowrap;
-  text-decoration: none;
-  transition: box-shadow 200ms var(--ease), transform 200ms var(--ease);
-}
-
-.ri-toc a:hover {
-  transform: translateY(-1px);
-  box-shadow: inset 0 0 0 1px var(--line-2);
-}
-
-.ri-toc a .mono {
-  color: var(--ink-3);
-  font-size: 0.75rem;
-}
-
-.section.ri-step {
-  padding-block: 56px;
-  scroll-margin-top: 0;
 }
 
 @media (min-width: 1024px) {
-  .section.ri-step {
-    padding-block: 88px;
+  .ri-step {
+    padding-block: 72px;
   }
+}
+
+.ri-step-sheet {
+  border-top: 0;
 }
 
 .ri-step-head {
   max-width: 780px;
-  margin-bottom: 28px;
+  margin-bottom: 24px;
+  scroll-margin-top: 72px;
 }
 
 @media (min-width: 1024px) {
   .ri-step-head {
-    margin-bottom: 40px;
+    margin-bottom: 32px;
   }
+}
+
+.ri-step-body {
+  min-width: 0;
+  container: ri / inline-size;
+}
+
+.ri-sheet-col {
+  min-width: 0;
+}
+
+@media (min-width: 1100px) {
+  .ri-flow {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    column-gap: 48px;
+    align-items: start;
+  }
+
+  .ri-step-sheet {
+    display: contents;
+  }
+
+  .ri-flow > .ri-step,
+  .ri-step-sheet > .ri-step-head,
+  .ri-step-sheet > .ri-step-body {
+    grid-column: 2;
+  }
+
+  .ri-step-sheet > .ri-step-head {
+    padding-top: 56px;
+  }
+
+  .ri-step-sheet > .ri-step-body {
+    padding-bottom: 72px;
+  }
+
+  .ri-sheet-col {
+    position: sticky;
+    top: 68px;
+    grid-column: 1;
+    grid-row: 1 / span var(--ri-rows, 7);
+    align-self: start;
+    margin-top: 56px;
+  }
+
+  /* Held beside the steps, the sheet keeps its column letters in view and scrolls within itself. */
+  .ri-sheet-col .sheet-scroll {
+    max-height: calc(100dvh - 68px - 150px);
+    overflow: auto;
+  }
+
+  .ri-sheet-col .sheet thead th {
+    position: sticky;
+    top: 0;
+    z-index: 3;
+  }
+
+  .ri-sheet-col .sheet thead .sheet-corner {
+    z-index: 4;
+  }
+}
+
+/* An inline excerpt of the sheet: the cells that name the row and the one referenced, as sent. Phrasing
+   content only (it can sit in a paragraph or a table cell), laid out as a block. */
+.excerpt {
+  display: grid;
+  flex-basis: 100%;
+  width: 100%;
+  margin-top: 8px;
+  border-radius: 10px;
+  background: var(--surface);
+  border: 1px solid var(--line-2);
+  overflow: hidden;
+  text-align: left;
+  animation: reveal 320ms var(--ease) both;
+}
+
+.excerpt-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 2px 4px 2px 12px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface-2);
+  color: var(--ink-3);
+}
+
+.excerpt-full {
+  min-height: 36px;
+  font-size: 0.75rem;
+}
+
+.excerpt-cell {
+  display: grid;
+  grid-template-columns: 3.2em minmax(0, 0.9fr) minmax(0, 1.3fr);
+  align-items: baseline;
+  gap: 8px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--line);
+  font-size: 0.8125rem;
+}
+
+.excerpt-cell:last-child {
+  border-bottom: 0;
+}
+
+.excerpt-ref {
+  color: var(--ink-3);
+  font-family: var(--font-mono);
+  font-size: 0.6875rem;
+}
+
+.excerpt-k {
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+
+.excerpt-v {
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  overflow-wrap: anywhere;
+}
+
+.excerpt-cell.is-num .excerpt-v {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.excerpt-cell.is-target {
+  background: color-mix(in srgb, var(--accent) 12%, var(--surface));
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.excerpt-cell.is-target .excerpt-v {
+  color: var(--accent);
+  font-weight: 500;
 }
 
 .ri-step-meta {
@@ -2260,7 +3449,7 @@ tfoot td strong {
   min-width: 0;
 }
 
-@media (min-width: 1024px) {
+@container ri (min-width: 960px) {
   .ri-split {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     gap: 40px;
@@ -2289,10 +3478,24 @@ tfoot td strong {
   font: inherit;
   font-size: 0.8125rem;
   font-weight: 600;
+  position: relative;
   vertical-align: middle;
   white-space: nowrap;
   cursor: pointer;
   transition: background-color 200ms var(--ease), transform 160ms var(--ease);
+}
+
+/* A 32 px pill with a 44 px tall target (rows of them are spaced so the targets never overlap). */
+.cell-link::after {
+  content: "";
+  position: absolute;
+  inset: -6px 0;
+}
+
+.cell-link[aria-expanded="true"],
+.cell-link[aria-pressed="true"] {
+  background: var(--accent);
+  color: var(--bg);
 }
 
 .cell-link:hover {
@@ -2569,13 +3772,13 @@ table.sheet {
   list-style: none;
 }
 
-@media (min-width: 640px) {
+@container ri (min-width: 592px) {
   .markers {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
-@media (min-width: 1100px) {
+@container ri (min-width: 1036px) {
   .markers {
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
@@ -2661,6 +3864,19 @@ table.sheet {
   line-height: 1.5;
 }
 
+/* Phones: a quirk shows its title and cells; its explanation opens when it is picked (and the sheet lights). */
+@container ri (max-width: 591px) {
+  .marker {
+    gap: 4px;
+    padding: 12px 14px;
+  }
+
+  .marker[aria-pressed="false"] .marker-body,
+  .marker[aria-pressed="false"] .marker-code {
+    display: none;
+  }
+}
+
 .marker-code {
   justify-self: start;
   max-width: 100%;
@@ -2703,24 +3919,33 @@ pre.yaml {
   scrollbar-width: thin;
 }
 
+/* Phones: the mapping scrolls within a box of about twenty lines. */
+@container ri (max-width: 591px) {
+  pre.yaml {
+    max-height: 440px;
+    overflow: auto;
+  }
+}
+
 pre.yaml:focus-visible {
   outline-offset: -2px;
 }
 
+/* Long lines wrap under their own indentation (a hanging indent set per line), so the mapping never runs
+   past its column. */
 .yaml code {
   display: block;
-  min-width: max-content;
 }
 
 .yaml-line {
   display: grid;
-  grid-template-columns: 4ch 30px auto;
+  grid-template-columns: 4ch minmax(32px, auto) minmax(0, 1fr);
   align-items: center;
-  padding-right: 18px;
+  padding-right: 14px;
 }
 
 .yaml-line.is-marked {
-  min-height: 24px;
+  min-height: 28px;
   background: color-mix(in srgb, var(--accent-soft) 70%, transparent);
 }
 
@@ -2739,7 +3964,8 @@ pre.yaml:focus-visible {
 }
 
 .yaml-tx {
-  white-space: pre;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .yaml-line.is-comment .yaml-tx {
@@ -2747,17 +3973,18 @@ pre.yaml:focus-visible {
   font-style: italic;
 }
 
+/* 24 px: the WCAG 2.5.8 minimum, in a gutter where two can share a line. */
 .yaml-badge {
   display: inline-grid;
   place-items: center;
-  width: 20px;
-  height: 20px;
+  width: 24px;
+  height: 24px;
   padding: 0;
   border: 0;
   border-radius: 999px;
   background: var(--ink);
   color: var(--bg);
-  font: 750 0.625rem/1 var(--font-sans);
+  font: 700 0.6875rem/1 var(--font-sans);
   cursor: pointer;
   transition: transform 160ms var(--ease);
 }
@@ -2870,7 +4097,7 @@ pre.yaml:focus-visible {
   box-shadow: inset 0 0 0 1px var(--line);
 }
 
-@media (min-width: 640px) {
+@container ri (min-width: 592px) {
   .recon {
     padding: 22px 24px;
   }
@@ -2898,7 +4125,7 @@ pre.yaml:focus-visible {
   color: var(--ink);
   font-family: var(--font-display);
   font-size: 2rem;
-  font-weight: 650;
+  font-weight: var(--display-weight);
   line-height: 1.1;
   letter-spacing: -0.03em;
   font-variant-numeric: tabular-nums;
@@ -2990,7 +4217,7 @@ pre.yaml:focus-visible {
   list-style: none;
 }
 
-@media (min-width: 640px) {
+@container ri (min-width: 592px) {
   .tiles {
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
@@ -3008,7 +4235,7 @@ pre.yaml:focus-visible {
 .tile-v {
   font-family: var(--font-display);
   font-size: 1.75rem;
-  font-weight: 650;
+  font-weight: var(--display-weight);
   line-height: 1.1;
   letter-spacing: -0.03em;
 }
@@ -3111,9 +4338,10 @@ pre.yaml:focus-visible {
   justify-self: start;
   padding: 1px 8px;
   border-radius: 999px;
+  font-family: var(--font-mono);
   font-size: 0.6875rem;
-  font-weight: 650;
-  letter-spacing: 0.06em;
+  font-weight: 500;
+  letter-spacing: 0.05em;
   text-transform: uppercase;
 }
 
@@ -3143,7 +4371,7 @@ pre.yaml:focus-visible {
 }
 
 /* Phones: changed rates and the receipt stack, one block per row, each value labelled. */
-@media (max-width: 639px) {
+@container ri (max-width: 591px) {
   .chg thead,
   .rcpt thead {
     position: absolute;
@@ -3171,6 +4399,7 @@ pre.yaml:focus-visible {
   .chg td,
   .rcpt td {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
     gap: 12px;
@@ -3199,7 +4428,7 @@ pre.yaml:focus-visible {
   list-style: none;
 }
 
-@media (min-width: 1024px) {
+@container ri (min-width: 960px) {
   .act-flow {
     grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.55fr) minmax(0, 0.75fr) minmax(0, 1fr);
     gap: 24px;
@@ -3239,7 +4468,7 @@ pre.yaml:focus-visible {
   transform: rotate(45deg);
 }
 
-@media (min-width: 1024px) {
+@container ri (min-width: 960px) {
   .act-node:not(:last-child)::after {
     top: 50%;
     right: -17px;
@@ -3255,9 +4484,10 @@ pre.yaml:focus-visible {
   align-items: center;
   gap: 6px 8px;
   color: var(--ink-3);
-  font-size: 0.75rem;
-  font-weight: 650;
-  letter-spacing: 0.04em;
+  font-family: var(--font-mono);
+  font-size: 0.6875rem;
+  font-weight: 500;
+  letter-spacing: 0.05em;
   text-transform: uppercase;
 }
 
@@ -3327,7 +4557,7 @@ pre.yaml:focus-visible {
   border-bottom: 0;
 }
 
-@media (min-width: 768px) {
+@container ri (min-width: 720px) {
   .rule {
     grid-template-columns: 36px minmax(0, 1fr) minmax(0, 15rem);
     gap: 18px;
@@ -3350,7 +4580,19 @@ pre.yaml:focus-visible {
   overflow-wrap: anywhere;
 }
 
+.rule .rule-proof > a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+}
+
 @media (min-width: 768px) {
+  .rule .rule-proof > a {
+    justify-content: flex-end;
+  }
+}
+
+@container ri (min-width: 720px) {
   .rule .rule-proof {
     grid-column: 3;
     padding-top: 2px;
@@ -3391,7 +4633,7 @@ pre.yaml:focus-visible {
   box-shadow: inset 0 0 0 1px var(--line);
 }
 
-@media (min-width: 640px) {
+@container ri (min-width: 592px) {
   .chain-wrap {
     padding: 28px;
   }
@@ -3408,7 +4650,7 @@ pre.yaml:focus-visible {
   list-style: none;
 }
 
-@media (min-width: 1024px) {
+@container ri (min-width: 960px) {
   .chain {
     grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 28px;
@@ -3434,7 +4676,7 @@ pre.yaml:focus-visible {
 
 .chain-node .cell-link {
   justify-self: start;
-  min-height: 26px;
+  min-height: 32px;
   padding-inline: 8px;
 }
 
@@ -3451,7 +4693,7 @@ pre.yaml:focus-visible {
   transform: rotate(45deg);
 }
 
-@media (min-width: 1024px) {
+@container ri (min-width: 960px) {
   .chain-node:not(:last-child)::after {
     top: 50%;
     right: -19px;
@@ -3473,9 +4715,10 @@ pre.yaml:focus-visible {
 
 .chain-k {
   color: var(--ink-3);
+  font-family: var(--font-mono);
   font-size: 0.6875rem;
-  font-weight: 650;
-  letter-spacing: 0.07em;
+  font-weight: 500;
+  letter-spacing: 0.06em;
   text-transform: uppercase;
 }
 
@@ -3497,14 +4740,14 @@ pre.yaml:focus-visible {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px 6px;
+  gap: 12px 6px;
 }
 
 .issues + .note {
   margin-top: 14px;
 }
 
-@media (min-width: 640px) {
+@container ri (min-width: 592px) {
   .chg td[data-label="Equipment"] {
     white-space: nowrap;
   }
@@ -3520,7 +4763,7 @@ pre.yaml:focus-visible {
 }
 
 .rcpt .cell-link {
-  min-height: 28px;
+  min-height: 32px;
   padding-inline: 8px;
 }
 

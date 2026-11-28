@@ -16,5 +16,5 @@
     "allowImportingTsExtensions": false,
     "noEmit": true
   },
-  "include": ["src", "vite.config.ts"]
+  "include": ["src", "scripts/og.ts", "vite.config.ts"]
 }

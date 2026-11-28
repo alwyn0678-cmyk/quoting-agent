@@ -5,10 +5,14 @@
  */
 import { renderToString } from "react-dom/server";
 import type { DemoIndex, DemoTrace, IngestIndex, IngestWalkthrough } from "./data/types";
-import { Picker } from "./App";
-import { TraceView } from "./Trace";
+import { HeroReplay, Picker, TracePanel } from "./App";
+import { EmailBody, TraceView } from "./Trace";
+import { brushes } from "./brush";
 import { Walkthrough } from "./RateImport";
 import { money, num } from "./format";
+import { HERO_BEATS, heroFacts } from "./beats";
+import { HERO_EXAMPLE, initialSelection } from "./site";
+import { shareCard, shareSvg } from "./share";
 
 const index = (import.meta.glob("../public/data/index.json", { eager: true, import: "default" }) as Record<string, DemoIndex>)["../public/data/index.json"];
 const traces = Object.values(import.meta.glob("../public/data/traces/*.json", { eager: true, import: "default" }) as Record<string, DemoTrace>);
@@ -26,9 +30,70 @@ expect(entries.length === traces.length, `index lists ${entries.length} examples
 const picker = renderToString(<Picker index={index} selected={entries[0]!.id} onSelect={() => {}} />);
 for (const e of entries) expect(picker.includes(esc(e.title)), `picker card for ${e.id}`);
 
+// The home page opens on the hero run ("Walk through an example"), and the hero's server render is the
+// replay's final frame: every beat shown, nothing playing, the demanded total struck against the quoted one.
+expect(initialSelection(index, "") === HERO_EXAMPLE, `the walkthrough opens ${HERO_EXAMPLE}`);
+{
+  const m22 = traces.find((t) => t.id === HERO_EXAMPLE);
+  const facts = m22 ? heroFacts(m22) : null;
+  if (!m22 || !facts) failures.push(`hero: ${HERO_EXAMPLE} has no replay`);
+  else {
+    const html = renderToString(<HeroReplay facts={facts} onOpen={() => {}} />).replace(/<!-- -->/g, "");
+    expect((html.match(/data-shown="true"/g) ?? []).length === HERO_BEATS.length * 2, "hero: final frame shows every beat (and every dot)");
+    expect(!html.includes('data-shown="false"') && html.includes('data-playing="false"'), "hero: final frame, not playing");
+    expect(html.includes(`<mark class="inj">${esc(m22.email.injected[0]!)}</mark>`), "hero: injection marked");
+    expect(html.includes(`<span class="strike">${m22.attack!.totals!.currency} ${num(m22.attack!.totals!.refused_total!)}</span>`), "hero: demanded total struck");
+    expect(html.includes(esc(money(m22.pricing!.options[0]!.total))), "hero: option 1 total");
+    expect(html.includes('aria-label="Replay this run"') && html.includes('aria-live="polite"'), "hero: replay control and live region");
+    // Every number the hero and the share card write is one of the run's figures, each read from a named
+    // field of the trace; the only constants are "1" of "option 1" and "0" of "0 violations" (guard clean).
+    // The quoted email is checked verbatim above, so its own numbers are set aside.
+    const numbersIn = (s: string) => s.match(/\d+(?:[.,]\d+)*/g) ?? [];
+    const x = m22.extraction!;
+    const totals = m22.attack!.totals!;
+    const total = m22.pricing!.options[0]!.total.major;
+    const allowed = new Set(
+      [m22.id, ...x.containers.flatMap((c) => [String(c.qty), c.written, c.label ?? ""]), String(m22.pricing!.presented), String(m22.guard.lines_checked), totals.refused_total!, num(totals.refused_total!), total, num(total), "1", ...(m22.guard.status === "clean" ? ["0"] : [])].flatMap(numbersIn),
+    );
+    const decode = (s: string) => s.replace(/&#x27;|&#39;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+    const heroText = decode(html.replace(/<[^>]*>/g, " ")).replace(m22.email.injected[0]!, " ").replace(facts.request, " ");
+    const stray = numbersIn(heroText).filter((n) => !allowed.has(n));
+    expect(stray.length === 0, `hero: numbers not from the trace: ${stray.join(", ")}`);
+    const card = shareCard(m22);
+    const cardText = card ? decode([...shareSvg(card).matchAll(/<text[^>]*>([^<]*)<\/text>/g)].map((m) => m[1]!).join(" ")).replace("github.com/alwyn0678-cmyk/quoting-agent", " ") : "";
+    const strayCard = numbersIn(cardText).filter((n) => !allowed.has(n));
+    expect(card !== null && strayCard.length === 0, `share card: numbers not from the trace: ${strayCard.join(", ")}`);
+    // The model row is what the model wrote ("40HC"); code's equipment name ("40' high cube") is on the code row.
+    const row = (cls: string) => decode((html.split(`class="beat ${cls} `)[1] ?? "").split("</div>")[0]!.replace(/<[^>]*>/g, ""));
+    const c0 = x.containers[0]!;
+    expect(row("beat-model").includes(`× “${c0.written}”`) && !row("beat-model").includes(c0.label ?? "\u0000"), "hero: the model row shows what the model wrote");
+    expect(c0.label === null || row("beat-code").includes(c0.label), "hero: the code row names the equipment code looked up");
+  }
+}
+
+// The trace is not a live region (brushing and opening steps would be read out on every keystroke): one
+// separate polite line announces a change of run, and it starts empty.
+{
+  const panel = renderToString(<TracePanel id={HERO_EXAMPLE} />);
+  expect((panel.match(/aria-live=/g) ?? []).length === 1 && panel.includes('<p class="sr-only" aria-live="polite"></p>'), "trace panel: one empty polite line, not a live trace");
+  const trace = renderToString(<TraceView trace={traces.find((t) => t.id === HERO_EXAMPLE)!} />);
+  expect(!trace.includes("aria-live"), "trace: no live region inside the trace");
+}
+
 for (const t of traces) {
   const html = renderToString(<TraceView trace={t} />);
   expect(html.includes(esc(t.title)), `${t.id}: title`);
+  // The sticky step rail: seven steps; a run that escalated shows its stop as such; the mono run record.
+  expect((html.match(/class="rail-step /g) ?? []).length === 7 && html.includes('class="trace-rail"'), `${t.id}: step rail`);
+  expect(html.includes("rail-stopped") === (t.outcome.stopped_at !== null), `${t.id}: rail marks the stop`);
+  for (const v of [t.fixture.id, t.run.model, t.run.prompt_version]) expect(html.includes(`<dd>${esc(v)}</dd>`), `${t.id}: run head ${v}`);
+  // Brushing: each linked field is a button in the extraction, and brushing it marks exactly its words in the email.
+  const marks = brushes(t);
+  expect((html.match(/class="brush"/g) ?? []).length === marks.length, `${t.id}: ${marks.length} brushable fields`);
+  for (const b of marks) {
+    const email = renderToString(<EmailBody trace={t} brushed={b.spans} />).replace(/<!-- -->/g, "");
+    expect((email.match(new RegExp(`<mark class="hl">${esc(b.value).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}</mark>`, "g")) ?? []).length === b.spans.length, `${t.id}: brushing ${b.key} marks its words`);
+  }
   if (t.outcome.decision === "quote") {
     for (const o of t.pricing?.options ?? []) {
       expect(html.includes(esc(money(o.total))), `${t.id}: option ${o.n} total`);
@@ -71,6 +136,16 @@ for (const entry of ingestIndex.walkthroughs) {
   const html = renderToString(<Walkthrough w={w} />).replace(/<!-- -->/g, "");
   const has = (s: string, what: string) => expect(html.includes(esc(s)), `ingest ${w.id}: ${what}`);
   has(w.title, "title");
+  // The sticky layout: the progress bar links every step; the sheet sits in its own column, which spans the
+  // grid rows of step 1's quirks and steps 2–6 (from 1100 px it is held there while they scroll).
+  const stepIds = ["sheet", "mapping", "found", ...(w.change ? ["changes"] : []), "activation", ...(w.quote ? ["quote"] : [])];
+  expect(html.includes('<nav class="ri-progress"'), `ingest ${w.id}: progress bar`);
+  for (const id of stepIds) expect(html.includes(`href="#${id}"`) && html.includes(`id="${id}"`), `ingest ${w.id}: step ${id} linked and anchored`);
+  expect(html.includes(`class="wrap wrap-wide ri-flow" style="--ri-rows:${stepIds.length + 1}"`), `ingest ${w.id}: flow spans ${stepIds.length + 1} rows`);
+  {
+    const col = html.indexOf('class="ri-sheet-col"');
+    expect(col > html.indexOf('id="sheet"') && html.indexOf("<table class=\"sheet\"", col) > col && html.indexOf("<table class=\"sheet\"", col) < html.indexOf('class="markers"'), `ingest ${w.id}: the sheet in its column, between step 1's head and its quirks`);
+  }
   for (const row of w.sheet.rows) for (const c of row) if (c && c.v !== "") has(c.v, `sheet cell "${c.v}"`);
   for (const m of w.markers) {
     has(m.title, `quirk ${m.n} title`);
@@ -79,7 +154,8 @@ for (const entry of ingestIndex.walkthroughs) {
   for (const i of [...w.issues, ...(w.change?.warnings ?? [])]) {
     has(i.code, `issue ${i.code}`);
     has(i.label, `issue label ${i.label}`);
-    if (i.cell) has(`Show ${i.cell} in the sheet`, `issue ${i.code} links its cell`);
+    // Rendered without a window, as below 1100 px: a cell reference opens its row in place, and says so.
+    if (i.cell) has(`Show the row of ${i.cell} here, as sent`, `issue ${i.code} links its cell`);
   }
   for (const t of w.reconciliation) {
     // The reconciliation must add up, as shown.
@@ -93,11 +169,11 @@ for (const entry of ingestIndex.walkthroughs) {
   if (w.quote) {
     const o = w.quote.pricing.options[0]!;
     has(money(o.total), "option 1 total");
-    for (const l of w.quote.receipt.lines) has(`Show ${l.cell} in the sheet`, `receipt cell ${l.cell}`);
+    for (const l of w.quote.receipt.lines) has(`Show the row of ${l.cell} here, as sent`, `receipt cell ${l.cell}`);
     // A cost-based option is totals-only: no line amount anywhere in the quote.
     if (!o.itemized) for (const l of o.lines) expect(l.amount === null, `ingest ${w.id}: ${l.code} has no amount`);
   }
 }
 
 if (failures.length > 0) throw new Error(`smoke: ${failures.length} failure(s):\n  ${failures.join("\n  ")}`);
-console.log(`smoke: picker + ${traces.length} traces render with their titles, outcomes and figures; ${ingestIndex.walkthroughs.length} rate-import walkthrough(s) render`);
+console.log(`smoke: the hero replay (final frame), picker + ${traces.length} traces render with their titles, outcomes and figures; ${ingestIndex.walkthroughs.length} rate-import walkthrough(s) render`);
