@@ -28,6 +28,13 @@ export function minorMoney(minor: string, currency: string): string | null {
 /** ISO timestamp rendered in UTC with an explicit suffix, e.g. "01/06/2026, 16:00:01 UTC". */
 export const utc = (iso: string) => `${new Date(iso).toLocaleString("en-GB", { timeZone: "UTC" })} UTC`;
 
+/** An open end (INGEST_UFN: valid_to null on a tariff head or a diff side): the reviewer gives the end
+ *  date when activating (activate_rate_import, migration 0038). */
+export const OPEN_END_LABEL = "until further notice — end date at activation";
+
+/** A validity period, e.g. "2026-12-01 → 2027-02-28"; an open end reads as OPEN_END_LABEL. */
+export const validity = (from: string, to: string | null) => `${from} → ${to ?? OPEN_END_LABEL}`;
+
 /** Human-readable labels for every escalation reason code the agent can persist (mirrors
  *  packages/core reasons.ts ESCALATION_REASONS; a test asserts full coverage). */
 export const REASON_LABELS: Record<string, string> = {

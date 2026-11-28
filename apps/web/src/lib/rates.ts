@@ -420,8 +420,9 @@ function isIsoDate(s: string): boolean {
 }
 const addDays = (iso: string, days: number): string => new Date(Date.parse(`${iso}T00:00:00Z`) + days * DAY_MS).toISOString().slice(0, 10);
 
-/** The end dates every tariff of the import accepts (the RPC replaces each tariff's valid_to with it):
- *  from the latest valid_from to the earliest valid_from + 400 days. null without readable start dates. */
+/** The end dates every tariff of the import accepts: from the latest valid_from to the earliest
+ *  valid_from + 400 days. null without readable start dates. (Since 0038 the RPC fills only open-ended
+ *  tariffs and lines and bounds the date by those, so this window is at least as strict as its own.) */
 export function reviewerValidToBounds(validFroms: readonly string[]): { min: string; max: string } | null {
   if (validFroms.length === 0 || !validFroms.every(isIsoDate)) return null;
   const sorted = [...validFroms].sort();

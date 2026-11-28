@@ -1,7 +1,7 @@
 import Link from "next/link";
 import type { DiffRowView, ImportView, TariffRowView, SnapshotView } from "../../src/lib/rates";
 import { diffSummary } from "../../src/lib/rates";
-import { issueLabel, utc } from "../../src/lib/format";
+import { issueLabel, utc, validity } from "../../src/lib/format";
 import { rejectImportAction } from "../actions";
 import { ActivatePanel } from "./ActivatePanel";
 import { IssueBody, RateChip } from "./RateParts";
@@ -17,7 +17,6 @@ const pct2 = (p: string) => {
   const [int, frac = ""] = p.split(".");
   return frac.length >= 2 ? p : `${int}.${frac.padEnd(2, "0")}`;
 };
-const validity = (from: string, to: string | null) => `${from} → ${to ?? "until further notice"}`;
 
 const BUCKET: Record<DiffRowView["bucket"], { cls: string; text: string }> = {
   CHANGED: { cls: "esc", text: "Changed" },

@@ -169,6 +169,17 @@ describe("P2a C3 — an import's report as the reviewer sees it", () => {
     expect(view.facts.diff_readable).toBe(true);
   });
 
+  it("a UFN side the producer sends as valid_to: null reads as open-ended; any other non-date is unreadable", () => {
+    const { valid_to: _none, ...open } = tariff("2026-12", "2026-12-01", "unused", [line("a", "CNSHA", "DEHAM", "22G1", "2950")]);
+    const diff = JSON.parse(JSON.stringify(diffTariffs([], [open as TariffWire]))) as { rows: { new: Record<string, unknown> }[] };
+    diff.rows[0]!.new.valid_to = null; // DiffSide.valid_to: string | null (packages/rates, P2a review)
+    const view = buildImportView(raw({ status: "blocked", issues: [{ code: "INGEST_UFN", severity: "block" }], diff }));
+    expect(view.diff?.rows[0]?.new).toMatchObject({ valid_from: "2026-12-01", valid_to: null });
+    expect(view.facts.diff_readable).toBe(true);
+    diff.rows[0]!.new.valid_to = 20270228;
+    expect(buildImportView(raw({ diff })).facts.diff_readable).toBe(false);
+  });
+
   it("a diff that is not in the report shape is unreadable — and an unreadable diff cannot be activated", () => {
     for (const diff of [{}, { added: ["elbkai-fcl"], removed: [], changed: [] }, { ...REAL_DIFF, rows: [{ bucket: "CHANGED" }] }, { ...REAL_DIFF, counts: { ADDED: "1" } }]) {
       const view = buildImportView(raw({ diff }));

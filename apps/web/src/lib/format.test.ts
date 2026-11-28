@@ -1,9 +1,15 @@
 import { describe, it, expect } from "vitest";
-import { eur, minorMoney, utc, REASON_LABELS, reasonLabel, ISSUE_LABELS, issueLabel } from "./format.js";
+import { eur, minorMoney, utc, validity, OPEN_END_LABEL, REASON_LABELS, reasonLabel, ISSUE_LABELS, issueLabel } from "./format.js";
 import { ESCALATION_REASONS } from "../../../../packages/core/src/reasons.js";
 import { ISSUE_CODES } from "../../../../packages/rates/src/codes.js";
 
 describe("shared display formatting (format.ts)", () => {
+  it("validity reads from → to, and an open end (UFN, valid_to null) as until further notice with its end date due at activation", () => {
+    expect(validity("2026-12-01", "2027-02-28")).toBe("2026-12-01 → 2027-02-28");
+    expect(validity("2026-12-01", null)).toBe("2026-12-01 → until further notice — end date at activation");
+    expect(OPEN_END_LABEL).toBe("until further notice — end date at activation");
+  });
+
   it("eur formats with en-US thousands grouping", () => {
     expect(eur(3520)).toBe("EUR 3,520");
     expect(eur(1234567)).toBe("EUR 1,234,567");

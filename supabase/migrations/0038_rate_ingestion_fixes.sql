@@ -13,6 +13,19 @@
 --                   upload carrying one is refused. Stored on rate_imports.provenance and copied, per tariff
 --                   (its own lines), onto tariff_snapshots.provenance at activation, so a receipt that names a
 --                   snapshot and a line id links that priced line to its sheet cells.
+--
+-- Activation (activate_rate_import, same signature). INGEST_UFN ("until further notice") tariffs and lines
+-- arrive without valid_to, with an INGEST_UFN block issue. The reviewer's end date is accepted only when
+-- that issue exists and resolves it alone (INGEST_NO_VALIDITY — no start — never). It fills valid_to on
+-- each open-ended tariff and on each of its lines that has none; a line or tariff that states its end
+-- keeps it. It must lie within the filled tariff's valid_from … valid_from + 400 days (the tariff-level
+-- valid_from is the minimum over its lines), no line without an end may start after it, and a closed line
+-- of that tariff may not end after it: that is refused, naming the line, rather than extending the tariff
+-- past the date the reviewer typed — so the snapshot passes loadTariff's validity rules and its end is
+-- exactly the reviewer's. A date that would fill nothing is refused. It is recorded as the reviewer's:
+-- on the import (reviewer_valid_to), on each snapshot it filled (tariff_snapshots.reviewer_valid_to and
+-- provenance.reviewer: date, reviewer, time, the line ids filled) and in the audit row. Every tariff is
+-- checked before anything is written.
 -- Proofs: supabase/tests/p2a_rate_*.sql; matrices: hardening_function_privileges.sql (both create_rate_import
 -- signatures). ASSUMPTIONS N10+.
 
@@ -22,6 +35,9 @@ alter table public.rate_imports add column if not exists provenance jsonb not nu
   constraint rate_imports_provenance check (jsonb_typeof(provenance) = 'object');
 alter table public.tariff_snapshots add column if not exists provenance jsonb not null default '{}'::jsonb
   constraint tariff_snapshots_provenance check (jsonb_typeof(provenance) = 'object');
+-- the reviewer's end date, when this snapshot's end is theirs (INGEST_UFN); the sheet's own end otherwise null
+alter table public.tariff_snapshots add column if not exists reviewer_valid_to date
+  constraint tariff_snapshots_reviewer_valid_to check (reviewer_valid_to is null or reviewer_valid_to = valid_to);
 
 -- ── 2. create_rate_import: the worker / CLI stores one import (service_role) ──────────────────────
 -- 0036's rules, plus: the reconciliation shape, the tenant comparison, validity order and provenance above.
@@ -211,7 +227,8 @@ returns uuid language sql security invoker set search_path = public as $$
 $$;
 
 -- ── 3. activate_rate_import: the reviewer's act ───────────────────────────────────────────────────
--- 0036's rules, plus: each snapshot carries the import's provenance for its own lines.
+-- 0036's rules, plus: the INGEST_UFN fill and its attribution, and each snapshot's own lines' provenance
+-- (header). Messages keep the fragments apps/web/src/lib/flash.ts matches.
 create or replace function public.activate_rate_import(p_import_id uuid, p_acknowledged_warning_codes text[], p_reviewer_valid_to date default null)
 returns jsonb language plpgsql security definer set search_path = public as $$
 declare
@@ -228,8 +245,18 @@ declare
   v_ver      text;
   v_from     date;
   v_to       date;
+  v_line     text;
+  v_ldate    text;
+  v_fill     jsonb;
+  -- the checked tariffs, in import order, before anything is written
+  v_tariffs  jsonb[] := '{}';
+  v_froms    date[] := '{}';
+  v_tos      date[] := '{}';
+  v_fills    jsonb[] := '{}';   -- per tariff: the line ids the reviewer's date filled, or null (its end is the sheet's)
+  v_i        int;
   v_new      uuid;
   v_hash     text;
+  v_sprov    jsonb;
   v_prev     record;
   v_prov     jsonb := '{}';
   v_snaps    jsonb := '[]';
@@ -254,17 +281,20 @@ begin
     raise exception 'activate_rate_import: % is %, not activatable', p_import_id, v_imp.status using errcode = 'check_violation';
   end if;
 
+  -- blocking issues: the reviewer's end date resolves INGEST_UFN and nothing else
   v_blocking := array(select distinct i ->> 'code' from jsonb_array_elements(v_imp.issues) i
                        where i ->> 'severity' is distinct from 'warn' order by 1);
   if p_reviewer_valid_to is not null then
     if not ('INGEST_UFN' = any (v_blocking)) then
-      raise exception 'activate_rate_import: a reviewer end date resolves INGEST_UFN only; % states its validity', p_import_id
+      raise exception 'activate_rate_import: a reviewer end date resolves INGEST_UFN only; % has no INGEST_UFN to resolve', p_import_id
         using errcode = 'check_violation';
     end if;
     v_blocking := array_remove(v_blocking, 'INGEST_UFN');
   end if;
   if cardinality(v_blocking) > 0 then
-    raise exception 'activate_rate_import: % is blocked by %', p_import_id, array_to_string(v_blocking, ', ') using errcode = 'check_violation';
+    raise exception 'activate_rate_import: % is blocked by %', p_import_id, array_to_string(v_blocking, ', ')
+      || case when 'INGEST_UFN' = any (v_blocking) then ' (INGEST_UFN needs the reviewer''s end date)' else '' end
+      using errcode = 'check_violation';
   end if;
   v_warn := array(select distinct i ->> 'code' from jsonb_array_elements(v_imp.issues) i where i ->> 'severity' = 'warn' order by 1);
   v_missing := array(select unnest(v_warn) except select unnest(coalesce(p_acknowledged_warning_codes, '{}')) order by 1);
@@ -282,6 +312,66 @@ begin
     raise exception 'activate_rate_import: a tariff of % was activated again after this import was created — re-run the import so its diff is current', p_import_id
       using errcode = 'QA409';
   end if;
+
+  -- ── every tariff is checked (and an open-ended one filled) before anything is written ──
+  for v_t in select e.value from jsonb_array_elements(v_imp.tariffs) with ordinality e order by e.ordinality loop
+    v_tid := v_t ->> 'id';
+    v_ver := v_t ->> 'version';
+    v_from := (v_t ->> 'valid_from')::date;
+    v_fill := null;
+    if v_t ->> 'valid_to' is null then
+      -- INGEST_UFN: the reviewer's date ends the tariff and every line of it that has no end
+      if p_reviewer_valid_to is null then
+        raise exception 'activate_rate_import: tariff % states no end date (INGEST_UFN) — the reviewer must give one', v_tid using errcode = 'check_violation';
+      end if;
+      if p_reviewer_valid_to < v_from then
+        raise exception 'activate_rate_import: the reviewer end date % is before tariff %''s valid_from % — the tariff would end before it starts',
+          p_reviewer_valid_to, v_tid, v_from using errcode = 'check_violation';
+      end if;
+      if p_reviewer_valid_to > v_from + 400 then
+        raise exception 'activate_rate_import: the reviewer end date % is more than 400 days after tariff %''s valid_from %', p_reviewer_valid_to, v_tid, v_from
+          using errcode = 'check_violation';
+      end if;
+      select l ->> 'id', l ->> 'valid_to' into v_line, v_ldate
+        from jsonb_array_elements(v_t -> 'lines') l
+       where (l ->> 'valid_to')::date > p_reviewer_valid_to
+       limit 1;
+      if found then
+        raise exception 'activate_rate_import: line % of tariff % ends (%) after the reviewer end date % — the line would outlast its tariff',
+          v_line, v_tid, v_ldate, p_reviewer_valid_to using errcode = 'check_violation';
+      end if;
+      select l ->> 'id', coalesce(l ->> 'valid_from', v_t ->> 'valid_from') into v_line, v_ldate
+        from jsonb_array_elements(v_t -> 'lines') l
+       where l ->> 'valid_to' is null and coalesce(l ->> 'valid_from', v_t ->> 'valid_from')::date > p_reviewer_valid_to
+       limit 1;
+      if found then
+        raise exception 'activate_rate_import: line % of tariff % starts (%) after the reviewer end date % — the line would end before it starts',
+          v_line, v_tid, v_ldate, p_reviewer_valid_to using errcode = 'check_violation';
+      end if;
+      v_fill := (select coalesce(jsonb_agg(l ->> 'id' order by e.ord), '[]'::jsonb)
+                   from jsonb_array_elements(v_t -> 'lines') with ordinality e(l, ord) where l ->> 'valid_to' is null);
+      v_t := jsonb_set(v_t, '{valid_to}', to_jsonb(p_reviewer_valid_to::text));
+      v_t := jsonb_set(v_t, '{lines}', (select jsonb_agg(case when l ->> 'valid_to' is null
+                                                              then l || jsonb_build_object('valid_to', p_reviewer_valid_to::text) else l end order by e.ord)
+                                          from jsonb_array_elements(v_t -> 'lines') with ordinality e(l, ord)));
+    end if;
+    v_to := (v_t ->> 'valid_to')::date;
+    if v_to < v_from then
+      raise exception 'activate_rate_import: tariff % would end (%) before it starts (%)', v_tid, v_to, v_from using errcode = 'check_violation';
+    end if;
+    if exists (select 1 from public.tariff_snapshots s where s.tenant_id = v_tenant and s.tariff_id = v_tid and s.version = v_ver) then
+      raise exception 'activate_rate_import: tariff % version % was already activated — a new snapshot needs a new version', v_tid, v_ver
+        using errcode = 'check_violation';
+    end if;
+    v_tariffs := v_tariffs || v_t;
+    v_froms := v_froms || v_from;
+    v_tos := v_tos || v_to;
+    v_fills := v_fills || v_fill;
+  end loop;
+  if p_reviewer_valid_to is not null and not exists (select 1 from unnest(v_fills) f where f is not null) then
+    raise exception 'activate_rate_import: no tariff of % is open-ended, so a reviewer end date would fill nothing — re-run the import', p_import_id
+      using errcode = 'check_violation';
+  end if;
   -- the provenance's line entries, by tariff id (one pass: an import holds up to 50 × 5000 lines)
   if jsonb_typeof(v_imp.provenance -> 'lines') = 'array' then
     v_prov := (select coalesce(jsonb_object_agg(g.tid, g.lines), '{}'::jsonb)
@@ -289,30 +379,15 @@ begin
                          from jsonb_array_elements(v_imp.provenance -> 'lines') with ordinality e(p, ord) group by 1) g);
   end if;
 
+  -- ── the writes ──
   v_email := (select u.email from auth.users u where u.id = v_uid);
   perform set_config('quoteagent.allow_rate_activation', 'on', true);
-  for v_t in select e.value from jsonb_array_elements(v_imp.tariffs) with ordinality e order by e.ordinality loop
+  for v_i in 1 .. cardinality(v_tariffs) loop
+    v_t := v_tariffs[v_i];
     v_tid := v_t ->> 'id';
     v_ver := v_t ->> 'version';
-    if p_reviewer_valid_to is not null then
-      v_t := jsonb_set(v_t, '{valid_to}', to_jsonb(p_reviewer_valid_to::text), true);
-    end if;
-    v_from := (v_t ->> 'valid_from')::date;
-    v_to := (v_t ->> 'valid_to')::date;
-    if v_to is null then
-      raise exception 'activate_rate_import: tariff % states no end date (INGEST_UFN) — the reviewer must give one', v_tid using errcode = 'check_violation';
-    end if;
-    if v_to < v_from then
-      raise exception 'activate_rate_import: tariff % would end (%) before it starts (%)', v_tid, v_to, v_from using errcode = 'check_violation';
-    end if;
-    if p_reviewer_valid_to is not null and p_reviewer_valid_to > v_from + 400 then
-      raise exception 'activate_rate_import: the reviewer end date % is more than 400 days after tariff %''s valid_from %', p_reviewer_valid_to, v_tid, v_from
-        using errcode = 'check_violation';
-    end if;
-    if exists (select 1 from public.tariff_snapshots s where s.tenant_id = v_tenant and s.tariff_id = v_tid and s.version = v_ver) then
-      raise exception 'activate_rate_import: tariff % version % was already activated — a new snapshot needs a new version', v_tid, v_ver
-        using errcode = 'check_violation';
-    end if;
+    v_from := v_froms[v_i];
+    v_to := v_tos[v_i];
     v_new := gen_random_uuid();
     for v_prev in
       update public.tariff_snapshots s
@@ -323,17 +398,23 @@ begin
       v_sup := v_sup || jsonb_build_object('id', v_prev.id, 'tariff_id', v_tid, 'version', v_prev.version,
                                            'import_id', v_prev.import_id, 'superseded_from', v_from);
     end loop;
+    v_sprov := case when jsonb_typeof(v_imp.provenance -> 'lines') = 'array'
+                    then jsonb_set(v_imp.provenance, '{lines}', coalesce(v_prov -> v_tid, '[]'::jsonb))
+                    else v_imp.provenance end;
+    if v_fills[v_i] is not null then
+      v_sprov := v_sprov || jsonb_build_object('reviewer', jsonb_build_object(
+        'valid_to', p_reviewer_valid_to, 'by', v_uid, 'by_email', v_email, 'at', v_now, 'lines', v_fills[v_i]));
+    end if;
     insert into public.tariff_snapshots (id, tenant_id, import_id, tariff_id, version, modes, tariff, valid_from, valid_to,
-                                         status, activated_by, activated_by_email, activated_at, provenance)
+                                         status, activated_by, activated_by_email, activated_at, provenance, reviewer_valid_to)
     values (v_new, v_tenant, v_imp.id, v_tid, v_ver,
             array(select distinct l ->> 'mode' from jsonb_array_elements(v_t -> 'lines') l order by 1),
-            v_t, v_from, v_to, 'active', v_uid, v_email, v_now,
-            case when jsonb_typeof(v_imp.provenance -> 'lines') = 'array'
-                 then jsonb_set(v_imp.provenance, '{lines}', coalesce(v_prov -> v_tid, '[]'::jsonb))
-                 else v_imp.provenance end)
+            v_t, v_from, v_to, 'active', v_uid, v_email, v_now, v_sprov,
+            case when v_fills[v_i] is not null then p_reviewer_valid_to end)
     returning content_hash into v_hash;
     v_snaps := v_snaps || jsonb_build_object('id', v_new, 'tariff_id', v_tid, 'version', v_ver, 'content_hash', v_hash,
-                                             'valid_from', v_from, 'valid_to', v_to);
+                                             'valid_from', v_from, 'valid_to', v_to,
+                                             'reviewer_valid_to', case when v_fills[v_i] is not null then p_reviewer_valid_to end);
   end loop;
 
   -- an earlier import none of whose snapshots is active any more is superseded

@@ -9,7 +9,7 @@ import { readMockWorld } from "../packages/agents/src/mock-world/load.js";
 import { SupabaseLegacyTariffSource } from "../packages/agents/src/sources/tariff-source.js";
 import { SupabaseCanonicalTariffSource } from "../packages/agents/src/sources/canonical.js";
 import { CompositeTariffSource } from "../packages/agents/src/sources/composite.js";
-import type { TariffWire } from "../packages/core/src/tariff/model.js";
+import type { Tariff, TariffWire } from "../packages/core/src/tariff/model.js";
 import { scoreFixture, type Fixture } from "./score.js";
 
 /**
@@ -26,7 +26,10 @@ import { scoreFixture, type Fixture } from "./score.js";
  *      production CompositeTariffSource (legacy cards + activated snapshots) on the live database and
  *      score exactly as they do on the static mock world (same totals, every option);
  *   4. a snapshot that fails the strict loader (a tenant's AIR tariff naming an unlisted airport) makes an
- *      AIR request escalate tariff_config_error naming that snapshot — never a crash.
+ *      AIR request escalate tariff_config_error naming that snapshot — never a crash;
+ *   5. an open-ended (INGEST_UFN) LTL tariff is refused without the reviewer's end date; with it, the
+ *      snapshot passes loadTariff (the tariff and every line end on that date), records the date as the
+ *      reviewer's, and m36 prices from it exactly as on the static mock world.
  * Per-run tenants; the rows stay (service_role cannot delete evidence); the seeded users are removed.
  * Requires SUPABASE_URL + SUPABASE_ANON_KEY + SUPABASE_SERVICE_ROLE_KEY.
  */
@@ -204,6 +207,32 @@ async function main(): Promise<void> {
   const out = await runAgentV2(m29.input, { llm: llm.client, routing: llm.routing, tenant: { ...mockTenantConfig("linkport"), id: TW }, tariffs }, { asOf: m29.as_of });
   check("the AIR request escalates tariff_config_error naming the broken snapshot",
     out.decision === "escalate" && out.escalation_reason === "tariff_config_error" && out.detail.includes("tariff 'broken-air'"), { reason: out.escalation_reason, detail: out.detail });
+
+  // ── 5. INGEST_UFN: the reviewer's end date fills the snapshot, which loads and prices ──
+  console.log("an open-ended (until further notice) tariff");
+  const { valid_to: _open, ...openLtl } = cut(TW, "LTL", "ufn-ltl");
+  const ufnIssue = { code: "INGEST_UFN", severity: "block", cell: "Rates!F2", message: "valid until further notice" };
+  const ufnImport = await createImport(TW, [openLtl as unknown as TariffWire], [ufnIssue], "ufn.xlsx", true);
+  const noDate = await other.rpc("activate_rate_import", { p_import_id: ufnImport, p_acknowledged_warning_codes: [] });
+  check("without the reviewer's end date the UFN import is refused", noDate.error?.message.includes("INGEST_UFN") === true, noDate.error?.message);
+  const END = "2026-12-31"; // the mock world's own end, so m36 must score exactly as on the static world
+  must(await other.rpc("activate_rate_import", { p_import_id: ufnImport, p_acknowledged_warning_codes: [], p_reviewer_valid_to: END }), "activate UFN");
+  const m36 = readFixture("m36-linkport-ltl-ldm-wins");
+  // the production source runs every snapshot through loadTariff and throws TariffConfigError if one fails
+  const loaded: Tariff[] | Error = await new SupabaseCanonicalTariffSource(admin)
+    .snapshot(TW, { mode: "LTL", origin: "", destination: "", asOf: m36.as_of }).catch((e: unknown) => (e instanceof Error ? e : new Error(String(e))));
+  const ufnTariff = loaded instanceof Error ? undefined : loaded.find((t) => t.id === "ufn-ltl");
+  check("loadTariff accepts the filled snapshot: the tariff and every line end on the reviewer's date",
+    ufnTariff !== undefined && ufnTariff.valid_to === END && ufnTariff.lines.every((l) => l.valid_to === END),
+    loaded instanceof Error ? loaded.message : loaded.map((t) => [t.id, t.valid_to]));
+  const ufnSnap = must(await other.from("tariff_snapshots").select("reviewer_valid_to, valid_to, provenance").eq("import_id", ufnImport).single(), "read UFN snapshot").data!;
+  check("the end date is recorded as the reviewer's on the snapshot",
+    ufnSnap.reviewer_valid_to === END && (ufnSnap.provenance as { reviewer?: { valid_to?: string; by_email?: string } }).reviewer?.valid_to === END
+      && (ufnSnap.provenance as { reviewer?: { by_email?: string } }).reviewer?.by_email === EMAIL_W, ufnSnap);
+  const ufnOut = await runAgentV2(m36.input, { llm: llm.client, routing: llm.routing, tenant: { ...mockTenantConfig("linkport"), id: TW }, tariffs }, { asOf: m36.as_of });
+  const ufnScore = scoreFixture(m36, ufnOut);
+  check(`m36 prices from the filled UFN snapshot as on the static mock world (${m36.expected.quote?.totals.join(", ")})`,
+    ufnScore.pass, ufnScore.checks.filter((c) => !c.pass));
 
   await cleanup();
   console.log(`\nP2a live rates: ${pass ? "PASS" : "FAIL"}`);

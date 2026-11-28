@@ -1,4 +1,4 @@
--- P2a B1 (migration 0036): activate_rate_import — a human reviewer's act, and the only path to snapshots.
+-- P2a B1 (migrations 0036, 0038): activate_rate_import — a human reviewer's act, and the only path to snapshots.
 -- Proves: service_role cannot activate; a caller without auth.uid() cannot; a reviewer of another tenant
 -- cannot; a blocked import cannot; a missing or partial warning acknowledgement is refused; a
 -- reviewer_valid_to is refused unless the import's blocker is INGEST_UFN; a refused call writes nothing.
@@ -6,7 +6,12 @@
 -- stored tariff), records the reviewer on the import and confirms its mapping, and writes ONE audit row
 -- (actor snapshot, import id, diff_hash, the acknowledged codes). A second call returns the same result
 -- and writes nothing. INGEST_UFN: the reviewer's end date (valid_from ≤ it ≤ valid_from + 400 days) is
--- stored as theirs on the snapshot and the import. Failures are collected and raised together. Rolls back.
+-- stored as theirs on the snapshot and the import. 0038: it fills valid_to on each open-ended tariff and
+-- on each of its lines that has none — a tariff that states its end keeps it — so every snapshot keeps
+-- loadTariff's validity rules (a date a line would outlast, or that ends a line before it starts, is
+-- refused); it is refused when it would fill nothing; INGEST_NO_VALIDITY is never resolved by it; it is
+-- attributed to the reviewer on the snapshot (reviewer_valid_to, provenance.reviewer) and in the audit
+-- row; each snapshot carries its own lines' provenance. Failures are collected and raised together. Rolls back.
 begin;
 
 create temp table act_failures (msg text) on commit drop;
@@ -42,16 +47,23 @@ returns uuid language sql as $$
     'fp-proof', p_issues, '{"tables":[{"sheet":"Rates","table":1,"data_rows":2,"mapped":2,"skipped":0,"rejected":0,"lines":2,"skipped_by_reason":{},"rejected_by_code":{},"balanced":true}],"totals":{"mapped":2,"skipped":0,"rejected":0,"lines":2}}'::jsonb,
     p_tariffs, '{"added":[{"key":"AIR AMS JFK AF"}],"removed":[],"changed":[]}'::jsonb, 'proof', p_provenance)
 $$;
-create function pg_temp.new_import(p_tenant uuid, p_tariffs jsonb, p_issues jsonb, p_sha text)
+-- each import below is its own supplier sheet (mapping id), so no activation here supersedes another's (0038)
+create function pg_temp.new_import(p_tenant uuid, p_tariffs jsonb, p_issues jsonb, p_sha text, p_mapping text default 'proof/air')
 returns uuid language sql as $$
-  select public.create_rate_import(p_tenant, p_sha, 'proof.xlsx', 'proof/air', 1, '{"mapping":"proof/air","version":1}'::jsonb,
+  select public.create_rate_import(p_tenant, p_sha, 'proof.xlsx', p_mapping, 1, jsonb_build_object('mapping', p_mapping, 'version', 1),
     'fp-proof', p_issues, '{"tables":[{"sheet":"Rates","table":1,"data_rows":2,"mapped":2,"skipped":0,"rejected":0,"lines":2,"skipped_by_reason":{},"rejected_by_code":{},"balanced":true}],"totals":{"mapped":2,"skipped":0,"rejected":0,"lines":2}}'::jsonb, p_tariffs,
     '{"added":[{"key":"AIR AMS JFK AF"}],"removed":[],"changed":[]}'::jsonb, 'proof')
+$$;
+-- a tariff with its first line's validity set (null leaves it absent)
+create function pg_temp.with_line(p_tariff jsonb, p_from text, p_to text) returns jsonb language sql immutable as $$
+  select jsonb_set(p_tariff, '{lines,0}', jsonb_strip_nulls((p_tariff -> 'lines' -> 0) || jsonb_build_object('valid_from', p_from, 'valid_to', p_to)))
 $$;
 
 set local role service_role;
 do $$
 declare a uuid := '0e362000-0000-4000-8000-0000000000a1';
+        ufn jsonb := '[{"code":"INGEST_UFN","severity":"block","cell":"Rates!A2","message":"valid until further notice"}]';
+        nov jsonb := '[{"code":"INGEST_NO_VALIDITY","severity":"block","cell":"Rates!A3","message":"no validity start"}]';
 begin
   insert into imp values ('ready', pg_temp.new_import_p(a,
     jsonb_build_array(pg_temp.tariff(a, 'air', 'v1', '2026-12-01', '2027-02-28'), pg_temp.tariff(a, 'ltl', 'v1', '2026-12-01', '2027-02-28', 'LTL')),
@@ -62,7 +74,27 @@ begin
   insert into imp values ('blocked', pg_temp.new_import(a, jsonb_build_array(pg_temp.tariff(a, 'blk', 'v1', '2026-12-01', '2027-02-28')),
     '[{"code":"INGEST_UNKNOWN_PLACE","severity":"block","cell":"Rates!B7"}]', repeat('b', 64)));
   insert into imp values ('ufn', pg_temp.new_import(a, jsonb_build_array(pg_temp.tariff(a, 'ufn', 'v1', '2026-12-01', null)),
-    '[{"code":"INGEST_UFN","severity":"block","cell":"Rates!A2"}]', repeat('c', 64)));
+    ufn, repeat('c', 64), 'proof/ufn'));
+  -- INGEST_UFN (0038): the reviewer's date fills only what is open-ended, and the snapshot must load
+  insert into imp values ('mixed', pg_temp.new_import(a, jsonb_build_array(pg_temp.tariff(a, 'mix-open', 'v1', '2026-12-01', null),
+    pg_temp.with_line(pg_temp.tariff(a, 'mix-closed', 'v1', '2026-12-01', '2027-01-31'), null, '2027-01-15')), ufn, repeat('d', 64), 'proof/mixed'));
+  insert into imp values ('ufn400', pg_temp.new_import(a, jsonb_build_array(pg_temp.tariff(a, 'ufn400', 'v1', '2026-12-01', null)),
+    ufn, repeat('e', 64), 'proof/ufn400'));
+  -- an open-ended tariff with a closed line (its own end, before the reviewer's date) and an open one
+  insert into imp values ('two', pg_temp.new_import(a, jsonb_build_array(jsonb_set(pg_temp.tariff(a, 'two', 'v1', '2026-12-01', null), '{lines}',
+    (pg_temp.tariff(a, 'two', 'v1', '2026-12-01', null) -> 'lines')
+      || jsonb_build_array(jsonb_set(pg_temp.tariff(a, 'two', 'v1', '2026-12-01', null) -> 'lines' -> 0, '{id}', '"two:l2"') || '{"valid_to":"2027-01-15"}'))),
+    ufn, repeat('5', 64), 'proof/two'));
+  insert into imp values ('line_late', pg_temp.new_import(a,
+    jsonb_build_array(pg_temp.with_line(pg_temp.tariff(a, 'late', 'v1', '2026-12-01', null), null, '2027-06-30')), ufn, repeat('f', 64), 'proof/late'));
+  insert into imp values ('line_start', pg_temp.new_import(a,
+    jsonb_build_array(pg_temp.with_line(pg_temp.tariff(a, 'start', 'v1', '2026-12-01', null), '2027-03-01', null)), ufn, repeat('1', 64), 'proof/start'));
+  insert into imp values ('ufn_none', pg_temp.new_import(a, jsonb_build_array(pg_temp.tariff(a, 'none', 'v1', '2026-12-01', '2027-02-28')),
+    ufn, repeat('2', 64), 'proof/none'));
+  insert into imp values ('ufn_nov', pg_temp.new_import(a, jsonb_build_array(pg_temp.tariff(a, 'nov', 'v1', '2026-12-01', null)),
+    ufn || nov, repeat('3', 64), 'proof/nov'));
+  insert into imp values ('nov', pg_temp.new_import(a, jsonb_build_array(pg_temp.tariff(a, 'nov2', 'v1', '2026-12-01', '2027-02-28')),
+    nov, repeat('4', 64), 'proof/nov2'));
 end $$;
 
 -- ── 1. service_role cannot activate ──
@@ -113,6 +145,26 @@ begin
     exception when check_violation then null;
     end;
   end loop;
+  -- INGEST_UFN (0038): the date must make a loadable snapshot, and resolves nothing but INGEST_UFN
+  for r in select * from (values
+    ('a line that would outlast its tariff',      'line_late',  '2027-02-28'::date, 'ends (2027-06-30) after the reviewer end date 2027-02-28'),
+    ('a line that would end before it starts',    'line_start', '2027-02-28'::date, 'starts (2027-03-01) after the reviewer end date 2027-02-28'),
+    ('an end date that fills nothing',            'ufn_none',   '2027-02-28'::date, 'no tariff of'),
+    ('INGEST_NO_VALIDITY beside INGEST_UFN',      'ufn_nov',    '2027-02-28'::date, 'blocked by INGEST_NO_VALIDITY'),
+    ('INGEST_NO_VALIDITY alone',                  'nov',        '2027-02-28'::date, 'resolves INGEST_UFN only'),
+    ('INGEST_UFN without the reviewer''s date',   'mixed',      null::date,         'INGEST_UFN needs the reviewer''s end date'),
+    ('the end date before the open tariff starts', 'mixed',     '2026-11-30'::date, 'before tariff mix-open''s valid_from 2026-12-01'),
+    ('an end date 401 days after valid_from',      'ufn400',    '2028-01-06'::date, 'more than 400 days after tariff ufn400''s valid_from 2026-12-01')) t(what, k, valid_to, says)
+  loop
+    begin
+      perform public.activate_rate_import((select id from imp where imp.k = r.k), null, r.valid_to);
+      insert into act_failures values (format('activation accepted %s', r.what));
+    exception when check_violation then
+      if strpos(sqlerrm, r.says) = 0 then
+        insert into act_failures values (format('%s was refused without saying %L: %s', r.what, r.says, sqlerrm));
+      end if;
+    end;
+  end loop;
 end $$;
 reset role;
 select set_config('request.jwt.claims', '', true);
@@ -136,6 +188,9 @@ begin
   -- ── 6. a second call (other acknowledgements even) returns the same result and writes nothing ──
   insert into res values ('second', public.activate_rate_import((select id from imp where k = 'ready'), array[]::text[]));
   insert into res values ('ufn', public.activate_rate_import((select id from imp where k = 'ufn'), null, '2027-02-28'));
+  insert into res values ('mixed', public.activate_rate_import((select id from imp where k = 'mixed'), null, '2027-03-31'));
+  insert into res values ('ufn400', public.activate_rate_import((select id from imp where k = 'ufn400'), null, '2028-01-05'));
+  insert into res values ('two', public.activate_rate_import((select id from imp where k = 'two'), null, '2027-02-28'));
 end $$;
 reset role;
 select set_config('request.jwt.claims', '', true);
@@ -211,6 +266,72 @@ begin
   if (select detail ->> 'reviewer_valid_to' from public.audit_log where event = 'rate_import_activated' and detail ->> 'import_id' = v_imp.id::text)
      is distinct from '2027-02-28' then
     insert into act_failures values ('the audit row does not record the reviewer''s end date');
+  end if;
+end $$;
+
+-- ── 7. INGEST_UFN (0038): the filled snapshot loads, and the date is the reviewer's ──
+do $$
+declare s public.tariff_snapshots; v_audit jsonb; r record;
+begin
+  -- the filled tariff and every line that had no end now end on the reviewer's date
+  select * into s from public.tariff_snapshots where tariff_id = 'ufn';
+  if s.tariff ->> 'valid_to' is distinct from '2027-02-28'
+     or exists (select 1 from jsonb_array_elements(s.tariff -> 'lines') l where l ->> 'valid_to' is distinct from '2027-02-28') then
+    insert into act_failures values (format('the UFN snapshot''s tariff or a line does not end on the reviewer''s date: %s', s.tariff));
+  end if;
+  -- what loadTariff checks of validity holds on every snapshot (evals/live-rates.ts runs loadTariff itself):
+  -- valid_from ≤ valid_to on the tariff and on each line (a line's missing date is the tariff's), and each
+  -- line's validity inside its tariff's
+  for r in
+    select t.tariff_id, l ->> 'id' as line
+      from public.tariff_snapshots t cross join lateral jsonb_array_elements(t.tariff -> 'lines') l
+     where t.tenant_id = '0e362000-0000-4000-8000-0000000000a1'
+       and (t.tariff ->> 'valid_to' is null or (t.tariff ->> 'valid_to')::date < (t.tariff ->> 'valid_from')::date
+            or coalesce(l ->> 'valid_to', t.tariff ->> 'valid_to')::date < coalesce(l ->> 'valid_from', t.tariff ->> 'valid_from')::date
+            or coalesce(l ->> 'valid_from', t.tariff ->> 'valid_from')::date < (t.tariff ->> 'valid_from')::date
+            or coalesce(l ->> 'valid_to', t.tariff ->> 'valid_to')::date > (t.tariff ->> 'valid_to')::date)
+  loop
+    insert into act_failures values (format('snapshot %s line %s would not load: its validity is out of order', r.tariff_id, r.line));
+  end loop;
+  -- recorded as the reviewer's: on the snapshot (column + provenance) and per snapshot in the audit row
+  if s.reviewer_valid_to is distinct from '2027-02-28'
+     or s.provenance -> 'reviewer' ->> 'valid_to' is distinct from '2027-02-28'
+     or (s.provenance -> 'reviewer' ->> 'by')::uuid is distinct from '1e362000-0000-4000-8000-0000000000a1'
+     or s.provenance -> 'reviewer' ->> 'by_email' is distinct from 'act36a@test.local'
+     or (s.provenance -> 'reviewer' ->> 'at')::timestamptz is distinct from s.activated_at
+     or s.provenance -> 'reviewer' -> 'lines' is distinct from '["ufn:l1"]'::jsonb then
+    insert into act_failures values (format('the UFN snapshot does not attribute its end date to the reviewer: %s / %s', s.reviewer_valid_to, s.provenance));
+  end if;
+  v_audit := (select detail from public.audit_log where event = 'rate_import_activated' and detail ->> 'import_id' = s.import_id::text);
+  if v_audit -> 'snapshots' -> 0 ->> 'reviewer_valid_to' is distinct from '2027-02-28' then
+    insert into act_failures values (format('the audit row does not name the reviewer''s date on the snapshot: %s', v_audit -> 'snapshots'));
+  end if;
+
+  -- a tariff that states its end keeps it (and its lines theirs); only the open one takes the reviewer's date
+  select * into s from public.tariff_snapshots where tariff_id = 'mix-closed';
+  if s.valid_to <> '2027-01-31' or s.tariff ->> 'valid_to' is distinct from '2027-01-31' or s.reviewer_valid_to is not null
+     or s.tariff -> 'lines' -> 0 ->> 'valid_to' is distinct from '2027-01-15' or s.provenance ? 'reviewer' then
+    insert into act_failures values (format('a tariff with a stated end took the reviewer''s date: %s ends %s (reviewer %s)', s.tariff_id, s.valid_to, s.reviewer_valid_to));
+  end if;
+  select * into s from public.tariff_snapshots where tariff_id = 'mix-open';
+  if s.valid_to <> '2027-03-31' or s.reviewer_valid_to is distinct from '2027-03-31' then
+    insert into act_failures values (format('the open tariff of a mixed import ends %s (reviewer %s), not on the reviewer''s date', s.valid_to, s.reviewer_valid_to));
+  end if;
+  -- in an open-ended tariff, a line with its own end keeps it; only the line without one takes the reviewer's
+  -- date (a closed line ending after that date is refused above: the tariff is never extended past it)
+  select * into s from public.tariff_snapshots where tariff_id = 'two';
+  if s.valid_to <> '2027-02-28' or s.tariff -> 'lines' -> 0 ->> 'valid_to' is distinct from '2027-02-28'
+     or s.tariff -> 'lines' -> 1 ->> 'valid_to' is distinct from '2027-01-15'
+     or s.provenance -> 'reviewer' -> 'lines' is distinct from '["two:l1"]'::jsonb then
+    insert into act_failures values (format('a closed line of an open-ended tariff did not keep its end: %s / %s', s.tariff -> 'lines', s.provenance -> 'reviewer'));
+  end if;
+  -- the 400-day bound is inclusive
+  if (select valid_to from public.tariff_snapshots where tariff_id = 'ufn400') is distinct from '2028-01-05' then
+    insert into act_failures values ('an end date exactly 400 days after valid_from was not accepted');
+  end if;
+  -- a non-UFN activation records no reviewer date
+  if exists (select 1 from public.tariff_snapshots where tariff_id in ('air', 'ltl') and (reviewer_valid_to is not null or provenance ? 'reviewer')) then
+    insert into act_failures values ('a snapshot whose sheet stated its end records a reviewer end date');
   end if;
 end $$;
 
