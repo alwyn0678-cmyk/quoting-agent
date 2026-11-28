@@ -24,8 +24,8 @@ teal glow); type is Geist and Geist Mono, self-hosted WOFF2 (Latin subset, SIL O
   `FCL Q1!I9`. From 1100 px the sheet stays in view beside the steps; below that, a reference opens an inline
   excerpt of the sheet's own cells (`src/excerpt.ts`).
 - **Docs** (`docs/<slug>/`): the case study, architecture, evals and assumptions, rendered from `docs/*.md` at build
-  time (`scripts/docs.ts`, `marked`). Links to other documents stay on the site; `docs/AUDIT_LOG.md` is never
-  rendered (it names infrastructure) and its mentions point at the case study's review section.
+  time (`scripts/docs.ts`, `marked`). Links to other documents stay on the site; `docs/AUDIT_LOG.md` is never a
+  page here: while the repository is public its mentions link to the file on GitHub, else they are plain text.
 
 `REPO_PUBLIC` in `src/site.ts` gates every github.com link (the source button, "Read the source", the clone
 command, repository files named on the pages, the share card's repository line). While it is `false` nothing on the
@@ -57,21 +57,26 @@ cd apps/demo
 npm ci
 npm run dev        # http://localhost:5173/quoting-agent/
 npm run build      # static files in dist/, then scripts/check-build.mjs: every page present; nothing loaded from
-                   # another origin; only self-hosted WOFF2 fonts within 120 KB; JS within its budget; og.png;
+                   # another origin; only self-hosted WOFF2 fonts within 90 KB; JS within 115,020 B gzipped; og.png;
                    # every page reference under the base; a privacy scan (no real email address, no hosted
                    # project refs or deployment ids); no github.com while REPO_PUBLIC is false
-DEMO_BASE=/ npm run build   # the same site served at a domain root (Vercel)
+DEMO_BASE=/ DEMO_SITE_URL=https://<host>/ npm run build   # served at a domain root (Vercel sets VERCEL_PROJECT_PRODUCTION_URL)
 npx vite preview   # serve dist/ at http://localhost:4173/quoting-agent/
 npm run typecheck
 npm run smoke      # server-renders the hero, the pipeline, the lane map, the terminal, every run, the walkthrough
-                   # and the docs: figures, links, the repository flag
+                   # and the docs (figures, links, the repository flag; every number on the home page from the
+                   # recorded data), then the motion check: in a DOM (happy-dom), nothing autoplays, reveals or
+                   # glows under reduced motion
 ```
 
 ## Publish
 
 `.github/workflows/demo-pages.yml` builds and deploys to GitHub Pages when started by hand. The Vite `base` is
 `/quoting-agent/` for the GitHub Pages project page; set `DEMO_BASE=/` to serve the site at a domain's root
-(Vercel). The share card (`og.png`) is rendered at build time from the exported m22 trace (`src/share.ts`,
-`scripts/og.ts`: resvg in WebAssembly, with the card's own fonts). Its `og:image` must be an absolute URL; it
-defaults to `https://alwyn0678-cmyk.github.io/quoting-agent/`. Set `DEMO_SITE_URL` at build time if the page is
-served elsewhere.
+(Vercel). The share card (`og.png`) and the home page's og:description are built from the exported m22 trace
+(`src/share.ts`, `scripts/og.ts`: resvg in WebAssembly, with the card's own fonts). `og:url` and `og:image` must
+be absolute (`siteUrlFor` in `src/site.ts`): `DEMO_SITE_URL` if set; for `DEMO_BASE=/`, Vercel's
+`VERCEL_PROJECT_PRODUCTION_URL`, or the build fails; the GitHub Pages address only for `/quoting-agent/`.
+
+The product shots (`public/shots/`) are the dashboard running `npm run trial` on a local stack with the fictional
+tenant; `public/shots/manifest.json` records what each shows, when it was taken and the figures in it.

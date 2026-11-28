@@ -61,11 +61,15 @@ export function Terminal({ rec }: { rec: TerminalRecording }) {
   useEffect(() => {
     if (playing && body.current) body.current.scrollTop = body.current.scrollHeight;
   }, [s, playing]);
+  // "Copied" shows for a moment; a second copy restarts it, and leaving the page clears it.
+  const copiedTimer = useRef(0);
+  useEffect(() => () => window.clearTimeout(copiedTimer.current), []);
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(copyText(setup, rec));
       setCopied(true);
-      window.setTimeout(() => setCopied(false), 1800);
+      window.clearTimeout(copiedTimer.current);
+      copiedTimer.current = window.setTimeout(() => setCopied(false), 1800);
     } catch {
       /* no clipboard: the commands stay selectable */
     }

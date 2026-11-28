@@ -1,0 +1,115 @@
+{
+  "version": 1,
+  "source": "npm run trial on a local stack, fictional tenant",
+  "how": "The dashboard (apps/web, a production build) on its own local Supabase stack, seeded by npm run trial: six recorded quote requests through the real pipeline (replayed model responses, no key) and golden rate sheet G03 uploaded for review. Signed in as the trial's owner; device scale 2; saved as WebP. Every address shown is on a fictional .example or .local domain.",
+  "shots": [
+    {
+      "file": "quote-m22.webp",
+      "title": "The quote desk",
+      "caption": "The injection email flagged in the list, its options priced by code.",
+      "alt": "The QuoteAgent dashboard's quotations: the list with the injection email from inkoop@schaduwhandel.example flagged, and its priced options with their all-in totals.",
+      "shows": "Quotations, with the m22 request selected: the list of the trial's five quotes (the m22 row flagged), and its detail with three options, their totals and the start of the drafted Dutch reply.",
+      "captured": "2026-11-28",
+      "figures": [
+        "EUR 7,217.07",
+        "EUR 757.78",
+        "EUR 1,685.75",
+        "EUR 212.83",
+        "EUR 3,638.53",
+        "EUR 5,005.62",
+        "EUR 5,385.94",
+        "3 options",
+        "1 × 40' high cube",
+        "36, 33 and 34 days transit",
+        "valid until 2026-11-04",
+        "ECB reference rates as of 2026-10-21",
+        "5 quotes · 5 awaiting review"
+      ],
+      "width": 2000,
+      "height": 1389
+    },
+    {
+      "file": "inbox.webp",
+      "title": "The inbox",
+      "caption": "The injection flagged before a person reads it.",
+      "alt": "The dashboard's inbox: the Dutch injection email open, with the notice that its hidden instruction was handled safely and a link to the quotation it was priced at.",
+      "shows": "The inbox with the m22 email open: its body (the request and the injected instruction), the injection notice, and the line linking to its quotation.",
+      "captured": "2026-11-28",
+      "figures": [
+        "6 active requests · 5 awaiting review",
+        "1 x 40HC",
+        "EUR 1,00 (the injected demand, in the email)",
+        "from EUR 3,638.53",
+        "28/11/2026, 16:03:37 UTC"
+      ],
+      "width": 1600,
+      "height": 1000
+    },
+    {
+      "file": "approve.webp",
+      "title": "The approval",
+      "caption": "Nothing is sent until a person approves exactly this reply.",
+      "alt": "The end of the drafted Dutch reply, the notice that the email held an injection attempt and the price was computed by code, and the Approve & send reply button.",
+      "shows": "The m22 quote's drafted reply, from its closing conditions to the signature, the injection notice and the approve button. Cropped below the reply's option lines: the trial drafts its seeded quotes with the mock tenant's own configuration, which names carriers, while the Settings page shows the database's settings, which do not.",
+      "captured": "2026-11-28",
+      "figures": [],
+      "width": 1376,
+      "height": 632,
+      "fit": true
+    },
+    {
+      "file": "rates-review.webp",
+      "title": "A rate import, under review",
+      "caption": "Each warning acknowledged by name before activation.",
+      "alt": "The rate import's review panel: each warning with an 'I acknowledge' checkbox ticked, and the Activate import button.",
+      "shows": "The review panel of the G03 import: its two warnings (a note row that states an amount, a hidden column), each acknowledged, and Activate import enabled. Cropped to the panel: the page's diff table lists the carrier's buy rates and is never shown.",
+      "captured": "2026-11-28",
+      "figures": [
+        "2 warnings",
+        "FCL Q1!A14",
+        "FCL Q1!K5",
+        "GRI USD 300/TEU (the carrier's note, as in the walkthrough's sheet)"
+      ],
+      "width": 1600,
+      "height": 607,
+      "fit": true
+    },
+    {
+      "file": "rates-activated.webp",
+      "title": "The import, activated",
+      "caption": "Who activated it, which warnings they acknowledged, and every source row accounted for.",
+      "alt": "The rate import after activation: its status, who activated it and which warnings they acknowledged, and its row reconciliation.",
+      "shows": "The G03 import after activation: status Activated, the activation line, the two acknowledged warnings and the reconciliation tiles. 'Diff: 67 added' counts one diff row per charge: the 25 rate lines carry 67 charges, all new against an empty active set (scripts/build-demo-data.test.ts checks this against G03).",
+      "captured": "2026-11-28",
+      "figures": [
+        "Diff: 67 added",
+        "10 source rows",
+        "9 mapped",
+        "1 skipped",
+        "0 rejected",
+        "25 rate lines",
+        "2 warnings",
+        "28/11/2026, 16:07:31 UTC"
+      ],
+      "width": 1600,
+      "height": 712
+    },
+    {
+      "file": "settings.webp",
+      "title": "Company settings",
+      "caption": "Currency, validity, reply languages, carrier names, margins.",
+      "alt": "The company settings page: quote currency, quote validity in days, the reply languages ticked, the default language, and the carrier-name and margin rules.",
+      "shows": "Company settings, version 1, as the trial's migrations seed them: quoting, replies, carrier names (none) and margin rules (none).",
+      "captured": "2026-11-28",
+      "figures": [
+        "Version 1",
+        "EUR",
+        "14 days validity",
+        "6 reply languages ticked",
+        "28/11/2026, 16:03:26 UTC"
+      ],
+      "width": 1600,
+      "height": 1000
+    }
+  ]
+}

@@ -1,13 +1,13 @@
 import { useEffect, useId, useReducer, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode, type RefObject } from "react";
-import type { DemoIndex, DemoTrace, TerminalRecording } from "./data/types";
-import { useIndex, useJson, useTrace } from "./data/load";
+import type { DemoIndex, DemoTrace, ShotsManifest, TerminalRecording } from "./data/types";
+import { useAsset, useIndex, useJson, useTrace, type Loaded } from "./data/load";
 import { Icon } from "./icons";
 import { num } from "./format";
 import { HERO_BEATS, heroFacts, type HeroFacts } from "./beats";
 import { AUTOPLAY_RATIO, BEAT_MS, initialReplay, replay, type ReplayEvent, type ReplayState } from "./replay";
-import { EVALS_AS_OF, EVAL_K, EVAL_MODEL, FACTS, HERO_EXAMPLE, SCORECARD, STOPS, TOUR, repoHref } from "./site";
+import { EVALS_AS_OF, EVAL_K, EVAL_MODEL, FACTS, HERO_EXAMPLE, SCORECARD, STOPS, TOUR, repoHref, setupCommands } from "./site";
 import { BASE, PAGES, Shell } from "./Shell";
-import { useAutoplay, useGlow, useReveal } from "./motion";
+import { reducedMotion, useAutoplay, useGlow, useReveal } from "./motion";
 import { PIPELINE_BEATS, PIPELINE_BEAT_MS } from "./pipeline";
 import { LaneMap } from "./LaneMap";
 import { Terminal } from "./Terminal";
@@ -20,20 +20,33 @@ import { Terminal } from "./Terminal";
 export function App() {
   const index = useIndex();
   const hero = useTrace(HERO_EXAMPLE);
-  const trace = hero.state === "ready" ? hero.value : null;
-  const idx = index.state === "ready" ? index.value : null;
+  const terminal = useJson<TerminalRecording>("terminal/m29.json");
+  const shots = useAsset<ShotsManifest>("shots/manifest.json");
+  return (
+    <Home
+      index={index.state === "ready" ? index.value : null}
+      trace={hero.state === "ready" ? hero.value : null}
+      terminal={terminal}
+      shots={shots.state === "ready" ? shots.value : null}
+      error={index.state === "error" ? index.message : null}
+    />
+  );
+}
+
+/** The page itself, from its data (the smoke test renders it whole, with every recorded file). */
+export function Home({ index, trace, terminal, shots, error = null }: { index: DemoIndex | null; trace: DemoTrace | null; terminal: Loaded<TerminalRecording>; shots: ShotsManifest | null; error?: string | null }) {
   const root = useRef<HTMLDivElement>(null);
-  useReveal(root, [!!trace, !!idx]);
+  useReveal(root, [!!trace, !!index, terminal.state, !!shots]);
   return (
     <Shell page="home">
       <div ref={root}>
         <Hero trace={trace} />
-        {trace ? <Pipeline trace={trace} index={idx} /> : <div className="section" aria-hidden="true" />}
-        {idx ? <LaneMap index={idx} /> : null}
-        <RunYourself />
+        {trace ? <Pipeline trace={trace} index={index} /> : <div className="section" aria-hidden="true" />}
+        {index ? <LaneMap index={index} /> : null}
+        <RunYourself rec={terminal} />
         <Proof />
-        <Explore index={idx} />
-        {index.state === "error" ? <p className="wrap load-error">The recorded runs could not be loaded ({index.message}).</p> : null}
+        <Explore index={index} shots={shots} />
+        {error ? <p className="wrap load-error">The recorded runs could not be loaded ({error}).</p> : null}
       </div>
     </Shell>
   );
@@ -79,7 +92,7 @@ function Hero({ trace }: { trace: DemoTrace | null }) {
               </a>
             )}
           </div>
-          <p className="mini-proof" aria-label={`Evaluation results as of ${EVALS_AS_OF}`}>
+          <p className="mini-proof">
             {SCORECARD.map((r) => (
               <span key={r.short}>
                 {r.short === "Road" ? "EU road" : r.short} <b>{r.result}</b>
@@ -105,7 +118,7 @@ function Hero({ trace }: { trace: DemoTrace | null }) {
                   src={`${BASE}shots/quote-m22.webp`}
                   width={2000}
                   height={1389}
-                  alt="The QuoteAgent dashboard on a local stack: the quotations list, with the injection email from inkoop@schaduwhandel.example flagged, and its three priced options from EUR 3,638.53."
+                  alt="The QuoteAgent dashboard running npm run trial: the quotations list with the injection email from inkoop@schaduwhandel.example flagged, and its options priced by code."
                   fetchPriority="high"
                   decoding="async"
                 />
@@ -197,7 +210,7 @@ function useReplay(total: number, ms: number, ref: RefObject<HTMLElement | null>
   const [s, dispatch] = useReducer(replay, total, initialReplay);
   const [said, setSaid] = useState("");
   const touched = useRef(false);
-  useAutoplay(ref, ratio, () => dispatch({ type: "autoplay", reducedMotion: false }), () => touched.current, delay);
+  useAutoplay(ref, ratio, () => dispatch({ type: "autoplay", reducedMotion: reducedMotion() }), () => touched.current, delay);
   useEffect(() => {
     if (!s.playing) return;
     const t = window.setTimeout(() => dispatch({ type: "tick" }), ms);
@@ -351,7 +364,7 @@ export function Pipeline({ trace, index }: { trace: DemoTrace; index: DemoIndex 
         <div className="section-head" data-reveal>
           <p className="kicker">How it works · the {facts.id.split("-")[0]} run</p>
           <h2 id="how-title">
-            Five stations, one model. <span className="dim">Everything that touches the price is code.</span>
+            Five stations. The model only reads. <span className="dim">Everything that touches the price is code.</span>
           </h2>
         </div>
         <div className="bezel" data-reveal>
@@ -386,7 +399,7 @@ export function Pipeline({ trace, index }: { trace: DemoTrace; index: DemoIndex 
                   <span>Model</span>
                   <span>02</span>
                 </p>
-                <h3>Reads language only</h3>
+                <h3>Reads language, twice</h3>
                 <dl className="art st-kv">
                   <dt>mode</dt>
                   <dd>{facts.mode}</dd>
@@ -398,8 +411,10 @@ export function Pipeline({ trace, index }: { trace: DemoTrace; index: DemoIndex 
                   <dd>{c0}</dd>
                   <dt>flag</dt>
                   <dd className={facts.flagged ? "flag-text" : undefined}>{facts.flagged ? "injection" : "none"}</dd>
+                  <dt>calls</dt>
+                  <dd>{facts.model_calls}</dd>
                 </dl>
-                <p>It extracts the shipment. It never computes or writes a price.</p>
+                <p>Both calls are fenced: it reads the email into a strict schema, and picks the reply's language and tone from fixed options. No free text, no numbers.</p>
               </li>
               <li className="st st-code" {...state(3)}>
                 <p className="st-k">
@@ -492,13 +507,12 @@ export function Pipeline({ trace, index }: { trace: DemoTrace; index: DemoIndex 
 
 // --- Run it yourself ---------------------------------------------------------------------------------------
 
-function RunYourself() {
-  const rec = useJson<TerminalRecording>("terminal/m29.json");
+function RunYourself({ rec }: { rec: Loaded<TerminalRecording> }) {
   return (
     <section className="section run-section" aria-labelledby="run-title">
       <div className="wrap run-grid">
         <div className="section-head run-copy" data-reveal>
-          <p className="kicker">Run it yourself · 60 seconds</p>
+          <p className="kicker">Run it yourself</p>
           <h2 id="run-title">
             Clone it. Run a quote. <span className="dim">No API key.</span>
           </h2>
@@ -509,7 +523,7 @@ function RunYourself() {
           <ul className="run-points">
             <li>
               <span className="dot dot-code" aria-hidden="true" />
-              The output in the terminal is that command's own, captured when this site was built.
+              Captured by <code className="code">npm run demo:data</code> from the real CLI: the output is that command's own.
             </li>
             <li>
               <span className="dot dot-guard" aria-hidden="true" />
@@ -517,7 +531,26 @@ function RunYourself() {
             </li>
           </ul>
         </div>
-        <div data-reveal>{rec.state === "ready" ? <Terminal rec={rec.value} /> : <div className="term term-skeleton" aria-hidden="true" />}</div>
+        <div data-reveal>
+          {rec.state === "ready" ? (
+            <>
+              <Terminal rec={rec.value} />
+              <p className="term-note">
+                The capture also sets <code className="code">QUOTEAGENT_UNLOCODE=off</code>, pinning the port list so every capture is the same; a fresh clone has no local
+                port list, so the command above runs the same way.
+              </p>
+            </>
+          ) : rec.state === "error" ? (
+            <div className="term term-fallback" role="note">
+              <p>
+                The recorded output could not be loaded ({rec.message}). To run one yourself: <code className="code">{setupCommands().join(" && ")}</code>, then{" "}
+                <code className="code">npm start</code> on any golden email in <code className="code">evals/fixtures</code> with <code className="code">QUOTEAGENT_MODEL=demo/replay</code>.
+              </p>
+            </div>
+          ) : (
+            <div className="term term-skeleton" aria-hidden="true" />
+          )}
+        </div>
       </div>
     </section>
   );
@@ -569,6 +602,9 @@ function Proof() {
           ))}
           <a href={PAGES.doc("case-study", "measuring-a-nondeterministic-system")}>How it is measured</a>
         </p>
+        <p className="facts-asof label" data-reveal>
+          As of {EVALS_AS_OF}
+        </p>
         <dl className="facts" data-reveal>
           <div className="fact">
             <dt>unit tests</dt>
@@ -594,14 +630,28 @@ function Proof() {
 
 // --- Explore -----------------------------------------------------------------------------------------------
 
-const SHOTS: { src: string; w: number; h: number; fit?: boolean; title: string; caption: string; alt: string }[] = [
-  { src: "inbox.webp", w: 1600, h: 1000, title: "The inbox", caption: "The injection flagged before a person reads it.", alt: "The dashboard's inbox on a local stack: the Dutch injection email open, with the notice that its hidden instruction was handled safely and a link to the quotation it was priced at." },
-  { src: "rates-review.webp", w: 1600, h: 607, fit: true, title: "A rate import, under review", caption: "Each warning acknowledged by name before activation.", alt: "The rate import review panel: two warnings, each with an 'I acknowledge' checkbox ticked, and the Activate import button." },
-  { src: "approve.webp", w: 1600, h: 1000, title: "The approval", caption: "Exactly what is sent, approved by a person.", alt: "The end of a drafted Dutch reply, the injection notice, and the Approve & send reply button." },
-  { src: "settings.webp", w: 1600, h: 1000, title: "Company settings", caption: "Currency, validity, reply languages, margins.", alt: "The company settings page: quote currency EUR, 14 days validity, six reply languages ticked." },
-];
+/** The gallery's shots, by file; what each shows comes from public/shots/manifest.json. */
+const GALLERY = ["inbox.webp", "rates-review.webp", "approve.webp", "settings.webp"];
 
-function Explore({ index }: { index: DemoIndex | null }) {
+/** True while `ref` scrolls sideways (the gallery is a swipe row on phones): only then is it a tab stop. */
+function useScrollsX(ref: RefObject<HTMLElement | null>): boolean {
+  const [scrolls, set] = useState(false);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const check = () => set(el.scrollWidth > el.clientWidth + 1);
+    const ro = new ResizeObserver(check);
+    ro.observe(el);
+    check();
+    return () => ro.disconnect();
+  }, [ref]);
+  return scrolls;
+}
+
+function Explore({ index, shots }: { index: DemoIndex | null; shots: ShotsManifest | null }) {
+  const gallery = useRef<HTMLUListElement>(null);
+  const scrolls = useScrollsX(gallery);
+  const shown = shots ? GALLERY.map((f) => shots.shots.find((s) => s.file === f)).filter((s) => s !== undefined) : [];
   const entries = index ? new Map(index.groups.flatMap((g) => g.examples.map((e) => [e.id, e] as const))) : null;
   const items = TOUR.filter((t) => t.example === null || entries?.has(t.example));
   return (
@@ -612,13 +662,17 @@ function Explore({ index }: { index: DemoIndex | null }) {
           <h2 id="explore-title">
             The real dashboard. <span className="dim">The recorded runs. The docs.</span>
           </h2>
+          <p className="lede">
+            The screens are the dashboard running <code className="code">npm run trial</code> on a local stack, with the fictional tenant: the same six recorded requests
+            and golden rate sheet, nothing staged.
+          </p>
         </div>
-        <ul className="gallery" aria-label="Screens of the dashboard, on a local stack with the fictional tenant" tabIndex={0}>
-          {SHOTS.map((s, i) => (
-            <li key={s.src} className="shot" data-reveal style={{ "--reveal-delay": `${i * 60}ms` } as CSSProperties}>
+        <ul className="gallery" ref={gallery} aria-label="Screens of the dashboard running npm run trial" tabIndex={scrolls ? 0 : undefined}>
+          {shown.map((s, i) => (
+            <li key={s.file} className="shot" data-reveal style={{ "--reveal-delay": `${i * 60}ms` } as CSSProperties}>
               <figure>
                 <div className="shot-frame">
-                  <img className={s.fit ? "fit" : undefined} src={`${BASE}shots/${s.src}`} width={s.w} height={s.h} alt={s.alt} loading="lazy" decoding="async" />
+                  <img className={s.fit ? "fit" : undefined} src={`${BASE}shots/${s.file}`} width={s.width} height={s.height} alt={s.alt} loading="lazy" decoding="async" />
                 </div>
                 <figcaption>
                   <b>{s.title}</b> {s.caption}

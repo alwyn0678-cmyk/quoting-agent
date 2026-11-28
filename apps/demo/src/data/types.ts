@@ -500,3 +500,30 @@ export interface TerminalRecording {
   /** Standard output, line by line, exactly as printed. */
   output: string[];
 }
+
+// --- The product shots (public/shots/manifest.json) -------------------------------------------------------
+
+/** One screenshot of the dashboard: what it shows, when and where it was taken, and the figures in it. */
+export interface Shot {
+  file: string;
+  title: string;
+  caption: string;
+  alt: string;
+  shows: string;
+  /** YYYY-MM-DD. */
+  captured: string;
+  /** Every figure visible in the shot, as it appears there. */
+  figures: string[];
+  width: number;
+  height: number;
+  /** Letterboxed rather than cropped in the gallery (a wide shot). */
+  fit?: boolean;
+}
+
+export interface ShotsManifest {
+  version: 1;
+  /** Where every shot comes from. */
+  source: string;
+  how: string;
+  shots: Shot[];
+}

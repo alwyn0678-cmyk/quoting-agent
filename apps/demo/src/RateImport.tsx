@@ -586,7 +586,7 @@ function MappingView({ w }: { w: IngestWalkthrough }) {
               {w.mapping.id} · version {w.mapping.version} · comments left out
             </span>
           </p>
-          <pre className="yaml" tabIndex={0} aria-label={`The saved mapping ${w.mapping.id}, version ${w.mapping.version}`}>
+          <pre className="yaml" tabIndex={0} role="region" aria-label={`The saved mapping ${w.mapping.id}, version ${w.mapping.version}`}>
             <code>
               {lines.map(({ n, text: t }) => {
                 const ms = byLine.get(n) ?? [];
@@ -955,6 +955,8 @@ const STATE: Record<IngestWalkthrough["activation"]["status"], string> = { block
 
 function Activation({ w }: { w: IngestWalkthrough }) {
   const a = w.activation;
+  // The trial imports the sheet with no earlier quarter, so only the sheet's own warnings need acknowledging.
+  const sheetWarnings = w.issues.filter((i) => i.severity === "warn").length;
   return (
     <div className="stack-lg">
       <ol className="act-flow" aria-label="From stored import to active snapshot">
@@ -1017,15 +1019,15 @@ function Activation({ w }: { w: IngestWalkthrough }) {
       <figure className="ri-shots">
         <div className="ri-shots-row">
           <div className="shot-frame">
-            <img src={`${BASE}shots/rates-review.webp`} width={1600} height={607} alt="The dashboard's review panel for the G03 import: two warnings, each acknowledged by name with a ticked checkbox, and the Activate import button." loading="lazy" decoding="async" />
+            <img src={`${BASE}shots/rates-review.webp`} width={1600} height={607} alt="The dashboard's review panel for the G03 import: each of the sheet's warnings acknowledged by name with a ticked checkbox, and the Activate import button." loading="lazy" decoding="async" />
           </div>
           <div className="shot-frame">
-            <img src={`${BASE}shots/rates-activated.webp`} width={1600} height={712} alt="The same import after activation: status Activated, who activated it and which warnings they acknowledged, and its reconciliation of 10 source rows." loading="lazy" decoding="async" />
+            <img src={`${BASE}shots/rates-activated.webp`} width={1600} height={712} alt="The same import after activation: its status, who activated it and which warnings they acknowledged, and its row reconciliation." loading="lazy" decoding="async" />
           </div>
         </div>
         <figcaption className="small muted">
-          The same sheet in the dashboard, uploaded to a local trial stack where no earlier quarter is active: only the sheet's own two warnings wait for a person, who
-          acknowledges each by name and activates it.
+          The same sheet in the dashboard, running <code className="code">npm run trial</code> on a local stack where no earlier quarter is active: only the sheet's own{" "}
+          {sheetWarnings} warnings wait for a person, who acknowledges each by name and activates it. Its &ldquo;Diff&rdquo; counts one row per charge of the new rate lines.
         </figcaption>
       </figure>
       <Why label="Why this page has no database">

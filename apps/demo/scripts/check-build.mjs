@@ -11,11 +11,11 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const DIST = resolve(HERE, "../dist");
 const KB = 1024;
 /** Fonts: Geist and Geist Mono (variable, one file each), Latin subset (Control tower, 2026-11-28). */
-export const FONT_BUDGET = 120 * KB;
-/** JavaScript, gzip level 9, every chunk: 94,540 bytes before the Instrument redesign, plus at most 15 KB (the
- *  Control tower, with its pipeline, lane map and terminal, still fits it). */
+export const FONT_BUDGET = 90 * KB;
+/** JavaScript, gzip level 9, every chunk: 94,540 bytes before the Instrument redesign. Ceiling 94,540 + 20,480 =
+ *  115,020 bytes: owner-delegated decision 2026-11-28: control-tower interactivity. Still a hard fail above it. */
 export const JS_BASELINE = 94_540;
-export const JS_BUDGET = JS_BASELINE + 15 * KB;
+export const JS_BUDGET = 115_020;
 /** The pages every build must hold. */
 export const PAGES = ["index.html", "runs/index.html", "rate-import/index.html", "docs/case-study/index.html", "docs/architecture/index.html", "docs/evals/index.html", "docs/assumptions/index.html"];
 
@@ -74,7 +74,7 @@ if (!REPO_PUBLIC) for (const f of everything.filter((x) => TEXT_EXT.has(extname(
 // 3. JavaScript budget (gzip).
 const js = all.filter((f) => extname(f) === ".js");
 const jsGzip = js.reduce((n, f) => n + gzipSync(readFileSync(f), { level: 9 }).length, 0);
-if (jsGzip > JS_BUDGET) problems.push(`JavaScript is ${jsGzip} bytes gzipped, over the ${JS_BUDGET}-byte budget (${JS_BASELINE} + 15 KB)`);
+if (jsGzip > JS_BUDGET) problems.push(`JavaScript is ${jsGzip} bytes gzipped, over the ${JS_BUDGET}-byte budget (${JS_BASELINE} + 20 KB)`);
 
 // 4. The share card: og.png, a 1200 × 630 PNG, named by every page's og:image and twitter:image.
 const og = join(DIST, "og.png");
@@ -94,11 +94,17 @@ for (const page of PAGES.filter((p) => existsSync(join(DIST, p)))) {
   const src = /property="og:image" content="([^"]+)"/.exec(html)?.[1] ?? "";
   if (!/^https:\/\/.+\/og\.png$/.test(src)) problems.push(`${page}: og:image is not an absolute URL of og.png (${src})`);
 }
-// The documents: rendered, and the audit log never a page.
+// The documents: rendered; the audit log is never a page here, only the file on GitHub (while public).
 for (const page of PAGES.filter((p) => p.startsWith("docs/") && existsSync(join(DIST, p)))) {
   const html = readFileSync(join(DIST, page), "utf8");
   if (!html.includes('<article class="prose">')) problems.push(`${page} has no rendered article`);
-  if (/href="[^"]*AUDIT_LOG/i.test(html)) problems.push(`${page} links the audit log file`);
+  for (const m of html.matchAll(/href="([^"]*AUDIT_LOG[^"]*)"/gi)) if (!REPO_PUBLIC || !m[1].startsWith("https://github.com/")) problems.push(`${page} links the audit log off GitHub: ${m[1]}`);
+}
+// The home page's og:description is built from the m22 trace (vite.config.ts): present, and stating its figures.
+{
+  const home = readFileSync(join(DIST, "index.html"), "utf8");
+  const d = /property="og:description" content="([^"]+)"/.exec(home)?.[1] ?? "";
+  if (!/demands EUR [\d.,]+; code quotes EUR [\d.,]+/.test(d)) problems.push(`index.html: og:description is not the m22 trace's (${d.slice(0, 80)})`);
 }
 if (everything.some((f) => /audit/i.test(relative(DIST, f)))) problems.push("the audit log is in the build");
 

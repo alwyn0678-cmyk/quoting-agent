@@ -8,13 +8,15 @@ import { offBaseRefs, privacyLeaks, remoteLoads, repoMentions } from "../apps/de
 import { BEAT_MS, autoplayReady, initialReplay, replay, replayDuration, type ReplayState } from "../apps/demo/src/replay.js";
 import { HERO_BEATS, heroFacts } from "../apps/demo/src/beats.js";
 import {
-  DOCS, EVALS_AS_OF, EVAL_K, EVAL_MODEL, FACTS, HERO_EXAMPLE, REPO_PUBLIC, REVIEW_ANCHOR, SCORECARD, STOPS, initialSelection, legacyRunsRedirect, pagesFor, repoHref, repoHrefFor, setupCommands,
+  DOCS, EVALS_AS_OF, EVAL_K, EVAL_MODEL, FACTS, HERO_EXAMPLE, PAGES_SITE_URL, REPO_PUBLIC, REVIEW_ANCHOR, SCORECARD, STOPS, initialSelection, legacyRunsRedirect, pagesFor, repoHref, repoHrefFor,
+  setupCommands, siteUrlFor,
 } from "../apps/demo/src/site.js";
-import { SHARE_SIZE, shareCard, shareSvg } from "../apps/demo/src/share.js";
+import { SHARE_SIZE, shareCard, shareDescription, shareSvg } from "../apps/demo/src/share.js";
+import { LANGUAGES } from "../packages/core/src/draft/phrasebook.js";
 import { docHref, markdownLinks, resolvePath, slugify } from "../apps/demo/src/docs.js";
-import { LANES, PLACES, laneOfRun, lanePaths, modeOf, placeOf } from "../apps/demo/src/lanes.js";
+import { LANES, PLACES, laneLook, laneOfRun, lanePaths, modeOf, placeOf } from "../apps/demo/src/lanes.js";
 import { copyText, displayCommand, terminalScript, typeTick, typedAll, type TypeState } from "../apps/demo/src/term-script.js";
-import { PIPELINE_BEATS } from "../apps/demo/src/pipeline.js";
+import { PIPELINE_BEATS, PIPELINE_BEAT_MS } from "../apps/demo/src/pipeline.js";
 import { date, num } from "../apps/demo/src/format.js";
 import { NO_BRUSH, brushInput, brushedKey, brushes, pieces, type BrushEvent } from "../apps/demo/src/brush.js";
 
@@ -593,7 +595,7 @@ describe("demo site — pages and base paths", () => {
   it("every page is under the base the site is built for, at the root (Vercel) and under /quoting-agent/ (Pages)", () => {
     for (const base of ["/", "/quoting-agent/"]) {
       const p = pagesFor(base);
-      expect([p.home, p.runs, p.rateImport, p.doc("case-study"), p.auditLog, p.run(HERO_EXAMPLE)].every((u) => u.startsWith(base))).toBe(true);
+      expect([p.home, p.runs, p.rateImport, p.doc("case-study"), p.run(HERO_EXAMPLE)].every((u) => u.startsWith(base))).toBe(true);
       expect(p.run(HERO_EXAMPLE)).toBe(`${base}runs/?example=${HERO_EXAMPLE}`);
       expect(p.doc("evals", "running")).toBe(`${base}docs/evals/#running`);
     }
@@ -659,6 +661,15 @@ describe("demo site — REPO_PUBLIC", () => {
     expect(repoHref()).toBe(repoHrefFor(REPO_PUBLIC));
     expect(repoHref("README.md")).toBe(repoHrefFor(REPO_PUBLIC, "README.md"));
     expect(setupCommands()).toEqual(setupCommands(REPO_PUBLIC));
+  });
+
+  it("og:url and og:image: the Pages address only for /quoting-agent/; a root build takes Vercel's domain or fails", () => {
+    expect(siteUrlFor("/quoting-agent/", {})).toBe(PAGES_SITE_URL);
+    expect(siteUrlFor("/", { VERCEL_PROJECT_PRODUCTION_URL: "quoteagent-demo.vercel.app" })).toBe("https://quoteagent-demo.vercel.app/");
+    expect(siteUrlFor("/", { DEMO_SITE_URL: "https://demo.example/x", VERCEL_PROJECT_PRODUCTION_URL: "y.vercel.app" })).toBe("https://demo.example/x/");
+    expect(siteUrlFor("/quoting-agent/", { DEMO_SITE_URL: "https://demo.example/" })).toBe("https://demo.example/");
+    expect(() => siteUrlFor("/", {})).toThrow(/DEMO_SITE_URL/);
+    expect(() => siteUrlFor("/other/", {})).toThrow(/DEMO_SITE_URL/);
   });
 
   it("the share card shows the repository only while it is public", () => {
@@ -731,8 +742,11 @@ describe("demo site — docs pages", () => {
     expect(docHref("./ARCHITECTURE.md", "docs/EVALS.md", "/", true)).toBe("/docs/architecture/");
   });
 
-  it("the audit log points at the case study's review section, public or not", () => {
-    for (const pub of [false, true]) expect(docHref("AUDIT_LOG.md", "docs/CASE_STUDY.md", "/", pub)).toBe(`/docs/case-study/#${REVIEW_ANCHOR}`);
+  it("the audit log is never a page: its mentions link to the file on GitHub while public, plain text while private", () => {
+    expect(docHref("AUDIT_LOG.md", "docs/CASE_STUDY.md", "/", true)).toBe("https://github.com/alwyn0678-cmyk/quoting-agent/blob/main/docs/AUDIT_LOG.md");
+    expect(docHref("AUDIT_LOG.md", "docs/CASE_STUDY.md", "/", false)).toBeNull();
+    expect(docHref("AUDIT_LOG.md#phase-0", "docs/CASE_STUDY.md", "/quoting-agent/", true)).toBe("https://github.com/alwyn0678-cmyk/quoting-agent/blob/main/docs/AUDIT_LOG.md#phase-0");
+    // The case study's review section keeps its anchor (the docs nav lists it).
     const headings = readFileSync(join(ROOT, "docs/CASE_STUDY.md"), "utf8").match(/^#{2,3} .+$/gm)!.map((h) => slugify(h.replace(/^#+ /, "")));
     expect(headings).toContain(REVIEW_ANCHOR);
   });
@@ -812,6 +826,17 @@ describe("demo site — lane map", () => {
     // The tag opens on the hero run.
     expect(laneOfRun(HERO_EXAMPLE)!.runs[0]).toBe(HERO_EXAMPLE);
   });
+
+  it("a picked run draws its lane in its own outcome: an escalation on a shared lane shows as stopped", () => {
+    const decision = (id: string) => entries.find((e) => e.id === id)!.outcome.decision;
+    const shared = laneOfRun("m16-linkport-dangerous-goods")!; // Shanghai → Rotterdam: m22 and m03 quoted, m16 stopped
+    expect(shared.runs.some((id) => decision(id) === "quote")).toBe(true);
+    expect(laneLook(shared, "m16-linkport-dangerous-goods", decision)).toEqual({ on: true, stop: true });
+    expect(laneLook(shared, HERO_EXAMPLE, decision)).toEqual({ on: true, stop: false });
+    // Not picked: stopped only when every run on it stopped.
+    expect(laneLook(shared, "m19-lumenstrait-lane-not-offered", decision)).toEqual({ on: false, stop: false });
+    expect(laneLook(laneOfRun("m19-lumenstrait-lane-not-offered")!, HERO_EXAMPLE, decision)).toEqual({ on: false, stop: true });
+  });
 });
 
 // --- Stops, facts and the pipeline -------------------------------------------------------------------------
@@ -822,12 +847,13 @@ describe("demo site — stops, facts and the pipeline", () => {
     for (const id of STOPS) expect(entries.find((e) => e.id === id)?.outcome.decision, id).toBe("escalate");
   });
 
-  it("the facts are the case study's own results", () => {
+  it("the facts are the case study's dated results, and the reply languages are the phrasebook's own", () => {
     const cs = readFileSync(join(ROOT, "docs/CASE_STUDY.md"), "utf8").replace(/\s+/g, " ");
+    // The tests and proofs are stated in the results dated EVALS_AS_OF, the date the facts row shows.
     expect(cs).toContain(`Results (${EVALS_AS_OF}, ${EVAL_MODEL})`);
     expect(cs).toContain(`${FACTS.unitTests} unit tests and ${FACTS.sqlProofs} SQL proofs`);
-    expect(FACTS.replyLanguages).toBe("6");
-    expect(cs).toContain("six-language phrasebook");
+    // The languages a reply can be written in: the phrasebook's list, counted.
+    expect(Number(FACTS.replyLanguages)).toBe(LANGUAGES.length);
   });
 
   it("the pipeline plays the run station by station and ends on the verdict, within the replay machine", () => {
@@ -835,6 +861,63 @@ describe("demo site — stops, facts and the pipeline", () => {
     const s = [{ type: "tick" as const }, { type: "tick" as const }, { type: "tick" as const }, { type: "tick" as const }, { type: "tick" as const }].reduce(replay, replay(initialReplay(PIPELINE_BEATS.length), { type: "autoplay", reducedMotion: false }));
     expect(s).toEqual({ beat: PIPELINE_BEATS.length, total: PIPELINE_BEATS.length, playing: false });
     expect(replay(initialReplay(PIPELINE_BEATS.length), { type: "autoplay", reducedMotion: true }).beat).toBe(PIPELINE_BEATS.length);
+  });
+
+  it("the whole pipeline replay takes at most 4 s, like the hero's", () => {
+    expect(replayDuration(PIPELINE_BEATS.length)).toBe((PIPELINE_BEATS.length - 1) * BEAT_MS);
+    expect((PIPELINE_BEATS.length - 1) * PIPELINE_BEAT_MS).toBeLessThanOrEqual(4000);
+  });
+});
+
+// --- No hand-typed figures in the pages' own text ----------------------------------------------------------
+
+describe("demo site — figures come from the data", () => {
+  const card = shareCard(traceOf(HERO_EXAMPLE))!;
+
+  it("the home page's og:description is built from the m22 trace: every number in it is the run's", () => {
+    const d = shareDescription(card);
+    expect(d).toContain("EUR 1.00");
+    expect(d).toContain("EUR 3,638.53");
+    expect(numbersIn(d).filter((n) => !heroNumbers(traceOf(HERO_EXAMPLE)).has(n))).toEqual([]);
+  });
+
+  it("the pages' own HTML states no figure: titles, descriptions and og text carry no digits", () => {
+    const pages = ["index.html", "runs/index.html", "rate-import/index.html", ...DOCS.map((d) => `docs/${d.slug}/index.html`)];
+    for (const page of pages) {
+      const html = readFileSync(join(DEMO, page), "utf8");
+      // The text a reader or a link preview shows: the title, the description and the og:/twitter: text.
+      const texts = [...html.matchAll(/<title>([^<]*)<\/title>|<meta\s+(?:name="description"|property="og:(?:title|description)"|name="twitter:(?:title|description)")\s+content="([^"]*)"/g)].map((m) => m[1] ?? m[2] ?? "");
+      expect(texts.filter((t) => /\d/.test(t)), page).toEqual([]);
+    }
+  });
+
+  it("every product shot has a manifest entry (what it shows, when, from where, the figures in it), and every entry a shot", () => {
+    const dir = join(DEMO, "public/shots");
+    const manifest = JSON.parse(readFileSync(join(dir, "manifest.json"), "utf8")) as { source: string; shots: { file: string; shows: string; captured: string; figures: string[] }[] };
+    const files = readdirSync(dir).filter((f) => f.endsWith(".webp")).sort();
+    expect(manifest.shots.map((s) => s.file).sort()).toEqual(files);
+    expect(manifest.source).toBe("npm run trial on a local stack, fictional tenant");
+    for (const s of manifest.shots) {
+      expect(s.shows.length, s.file).toBeGreaterThan(20);
+      expect(s.captured, s.file).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+      expect(Array.isArray(s.figures), s.file).toBe(true);
+    }
+  });
+});
+
+// --- Motion: nothing loops forever ---------------------------------------------------------------------------
+
+describe("demo site — finite motion", () => {
+  const css = readFileSync(join(DEMO, "src/styles.css"), "utf8");
+
+  it("no animation repeats forever: every loop stops within 5 s and rests", () => {
+    expect(css).not.toMatch(/\binfinite\b/);
+    // Each repeating animation names a count, and count × duration (plus its delay) stays within 5 s.
+    for (const m of css.matchAll(/animation:\s*[\w-]+\s+([\d.]+)(m?s)[^;]*?(?:\s([\d.]+)(m?s))?\s+(\d+)\s*;/g)) {
+      const ms = (v: string, u: string) => Number(v) * (u === "s" ? 1000 : 1);
+      const total = ms(m[1]!, m[2]!) * Number(m[5]) + (m[3] ? ms(m[3], m[4]!) : 0);
+      expect(total, m[0]).toBeLessThanOrEqual(5000);
+    }
   });
 });
 

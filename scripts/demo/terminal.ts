@@ -23,11 +23,22 @@ export const terminalCommand = (fixture: string) =>
     .map(([k, v]) => `${k}=${v}`)
     .join(" ")} npm start -s -- evals/fixtures/${fixture}.json`;
 
+/**
+ * The capture's environment, from the caller's: only PATH and HOME are kept (no key, no provider setting can
+ * reach the CLI), every model role is set to replay, and the local UN/LOCODE list is pinned off so every capture
+ * is the same (a fresh clone has none, so the shown command runs the same way).
+ */
+export function terminalEnv(from: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  return { PATH: from.PATH, HOME: from.HOME, QUOTEAGENT_UNLOCODE: "off", ...REPLAY_ENV };
+}
+
+/** The capture's command line: the CLI's entry point under tsx, with no --env-file (npm start's .env never loads). */
+export const terminalArgs = (fixture: string): string[] => ["--import", "tsx", "apps/cli/src/main.ts", `evals/fixtures/${fixture}.json`];
+
 export function recordTerminal(fixture: string = TERMINAL_FIXTURE): TerminalRecording {
-  const env: NodeJS.ProcessEnv = { PATH: process.env.PATH, HOME: process.env.HOME, QUOTEAGENT_UNLOCODE: "off", ...REPLAY_ENV };
-  const r = spawnSync(process.execPath, ["--import", "tsx", "apps/cli/src/main.ts", `evals/fixtures/${fixture}.json`], {
+  const r = spawnSync(process.execPath, terminalArgs(fixture), {
     cwd: ROOT,
-    env,
+    env: terminalEnv(process.env),
     encoding: "utf8",
     timeout: 120_000,
   });

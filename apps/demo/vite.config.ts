@@ -2,15 +2,20 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { defineConfig, type HtmlTagDescriptor, type Plugin } from "vite";
 import type { DemoTrace } from "./src/data/types.js";
-import { DOCS, HERO_EXAMPLE, type DocSlug } from "./src/site.js";
-import { SHARE_SIZE, shareAlt, shareCard } from "./src/share.js";
+import { DOCS, HERO_EXAMPLE, siteUrlFor, type DocSlug } from "./src/site.js";
+import { SHARE_SIZE, shareAlt, shareCard, shareDescription } from "./src/share.js";
 import { shareCardPng } from "./scripts/og.js";
 import { renderDoc } from "./scripts/docs.js";
 
 const DATA = fileURLToPath(new URL("./public/data", import.meta.url));
 const REPO_ROOT = fileURLToPath(new URL("../..", import.meta.url));
-/** Where GitHub Pages serves the project page; share cards need an absolute image URL. */
-const SITE_URL = process.env.DEMO_SITE_URL ?? "https://alwyn0678-cmyk.github.io/quoting-agent/";
+// A GitHub Pages project page is served from /<repo>/ (https://<owner>.github.io/quoting-agent/); a host that
+// serves the site at its root (Vercel) builds with DEMO_BASE=/ . The pages: home (index.html), the recorded
+// runs (runs/), the rate-import walkthrough (rate-import/) and the project documents (docs/<slug>/).
+const BASE = process.env.DEMO_BASE ?? "/quoting-agent/";
+if (!/^\/([\w.-]+\/)*$/.test(BASE)) throw new Error(`DEMO_BASE must be "/" or "/path/" (got "${BASE}")`);
+/** Where the site is served, for og:url and og:image (absolute URLs): see siteUrlFor. */
+const SITE_URL = siteUrlFor(BASE, process.env);
 
 /** Preload the text face on every page, so it is fetched with the HTML instead of after the stylesheet. */
 function preloadTextFont(): Plugin {
@@ -49,6 +54,8 @@ function shareCardImage(): Plugin {
     transformIndexHtml(_html, ctx) {
       const page = new URL(ctx.path.replace(/index\.html$/, "").replace(/^\//, ""), SITE_URL).href;
       return [
+        // The home page's description states the m22 figures: built from the trace, like the card.
+        ...(ctx.path === "/index.html" ? [meta("property", "og:description", shareDescription(card))] : []),
         meta("property", "og:url", page),
         meta("property", "og:image", image),
         meta("property", "og:image:type", "image/png"),
@@ -83,12 +90,6 @@ function docsPages(): Plugin {
     },
   };
 }
-
-// A GitHub Pages project page is served from /<repo>/ (https://<owner>.github.io/quoting-agent/); a host that
-// serves the site at its root (Vercel) builds with DEMO_BASE=/ . The pages: home (index.html), the recorded
-// runs (runs/), the rate-import walkthrough (rate-import/) and the project documents (docs/<slug>/).
-const BASE = process.env.DEMO_BASE ?? "/quoting-agent/";
-if (!/^\/([\w.-]+\/)*$/.test(BASE)) throw new Error(`DEMO_BASE must be "/" or "/path/" (got "${BASE}")`);
 
 export default defineConfig({
   base: BASE,

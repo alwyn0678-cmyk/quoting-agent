@@ -546,7 +546,7 @@ pre,
   border-radius: 50%;
   border: 1px solid var(--accent);
   opacity: 0;
-  animation: ping 2.4s var(--ease) 1.4s infinite;
+  animation: ping 2.2s var(--ease) 0.6s 2;
 }
 
 @keyframes ping {
@@ -829,7 +829,7 @@ h2 .dim {
 }
 
 .section-head {
-  max-width: 780px;
+  max-width: 860px;
   margin-bottom: 40px;
 }
 
@@ -1875,18 +1875,19 @@ mark.inj {
 }
 
 .pipeline[data-playing="false"] .track-pulse {
-  animation: breathe 2.8s var(--ease) infinite;
+  animation: breathe 2.4s var(--ease) 2;
 }
 
+/* Two breaths, then the pulse rests as it is drawn (the keyframes start and end at rest). */
 @keyframes breathe {
   0%,
   100% {
-    opacity: 0.55;
-    transform: scale(0.85);
+    opacity: 1;
+    transform: none;
   }
   50% {
-    opacity: 1;
-    transform: scale(1.05);
+    opacity: 0.55;
+    transform: scale(0.85);
   }
 }
 
@@ -2218,12 +2219,27 @@ mark.inj {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
+  justify-content: space-between;
   gap: 6px 18px;
   color: var(--ink-3);
   font-family: var(--font-mono);
   font-size: 0.6875rem;
   letter-spacing: 0.08em;
   text-transform: uppercase;
+}
+
+.map-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+}
+
+.map-note {
+  color: var(--ink-3);
+  font-family: var(--font-mono);
+  font-size: 0.6875rem;
+  letter-spacing: 0.04em;
+  text-transform: none;
 }
 
 .lg {
@@ -2324,7 +2340,17 @@ mark.inj {
   stroke-width: 2.8;
   stroke-dasharray: 10 6;
   opacity: 1;
-  animation: flow 1.4s linear infinite;
+  animation: flow 1.4s linear 3;
+}
+
+/* A picked run that stopped for a person draws its lane in the stopped style, even on a lane others quoted. */
+.mlane.lane-stop.is-on .lane-line {
+  stroke: var(--escalate);
+  stroke-dasharray: 2 6;
+}
+
+.mlane.lane-stop.is-on .lane-glow {
+  stroke: var(--escalate);
 }
 
 .lane-road.is-on .lane-line {
@@ -2339,6 +2365,7 @@ mark.inj {
   pointer-events: none;
 }
 
+/* Two dash periods (10 + 6, twice) a cycle, so the lane rests exactly as it started. */
 @keyframes flow {
   to {
     stroke-dashoffset: -32;
@@ -2424,12 +2451,13 @@ mark.inj {
   padding: 16px 4px 4px;
 }
 
-/* From 1024 px the tag floats on the map, in the open water south of Johannesburg and west of Sydney. */
-@media (min-width: 1024px) {
+/* From 1200 px the tag floats on the map, in the open water below the places (the map's bottom band, south of
+   Johannesburg and west of Sydney), where no lane runs. */
+@media (min-width: 1200px) {
   .tag-wrap {
     position: absolute;
-    left: 59.5%;
-    bottom: 26px;
+    left: 47%;
+    bottom: 22px;
     z-index: 2;
     display: grid;
     justify-items: start;
@@ -2863,7 +2891,7 @@ mark.inj {
   margin-left: 1px;
   vertical-align: text-bottom;
   background: var(--accent);
-  animation: blink 1.05s steps(1) infinite;
+  animation: blink 1.05s steps(1) 4;
 }
 
 @keyframes blink {
@@ -6790,6 +6818,80 @@ pre.yaml:focus-visible {
 .ri-shots .shot-frame img {
   aspect-ratio: auto;
   object-fit: initial;
+}
+
+/* ==== Small print: the facts' date, the terminal's capture note and its fallback ============================ */
+
+.facts-asof {
+  margin-top: 40px;
+  color: var(--ink-3);
+}
+
+.facts-asof + .facts {
+  margin-top: 12px;
+}
+
+.term-note {
+  margin-top: 12px;
+  color: var(--ink-3);
+  font-size: 0.8125rem;
+  line-height: 1.55;
+}
+
+.term-fallback {
+  padding: 24px;
+  color: var(--ink-2);
+  font-size: 0.9375rem;
+  line-height: 1.7;
+}
+
+.foot-plain {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 10px;
+}
+
+/* ==== Forced colours: what backgrounds and glows say, outlines say instead ================================= */
+
+@media (forced-colors: active) {
+  :focus-visible {
+    outline: 2px solid Highlight;
+  }
+
+  .card[aria-pressed="true"],
+  .lane-item[data-active="true"],
+  .docs-nav a[aria-current="page"],
+  .nav-links a[aria-current="page"],
+  .menu-panel a[aria-current="page"],
+  .st[data-current="true"] {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
+
+  .replay-dot[data-shown="true"] > span,
+  .replay-dot[aria-current="step"] > span {
+    background: Highlight;
+    forced-color-adjust: none;
+  }
+
+  mark,
+  mark.hl,
+  mark.inj {
+    background: Mark;
+    color: MarkText;
+    forced-color-adjust: none;
+  }
+
+  ::selection {
+    background: Highlight;
+    color: HighlightText;
+  }
+
+  .button-primary,
+  .replay-play {
+    border: 1px solid ButtonText;
+  }
 }
 
 /* ==== Reduced motion: every animation and transition stops; the replays, the terminal and the reveals all

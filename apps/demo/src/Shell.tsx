@@ -1,6 +1,6 @@
 import { useRef, type ReactNode } from "react";
 import { Icon } from "./icons";
-import { BYLINE, DOCS, pagesFor, repoHref } from "./site";
+import { AUDIT_LOG, BYLINE, DOCS, pagesFor, repoHref } from "./site";
 
 /** The site's pages, by their path under the Vite base ("/" on Vercel, "/quoting-agent/" on GitHub Pages). */
 export const BASE = import.meta.env.BASE_URL;
@@ -126,7 +126,7 @@ export function Footer() {
                 {d.title}
               </a>
             ))}
-            <a href={PAGES.auditLog}>Audit log</a>
+            {repoHref(AUDIT_LOG) ? <a href={repoHref(AUDIT_LOG)!}>Audit log</a> : <span className="foot-plain">Audit log</span>}
           </nav>
         </div>
         <small>

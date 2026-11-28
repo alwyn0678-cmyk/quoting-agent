@@ -4,7 +4,7 @@ import { money } from "./format";
 import { Icon } from "./icons";
 import { HERO_EXAMPLE } from "./site";
 import { PAGES } from "./Shell";
-import { LANES, LENS, MAP_SIZE, PLACES, graticule, laneOfRun, lanePaths, placeOf, type MapLane } from "./lanes";
+import { LANES, LENS, MAP_SIZE, PLACES, graticule, laneLook, laneOfRun, lanePaths, placeOf, type MapLane } from "./lanes";
 
 /**
  * Lanes in the recorded runs: every run on a stylised map (lanes.ts, held to the traces by a test). Picking a
@@ -19,10 +19,10 @@ export function LaneMap({ index }: { index: DemoIndex }) {
   const lane = laneOfRun(active);
   const e = entries.get(active)!;
   const g = graticule();
-  const stopped = (l: MapLane) => l.runs.every((id) => entries.get(id)?.outcome.decision === "escalate");
+  const decision = (id: string) => entries.get(id)?.outcome.decision ?? "quote";
   const lit = new Set(lane ? [lane.from, ...(lane.to ? [lane.to] : [])] : []);
   const pick = (l: MapLane) => () => setActive(l.runs[0]!);
-  const drawn = LANES.map((l) => ({ l, d: lanePaths(l), on: l === lane, stop: stopped(l) }));
+  const drawn = LANES.map((l) => ({ l, d: lanePaths(l), ...laneLook(l, active, decision) }));
   const cls = (x: (typeof drawn)[number]) => `mlane lane-${x.l.mode}${x.stop ? " lane-stop" : ""}${x.on ? " is-on" : ""}`;
   return (
     <section className="section lanes-section" aria-labelledby="lanes-title">
@@ -35,12 +35,15 @@ export function LaneMap({ index }: { index: DemoIndex }) {
         </div>
         <div className="lanes-grid" data-reveal>
           <div className="map-wrap">
-            <p className="map-k" aria-hidden="true">
-              <span className="lg lg-sea">sea</span>
-              <span className="lg lg-air">air</span>
-              <span className="lg lg-road">road</span>
-              <span className="lg lg-stop">stopped for a person</span>
-            </p>
+            <div className="map-k">
+              <span className="map-legend" aria-hidden="true">
+                <span className="lg lg-sea">sea</span>
+                <span className="lg lg-air">air</span>
+                <span className="lg lg-road">road</span>
+                <span className="lg lg-stop">stopped for a person</span>
+              </span>
+              <p className="map-note">Positions are schematic, not to scale.</p>
+            </div>
             <svg className="map" viewBox={`0 0 ${MAP_SIZE.width} ${MAP_SIZE.height}`} aria-hidden="true" focusable="false">
               <g className="grat">
                 {g.x.map((x) => (

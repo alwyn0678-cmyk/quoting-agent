@@ -23,7 +23,9 @@ export interface MapPlace {
   label: { dx: number; dy: number; anchor: "start" | "middle" | "end" };
 }
 
-export const MAP_SIZE = { width: 920, height: 420 } as const;
+/** 920 × 520: the world's places fill the top 400; the band below is open water, where the shipping tag sits
+ *  without covering a lane. */
+export const MAP_SIZE = { width: 920, height: 520 } as const;
 export const LENS = { cx: 352, cy: 156, r: 120 } as const;
 
 /** The world: lon/lat → viewBox (3.55 units a degree, 80° W at the left edge, 58° N at the top). */
@@ -91,6 +93,16 @@ export const LANES: MapLane[] = [
 
 export const laneOfRun = (id: string): MapLane | undefined => LANES.find((l) => l.runs.includes(id));
 
+/**
+ * How a lane is drawn: lit when it carries the picked run, and in the stopped style when the picked run on it
+ * stopped for a person (even if other runs on the same lane were quoted) or, unpicked, when every run on it
+ * stopped.
+ */
+export function laneLook(l: MapLane, picked: string, decision: (id: string) => "quote" | "escalate"): { on: boolean; stop: boolean } {
+  const on = l.runs.includes(picked);
+  return { on, stop: on ? decision(picked) === "escalate" : l.runs.every((id) => decision(id) === "escalate") };
+}
+
 /** The mode a trace's extraction mode draws as. */
 export const modeOf = (mode: string): LaneMode => (mode === "AIR" ? "air" : mode === "LTL" || mode === "FTL" ? "road" : "sea");
 
@@ -136,6 +148,6 @@ export function graticule(): { x: number[]; y: number[]; equator: number } {
   const xs: number[] = [];
   const ys: number[] = [];
   for (let lon = -75; lon <= 165; lon += 15) xs.push(world(lon, 0).x);
-  for (let lat = 60; lat >= -45; lat -= 15) ys.push(world(0, lat).y);
+  for (let lat = 60; lat >= -75; lat -= 15) ys.push(world(0, lat).y);
   return { x: xs, y: ys, equator: world(0, 0).y };
 }

@@ -4,8 +4,8 @@ import { DOCS, pagesFor, repoHrefFor } from "./site.js";
  * The project documents on the site (docs/<slug>/, rendered at build time by scripts/docs.ts): where a link
  * in a document goes. Pure, so the rule is tested on its own (scripts/demo-site.test.ts).
  *   - another rendered document → its page on the site (with the anchor);
- *   - the audit log (never rendered: it names infrastructure) → the case study's review section;
- *   - any other repository file → the file on GitHub while the repository is public, else plain text (null);
+ *   - any other repository file, the audit log included (it is never a page on the site) → the file on GitHub
+ *     while the repository is public, else plain text (null);
  *   - a github.com URL → kept while the repository is public, else plain text; any other URL or #anchor → kept.
  */
 export function docHref(target: string, fromFile: string, base: string, isPublic: boolean): string | null {
@@ -24,7 +24,6 @@ export function docHref(target: string, fromFile: string, base: string, isPublic
   const path = resolvePath(fromFile, decodeURIComponent(rawPath));
   if (path === null) return null;
   const pages = pagesFor(base);
-  if (path === "docs/AUDIT_LOG.md") return pages.auditLog;
   const doc = DOCS.find((d) => d.file === path);
   if (doc) return pages.doc(doc.slug, anchor);
   const file = repoHrefFor(isPublic, path);

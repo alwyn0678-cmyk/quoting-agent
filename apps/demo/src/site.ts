@@ -4,10 +4,11 @@ import type { DemoIndex } from "./data/types.js";
  *  is computed by the page. Pure (no import.meta.env): vite.config.ts and the tests import it too. */
 
 /**
- * The GitHub repository is private for now, so every link to it would 404 for a visitor. While this is
- * false no github.com link renders anywhere (the source button, "Read the source", repo files named in the
- * docs and the walkthrough) and the share card does not show the repository (tested in
- * scripts/demo-site.test.ts, by `npm run smoke` on every page, and by check-build on the built site).
+ * Whether the GitHub repository is public. It is, so the source button, "Read the source", the clone
+ * command, repository files named in the docs and the walkthrough, the audit log and the share card's
+ * repository line all link there. Set it to false (a private repository: every such link would 404) and no
+ * github.com link renders anywhere (tested in scripts/demo-site.test.ts, by `npm run smoke` on every page,
+ * and by check-build on the built site).
  */
 export const REPO_PUBLIC = true;
 
@@ -32,8 +33,8 @@ export const HERO_EXAMPLE = "m22-linkport-injection-nl";
 
 // --- Pages -------------------------------------------------------------------------------------------
 
-/** The rendered project documents (docs/<file> → <base>docs/<slug>/). The audit log is never rendered: it
- *  names infrastructure. Mentions of it point at the case study's review section instead. */
+/** The rendered project documents (docs/<file> → <base>docs/<slug>/). The audit log is never rendered on the
+ *  site; while the repository is public its mentions link to the file on GitHub, else they are plain text. */
 export const DOCS = [
   { slug: "case-study", file: "docs/CASE_STUDY.md", title: "Case study", blurb: "The decisions behind the build, and what independent reviews caught." },
   { slug: "architecture", file: "docs/ARCHITECTURE.md", title: "Architecture", blurb: "Components, data flow, trust boundaries and the choices behind them." },
@@ -42,8 +43,11 @@ export const DOCS = [
 ] as const;
 export type DocSlug = (typeof DOCS)[number]["slug"];
 
-/** The case study's heading for what the reviews caught: where "the audit log" points on this site. */
+/** The case study's heading for what the reviews caught. */
 export const REVIEW_ANCHOR = "what-independent-reviews-caught";
+
+/** The audit log: the file on GitHub while the repository is public, else nothing (plain text). */
+export const AUDIT_LOG = "docs/AUDIT_LOG.md";
 
 /** Every page's path under the Vite base ("/" on Vercel, "/quoting-agent/" on GitHub Pages). */
 export function pagesFor(base: string) {
@@ -53,8 +57,27 @@ export function pagesFor(base: string) {
     run: (id: string) => `${base}runs/?example=${encodeURIComponent(id)}`,
     rateImport: `${base}rate-import/`,
     doc: (slug: DocSlug, anchor = "") => `${base}docs/${slug}/${anchor ? `#${anchor}` : ""}`,
-    auditLog: `${base}docs/case-study/#${REVIEW_ANCHOR}`,
   };
+}
+
+/** Where GitHub Pages serves the project page (the default base, /quoting-agent/). */
+export const PAGES_SITE_URL = "https://alwyn0678-cmyk.github.io/quoting-agent/";
+
+/**
+ * The absolute URL the site is served at, for og:url and og:image (link previews need absolute URLs).
+ * DEMO_SITE_URL wins; a build for a domain's root ("/", Vercel) takes Vercel's production domain
+ * (VERCEL_PROJECT_PRODUCTION_URL) or fails, since a guessed address would give every preview a broken image;
+ * the GitHub Pages address is the default only for its own base, /quoting-agent/.
+ */
+export function siteUrlFor(base: string, env: { DEMO_SITE_URL?: string; VERCEL_PROJECT_PRODUCTION_URL?: string }): string {
+  const slash = (u: string) => (u.endsWith("/") ? u : `${u}/`);
+  if (env.DEMO_SITE_URL) return slash(env.DEMO_SITE_URL);
+  if (base === "/") {
+    if (env.VERCEL_PROJECT_PRODUCTION_URL) return slash(`https://${env.VERCEL_PROJECT_PRODUCTION_URL.replace(/^https?:\/\//, "")}`);
+    throw new Error("DEMO_BASE is / but neither DEMO_SITE_URL nor VERCEL_PROJECT_PRODUCTION_URL is set: set DEMO_SITE_URL to the address the site is served at (for og:url and og:image)");
+  }
+  if (base === "/quoting-agent/") return PAGES_SITE_URL;
+  throw new Error(`DEMO_BASE is ${base}: set DEMO_SITE_URL to the address the site is served at (for og:url and og:image)`);
 }
 
 /**
@@ -127,7 +150,8 @@ export const SCORECARD: ScoreRow[] = [
   { gate: "Full golden set", short: "Replay", kind: "Replay, exact", dev: "65/65", holdout: "20/20", result: "85/85", model: "claude-opus-5-5, recorded" },
 ];
 
-/** Figures from the case study's results (docs/CASE_STUDY.md, as of EVALS_AS_OF); a test holds each to it. */
+/** Figures from the case study's results (docs/CASE_STUDY.md, as of EVALS_AS_OF), and the phrasebook's
+ *  languages (packages/core/src/draft/phrasebook.ts); a test holds each to its source. */
 export const FACTS = { unitTests: "1,807", sqlProofs: "42", replyLanguages: "6" } as const;
 
 /** What the independent guard re-derives before a draft exists (packages/core/src/guard/guard.ts). */

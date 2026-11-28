@@ -16,5 +16,6 @@ export const PIPELINE_BEATS: { key: PipelineKey; actor: "untrusted" | "model" | 
   { key: "verdict", actor: "code", label: "Verdict", title: "Demanded against quoted" },
 ];
 
-/** One station's dwell while the run plays: six beats, 4.5 s in all. */
-export const PIPELINE_BEAT_MS = 900;
+/** One station's dwell while the run plays: six beats (the first shows at once), 3.75 s in all, under the
+ *  hero's 4 s ceiling. */
+export const PIPELINE_BEAT_MS = 750;

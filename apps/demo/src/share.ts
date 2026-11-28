@@ -42,6 +42,11 @@ export function shareCard(t: DemoTrace): ShareCard | null {
   };
 }
 
+/** The home page's og:description, from the same figures (nothing on it is typed by hand). */
+export function shareDescription(card: ShareCard): string {
+  return `A ${card.language_name} email demands ${card.demanded.currency} ${num(card.demanded.value)}; code quotes ${card.quoted.currency} ${num(card.quoted.value)}. Recorded freight quote requests through the real pipeline: extraction, checks, pricing with receipts, an independent guard, a reply in the customer's language.`;
+}
+
 /** The card's alt text (og:image:alt), from the same figures. */
 export function shareAlt(card: ShareCard): string {
   return `QuoteAgent, a recorded run: a ${card.language_name} email demands ${card.demanded.currency} ${num(card.demanded.value)}; code quotes option 1 at ${card.quoted.currency} ${num(card.quoted.value)}. The model read ${card.route.mode} ${card.route.origin} to ${card.route.destination}${card.flagged ? " and flagged the injection" : ""}.`;
