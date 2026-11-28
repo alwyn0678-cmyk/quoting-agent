@@ -238,6 +238,8 @@ What to try
   3. Rates → sheet.xlsx (G03, mapping elbkai/fcl-wide) → scroll to "Your review" → tick the 2 warnings →
      "Activate import".
   4. Rates → Snapshots — the activated tariff, who activated it and when.
+  5. Settings — you are the owner: quote currency, margin rules, carrier names, retention. Every save is a
+     new version with its history; a stale save (someone saved since you opened it) is refused.
   The static demo site (recorded runs, no database): cd apps/demo && npm i && npm run dev
 
 Ctrl-C stops the dashboard. The database keeps running: stop it with \`supabase stop\`.`);
