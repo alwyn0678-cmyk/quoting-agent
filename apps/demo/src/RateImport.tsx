@@ -1,11 +1,16 @@
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import type { IngestChangeRow, IngestIndex, IngestIssue, IngestWalkthrough, SheetGrid, SheetMarker } from "./data/types";
 import { useJson } from "./data/load";
 import { Icon, type IconName } from "./icons";
 import { date, money, num } from "./format";
-import { OptionCard } from "./Trace";
+import { OptionCard, Why } from "./Trace";
 import { HOME, Shell } from "./Shell";
 import { doc } from "./site";
+import { colLetter, local, parseCell, rowExcerpt } from "./excerpt";
+
+/** From 1100 px the sheet stays in view beside the steps; below it, a reference opens an excerpt in place. */
+const SHEET_BESIDE = "(min-width: 1100px)";
+const sheetBeside = () => typeof window !== "undefined" && (window.matchMedia?.(SHEET_BESIDE).matches ?? false);
 
 /**
  * The rate-import walkthrough (rate-import/): one golden rate sheet through the real import, step by
@@ -45,30 +50,69 @@ interface Highlight {
 
 type Show = (cells: string[], label: string) => void;
 const ShowCells = createContext<Show>(() => {});
+const Walk = createContext<IngestWalkthrough | null>(null);
 
-/** "FCL Q1!I9" → "I9" (a walkthrough shows one sheet). */
-const local = (ref: string) => ref.slice(ref.indexOf("!") + 1);
+/** Every cell of a row, for highlighting the whole row in the sheet. */
+const rowCells = (w: IngestWalkthrough, row: number) => Array.from({ length: w.sheet.rows.reduce((n, r) => Math.max(n, r.length), 0) }, (_, i) => `${w.sheet.name}!${colLetter(i + 1)}${row}`);
 
-function colLetter(n: number): string {
-  let s = "";
-  for (let k = n; k > 0; k = Math.floor((k - 1) / 26)) s = String.fromCharCode(65 + ((k - 1) % 26)) + s;
-  return s;
-}
-
-function parseCell(a: string): { row: number; col: number } {
-  const m = /^([A-Z]+)(\d+)$/.exec(a);
-  if (!m) return { row: 0, col: 0 };
-  const col = [...m[1]!].reduce((n, ch) => n * 26 + ch.charCodeAt(0) - 64, 0);
-  return { row: Number(m[2]), col };
-}
-
+/** A cell reference. Beside the sheet (from 1100 px) it lights the cell there without moving the page; below
+ *  that it opens the row's excerpt in place. */
 function CellLink({ cell, label }: { cell: string; label?: string }) {
   const show = useContext(ShowCells);
+  const [open, setOpen] = useState(false);
+  const id = useId();
   return (
-    <button type="button" className="cell-link" onClick={() => show([cell], cell)} aria-label={`Show ${cell} in the sheet`}>
-      <Icon name="grid" size={13} />
-      <span className="mono">{label ?? cell}</span>
-    </button>
+    <>
+      <button
+        type="button"
+        className="cell-link"
+        onClick={() => (sheetBeside() ? show([cell], cell) : setOpen((o) => !o))}
+        aria-label={`Show ${cell} in the sheet`}
+        aria-expanded={open ? true : undefined}
+        aria-controls={open ? id : undefined}
+      >
+        <Icon name="grid" size={13} />
+        <span className="mono">{label ?? cell}</span>
+      </button>
+      {open ? <RowExcerpt id={id} at={cell} /> : null}
+    </>
+  );
+}
+
+/** A row reference (a reconciliation row, a lane's row): lights the row beside the sheet, or sets the excerpt
+ *  shown under the list below 1100 px. */
+function useRowRef(): [number | null, (row: number) => void] {
+  const show = useContext(ShowCells);
+  const w = useContext(Walk)!;
+  const [row, setRow] = useState<number | null>(null);
+  return [row, (n: number) => (sheetBeside() ? show(rowCells(w, n), `row ${n}`) : setRow((r) => (r === n ? null : n)))];
+}
+
+/** A few cells of the sheet, as sent: the columns that name the row and the cell referenced (excerpt.ts).
+ *  Phrasing content only, so it can sit inside a paragraph or a table cell. */
+function RowExcerpt({ id, at }: { id?: string; at: string | number }) {
+  const w = useContext(Walk)!;
+  const show = useContext(ShowCells);
+  const ex = rowExcerpt(w, at);
+  const target = ex.cells.find((c) => c.target);
+  return (
+    <span className="excerpt" id={id} role="group" aria-label={`${ex.sheet}, row ${ex.row}, as sent`}>
+      <span className="excerpt-head">
+        <span className="label">
+          {ex.sheet} · row {ex.row} · as sent
+        </span>
+        <button type="button" className="link-button excerpt-full" onClick={() => show(target ? [`${ex.sheet}!${target.ref}`] : rowCells(w, ex.row), target ? target.ref : `row ${ex.row}`)}>
+          Full sheet
+        </button>
+      </span>
+      {ex.cells.map((c) => (
+        <span key={c.ref} className={`excerpt-cell${c.target ? " is-target" : ""}${c.k === "number" || c.k === "date" ? " is-num" : ""}`}>
+          <span className="excerpt-ref">{c.ref}</span>
+          <span className="excerpt-k">{c.head}</span>
+          <span className="excerpt-v">{c.v || "—"}</span>
+        </span>
+      ))}
+    </span>
   );
 }
 
@@ -88,33 +132,103 @@ export function Walkthrough({ w }: { w: IngestWalkthrough }) {
   const seq = useRef(0);
   const show = useCallback<Show>((cells, label) => setHl({ cells, label, seq: ++seq.current }), []);
   const payoff = w.quote?.receipt.lines[0]?.cell ?? null;
+  const steps = STEPS.filter((s) => (s.id === "changes" ? w.change : s.id === "quote" ? w.quote : true));
+  const n = (id: (typeof STEPS)[number]["id"]) => steps.findIndex((s) => s.id === id) + 1;
+  // From 1100 px the sheet holds the left column across every step (the head and quirks of step 1, then
+  // steps 2–6): it spans that many grid rows.
+  const rows = steps.length + 1;
   return (
-    <ShowCells.Provider value={show}>
-      <Hero w={w} />
-      <Step n={1} id="sheet" actor="untrusted" title="The sheet as the carrier sent it" lede={sheetLede(w)} wide={<SheetView w={w} hl={hl} payoff={payoff} />}>
-        <Markers markers={w.markers} active={hl?.label ?? null} />
-      </Step>
-      <Step n={2} id="mapping" actor="human" title="The saved mapping" lede="A person saved this mapping for the sheet's layout once. Every quarter's file of that layout is read through it, the same way each time. The numbered lines handle the quirks marked in step 1.">
-        <MappingView w={w} />
-      </Step>
-      <Step n={3} id="found" actor="code" title="What the importer found" lede="Every problem is a named code with its cell, and every source row has exactly one outcome. Click a cell to see it in the sheet.">
-        <Findings w={w} />
-      </Step>
-      {w.change ? (
-        <Step n={4} id="changes" actor="code" title="The change report" lede={`Every charge is compared with the previous quarter's snapshot, keyed by carrier, lane, equipment and charge. A rate that moves more than ${w.change.jump_threshold_pct} %, or a lane that disappears, is a warning a reviewer must acknowledge.`}>
-          <ChangeReport w={w} />
-        </Step>
-      ) : null}
-      <Step n={5} id="activation" actor="human" title="Activation" lede="A person activates; the database enforces the rest. The reviewer acknowledges each warning code by name, and the activate_rate_import function refuses anything else.">
-        <Activation w={w} />
-      </Step>
-      {w.quote ? (
-        <Step n={6} id="quote" actor="code" title="A quote priced from it" lede="One request through the quoting pipeline against the imported tariff. Option 1's ocean freight comes from one cell of the carrier's sheet, and its receipt says which.">
-          <Quote w={w} />
-        </Step>
-      ) : null}
-      <Outro />
-    </ShowCells.Provider>
+    <Walk.Provider value={w}>
+      <ShowCells.Provider value={show}>
+        <Hero w={w} />
+        <Progress steps={steps} />
+        <div className="wrap wrap-wide ri-flow" style={{ "--ri-rows": rows } as CSSProperties}>
+          <section className="ri-step ri-step-sheet" aria-labelledby="sheet-title">
+            <StepHead n={n("sheet")} id="sheet" actor="untrusted" title="The sheet as the carrier sent it" lede={sheetLede(w)} />
+            <div className="ri-sheet-col">
+              <SheetView w={w} hl={hl} payoff={payoff} />
+            </div>
+            <div className="ri-step-body">
+              <Markers markers={w.markers} active={hl?.label ?? null} />
+            </div>
+          </section>
+          <Step n={n("mapping")} id="mapping" actor="human" title="The saved mapping" lede="A person saved this mapping for the sheet's layout once. Every quarter's file of that layout is read through it, the same way each time. The numbered lines handle the quirks marked in step 1.">
+            <MappingView w={w} />
+          </Step>
+          <Step n={n("found")} id="found" actor="code" title="What the importer found" lede="Every problem is a named code with its cell, and every source row has exactly one outcome. Pick a cell or a row to see it in the sheet.">
+            <Findings w={w} />
+          </Step>
+          {w.change ? (
+            <Step n={n("changes")} id="changes" actor="code" title="The change report" lede={`Every charge is compared with the previous quarter's snapshot, keyed by carrier, lane, equipment and charge. A rate that moves more than ${w.change.jump_threshold_pct} %, or a lane that disappears, is a warning a reviewer must acknowledge.`}>
+              <ChangeReport w={w} />
+            </Step>
+          ) : null}
+          <Step n={n("activation")} id="activation" actor="human" title="Activation" lede="A person activates; the database enforces the rest. The reviewer acknowledges each warning code by name, and the activate_rate_import function refuses anything else.">
+            <Activation w={w} />
+          </Step>
+          {w.quote ? (
+            <Step n={n("quote")} id="quote" actor="code" title="A quote priced from it" lede="One request through the quoting pipeline against the imported tariff. Option 1's ocean freight comes from one cell of the carrier's sheet, and its receipt says which.">
+              <Quote w={w} />
+            </Step>
+          ) : null}
+        </div>
+        <Outro />
+      </ShowCells.Provider>
+    </Walk.Provider>
+  );
+}
+
+/** Sticky 01–06 progress: where the reader is, and a jump to any step. */
+function Progress({ steps }: { steps: readonly { id: string; label: string }[] }) {
+  const [here, setHere] = useState<string>(steps[0]!.id);
+  // The current step is the last whose heading has passed the upper 40 % of the screen (a jump lands right too).
+  useEffect(() => {
+    let frame = 0;
+    const update = () => {
+      frame = 0;
+      const line = window.innerHeight * 0.4;
+      let id = steps[0]!.id;
+      for (const s of steps) {
+        const el = document.getElementById(s.id);
+        if (el && el.getBoundingClientRect().top <= line) id = s.id;
+      }
+      setHere(id);
+    };
+    const onScroll = () => {
+      if (!frame) frame = requestAnimationFrame(update);
+    };
+    update();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("resize", onScroll);
+    return () => {
+      window.removeEventListener("scroll", onScroll);
+      window.removeEventListener("resize", onScroll);
+      if (frame) cancelAnimationFrame(frame);
+    };
+  }, [steps]);
+  const current = steps.find((s) => s.id === here);
+  return (
+    <nav className="ri-progress" aria-label="Steps of the walkthrough">
+      <div className="wrap wrap-wide ri-progress-inner">
+        <ol>
+          {steps.map((s, i) => (
+            <li key={s.id}>
+              <a href={`#${s.id}`} aria-current={here === s.id ? "step" : undefined} aria-label={`Step ${i + 1}: ${s.label}`}>
+                <span className="ri-progress-n" aria-hidden="true">
+                  {String(i + 1).padStart(2, "0")}
+                </span>
+                <span className="ri-progress-t" aria-hidden="true">
+                  {s.label}
+                </span>
+              </a>
+            </li>
+          ))}
+        </ol>
+        <span className="ri-progress-now" aria-hidden="true">
+          {current?.label}
+        </span>
+      </div>
+    </nav>
   );
 }
 
@@ -159,18 +273,6 @@ function Hero({ w }: { w: IngestWalkthrough }) {
           </p>
         </div>
         {q && first ? <HeroReceipt w={w} /> : null}
-        <nav className="ri-toc" aria-label="Steps">
-          <ol>
-            {STEPS.filter((s) => (s.id === "changes" ? w.change : s.id === "quote" ? w.quote : true)).map((s, i) => (
-              <li key={s.id}>
-                <a href={`#${s.id}`}>
-                  <span className="mono">{String(i + 1).padStart(2, "0")}</span>
-                  {s.label}
-                </a>
-              </li>
-            ))}
-          </ol>
-        </nav>
       </div>
     </section>
   );
@@ -226,23 +328,26 @@ function HeroReceipt({ w }: { w: IngestWalkthrough }) {
 type Actor = "untrusted" | "model" | "code" | "human";
 const ACTOR: Record<Actor, string> = { untrusted: "Untrusted input", model: "Model", code: "Code", human: "A person" };
 
-/** `wide` renders between the heading and the rest in a wider column (the sheet needs the room on desktop). */
-function Step(props: { n: number; id: string; actor: Actor; title: string; lede: string; wide?: ReactNode; children?: ReactNode }) {
-  const { n, id, actor, title, lede, wide, children } = props;
+/** A step's heading; it carries the step's anchor and is what the progress bar watches. */
+function StepHead({ n, id, actor, title, lede }: { n: number; id: string; actor: Actor; title: string; lede: string }) {
   return (
-    <section id={id} className="section ri-step" aria-labelledby={`${id}-title`}>
-      <div className="wrap">
-        <header className="ri-step-head">
-          <p className="ri-step-meta">
-            <span className="ri-step-n mono">{String(n).padStart(2, "0")}</span>
-            <span className={`actor actor-chip-${actor}`}>{ACTOR[actor]}</span>
-          </p>
-          <h2 id={`${id}-title`}>{title}</h2>
-          <p className="lede">{lede}</p>
-        </header>
-      </div>
-      {wide ? <div className="wrap wrap-wide">{wide}</div> : null}
-      {children ? <div className="wrap">{children}</div> : null}
+    <header className="ri-step-head" id={id} data-step={id}>
+      <p className="ri-step-meta">
+        <span className="ri-step-n mono">{String(n).padStart(2, "0")}</span>
+        <span className={`actor actor-chip-${actor}`}>{ACTOR[actor]}</span>
+      </p>
+      <h2 id={`${id}-title`}>{title}</h2>
+      <p className="lede">{lede}</p>
+    </header>
+  );
+}
+
+function Step(props: { n: number; id: string; actor: Actor; title: string; lede: string; children?: ReactNode }) {
+  const { n, id, actor, title, lede, children } = props;
+  return (
+    <section className="ri-step" aria-labelledby={`${id}-title`}>
+      <StepHead n={n} id={id} actor={actor} title={title} lede={lede} />
+      {children ? <div className="ri-step-body">{children}</div> : null}
     </section>
   );
 }
@@ -300,9 +405,11 @@ function SheetView({ w, hl, payoff }: { w: IngestWalkthrough; hl: Highlight | nu
     const smooth = !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
     const b = box.getBoundingClientRect();
     const r = td.getBoundingClientRect();
-    box.scrollBy({ left: r.left - b.left - (b.width - r.width) / 2, behavior: smooth ? "smooth" : "auto" });
+    // Within the sheet: sideways, and down when the sheet is held beside the steps at a short height.
+    const down = box.scrollHeight > box.clientHeight && (r.top < b.top + 26 || r.bottom > b.bottom) ? r.top - b.top - (b.height - r.height) / 2 : 0;
+    box.scrollBy({ left: r.left - b.left - (b.width - r.width) / 2, top: down, behavior: smooth ? "smooth" : "auto" });
     // Bring the sheet into view when the cell is off screen (a later step, or the quirk cards below it on a phone).
-    if (r.top < 0 || r.bottom > window.innerHeight) frameRef.current?.scrollIntoView({ behavior: smooth ? "smooth" : "auto", block: "center" });
+    if (r.top - down < 0 || r.bottom - down > window.innerHeight) frameRef.current?.scrollIntoView({ behavior: smooth ? "smooth" : "auto", block: "center" });
     td.focus({ preventScroll: true });
     // Only a new request moves the view.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -516,10 +623,12 @@ function MappingView({ w }: { w: IngestWalkthrough }) {
             <dd>{w.mapping.price_kind === "BUY" ? "Buy rates: the forwarder's costs, priced to customers by its margin rules" : "Sell rates: customer prices"}</dd>
           </div>
         </dl>
-        <p className="note small">
-          Nothing is guessed: the number format, date orders, tokens such as “incl.”, port aliases and every column are declared, and a column that is neither mapped nor
-          ignored with a reason blocks the import.
-        </p>
+        <Why label="Why nothing is guessed">
+          <p>
+            The number format, date orders, tokens such as “incl.”, port aliases and every column are declared, and a column that is neither mapped nor ignored with a reason
+            blocks the import.
+          </p>
+        </Why>
       </aside>
     </div>
   );
@@ -545,8 +654,7 @@ function IssueCard({ i }: { i: IngestIssue }) {
 }
 
 function Findings({ w }: { w: IngestWalkthrough }) {
-  const show = useContext(ShowCells);
-  const letters = Array.from({ length: w.sheet.rows.reduce((n, r) => Math.max(n, r.length), 0) }, (_, i) => colLetter(i + 1));
+  const [row, pickRow] = useRowRef();
   return (
     <div className="ri-split">
       <div>
@@ -595,7 +703,8 @@ function Findings({ w }: { w: IngestWalkthrough }) {
                     <button
                       type="button"
                       className={`recon-row is-${r.status.toLowerCase()}`}
-                      onClick={() => show(letters.map((l) => `${t.sheet}!${l}${r.row}`), `row ${r.row}`)}
+                      onClick={() => pickRow(r.row)}
+                      aria-pressed={row === r.row}
                       aria-label={`Row ${r.row}: ${r.status === "MAPPED" ? `${r.lines} rate lines` : `${r.status.toLowerCase()}, ${r.reason}`}. Show in the sheet`}
                     >
                       <span className="mono">Row {r.row}</span>
@@ -604,6 +713,7 @@ function Findings({ w }: { w: IngestWalkthrough }) {
                   </li>
                 ))}
               </ol>
+              {row !== null && t.rows.some((r) => r.row === row) ? <RowExcerpt at={row} /> : null}
               <p className="recon-lines">
                 {mapped.map((r) => r.lines).join(" + ")} = <strong>{t.lines} rate lines</strong>
                 <span className="muted small block">One line per equipment column with an amount; a blank cell makes none.</span>
@@ -663,11 +773,10 @@ function laneGroups(rows: IngestChangeRow[]): LaneGroup[] {
 
 function ChangeReport({ w }: { w: IngestWalkthrough }) {
   const c = w.change!;
-  const show = useContext(ShowCells);
+  const [row, pickRow] = useRowRef();
   const changed = c.rows.filter((r) => r.bucket === "CHANGED");
   const limit = Number(c.jump_threshold_pct);
   const max = Math.max(limit, ...changed.map((r) => Math.abs(Number(r.delta_pct ?? 0)))) * 1.12;
-  const letters = Array.from({ length: w.sheet.rows.reduce((n, r) => Math.max(n, r.length), 0) }, (_, i) => colLetter(i + 1));
   const tiles: { key: keyof typeof c.counts; label: string }[] = [
     { key: "CHANGED", label: "changed" },
     { key: "ADDED", label: "added" },
@@ -746,16 +855,17 @@ function ChangeReport({ w }: { w: IngestWalkthrough }) {
                 </span>
                 {g.rows.length > 0 ? (
                   <span className="lane-cells">
-                    {g.rows.map((row) => (
-                      <button key={row} type="button" className="cell-link" onClick={() => show(letters.map((l) => `${w.sheet.name}!${l}${row}`), `row ${row}`)}>
+                    {g.rows.map((r) => (
+                      <button key={r} type="button" className="cell-link" aria-pressed={row === r} onClick={() => pickRow(r)}>
                         <Icon name="grid" size={13} />
-                        <span className="mono">Row {row}</span>
+                        <span className="mono">Row {r}</span>
                       </button>
                     ))}
                   </span>
                 ) : (
                   <span className="muted small">Only in the previous quarter's sheet</span>
                 )}
+                {row !== null && g.rows.includes(row) ? <RowExcerpt at={row} /> : null}
               </li>
             ))}
           </ul>
@@ -767,10 +877,12 @@ function ChangeReport({ w }: { w: IngestWalkthrough }) {
           </ul>
         </div>
       </div>
-      <p className="note small">
-        {c.previous.label} is a fixture made for this page: G03's own sheet at Q4 dates and rates, imported through version 1 of the mapping. Here the diff runs offline
-        against it. In production its base is the database's active snapshots of the mapping, which the import records and activation checks again (step 5).
-      </p>
+      <Why label="Where the previous quarter comes from">
+        <p>
+          {c.previous.label} is a fixture made for this page: G03's own sheet at Q4 dates and rates, imported through version 1 of the mapping. Here the diff runs offline
+          against it. In production its base is the database's active snapshots of the mapping, which the import records and activation checks again (step 5).
+        </p>
+      </Why>
     </div>
   );
 }
@@ -881,11 +993,13 @@ function Activation({ w }: { w: IngestWalkthrough }) {
           </li>
         ))}
       </ul>
-      <p className="note small">
-        This page is static and has no database: the states above are what <code className="code">packages/rates</code> computes for this import, and the five rules are the
-        database's (the activation function and the freeze triggers), each proven by a test in <code className="code">supabase/tests</code>. <code className="code">npm run eval:ingest-e2e</code> activates this same sheet on a local
-        Supabase stack and prices from the stored snapshot.
-      </p>
+      <Why label="Why this page has no database">
+        <p>
+          This page is static: the states above are what <code className="code">packages/rates</code> computes for this import, and the five rules are the database's (the
+          activation function and the freeze triggers), each proven by a test in <code className="code">supabase/tests</code>. <code className="code">npm run eval:ingest-e2e</code> activates this same sheet on a local Supabase
+          stack and prices from the stored snapshot.
+        </p>
+      </Why>
     </div>
   );
 }
@@ -939,11 +1053,14 @@ function Quote({ w }: { w: IngestWalkthrough }) {
               </dd>
             </div>
           </dl>
-          <p className="note small">
-            No model ran here. This email was written for the page and has no recorded model run, so its gold reading (the request a perfect extraction gives, written by hand
-            in the golden set's format) stands in for the extraction, and the reply's language and tone are fixed. Everything else is the real pipeline: the checks, pricing,
-            the independent guard and the reply. The forwarder's FX snapshot is re-dated to the request date, as the CLI's demo mode does.
-          </p>
+          <p className="note small">No model ran here: this email was written for the page, so its hand-written gold reading stands in for the extraction.</p>
+          <Why>
+            <p>
+              The email has no recorded model run, so its gold reading (the request a perfect extraction gives, written by hand in the golden set's format) stands in for the
+              extraction, and the reply's language and tone are fixed. Everything else is the real pipeline: the checks, pricing, the independent guard and the reply. The
+              forwarder's FX snapshot is re-dated to the request date, as the CLI's demo mode does.
+            </p>
+          </Why>
         </div>
         <div className="stack">
           <h3 className="ri-h3">What the customer is quoted</h3>
@@ -1053,11 +1170,13 @@ function Quote({ w }: { w: IngestWalkthrough }) {
             </tbody>
           </table>
         </div>
-        <p className="note small">
-          The sheet holds buy rates, so the customer sees the charges and the total, never a line amount: a line priced at cost plus a uniform markup would reveal the forwarder's
-          cost. The cell itself is the carrier's own input, shown in step 1. The receipt also names the tariff's content hash and the FX snapshot; this page leaves the hashes
-          out.
-        </p>
+        <Why label="Why no line amounts">
+          <p>
+            The sheet holds buy rates, so the customer sees the charges and the total, never a line amount: a line priced at cost plus a uniform markup would reveal the
+            forwarder's cost. The cell itself is the carrier's own input, shown in step 1. The receipt also names the tariff's content hash and the FX snapshot; this page leaves
+            the hashes out.
+          </p>
+        </Why>
       </section>
     </div>
   );

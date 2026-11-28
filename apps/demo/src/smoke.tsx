@@ -103,6 +103,16 @@ for (const entry of ingestIndex.walkthroughs) {
   const html = renderToString(<Walkthrough w={w} />).replace(/<!-- -->/g, "");
   const has = (s: string, what: string) => expect(html.includes(esc(s)), `ingest ${w.id}: ${what}`);
   has(w.title, "title");
+  // The sticky layout: the progress bar links every step; the sheet sits in its own column, which spans the
+  // grid rows of step 1's quirks and steps 2–6 (from 1100 px it is held there while they scroll).
+  const stepIds = ["sheet", "mapping", "found", ...(w.change ? ["changes"] : []), "activation", ...(w.quote ? ["quote"] : [])];
+  expect(html.includes('<nav class="ri-progress"'), `ingest ${w.id}: progress bar`);
+  for (const id of stepIds) expect(html.includes(`href="#${id}"`) && html.includes(`id="${id}"`), `ingest ${w.id}: step ${id} linked and anchored`);
+  expect(html.includes(`class="wrap wrap-wide ri-flow" style="--ri-rows:${stepIds.length + 1}"`), `ingest ${w.id}: flow spans ${stepIds.length + 1} rows`);
+  {
+    const col = html.indexOf('class="ri-sheet-col"');
+    expect(col > html.indexOf('id="sheet"') && html.indexOf("<table class=\"sheet\"", col) > col && html.indexOf("<table class=\"sheet\"", col) < html.indexOf('class="markers"'), `ingest ${w.id}: the sheet in its column, between step 1's head and its quirks`);
+  }
   for (const row of w.sheet.rows) for (const c of row) if (c && c.v !== "") has(c.v, `sheet cell "${c.v}"`);
   for (const m of w.markers) {
     has(m.title, `quirk ${m.n} title`);

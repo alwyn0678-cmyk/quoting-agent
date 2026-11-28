@@ -22,7 +22,7 @@ const STEP_META: { stage: Stage; icon: IconName; title: string; actor: Actor }[]
 ];
 
 /** The explanation behind a step, one click away: the step's facts stay in view, the reasoning folds. */
-function Why({ children, label = "Why" }: { children: ReactNode; label?: string }) {
+export function Why({ children, label = "Why" }: { children: ReactNode; label?: string }) {
   return (
     <details className="why">
       <summary>

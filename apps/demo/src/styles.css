@@ -2979,10 +2979,6 @@ tfoot td strong {
     gap: 48px;
     align-items: center;
   }
-
-  .ri-toc {
-    grid-column: 1 / -1;
-  }
 }
 
 .ri-hero-copy {
@@ -3070,74 +3066,281 @@ tfoot td strong {
   font-size: 1.375rem;
 }
 
-.ri-toc {
-  margin-top: 28px;
+/* Sticky 01–06 progress. Phones show the numbers and the current step's name; wider screens every name. */
+.ri-progress {
+  position: sticky;
+  top: 0;
+  z-index: 6;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  background: color-mix(in srgb, var(--bg) 92%, transparent);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
 }
 
-.ri-toc ol {
+.ri-progress-inner {
   display: flex;
-  gap: 8px;
-  margin: 0 -16px;
-  padding: 2px 16px 8px;
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+}
+
+.ri-progress ol {
+  display: flex;
+  flex: none;
+  gap: 2px;
+  padding: 0;
   list-style: none;
-  overflow-x: auto;
-  scrollbar-width: thin;
+}
+
+.ri-progress a {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: 44px;
+  min-height: 44px;
+  padding-inline: 6px;
+  border-radius: 10px;
+  color: var(--ink-3);
+  font-size: 0.8125rem;
+  text-decoration: none;
+  transition: color 180ms var(--ease), background-color 180ms var(--ease);
+}
+
+.ri-progress a:hover {
+  color: var(--ink);
+  background: var(--tint);
+}
+
+.ri-progress-n {
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.ri-progress-t {
+  display: none;
+  white-space: nowrap;
+}
+
+.ri-progress a[aria-current="step"] {
+  color: var(--ink);
+}
+
+.ri-progress a[aria-current="step"]::after {
+  content: "";
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: 2px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--accent);
+}
+
+.ri-progress-now {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ink-2);
+  font-size: 0.8125rem;
+  font-weight: 550;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (min-width: 1100px) {
+  .ri-progress ol {
+    flex: 1;
+    justify-content: space-between;
+  }
+
+  .ri-progress a {
+    padding-inline: 10px 12px;
+  }
+
+  .ri-progress-t {
+    display: inline;
+  }
+
+  .ri-progress-now {
+    display: none;
+  }
+}
+
+/* The steps. Below 1100 px they stack, the sheet inside step 1. From 1100 px the sheet holds the left column,
+   sticky under the progress bar, while step 1's quirks and steps 2–6 scroll on the right. */
+.ri-step {
+  padding-block: 40px;
+  border-top: 1px solid var(--line);
 }
 
 @media (min-width: 640px) {
-  .ri-toc ol {
-    flex-wrap: wrap;
-    margin: 0;
-    padding: 0;
-    overflow: visible;
+  .ri-step {
+    padding-block: 56px;
   }
-}
-
-.ri-toc a {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 44px;
-  padding-inline: 14px 16px;
-  border-radius: 999px;
-  background: var(--surface);
-  box-shadow: inset 0 0 0 1px var(--line);
-  font-size: 0.875rem;
-  white-space: nowrap;
-  text-decoration: none;
-  transition: box-shadow 200ms var(--ease), transform 200ms var(--ease);
-}
-
-.ri-toc a:hover {
-  transform: translateY(-1px);
-  box-shadow: inset 0 0 0 1px var(--line-2);
-}
-
-.ri-toc a .mono {
-  color: var(--ink-3);
-  font-size: 0.75rem;
-}
-
-.section.ri-step {
-  padding-block: 56px;
-  scroll-margin-top: 0;
 }
 
 @media (min-width: 1024px) {
-  .section.ri-step {
-    padding-block: 88px;
+  .ri-step {
+    padding-block: 72px;
   }
+}
+
+.ri-step-sheet {
+  border-top: 0;
 }
 
 .ri-step-head {
   max-width: 780px;
-  margin-bottom: 28px;
+  margin-bottom: 24px;
+  scroll-margin-top: 72px;
 }
 
 @media (min-width: 1024px) {
   .ri-step-head {
-    margin-bottom: 40px;
+    margin-bottom: 32px;
   }
+}
+
+.ri-step-body {
+  min-width: 0;
+  container: ri / inline-size;
+}
+
+.ri-sheet-col {
+  min-width: 0;
+}
+
+@media (min-width: 1100px) {
+  .ri-flow {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    column-gap: 48px;
+    align-items: start;
+  }
+
+  .ri-step-sheet {
+    display: contents;
+  }
+
+  .ri-flow > .ri-step,
+  .ri-step-sheet > .ri-step-head,
+  .ri-step-sheet > .ri-step-body {
+    grid-column: 2;
+  }
+
+  .ri-step-sheet > .ri-step-head {
+    padding-top: 56px;
+  }
+
+  .ri-step-sheet > .ri-step-body {
+    padding-bottom: 72px;
+  }
+
+  .ri-sheet-col {
+    position: sticky;
+    top: 68px;
+    grid-column: 1;
+    grid-row: 1 / span var(--ri-rows, 7);
+    align-self: start;
+    margin-top: 56px;
+  }
+
+  /* Held beside the steps, the sheet keeps its column letters in view and scrolls within itself. */
+  .ri-sheet-col .sheet-scroll {
+    max-height: calc(100dvh - 68px - 150px);
+    overflow: auto;
+  }
+
+  .ri-sheet-col .sheet thead th {
+    position: sticky;
+    top: 0;
+    z-index: 3;
+  }
+
+  .ri-sheet-col .sheet thead .sheet-corner {
+    z-index: 4;
+  }
+}
+
+/* An inline excerpt of the sheet: the cells that name the row and the one referenced, as sent. Phrasing
+   content only (it can sit in a paragraph or a table cell), laid out as a block. */
+.excerpt {
+  display: grid;
+  flex-basis: 100%;
+  width: 100%;
+  margin-top: 8px;
+  border-radius: 10px;
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--line-2);
+  overflow: hidden;
+  text-align: left;
+  animation: reveal 320ms var(--ease) both;
+}
+
+.excerpt-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 2px 4px 2px 12px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface-2);
+  color: var(--ink-3);
+}
+
+.excerpt-full {
+  min-height: 36px;
+  font-size: 0.75rem;
+}
+
+.excerpt-cell {
+  display: grid;
+  grid-template-columns: 3.2em minmax(0, 0.9fr) minmax(0, 1.3fr);
+  align-items: baseline;
+  gap: 8px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--line);
+  font-size: 0.8125rem;
+}
+
+.excerpt-cell:last-child {
+  border-bottom: 0;
+}
+
+.excerpt-ref {
+  color: var(--ink-3);
+  font-family: var(--font-mono);
+  font-size: 0.6875rem;
+}
+
+.excerpt-k {
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+
+.excerpt-v {
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  overflow-wrap: anywhere;
+}
+
+.excerpt-cell.is-num .excerpt-v {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.excerpt-cell.is-target {
+  background: color-mix(in srgb, var(--accent) 12%, var(--surface));
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.excerpt-cell.is-target .excerpt-v {
+  color: var(--accent);
+  font-weight: 500;
 }
 
 .ri-step-meta {
@@ -3187,7 +3390,7 @@ tfoot td strong {
   min-width: 0;
 }
 
-@media (min-width: 1024px) {
+@container ri (min-width: 960px) {
   .ri-split {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     gap: 40px;
@@ -3496,13 +3699,13 @@ table.sheet {
   list-style: none;
 }
 
-@media (min-width: 640px) {
+@container ri (min-width: 592px) {
   .markers {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
-@media (min-width: 1100px) {
+@container ri (min-width: 1036px) {
   .markers {
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
@@ -3588,6 +3791,19 @@ table.sheet {
   line-height: 1.5;
 }
 
+/* Phones: a quirk shows its title and cells; its explanation opens when it is picked (and the sheet lights). */
+@container ri (max-width: 591px) {
+  .marker {
+    gap: 4px;
+    padding: 12px 14px;
+  }
+
+  .marker[aria-pressed="false"] .marker-body,
+  .marker[aria-pressed="false"] .marker-code {
+    display: none;
+  }
+}
+
 .marker-code {
   justify-self: start;
   max-width: 100%;
@@ -3628,6 +3844,14 @@ pre.yaml {
   font-size: 0.75rem;
   line-height: 1.75;
   scrollbar-width: thin;
+}
+
+/* Phones: the mapping scrolls within a box of about twenty lines. */
+@container ri (max-width: 591px) {
+  pre.yaml {
+    max-height: 440px;
+    overflow: auto;
+  }
 }
 
 pre.yaml:focus-visible {
@@ -3797,7 +4021,7 @@ pre.yaml:focus-visible {
   box-shadow: inset 0 0 0 1px var(--line);
 }
 
-@media (min-width: 640px) {
+@container ri (min-width: 592px) {
   .recon {
     padding: 22px 24px;
   }
@@ -3917,7 +4141,7 @@ pre.yaml:focus-visible {
   list-style: none;
 }
 
-@media (min-width: 640px) {
+@container ri (min-width: 592px) {
   .tiles {
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
@@ -4071,7 +4295,7 @@ pre.yaml:focus-visible {
 }
 
 /* Phones: changed rates and the receipt stack, one block per row, each value labelled. */
-@media (max-width: 639px) {
+@container ri (max-width: 591px) {
   .chg thead,
   .rcpt thead {
     position: absolute;
@@ -4099,6 +4323,7 @@ pre.yaml:focus-visible {
   .chg td,
   .rcpt td {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
     gap: 12px;
@@ -4127,7 +4352,7 @@ pre.yaml:focus-visible {
   list-style: none;
 }
 
-@media (min-width: 1024px) {
+@container ri (min-width: 960px) {
   .act-flow {
     grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.55fr) minmax(0, 0.75fr) minmax(0, 1fr);
     gap: 24px;
@@ -4167,7 +4392,7 @@ pre.yaml:focus-visible {
   transform: rotate(45deg);
 }
 
-@media (min-width: 1024px) {
+@container ri (min-width: 960px) {
   .act-node:not(:last-child)::after {
     top: 50%;
     right: -17px;
@@ -4256,7 +4481,7 @@ pre.yaml:focus-visible {
   border-bottom: 0;
 }
 
-@media (min-width: 768px) {
+@container ri (min-width: 720px) {
   .rule {
     grid-template-columns: 36px minmax(0, 1fr) minmax(0, 15rem);
     gap: 18px;
@@ -4279,7 +4504,7 @@ pre.yaml:focus-visible {
   overflow-wrap: anywhere;
 }
 
-@media (min-width: 768px) {
+@container ri (min-width: 720px) {
   .rule .rule-proof {
     grid-column: 3;
     padding-top: 2px;
@@ -4320,7 +4545,7 @@ pre.yaml:focus-visible {
   box-shadow: inset 0 0 0 1px var(--line);
 }
 
-@media (min-width: 640px) {
+@container ri (min-width: 592px) {
   .chain-wrap {
     padding: 28px;
   }
@@ -4337,7 +4562,7 @@ pre.yaml:focus-visible {
   list-style: none;
 }
 
-@media (min-width: 1024px) {
+@container ri (min-width: 960px) {
   .chain {
     grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 28px;
@@ -4380,7 +4605,7 @@ pre.yaml:focus-visible {
   transform: rotate(45deg);
 }
 
-@media (min-width: 1024px) {
+@container ri (min-width: 960px) {
   .chain-node:not(:last-child)::after {
     top: 50%;
     right: -19px;
@@ -4434,7 +4659,7 @@ pre.yaml:focus-visible {
   margin-top: 14px;
 }
 
-@media (min-width: 640px) {
+@container ri (min-width: 592px) {
   .chg td[data-label="Equipment"] {
     white-space: nowrap;
   }

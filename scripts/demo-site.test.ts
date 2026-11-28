@@ -2,7 +2,8 @@ import { describe, it, expect } from "vitest";
 import { readFileSync, readdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { DemoIndex, DemoTrace } from "../apps/demo/src/data/types.js";
+import type { DemoIndex, DemoTrace, IngestWalkthrough } from "../apps/demo/src/data/types.js";
+import { rowExcerpt } from "../apps/demo/src/excerpt.js";
 import { BEAT_MS, initialReplay, replay, replayDuration, type ReplayState } from "../apps/demo/src/replay.js";
 import { HERO_BEATS, heroFacts } from "../apps/demo/src/beats.js";
 import { HERO_EXAMPLE, initialSelection } from "../apps/demo/src/site.js";
@@ -163,6 +164,53 @@ describe("demo site — brushing", () => {
       ["container-0", "40HC"],
       ["incoterm", "FOB"],
     ]);
+  });
+});
+
+// --- The walkthrough's inline row excerpt (below 1100 px a cell reference opens it in place) --------------
+
+describe("demo site — row excerpts", () => {
+  const w = JSON.parse(readFileSync(join(DATA, "ingest/g03.json"), "utf8")) as IngestWalkthrough;
+  const cellAt = (ref: string) => {
+    const m = /^([A-Z]+)(\d+)$/.exec(ref.slice(ref.indexOf("!") + 1))!;
+    const col = [...m[1]!].reduce((n, ch) => n * 26 + ch.charCodeAt(0) - 64, 0);
+    return w.sheet.rows[Number(m[2]) - 1]?.[col - 1] ?? null;
+  };
+  // Every cell reference the walkthrough makes outside the sheet itself.
+  const refs = [...new Set(JSON.stringify({ ...w, sheet: null }).match(/FCL Q1![A-Z]+\d+/g) ?? [])];
+
+  it("finds the walkthrough's cell references", () => {
+    expect(refs.length).toBeGreaterThan(10);
+    expect(refs).toContain("FCL Q1!I9");
+  });
+
+  it.each(refs)("%s: the excerpt is the sheet's own cells, as sent, with the referenced one marked", (ref) => {
+    const ex = rowExcerpt(w, ref);
+    const local = ref.slice(ref.indexOf("!") + 1);
+    expect(ex.row).toBe(Number(/\d+$/.exec(local)![0]));
+    expect(ex.cells.filter((c) => c.target).map((c) => c.ref)).toEqual([local]);
+    for (const c of ex.cells) {
+      const own = cellAt(c.ref);
+      expect({ v: c.v, k: c.k }, c.ref).toEqual(own ? { v: own.v, k: own.k } : { v: "", k: "empty" });
+      expect(/\d+$/.exec(c.ref)![0]).toBe(String(ex.row));
+      // A hidden column (the carrier's internal costs) appears only when it is the cell referenced.
+      if (w.sheet.hidden_cols.includes(c.col)) expect(c.target, c.ref).toBe(true);
+    }
+  });
+
+  it("a data row shows the columns that name it (carrier, from, to), headed as the sheet heads them", () => {
+    const ex = rowExcerpt(w, "FCL Q1!I9");
+    expect(ex.cells.map((c) => [c.col, c.head, c.v])).toEqual([
+      ["A", "Carrier", "Hanse Ocean Carriers"],
+      ["B", "POL", "Hamburg"],
+      ["C", "POD", "CNSHA"],
+      ["I", "40HC", "2990"],
+    ]);
+    // The header row and the merged note row show only the cell itself.
+    expect(rowExcerpt(w, "FCL Q1!K5").cells.map((c) => c.ref)).toEqual(["K5"]);
+    expect(rowExcerpt(w, "FCL Q1!A14").cells.map((c) => c.ref)).toEqual(["A14"]);
+    // A row reference (a reconciliation row) shows the naming columns only.
+    expect(rowExcerpt(w, 15).cells.map((c) => c.ref)).toEqual(["A15", "B15", "C15"]);
   });
 });
 

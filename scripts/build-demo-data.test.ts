@@ -6,6 +6,7 @@ import { buildIngestData, type IngestData } from "./demo/ingest.js";
 import type { DemoTrace } from "../apps/demo/src/data/types.js";
 import { heroFacts } from "../apps/demo/src/beats.js";
 import { brushes } from "../apps/demo/src/brush.js";
+import { parseCell, rowExcerpt } from "../apps/demo/src/excerpt.js";
 import { shareCard, shareSvg, shareAlt } from "../apps/demo/src/share.js";
 import { HERO_EXAMPLE } from "../apps/demo/src/site.js";
 
@@ -357,6 +358,30 @@ describe("demo exporter — the rate-import walkthrough (G03)", () => {
         expect(buys.has(s), `${name}: buy amount "${s}"`).toBe(false);
         for (const t of tokens(s)) expect(buys.has(t) || buys.has(t.replace(/\.?0+$/, "")), `${name}: buy amount ${t} in "${s.slice(0, 120)}"`).toBe(false);
       }
+    }
+  });
+});
+
+describe("demo exporter — what the walkthrough shows inline", () => {
+  it("row excerpts hold no SENSITIVE_KEYS key, no hidden internal cost, and no amount that is not the carrier's own cell", () => {
+    const w = data.ingest.walkthroughs.find((x) => x.id === "g03")!;
+    const refs = [...new Set(JSON.stringify({ ...w, sheet: null }).match(/FCL Q1![A-Z]+\d+/g) ?? [])];
+    const rows = w.reconciliation.flatMap((t) => t.rows.map((r) => r.row));
+    expect(refs.length).toBeGreaterThan(10);
+    // The carrier's hidden internal costs (column K of the data rows) are buy amounts the page never shows inline.
+    const hiddenCosts = w.sheet.rows.slice(5).map((r) => r[10]?.v).filter((v): v is string => !!v);
+    expect(hiddenCosts.length).toBeGreaterThan(5);
+    for (const ref of [...refs, ...rows]) {
+      const ex = rowExcerpt(w, ref);
+      const { keys } = walkJson(ex);
+      for (const k of SENSITIVE_KEYS) expect(keys.has(k), `${ref}: key ${k}`).toBe(false);
+      for (const c of ex.cells) {
+        // Every value is the sheet's own cell at that address, as sent: nothing computed, nothing from the run.
+        const { row, col } = parseCell(c.ref);
+        expect(c.v, `${ref} ${c.ref}`).toBe(w.sheet.rows[row - 1]?.[col - 1]?.v ?? "");
+        if (c.col === "K" && !c.target) expect(hiddenCosts).not.toContain(c.v);
+      }
+      if (typeof ref === "number") for (const c of ex.cells) expect(hiddenCosts.includes(c.v) && c.col === "K", `row ${ref} ${c.ref}`).toBe(false);
     }
   });
 });
