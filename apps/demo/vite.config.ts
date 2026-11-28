@@ -61,10 +61,14 @@ function shareCardImage(): Plugin {
   };
 }
 
-// A GitHub Pages project page is served from /<repo>/ (https://<owner>.github.io/quoting-agent/).
-// Two pages: the recorded runs (index.html) and the rate-import walkthrough (rate-import/index.html).
+// A GitHub Pages project page is served from /<repo>/ (https://<owner>.github.io/quoting-agent/); a host that
+// serves the site at its root (Vercel) builds with DEMO_BASE=/ . Two pages: the recorded runs (index.html) and
+// the rate-import walkthrough (rate-import/index.html).
+const BASE = process.env.DEMO_BASE ?? "/quoting-agent/";
+if (!/^\/([\w.-]+\/)*$/.test(BASE)) throw new Error(`DEMO_BASE must be "/" or "/path/" (got "${BASE}")`);
+
 export default defineConfig({
-  base: "/quoting-agent/",
+  base: BASE,
   plugins: [preloadTextFont(), shareCardImage()],
   build: {
     target: "es2022",

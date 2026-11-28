@@ -63,7 +63,7 @@ npm run smoke      # server-renders the hero replay, every example and the walkt
 
 `.github/workflows/demo-pages.yml` builds and deploys to GitHub Pages. It runs only when started by hand
 (workflow_dispatch), after Pages is enabled for the repository with GitHub Actions as the source. The
-Vite `base` is `/quoting-agent/` for the project page.
+Vite `base` is `/quoting-agent/` for the GitHub Pages project page; set `DEMO_BASE=/` to serve the site at a domain's root (Vercel).
 
 The share card (`og.png`) is rendered at build time from the exported m22 trace (`src/share.ts`,
 `scripts/og.ts`: resvg in WebAssembly, with the card's own fonts). Its `og:image` must be an absolute URL; it
