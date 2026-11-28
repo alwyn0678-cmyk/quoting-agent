@@ -1,5 +1,6 @@
--- P2a B1 (migration 0036): a new snapshot supersedes the previous active one from its valid_from.
--- Proves: activating a newer tariff version marks the previous active snapshot of the same tariff id
+-- P2a B1 (migrations 0036, 0038): a new snapshot supersedes the previous active one from its valid_from.
+-- Proves: activating a newer tariff version — here from another supplier sheet (mapping) — marks the
+-- previous active snapshot of the same tariff id
 -- 'superseded' (superseded_from = the new valid_from, superseded_by_import, superseded_at) and keeps it
 -- (receipts need it); the earlier import becomes 'superseded' only once none of its snapshots is active;
 -- get_tariff_snapshots (service_role only) returns, per tariff id, the snapshot in effect on the as-of
@@ -7,7 +8,8 @@
 -- effect — filtered by tenant and mode; an import whose tariff gained a newer active snapshot after the
 -- import was created is refused (QA409: its diff is stale); a tariff version already activated cannot
 -- be activated again; at most one active snapshot per tariff id (unique backstop for concurrent
--- activations). Failures are collected and raised together. Rolls back.
+-- activations). Within one mapping an activation supersedes the mapping's whole active set (0038):
+-- p2a_rate_supersede_mapping.sql. Failures are collected and raised together. Rolls back.
 begin;
 
 create temp table sup_failures (msg text) on commit drop;
@@ -35,9 +37,9 @@ returns jsonb language sql immutable as $$
       'charges', jsonb_build_array(jsonb_build_object('id', 'AF', 'code', 'AF', 'description', 'Freight',
         'category', 'FREIGHT', 'basis', 'PER_KG_CHARGEABLE', 'rate', '2.50', 'currency', 'EUR')))))
 $$;
-create function pg_temp.new_import(p_tenant uuid, p_tariffs jsonb, p_sha text)
+create function pg_temp.new_import(p_tenant uuid, p_tariffs jsonb, p_sha text, p_mapping text default 'proof/air')
 returns uuid language sql as $$
-  select public.create_rate_import(p_tenant, p_sha, 'proof.xlsx', 'proof/air', 1, '{"mapping":"proof/air","version":1}'::jsonb,
+  select public.create_rate_import(p_tenant, p_sha, 'proof.xlsx', p_mapping, 1, jsonb_build_object('mapping', p_mapping, 'version', 1),
     'fp-proof', '[]'::jsonb, '{"tables":[{"sheet":"Rates","table":1,"data_rows":1,"mapped":1,"skipped":0,"rejected":0,"lines":1,"skipped_by_reason":{},"rejected_by_code":{},"balanced":true}],"totals":{"mapped":1,"skipped":0,"rejected":0,"lines":1}}'::jsonb, p_tariffs, '{"added":[]}'::jsonb, 'proof')
 $$;
 -- which (tariff id, version) get_tariff_snapshots returns, as "id@version" sorted
@@ -65,8 +67,9 @@ do $$ begin perform public.activate_rate_import((select id from imp where k = 'i
 reset role;
 select set_config('request.jwt.claims', '', true);
 
--- ── import 2 (T v2 from 2027-01-15) is created after import 1's activation; import X (T vX) too — but
---    import 2 is activated first, so X's diff is stale. Import 4 re-uses the activated version T v1. ──
+-- ── import 2 (T v2 from 2027-01-15, another sheet: mapping proof/other) is created after import 1's
+--    activation; import X (T vX) too — but import 2 is activated first, so X's diff is stale. Import 4
+--    (proof/other again) re-uses the activated version T v1. ──
 set local role service_role;
 do $$
 declare a uuid := '0e364000-0000-4000-8000-0000000000a1'; b uuid := '0e364000-0000-4000-8000-0000000000b1';
@@ -76,7 +79,7 @@ begin
     insert into sup_failures values (format('before superseding: AIR %s, LTL %s, FCL %s',
       pg_temp.effective(a, 'AIR', '2026-12-20'), pg_temp.effective(a, 'LTL', '2026-12-20'), pg_temp.effective(a, 'FCL', '2026-12-20')));
   end if;
-  insert into imp values ('i2', pg_temp.new_import(a, jsonb_build_array(pg_temp.tariff(a, 'T', 'v2', '2027-01-15', '2027-04-30')), repeat('2', 64)));
+  insert into imp values ('i2', pg_temp.new_import(a, jsonb_build_array(pg_temp.tariff(a, 'T', 'v2', '2027-01-15', '2027-04-30')), repeat('2', 64), 'proof/other'));
   insert into imp values ('iX', pg_temp.new_import(a, jsonb_build_array(pg_temp.tariff(a, 'T', 'vX', '2027-01-01', '2027-03-31')), repeat('5', 64)));
   -- tenant B's own T v1 is another tenant's tariff: never returned to A
   insert into imp values ('b1', pg_temp.new_import(b, jsonb_build_array(pg_temp.tariff(b, 'T', 'v1', '2026-12-01', '2027-02-28')), repeat('1', 64)));
@@ -115,7 +118,7 @@ begin
     insert into sup_failures values ('the superseded snapshot was altered');
   end if;
   if v2.status <> 'active' then insert into sup_failures values ('T v2 is not active'); end if;
-  if (pg_temp.snap('U', 'v1')).status <> 'active' then insert into sup_failures values ('U v1 was superseded by an import without U'); end if;
+  if (pg_temp.snap('U', 'v1')).status <> 'active' then insert into sup_failures values ('U v1 was superseded by an import of another mapping without U'); end if;
   if (select status from public.rate_imports where id = (select id from imp where k = 'i1')) <> 'activated' then
     insert into sup_failures values ('import 1 was superseded while U v1 is still active');
   end if;
@@ -150,7 +153,7 @@ begin
   exception when check_violation then null;
   end;
   insert into imp values ('i3', pg_temp.new_import(a, jsonb_build_array(pg_temp.tariff(a, 'U', 'v2', '2027-03-01', '2027-05-31', 'LTL')), repeat('3', 64)));
-  insert into imp values ('i4', pg_temp.new_import(a, jsonb_build_array(pg_temp.tariff(a, 'T', 'v1', '2027-05-01', '2027-06-30')), repeat('4', 64)));
+  insert into imp values ('i4', pg_temp.new_import(a, jsonb_build_array(pg_temp.tariff(a, 'T', 'v1', '2027-05-01', '2027-06-30')), repeat('4', 64), 'proof/other'));
 end $$;
 reset role;
 

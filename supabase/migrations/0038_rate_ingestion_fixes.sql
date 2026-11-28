@@ -26,6 +26,13 @@
 -- on the import (reviewer_valid_to), on each snapshot it filled (tariff_snapshots.reviewer_valid_to and
 -- provenance.reviewer: date, reviewer, time, the line ids filled) and in the audit row. Every tariff is
 -- checked before anything is written.
+-- Supersession by supplier mapping: an activation supersedes every active snapshot of the tenant that came
+-- from an import with the same mapping id (any version) — the supplier's previous sheet — as well as any
+-- with one of its tariff ids (0036's rule). A snapshot of the same tariff id is superseded from that
+-- tariff's new valid_from; a tariff dropped from the new sheet, or renamed (e.g. a quarter in its id), from
+-- the new import's earliest valid_from — so it is retired, not left live. The result names each with its
+-- cause. An import is stale (QA409) when a snapshot of one of its tariff ids or of its mapping was
+-- activated after it was created: its diff was computed against the set this activation supersedes.
 -- Proofs: supabase/tests/p2a_rate_*.sql; matrices: hardening_function_privileges.sql (both create_rate_import
 -- signatures). ASSUMPTIONS N10+.
 
@@ -257,7 +264,9 @@ declare
   v_new      uuid;
   v_hash     text;
   v_sprov    jsonb;
-  v_prev     record;
+  v_ids      text[] := '{}';
+  v_fromby   jsonb := '{}';    -- tariff id → its new valid_from
+  v_import_from date;          -- the earliest valid_from of the import's tariffs
   v_prov     jsonb := '{}';
   v_snaps    jsonb := '[]';
   v_sup      jsonb := '[]';
@@ -305,12 +314,14 @@ begin
   if jsonb_array_length(v_imp.tariffs) = 0 then
     raise exception 'activate_rate_import: % carries no tariffs', p_import_id using errcode = 'check_violation';
   end if;
-  -- the diff was computed against the active snapshots of the import's time; a newer one makes it stale
+  -- the diff was computed against the active snapshots of the import's time — those of its tariff ids and
+  -- of its mapping, which is what this activation supersedes; a newer one of either makes it stale
   if exists (select 1 from public.tariff_snapshots s
               where s.tenant_id = v_tenant and s.status = 'active' and s.activated_at > v_imp.created_at
-                and s.tariff_id in (select t ->> 'id' from jsonb_array_elements(v_imp.tariffs) t)) then
-    raise exception 'activate_rate_import: a tariff of % was activated again after this import was created — re-run the import so its diff is current', p_import_id
-      using errcode = 'QA409';
+                and (s.tariff_id in (select t ->> 'id' from jsonb_array_elements(v_imp.tariffs) t)
+                     or s.import_id in (select i.id from public.rate_imports i where i.tenant_id = v_tenant and i.mapping_id = v_imp.mapping_id))) then
+    raise exception 'activate_rate_import: a tariff of % (or of its mapping %) was activated again after this import was created — re-run the import so its diff is current',
+      p_import_id, v_imp.mapping_id using errcode = 'QA409';
   end if;
 
   -- ── every tariff is checked (and an open-ended one filled) before anything is written ──
@@ -367,7 +378,10 @@ begin
     v_froms := v_froms || v_from;
     v_tos := v_tos || v_to;
     v_fills := v_fills || v_fill;
+    v_ids := v_ids || v_tid;
+    v_fromby := v_fromby || jsonb_build_object(v_tid, v_from);
   end loop;
+  v_import_from := (select min(f) from unnest(v_froms) f);
   if p_reviewer_valid_to is not null and not exists (select 1 from unnest(v_fills) f where f is not null) then
     raise exception 'activate_rate_import: no tariff of % is open-ended, so a reviewer end date would fill nothing — re-run the import', p_import_id
       using errcode = 'check_violation';
@@ -382,6 +396,23 @@ begin
   -- ── the writes ──
   v_email := (select u.email from auth.users u where u.id = v_uid);
   perform set_config('quoteagent.allow_rate_activation', 'on', true);
+  -- supersede, in one step, every active snapshot of the tenant that has one of the import's tariff ids
+  -- (from that tariff's new valid_from) or came from an import of the same mapping id, any version — the
+  -- supplier's previous sheet: a tariff dropped from the new sheet or renamed is retired, from the new
+  -- import's earliest valid_from, rather than left live
+  with sup as (
+    update public.tariff_snapshots s
+       set status = 'superseded', superseded_at = v_now, superseded_by_import = v_imp.id,
+           superseded_from = coalesce((v_fromby ->> s.tariff_id)::date, v_import_from)
+     where s.tenant_id = v_tenant and s.status = 'active'
+       and (s.tariff_id = any (v_ids)
+            or s.import_id in (select i.id from public.rate_imports i where i.tenant_id = v_tenant and i.mapping_id = v_imp.mapping_id))
+    returning s.id, s.tariff_id, s.version, s.import_id, s.superseded_from)
+  select coalesce(jsonb_agg(jsonb_build_object(
+           'id', sup.id, 'tariff_id', sup.tariff_id, 'version', sup.version, 'import_id', sup.import_id, 'superseded_from', sup.superseded_from,
+           'cause', case when sup.tariff_id = any (v_ids) then 'same tariff id' else 'not in the new sheet of mapping ' || v_imp.mapping_id end)
+         order by sup.tariff_id), '[]'::jsonb)
+    into v_sup from sup;
   for v_i in 1 .. cardinality(v_tariffs) loop
     v_t := v_tariffs[v_i];
     v_tid := v_t ->> 'id';
@@ -389,15 +420,6 @@ begin
     v_from := v_froms[v_i];
     v_to := v_tos[v_i];
     v_new := gen_random_uuid();
-    for v_prev in
-      update public.tariff_snapshots s
-         set status = 'superseded', superseded_at = v_now, superseded_from = v_from, superseded_by_import = v_imp.id
-       where s.tenant_id = v_tenant and s.tariff_id = v_tid and s.status = 'active'
-      returning s.id, s.version, s.import_id
-    loop
-      v_sup := v_sup || jsonb_build_object('id', v_prev.id, 'tariff_id', v_tid, 'version', v_prev.version,
-                                           'import_id', v_prev.import_id, 'superseded_from', v_from);
-    end loop;
     v_sprov := case when jsonb_typeof(v_imp.provenance -> 'lines') = 'array'
                     then jsonb_set(v_imp.provenance, '{lines}', coalesce(v_prov -> v_tid, '[]'::jsonb))
                     else v_imp.provenance end;

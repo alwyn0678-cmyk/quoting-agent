@@ -29,7 +29,8 @@ import { scoreFixture, type Fixture } from "./score.js";
  *      AIR request escalate tariff_config_error naming that snapshot — never a crash;
  *   5. an open-ended (INGEST_UFN) LTL tariff is refused without the reviewer's end date; with it, the
  *      snapshot passes loadTariff (the tariff and every line end on that date), records the date as the
- *      reviewer's, and m36 prices from it exactly as on the static mock world.
+ *      reviewer's, and m36 prices from it exactly as on the static mock world; the same mapping's earlier
+ *      sheet (§4's broken AIR tariff, not in this one) is superseded and no longer read.
  * Per-run tenants; the rows stay (service_role cannot delete evidence); the seeded users are removed.
  * Requires SUPABASE_URL + SUPABASE_ANON_KEY + SUPABASE_SERVICE_ROLE_KEY.
  */
@@ -216,7 +217,13 @@ async function main(): Promise<void> {
   const noDate = await other.rpc("activate_rate_import", { p_import_id: ufnImport, p_acknowledged_warning_codes: [] });
   check("without the reviewer's end date the UFN import is refused", noDate.error?.message.includes("INGEST_UFN") === true, noDate.error?.message);
   const END = "2026-12-31"; // the mock world's own end, so m36 must score exactly as on the static world
-  must(await other.rpc("activate_rate_import", { p_import_id: ufnImport, p_acknowledged_warning_codes: [], p_reviewer_valid_to: END }), "activate UFN");
+  const ufnAct = must(await other.rpc("activate_rate_import", { p_import_id: ufnImport, p_acknowledged_warning_codes: [], p_reviewer_valid_to: END }), "activate UFN");
+  // the same mapping's earlier sheet (§4's broken AIR tariff) is not in this one: it is retired (0038)
+  const retired = (ufnAct.data as { superseded: { tariff_id: string; cause: string }[] }).superseded;
+  check("a tariff of the same mapping missing from the new sheet is superseded by it", retired.length === 1 && retired[0]!.tariff_id === "broken-air", retired);
+  const airAfter = await new SupabaseCanonicalTariffSource(admin).snapshot(TW, { mode: "AIR", origin: "", destination: "", asOf: m29.as_of }).catch((e: unknown) => e);
+  check("…and no longer read for pricing after the new sheet's valid_from", Array.isArray(airAfter) && airAfter.length === 0,
+    Array.isArray(airAfter) ? airAfter.map((t) => t.id) : String(airAfter));
   const m36 = readFixture("m36-linkport-ltl-ldm-wins");
   // the production source runs every snapshot through loadTariff and throws TariffConfigError if one fails
   const loaded: Tariff[] | Error = await new SupabaseCanonicalTariffSource(admin)
