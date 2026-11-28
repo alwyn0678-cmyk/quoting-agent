@@ -2,7 +2,8 @@
 -- Proves: only service_role may call it (a browser reviewer and anon may not); the status is decided by
 -- the database from the issues (any issue that is not severity 'warn' blocks — fail closed); malformed
 -- issues, a ready import without tariffs, and a tariff of another tenant (or none, or not a uuid) are
--- refused, while an upper-case spelling of the tenant's uuid is accepted and stored canonical; a reconciliation
+-- refused, while an upper-case spelling of the tenant's uuid is accepted and stored canonical; a tariff or
+-- line that ends before it starts, or a line date that is not a calendar date, is refused, naming it; a reconciliation
 -- that is not { tables: [...], totals: { mapped, skipped, rejected, lines } } is refused, saying so; the mapping is
 -- stored once per (tenant, id, version) and a different spec under the same version is refused
 -- (invariant 8: a changed mapping is a new version); an identical call is idempotent (same id, one row);
@@ -131,6 +132,31 @@ begin
       perform pg_temp.new_import('0e361000-0000-4000-8000-0000000000a1', r.tariffs, r.issues, repeat('e', 64));
       insert into create_failures values (format('create_rate_import accepted %s', r.what));
     exception when check_violation then null;
+    end;
+  end loop;
+  -- validity order: the database is the backstop for the interpreter — nothing that ends before it starts
+  for r in select * from (values
+    ('a tariff that ends before it starts', 'ends (valid_to 2026-12-01) before it starts (valid_from 2027-02-28)',
+       pg_temp.tariff('0e361000-0000-4000-8000-0000000000a1', 'air', 'v1', '2027-02-28', '2026-12-01')),
+    ('a line that ends before it starts',   'ends (valid_to 2027-01-05) before it starts (valid_from 2027-01-10)',
+       jsonb_set(jsonb_set(v_t -> 0, '{lines,0,valid_from}', '"2027-01-10"'), '{lines,0,valid_to}', '"2027-01-05"')),
+    ('a line that ends before its tariff starts', 'ends (valid_to 2026-11-30) before it starts (valid_from 2026-12-01)',
+       jsonb_set(v_t -> 0, '{lines,0,valid_to}', '"2026-11-30"')),
+    ('an open-ended tariff''s line that ends before it starts', 'ends (valid_to 2026-12-05) before it starts (valid_from 2026-12-10)',
+       jsonb_set(jsonb_set(pg_temp.tariff('0e361000-0000-4000-8000-0000000000a1', 'air', 'v1', '2026-12-01', null), '{lines,0,valid_from}', '"2026-12-10"'),
+                 '{lines,0,valid_to}', '"2026-12-05"')),
+    ('a line with a non-date valid_to',     'not a YYYY-MM-DD calendar date',
+       jsonb_set(v_t -> 0, '{lines,0,valid_to}', '"2027-02-30"')),
+    ('a line with a valid_from that is not text', 'not a YYYY-MM-DD calendar date',
+       jsonb_set(v_t -> 0, '{lines,0,valid_from}', '20261201'))) t(what, says, tariff)
+  loop
+    begin
+      perform pg_temp.new_import('0e361000-0000-4000-8000-0000000000a1', jsonb_build_array(r.tariff), '[]', repeat('e', 64));
+      insert into create_failures values (format('create_rate_import accepted %s', r.what));
+    exception when check_violation then
+      if strpos(sqlerrm, r.says) = 0 then
+        insert into create_failures values (format('%s was refused without saying %L: %s', r.what, r.says, sqlerrm));
+      end if;
     end;
   end loop;
   -- the reconciliation is the contract's object, or the import is refused with an error that says so (P2a review)

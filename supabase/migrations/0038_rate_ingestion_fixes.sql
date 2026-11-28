@@ -4,10 +4,12 @@
 --                   — every total a non-negative integer; any other shape is refused with an error naming it.
 --   tariffs[].tenant_id  the import's tenant as a uuid in any spelling (compared as a uuid, not as text);
 --                   stored in its canonical spelling, since the worker's loader compares it as text.
+--   tariffs[].lines[].valid_from / valid_to  optional (a missing one is the tariff's), YYYY-MM-DD calendar
+--                   dates when given. Neither a tariff nor a line may end before it starts.
 -- Proofs: supabase/tests/p2a_rate_*.sql; ASSUMPTIONS N10+.
 
 -- ── create_rate_import: the worker / CLI stores one import (service_role) ─────────────────────────
--- 0036's rules, plus: the reconciliation shape and the tenant comparison above.
+-- 0036's rules, plus: the reconciliation shape and the tenant comparison above, and validity order.
 create or replace function public.create_rate_import(
   p_tenant_id uuid, p_file_sha256 text, p_file_name text,
   p_mapping_id text, p_mapping_version int, p_mapping_spec jsonb, p_mapping_fingerprint text,
@@ -15,7 +17,7 @@ create or replace function public.create_rate_import(
 returns uuid language plpgsql security definer set search_path = public as $$
 declare
   v_issue jsonb; v_t jsonb; v_ids text[] := '{}'; v_blocked boolean := false;
-  v_map public.rate_mappings; v_id uuid; v_d date; v_tariffs jsonb;
+  v_map public.rate_mappings; v_id uuid; v_d date; v_tariffs jsonb; v_line text; v_lfrom text; v_lto text;
 begin
   if p_tenant_id is null or not exists (select 1 from public.tenants t where t.id = p_tenant_id) then
     raise exception 'create_rate_import: unknown tenant %', p_tenant_id using errcode = 'check_violation';
@@ -87,6 +89,29 @@ begin
                    where jsonb_typeof(l) is distinct from 'object'
                       or not (array[coalesce(l ->> 'mode', '')] <@ array['FCL', 'LCL', 'BARGE', 'RAIL', 'AIR', 'LTL', 'FTL']::text[])) then
       raise exception 'create_rate_import: tariff % needs lines, each with a core tariff mode', v_t ->> 'id' using errcode = 'check_violation';
+    end if;
+    -- validity order (the interpreter flags it too; the database is the backstop): neither the tariff nor
+    -- any line may end before it starts — a line's missing date is its tariff's
+    if (v_t ->> 'valid_to')::date < (v_t ->> 'valid_from')::date then
+      raise exception 'create_rate_import: tariff % ends (valid_to %) before it starts (valid_from %)', v_t ->> 'id', v_t ->> 'valid_to', v_t ->> 'valid_from'
+        using errcode = 'check_violation';
+    end if;
+    v_line := (select coalesce(l ->> 'id', '(no id)') from jsonb_array_elements(v_t -> 'lines') l
+                where exists (select 1 from unnest(array['valid_from', 'valid_to']) k
+                               where l ? k and not (jsonb_typeof(l -> k) = 'string' and (l ->> k) ~ '^\d{4}-\d{2}-\d{2}$' and pg_input_is_valid(l ->> k, 'date')))
+                limit 1);
+    if v_line is not null then
+      raise exception 'create_rate_import: line % of tariff % has a validity date that is not a YYYY-MM-DD calendar date', v_line, v_t ->> 'id'
+        using errcode = 'check_violation';
+    end if;
+    select coalesce(l ->> 'id', '(no id)'), coalesce(l ->> 'valid_from', v_t ->> 'valid_from'), coalesce(l ->> 'valid_to', v_t ->> 'valid_to')
+      into v_line, v_lfrom, v_lto
+      from jsonb_array_elements(v_t -> 'lines') l
+     where coalesce(l ->> 'valid_to', v_t ->> 'valid_to')::date < coalesce(l ->> 'valid_from', v_t ->> 'valid_from')::date
+     limit 1;
+    if found then
+      raise exception 'create_rate_import: line % of tariff % ends (valid_to %) before it starts (valid_from %)', v_line, v_t ->> 'id', v_lto, v_lfrom
+        using errcode = 'check_violation';
     end if;
   end loop;
   -- every tariff names the tenant in its canonical spelling (the worker's loader compares it as text)
