@@ -270,6 +270,8 @@ export const MappingSchema = z.object({
     decimal: z.enum([".", ","]),
     thousands: z.enum([",", ".", " ", "'", ""]),
     strip: z.array(z.string().min(1).max(10)).max(20).default([]),
+    /** What a lone separator before exactly three digits ("2,950", "1.850") is in this layout; undeclared, it is ambiguous. */
+    three_digit_group: z.enum(["decimal", "thousands"]).optional(),
   }).strict().refine((n) => n.decimal !== n.thousands, "the decimal and thousands separators differ"),
   tokens: z.record(z.string().max(60), ValueStateSchema).default({}),
   places: z.object({

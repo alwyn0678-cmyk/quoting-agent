@@ -103,6 +103,12 @@ describe("a mapping that does not validate is INGEST_MAPPING_INVALID, naming the
     expect(errors(parseMappingYaml(`${D2_YAML}\nanchors: &a [1]\nmore: *a\n`))).toMatch(/yaml:.*[Aa]lias/);
     expect(errors(parseMappingYaml(`${D2_YAML}\nversion: 5\n`))).toMatch(/yaml:.*unique|yaml:.*[Dd]uplicate/);
   });
+  it("numbers.three_digit_group is decimal or thousands, declared explicitly (P2a review)", () => {
+    const declare = (v: string) => parseMappingYaml(D2_YAML.replace(`strip: ["USD", "EUR", "€"] }`, `strip: ["USD", "EUR", "€"], three_digit_group: ${v} }`));
+    expect(ok(declare("thousands")).numbers.three_digit_group).toBe("thousands");
+    expect(ok(parseMappingYaml(D2_YAML)).numbers.three_digit_group).toBeUndefined();
+    expect(errors(declare("guess"))).toMatch(/numbers\.three_digit_group/);
+  });
 });
 
 describe("match: the layout fingerprint", () => {

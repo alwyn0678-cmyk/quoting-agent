@@ -49,7 +49,7 @@ describe("buckets: ADDED, REMOVED, CHANGED with Δ and Δ%, VALIDITY_ONLY, UNCHA
       ["FCL · Meridian Container Line · DEBRV · AEJEA · 22G1 · OF · BUY", [{ field: "rate", old: "1500", new: "1450", delta: "-50", delta_pct: "-3.33" }], "3.33"],
     ]);
     expect(d.rows[0]!.new!.source).toBe("FCL Q1!I6");
-    expect(d.rows[0]!.old!.source).toMatch(/^sha256:[0-9a-f]{64} · FCL Q1!I6 · elbkai\/fcl-wide@1$/);
+    expect(d.rows[0]!.old!.source).toMatch(/^sha256:[0-9a-f]{64} · FCL Q1!I6 · elbkai\/fcl-wide@2$/);
     expect(d.rows.find((x) => x.bucket === "REMOVED")!.old!.source).toBe("sha256:prev · FCL Q4!I9 · elbkai/fcl-wide@1");
   });
 

@@ -15,7 +15,7 @@ const options = { tenantId: "elbkai", asOf: "2026-11-27", catalog: G03_CATALOG }
 describe("importRateFile: file → grid → fingerprint → interpreter → diff → activation state", () => {
   it("G03 as uploaded: 25 lines, a first-import diff of 67 added charges, two warnings to acknowledge", async () => {
     const r = await importRateFile({ name: "elbkai-fcl-q1.xlsx", bytes: await xlsxBytes(G03_SHEETS) }, mapping(), options);
-    expect([r.file.name, r.file.sha256?.length, r.mapping.id, r.mapping.version, r.mapping.fingerprint.length]).toEqual(["elbkai-fcl-q1.xlsx", 64, "elbkai/fcl-wide", 1, 64]);
+    expect([r.file.name, r.file.sha256?.length, r.mapping.id, r.mapping.version, r.mapping.fingerprint.length]).toEqual(["elbkai-fcl-q1.xlsx", 64, "elbkai/fcl-wide", 2, 64]);
     expect(r.result.tariffs[0]!.lines).toHaveLength(25);
     expect(r.diff.counts.ADDED).toBe(67);
     expect([r.activation.status, r.activation.unacknowledged]).toEqual(["needs_acknowledgement", ["INGEST_HIDDEN_COLUMN_IGNORED", "INGEST_NOTE_WITH_AMOUNT"]]);
@@ -30,7 +30,7 @@ describe("importRateFile: file → grid → fingerprint → interpreter → diff
     const other = await xlsxBytes([{ name: "Tarif", rows: [["bis kg", "Zone 1"]] }]);
     const r = await importRateFile({ name: "moorlinde.xlsx", bytes: other }, mapping(), options);
     expect(r.result.issues.map((i) => i.code)).toEqual(["INGEST_MAPPING_MISMATCH", "INGEST_MAPPING_MISMATCH", "INGEST_MAPPING_MISMATCH", "INGEST_MAPPING_MISMATCH"]);
-    expect(r.result.issues[0]!.message).toMatch(/elbkai\/fcl-wide@1 does not fit this file: no sheet name matches/);
+    expect(r.result.issues[0]!.message).toMatch(/elbkai\/fcl-wide@2 does not fit this file: no sheet name matches/);
     expect(r.activation.status).toBe("blocked");
   });
   it("stores ONE complete issue list: the interpreter's, the diff's warnings against the previous snapshot and INGEST_NO_LINES", async () => {

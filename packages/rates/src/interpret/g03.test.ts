@@ -52,7 +52,7 @@ describe("G03 elbkai-fcl-q1.xlsx — the German forwarder's wide FCL sheet", () 
     const r = await importSheets(G03_SHEETS, G03_MAPPING, { catalog: G03_CATALOG });
     const t = r.tariffs[0]!;
     const first = t.lines[0]!;
-    expect(first.source_ref).toMatch(/^sha256:[0-9a-f]{64} · FCL Q1!G6 · elbkai\/fcl-wide@1$/);
+    expect(first.source_ref).toMatch(/^sha256:[0-9a-f]{64} · FCL Q1!G6 · elbkai\/fcl-wide@2$/);
     const p = r.lines.find((x) => x.line_id === first.id)!;
     expect(p.charges).toEqual({ OF: "FCL Q1!G6", BAF: "FCL Q1!J6", ETS: "FCL Q1!M6" });
     expect(p.validity).toEqual({ from: "FCL Q1!E6", to: "FCL Q1!F6" });

@@ -15,6 +15,7 @@ describe("every D6 code is blocking or a warning", () => {
       "INGEST_FILE_TYPE", "INGEST_TOO_LARGE", "INGEST_FORMULA_CELL",
       // D6 B, mapping and data
       "INGEST_DATE_ORDER_UNDECLARED", "INGEST_UNMAPPED_COLUMN", "INGEST_UNPARSEABLE_CELL", "INGEST_UNKNOWN_PLACE", "INGEST_UNKNOWN_CHARGE_CODE",
+      "INGEST_NUMBER_AMBIGUOUS", // P2a review: a lone separator before three digits, undeclared
       "INGEST_SUBJECT_TO_UNRESOLVED", "INGEST_RANGE_SHARED_ENDPOINT", "INGEST_CURRENCY_CONFLICT", "INGEST_DUPLICATE_IN_FILE",
       // D6 B, validity and loader
       "INGEST_UFN", "INGEST_NO_VALIDITY", "INGEST_ROW_RECONCILIATION", "INGEST_LOADER_ERROR",
@@ -61,7 +62,7 @@ tables:
     data: { start_row: 3 }
     columns: { origin: { header: POL, parse: place }, destination: { header: POD, parse: place } }
     unpivot: { columns: { "40' HC": 45G1 }, charge: { code: OF, category: FREIGHT, basis: PER_CONTAINER } }
-numbers: { decimal: ".", thousands: "," }
+numbers: { decimal: ".", thousands: ",", three_digit_group: thousands }
 `;
   const go = () => importSheets(UFN_SHEET, UFN_MAPPING, { catalog: { charge_codes: ["OF"] } });
 

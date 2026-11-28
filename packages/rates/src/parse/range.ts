@@ -21,8 +21,11 @@ const NUM = "(\\d[\\d.,'  ]*)";
 export function parseRange(text: string, locale: NumberLocale, bare?: "upto" | "from"): Parsed<Range> {
   const raw = text.trim();
   const t = raw.replace(/[–—]/g, "-").replace(UNITS, "").trim();
+  // A bound that reads two ways ("1.000") fails the whole range with its own code, never as "not a range".
+  let ambiguous: Parsed<never> | null = null;
   const num = (s: string): string | null => {
     const r = parseDecimal(s.trim(), { ...locale, strip: [] });
+    if (!r.ok && r.code === "INGEST_NUMBER_AMBIGUOUS") ambiguous ??= r;
     return r.ok ? r.value : null;
   };
   const shapes: [RegExp, (m: RegExpExecArray) => Range | null][] = [
@@ -43,6 +46,7 @@ export function parseRange(text: string, locale: NumberLocale, bare?: "upto" | "
     const m = re.exec(t);
     if (m) {
       const r = read(m);
+      if (ambiguous) return ambiguous;
       if (r) return ok(r);
     }
   }

@@ -1,5 +1,6 @@
 mapping: elbkai/fcl-wide
-version: 1
+# v2 (P2a review): declares three_digit_group — the text "1.875" is 1875 here, never 1.875.
+version: 2
 match: { file: [xlsx], sheet: "^FCL", header_contains: [POL, POD, 40HC] }
 tariff:
   id: elbkai-fcl-q1
@@ -30,7 +31,7 @@ tables:
       - { header: BAF 20, code: BAF, category: SURCHARGE, basis: PER_CONTAINER, equipment: [22G1], description: Bunker adjustment factor }
       - { header: BAF 40, code: BAF, category: SURCHARGE, basis: PER_CONTAINER, equipment: [42G1, 45G1], description: Bunker adjustment factor }
       - { header: ETS/TEU, code: ETS, category: SURCHARGE, basis: PER_TEU, currency: EUR, description: EU ETS surcharge }
-numbers: { decimal: ",", thousands: "." }
+numbers: { decimal: ",", thousands: ".", three_digit_group: thousands }
 tokens: { "incl.": INCLUDED, "inkl.": INCLUDED }
 places: { aliases: { HCMC: VNSGN }, strip_markers: "[*†]" }
 ignore_cells: [{ sheet: FCL Q1, range: A1, reason: title }]

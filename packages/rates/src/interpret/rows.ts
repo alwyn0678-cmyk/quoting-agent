@@ -78,7 +78,9 @@ export function interpretRows(ctx: Ctx, frame: Frame, places: PlaceContext): Row
     const ranges = breakCols.map((b) => parseRange(b.header, ctx.mapping.numbers));
     ranges.forEach((r, i) => {
       if (!r.ok || r.value.from === null) {
-        frame.fatal ??= { code: "INGEST_UNPARSEABLE_CELL", message: `break header '${breakCols[i]!.header}' does not give a minimum weight`, ref: frame.headerRef(breakCols[i]!.col!) };
+        const code = r.ok ? "INGEST_UNPARSEABLE_CELL" : r.code;
+        const message = r.ok ? `break header '${breakCols[i]!.header}' does not give a minimum weight` : `break header: ${r.message}`;
+        frame.fatal ??= { code, message, ref: frame.headerRef(breakCols[i]!.col!) };
       }
       breakMins.push(r.ok ? r.value.from : null);
     });
@@ -305,7 +307,9 @@ function bandBoundsOf(ctx: Ctx, frame: Frame, cols: readonly { header: string; c
   const bounds: { from: string; to: string | null }[] = [];
   ranges.forEach((r, i) => {
     if (!r.ok || r.value.from === null) {
-      frame.fatal ??= { code: "INGEST_UNPARSEABLE_CELL", message: `band header '${cols[i]!.header}' does not give a lower weight`, ref: frame.headerRef(cols[i]!.col!) };
+      const code = r.ok ? "INGEST_UNPARSEABLE_CELL" : r.code;
+      const message = r.ok ? `band header '${cols[i]!.header}' does not give a lower weight` : `band header: ${r.message}`;
+      frame.fatal ??= { code, message, ref: frame.headerRef(cols[i]!.col!) };
     }
     bounds.push(r.ok && r.value.from !== null ? { from: r.value.from, to: r.value.to } : { from: "0", to: null });
   });

@@ -1,11 +1,14 @@
 import { Dec } from "../../../core/src/money/dec.js";
 import { CURRENCIES, isCurrency, type Currency } from "../../../core/src/money/money.js";
 import type { CellType } from "../read/grid.js";
-import { ok, unparseable, type Parsed } from "./result.js";
+import { fail, ok, unparseable, type Parsed } from "./result.js";
 
 /**
  * Numbers and money in the mapping's declared locale (research M4, M5): the decimal and thousands
- * separators are declared, never guessed, so "1.850,00" (pt/de) and "2,950" (en) each read one way only.
+ * separators are declared, never guessed, so "1.850,00" (pt/de) reads one way only. A value whose only
+ * separator is followed by exactly three digits ("2,950", "1.850") reads two ways — 2.950 or 2950 — so it
+ * is INGEST_NUMBER_AMBIGUOUS unless the mapping declares `three_digit_group`: what such a separator is in
+ * this layout, accepted only where the declared locale gives the separator that role (ASSUMPTIONS.md O13).
  * A stored number (an .xlsx number cell) ignores the locale — it is already a number — and is cut to
  * Excel's own 15 significant digits, which drops binary float noise. Amounts are non-negative decimal
  * strings as the tariff loader takes them (≤ 12 integer digits, ≤ 8 decimals).
@@ -16,6 +19,26 @@ export interface NumberLocale {
   thousands: "," | "." | " " | "'" | "";
   /** Tokens removed before reading ("USD", "€"), as declared. */
   strip: readonly string[];
+  /** What a lone separator before exactly three digits is in this layout; undeclared, such a value is ambiguous. */
+  three_digit_group?: "decimal" | "thousands" | undefined;
+}
+
+/** "2,950", "1.850": one separator, exactly three digits after it. */
+const LONE_GROUP = /^(\d+)([.,])(\d{3})$/;
+const AMBIGUOUS = "INGEST_NUMBER_AMBIGUOUS";
+
+/** The ambiguity failure, unless the declared group role is the one the locale gives this separator. */
+function ambiguity(t: string, locale: NumberLocale): Parsed<never> | null {
+  const m = LONE_GROUP.exec(t);
+  if (!m) return null;
+  const [, int, sep, frac] = m as unknown as [string, string, string, string];
+  const role = sep === locale.decimal ? "decimal" : sep === locale.thousands ? "thousands" : null;
+  if (role === null || role === locale.three_digit_group) return null;
+  const readings = `'${t}' reads as ${int}.${frac} or as ${int}${frac}`;
+  const why = locale.three_digit_group === undefined
+    ? "the mapping declares no numbers.three_digit_group (decimal or thousands)"
+    : `the mapping declares a lone separator before three digits ${locale.three_digit_group}, and '${sep}' is the declared ${role} mark`;
+  return fail(AMBIGUOUS, `${readings}: ${why}`);
 }
 
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -43,6 +66,8 @@ export function parseDecimal(text: string, locale: NumberLocale, typed?: CellTyp
   let t = text.replace(SPACES, " ");
   for (const s of locale.strip) t = t.split(s).join(" ");
   t = t.trim();
+  const ambiguous = ambiguity(t, locale);
+  if (ambiguous) return ambiguous;
   const d = esc(locale.decimal);
   const grouped = locale.thousands === "" ? null : new RegExp(`^(\\d{1,3}(?:${esc(locale.thousands)}\\d{3})+)(?:${d}(\\d+))?$`);
   const plainRe = new RegExp(`^(\\d+)(?:${d}(\\d+))?$`);
@@ -59,7 +84,7 @@ export function parseDecimal(text: string, locale: NumberLocale, typed?: CellTyp
 export function parsePercent(text: string, locale: NumberLocale, typed?: CellType): Parsed<string> {
   if (typed === "number") return unparseable(`'${text.trim()}' is a stored number in a percent column: write it as text ("8,2" or "8,2 %"), since Excel stores 8,2 % as 0.082`);
   const n = parseDecimal(text.replace(/\s*%\s*$/, ""), { ...locale, strip: [] });
-  if (!n.ok) return unparseable(`'${text.trim()}' is not a percentage in the declared locale`);
+  if (!n.ok) return n.code === AMBIGUOUS ? n : unparseable(`'${text.trim()}' is not a percentage in the declared locale`);
   const d = Dec.parse(n.value);
   return ok(Dec.of(d.coef, d.scale + 2).toString());
 }
@@ -84,7 +109,8 @@ export function parseMoney(text: string, locale: NumberLocale, typed?: CellType)
     rest = amount;
   }
   const n = parseDecimal(rest, locale);
-  return n.ok ? ok({ amount: n.value, currency }) : unparseable(`'${t}' is not an amount in the declared locale`);
+  if (!n.ok) return n.code === AMBIGUOUS ? n : unparseable(`'${t}' is not an amount in the declared locale`);
+  return ok({ amount: n.value, currency });
 }
 
 const AMOUNT_CODES = [...Object.keys(CURRENCIES), "AUD", "CAD", "CHF", "DKK", "SEK", "NOK", "PLN", "CZK", "HUF", "AED", "MYR", "THB", "KRW", "TWD", "MXN", "NZD"];

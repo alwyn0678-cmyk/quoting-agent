@@ -73,7 +73,8 @@ const table1 = (headerTop: number, start: number) => `
 
 const MAPPING = `# Aurora Shipping's FAK tariff Asia → Europe, as Linkport receives it (golden sheet G01).
 mapping: linkport/aurora-fak
-version: 1
+# v2 (P2a review): declares three_digit_group — "USD 2,950" is 2950 here, never 2.950.
+version: 2
 match: { file: [xlsx], sheet: "^FAK", header_contains: [Port of Loading, Port of Destination] }
 tariff:
   id: linkport-aurora-fak
@@ -89,7 +90,7 @@ subject_to:
   - { code: EES, source: A17 }
   - { code: THC, source: A17, resolution: { linked_tariff: linkport-local-charges } }
   - { code: PSS, source: A17 }
-numbers: { decimal: ".", thousands: "," }
+numbers: { decimal: ".", thousands: ",", three_digit_group: thousands }
 places:
   aliases:
     China Main Ports: { group: CN_MAIN }

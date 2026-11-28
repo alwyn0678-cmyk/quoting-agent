@@ -121,9 +121,49 @@ describe("currencies (M4) and numbers (M5)", () => {
     const own = await run([ROW({ 4: "EUR 1.650,00" })]);
     expect(own.tariffs[0]!.lines[0]!.charges[0]).toMatchObject({ rate: "1650.00", currency: "EUR" });
     const head = [...HEAD, "Cur"];
-    const sheets = [{ name: "Rates", rows: [head, [...ROW({ 4: "EUR 1.650" }), "USD"]] }];
+    const sheets = [{ name: "Rates", rows: [head, [...ROW({ 4: "EUR 1.650,00" }), "USD"]] }];
     const r = await importSheets(sheets, FCL("", "      currency: { header: Cur }\n"), { catalog: CAT });
     expect(codesOf(r)).toEqual(["INGEST_CURRENCY_CONFLICT @Rates!E2"]);
+  });
+});
+
+describe("a lone separator before three digits is ambiguous in a cell (P2a review)", () => {
+  it("de text '2,950' in a 20DC cell rejects its row with INGEST_NUMBER_AMBIGUOUS and the cell; the declaration reads it", async () => {
+    const r = await run([ROW({ 4: "2,950" }), ROW({ 1: "Bremerhaven" })]);
+    expect(codesOf(r)).toEqual(["INGEST_NUMBER_AMBIGUOUS @Rates!E2"]);
+    expect(r.rows.map((o) => o.status)).toEqual(["REJECTED", "MAPPED"]);
+    const decimal = FCL().replace(`thousands: "." }`, `thousands: ".", three_digit_group: decimal }`);
+    const declared = await importSheets(fclSheet([ROW({ 4: "2,950" })]), decimal, { catalog: CAT });
+    expect([codesOf(declared), declared.tariffs[0]!.lines[0]!.charges[0]!.rate]).toEqual([[], "2.950"]);
+  });
+  it("en text '1.850' reads 1.85 or 1850: ambiguous; '1,850.00' is not", async () => {
+    const en = FCL().replace(`numbers: { decimal: ",", thousands: "." }`, `numbers: { decimal: ".", thousands: "," }`);
+    const r = await importSheets(fclSheet([ROW({ 4: "1.850" }), ROW({ 1: "Bremerhaven", 4: "1,850.00" })]), en, { catalog: CAT });
+    expect([codesOf(r), r.tariffs[0]!.lines[0]!.charges[0]!.rate]).toEqual([["INGEST_NUMBER_AMBIGUOUS @Rates!E2"], "1850.00"]);
+  });
+  it("an air break header '+ 1.000 kg' in de is ambiguous: the table is fatal with that code, on the header cell", async () => {
+    const head = ["Carrier", "POL", "POD", "Valid to", "NORM", "+ 1.000 kg"];
+    const sheets = [{ name: "Rates", rows: [head, ["Kestrelline", "SIN", "FRA", "31.03.2027", "4,20", "2,40"]] }];
+    const air = `
+mapping: test/air-ambiguous
+version: 1
+match: {}
+tariff: { id: t-air, mode: AIR, price_kind: BUY, carrier: { column: carrier }, currency: { const: USD },
+          validity: { from: { const: "2026-12-01" }, to: { column: valid_to } } }
+tables:
+  - sheet: Rates
+    header_rows: [1]
+    data: { start_row: 2 }
+    columns:
+      carrier: { header: Carrier }
+      origin: { header: POL, parse: place }
+      destination: { header: POD, parse: place }
+      valid_to: { header: Valid to, parse: { date: [DMY] } }
+    breaks: { normal: { header: NORM }, columns: ["+ 1.000 kg"], charge: { code: FRT, category: FREIGHT, basis: PER_KG_CHARGEABLE } }
+numbers: { decimal: ",", thousands: "." }
+`;
+    const r = await importSheets(sheets, air, { catalog: { charge_codes: ["FRT"] } });
+    expect([codesOf(r), r.rows.map((o) => o.status === "REJECTED" && o.code)]).toEqual([["INGEST_NUMBER_AMBIGUOUS @Rates!F1"], ["INGEST_NUMBER_AMBIGUOUS"]]);
   });
 });
 

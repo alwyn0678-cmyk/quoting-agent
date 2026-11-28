@@ -77,7 +77,7 @@ async function main(): Promise<void> {
   const g03 = await cli("import", ...g("G03"));
   check("the CLI uploads G03 and exits 0 (warnings only)", g03.code === 0 && g03.importId !== null, g03.out.slice(-2));
   const row = await stored(g03.importId!);
-  check("stored ready (warnings only), by rates-cli, with its mapping", row.status === "ready" && row.created_by === "rates-cli" && row.mapping_id === "elbkai/fcl-wide" && row.mapping_version === 1, row.status);
+  check("stored ready (warnings only), by rates-cli, with its mapping", row.status === "ready" && row.created_by === "rates-cli" && row.mapping_id === "elbkai/fcl-wide" && row.mapping_version === 2, row.status);
   const back = parseStoredImport(row);
   check("the stored issues, reconciliation and diff parse in the stored shapes", back.ok, back.ok ? undefined : back.errors);
   if (back.ok) {
@@ -115,7 +115,7 @@ tables:
     data: { start_row: 3 }
     columns: { origin: { header: POL, parse: place }, destination: { header: POD, parse: place } }
     unpivot: { columns: { "40' HC": 45G1 }, charge: { code: OF, category: FREIGHT, basis: PER_CONTAINER } }
-numbers: { decimal: ".", thousands: "," }
+numbers: { decimal: ".", thousands: ",", three_digit_group: thousands }
 `);
     const ufn = await cli("import", sheet, "--mapping", mapping, "--tenant", T, "--as-of", "2026-11-27", "--upload");
     check("the UFN-only import is stored blocked by INGEST_UFN alone", (await stored(ufn.importId!)).status === "blocked" && ufn.report.activation.blocking.every((i) => i.code === "INGEST_UFN"));

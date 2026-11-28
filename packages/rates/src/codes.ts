@@ -23,6 +23,10 @@ export const ISSUE_CODES = {
   INGEST_DATE_ORDER_UNDECLARED: { severity: "block", meaning: "a date whose day/month order the mapping does not declare" },
   INGEST_UNMAPPED_COLUMN: { severity: "block", meaning: "a column that is neither mapped nor ignored with a reason" },
   INGEST_UNPARSEABLE_CELL: { severity: "block", meaning: "a cell that does not parse as its column declares" },
+  INGEST_NUMBER_AMBIGUOUS: {
+    severity: "block",
+    meaning: "a number whose only separator is followed by exactly three digits (\"2,950\", \"1.850\"), and the mapping declares no numbers.three_digit_group",
+  },
   INGEST_UNKNOWN_PLACE: { severity: "block", meaning: "a place that is not a code, an alias or a group (no fuzzy match)" },
   INGEST_UNKNOWN_CHARGE_CODE: { severity: "block", meaning: "a charge code outside the tenant's charge catalogue" },
   INGEST_SUBJECT_TO_UNRESOLVED: { severity: "block", meaning: "a charge the rate is subject to, with no amount or link" },

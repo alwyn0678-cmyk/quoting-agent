@@ -17,15 +17,15 @@ const val = <T>(r: { ok: true; value: T } | { ok: false; code: string }) => (r.o
 
 describe("money and decimals in a declared locale (M4, M5)", () => {
   it("'USD 10,000' (ONE-FAK), '1.850,00' (G11), '0,55' (UZ-GCR), '30,57' (WGR)", () => {
-    expect(val(parseMoney("USD 10,000", EN))).toEqual({ amount: "10000", currency: "USD" });
+    expect(val(parseMoney("USD 10,000", { ...EN, three_digit_group: "thousands" }))).toEqual({ amount: "10000", currency: "USD" });
     expect(val(parseMoney("1.850,00", DE))).toEqual({ amount: "1850.00", currency: null });
     expect(val(parseDecimal("0,55", DE))).toBe("0.55");
     expect(val(parseDecimal("30,57", DE))).toBe("30.57");
   });
-  it("the confusable pair is never read the other locale's way: '1.850,00' is not English, '2,950' is 2950 only in English", () => {
+  it("the confusable pair is never read the other locale's way: '1.850,00' is not English, '2,950' is 2950 only in English, as declared", () => {
     expect(val(parseDecimal("1.850,00", EN))).toBe("ERR INGEST_UNPARSEABLE_CELL");
-    expect(val(parseDecimal("2,950", EN))).toBe("2950");
-    expect(val(parseDecimal("2,950", DE))).toBe("2.950");
+    expect(val(parseDecimal("2,950", { ...EN, three_digit_group: "thousands" }))).toBe("2950");
+    expect(val(parseDecimal("2,950", { ...DE, three_digit_group: "decimal" }))).toBe("2.950");
   });
   it("a currency may lead or trail, as a code or €/£; unsupported codes and leftovers are unparseable", () => {
     expect(val(parseMoney("2.950,00 EUR", DE))).toEqual({ amount: "2950.00", currency: "EUR" });
@@ -108,7 +108,7 @@ describe("ranges and bands (M11, M15)", () => {
     expect(val(parseRange("bis 50", EN))).toEqual({ from: null, to: "50" });
     expect(val(parseRange("1000+", EN))).toEqual({ from: "1000", to: null });
     expect(val(parseRange("20-25CBM", EN))).toEqual({ from: "20", to: "25" });
-    expect(val(parseRange("bis 1.000 kg", DE))).toEqual({ from: null, to: "1000" });
+    expect(val(parseRange("bis 1.000 kg", { ...DE, three_digit_group: "thousands" }))).toEqual({ from: null, to: "1000" });
   });
   it("a bare number is read only as the caller declares (an upper bound in a 'bis kg' column); reversed or wordy text is not a range", () => {
     expect(val(parseRange("30", EN, "upto"))).toEqual({ from: null, to: "30" });
@@ -211,5 +211,37 @@ describe("P2a C1a: header bands, percentages and the mapping's own equipment spe
     expect(["20dry", "40HDRY", "40 ft", "40"].map((t) => val(parseEquipment(t, aliases)))).toEqual(["22G1", "45G1", "42G1", "45G1"]);
     expect(val(parseEquipment("40"))).toBe("42G1");
     expect(val(parseEquipment("40XX", aliases))).toBe("ERR INGEST_UNPARSEABLE_CELL");
+  });
+});
+
+describe("a lone separator before exactly three digits is ambiguous unless the mapping declares it (P2a review)", () => {
+  const DE_T: NumberLocale = { ...DE, three_digit_group: "thousands" };
+  const DE_D: NumberLocale = { ...DE, three_digit_group: "decimal" };
+  const EN_T: NumberLocale = { ...EN, three_digit_group: "thousands" };
+  const EN_D: NumberLocale = { ...EN, three_digit_group: "decimal" };
+  const AMBIGUOUS = "ERR INGEST_NUMBER_AMBIGUOUS";
+
+  it("'2,950' and '1.850' read two ways (2.950 or 2950; 1.85 or 1850): undeclared, each is INGEST_NUMBER_AMBIGUOUS in de and en", () => {
+    for (const t of ["2,950", "1.850", "0,550", "12.500"]) for (const l of [DE, EN]) expect(val(parseDecimal(t, l))).toBe(AMBIGUOUS);
+    const r = parseDecimal("2,950", DE);
+    expect(r.ok ? "" : r.message).toMatch(/'2,950' reads as 2\.950 or as 2950/);
+  });
+  it("unambiguous forms are unaffected: '1.850,00', '2,950.00', '0,55', '1.234.567', '2950', and a stored number", () => {
+    expect([val(parseDecimal("1.850,00", DE)), val(parseDecimal("2,950.00", EN)), val(parseDecimal("0,55", DE))]).toEqual(["1850.00", "2950.00", "0.55"]);
+    expect([val(parseDecimal("1.234.567", DE)), val(parseDecimal("1,234,567", EN)), val(parseDecimal("2950", DE))]).toEqual(["1234567", "1234567", "2950"]);
+    expect([val(parseDecimal("2950", DE, "number")), val(parseDecimal("1.85", EN, "number"))]).toEqual(["2950", "1.85"]);
+  });
+  it("the declaration reads the separator only in its declared locale role; a separator in the other role stays ambiguous", () => {
+    expect([val(parseDecimal("1.850", DE_T)), val(parseDecimal("2,950", DE_T))]).toEqual(["1850", AMBIGUOUS]);
+    expect([val(parseDecimal("2,950", DE_D)), val(parseDecimal("1.850", DE_D))]).toEqual(["2.950", AMBIGUOUS]);
+    expect([val(parseDecimal("2,950", EN_T)), val(parseDecimal("1.850", EN_T))]).toEqual(["2950", AMBIGUOUS]);
+    expect([val(parseDecimal("1.850", EN_D)), val(parseDecimal("2,950", EN_D))]).toEqual(["1.850", AMBIGUOUS]);
+  });
+  it("money, percentages and ranges carry the code, not a generic unparseable", () => {
+    expect(val(parseMoney("USD 2,950", EN))).toBe(AMBIGUOUS);
+    expect(val(parseMoney("USD 2,950", EN_T))).toEqual({ amount: "2950", currency: "USD" });
+    expect(val(parsePercent("8,250 %", DE))).toBe(AMBIGUOUS);
+    expect(val(parseRange("bis 1.000 kg", DE))).toBe(AMBIGUOUS);
+    expect(val(parseRange("1.000-1.999", DE))).toBe(AMBIGUOUS);
   });
 });
