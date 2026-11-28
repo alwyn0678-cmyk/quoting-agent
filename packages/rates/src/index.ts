@@ -25,6 +25,10 @@ export {
   type InterpretOptions, type InterpretResult, type Catalog, type RowOutcome, type LineProvenance, type TableReconciliation, type ReconciliationRecord,
 } from "./interpret.js";
 export { closeTariff, isOpenEnded, type ImportTariff } from "./tariff.js";
+export {
+  importRecord, parseStoredImport, recordViolations, DiffReportSchema, ReconciliationRecordSchema, StoredIssueSchema, TableReconciliationSchema,
+  type ImportRecord, type StoredIssue,
+} from "./record.js";
 export { diffTariffs, type DiffReport, type DiffRow, type DiffChange, type DiffBucket, type LaneCoverage } from "./diff.js";
 export {
   activationReport, activationOf, importIssues, previewReviewerValidTo, checkReviewerValidTo, diffWarnings,

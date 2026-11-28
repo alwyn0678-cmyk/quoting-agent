@@ -89,6 +89,17 @@ and drafting run for real. To process any email, set a key for any provider
 (`ANTHROPIC_API_KEY`, or `QUOTEAGENT_MODEL=openai/… | google/… | ollama/… | openrouter/…`); a run on a
 model the golden set wasn't recorded on is stamped `evaluated: false`.
 
+## Import your rates
+```bash
+npm run rates -- import evals/ingest/G03/sheet.xlsx --mapping evals/ingest/G03/mapping.yaml --tenant elbkai --as-of 2026-11-27
+```
+A rate sheet (.xlsx / .csv) and its saved mapping become canonical tariffs, offline and without a model: the
+report shows the status, every blocking issue and warning with its cell, the row reconciliation, the diff
+against `--previous`, and the path of the full JSON report (exit 1 when blocked). G03 above is a German
+forwarder's wide FCL sheet (hidden column, a GRI note, mixed date formats): 25 lines, two warnings to
+acknowledge. `--upload` stores a draft import; a reviewer activates it in the dashboard. The golden set of
+twelve messy sheets is in `evals/ingest/` (`npm run eval:ingest`).
+
 ## What it guarantees
 - **Every price is code** — bigint decimals in ISO-4217 minor units, one rounding per line, one FX conversion
   per currency with a receipt; every line traces to its tariff row, snapshot hash, margin rule and FX rate.
