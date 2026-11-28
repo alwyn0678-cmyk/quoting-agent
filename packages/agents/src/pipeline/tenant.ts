@@ -1,19 +1,77 @@
 import type { PricingContext } from "../../../core/src/pricing/engine.js";
-import type { TenantPresentation } from "../../../core/src/draft/render.js";
+import type { DraftChoice, TenantPresentation } from "../../../core/src/draft/render.js";
+import type { Language } from "../../../core/src/draft/phrasebook.js";
+import type { PricingResult } from "../../../core/src/pricing/types.js";
 import { readMockWorld, redateMockWorld, tenantRuntime, mockWorldSource, type TenantRuntime } from "../mock-world/load.js";
 import { legacyStaticSource, type TariffSource } from "../sources/tariff-source.js";
 import { LINKPORT_TENANT_ID } from "../config.js";
 
+/** Whether replies name the carrier, per mode group (company settings, P3a-1): sea = FCL, LCL and barge; air;
+ *  road = LTL and FTL. A rail leg is in no group, so it is never named (ASSUMPTIONS P9). */
+export interface CarrierPolicy {
+  sea: boolean;
+  air: boolean;
+  road: boolean;
+}
+
 /**
  * Everything the pipeline needs to know about the forwarder it quotes for: identity (tariff scope),
- * TRUSTED presentation (admin-authored) and the pricing context for a given as-of date. P3 loads this
- * from the tenant's settings; P1a has two kinds: the legacy production tenant and the mock world.
+ * TRUSTED presentation (admin-authored) and the pricing context for a given as-of date. Three kinds: the
+ * hosted tenant, built from its company settings (settings.ts, P3a-1), the legacy production tenant and the
+ * mock world (offline: CLI, evals, demo).
  */
-export interface TenantConfig {
+export interface TenantConfig<Ctx extends PricingContext | Promise<PricingContext> = PricingContext | Promise<PricingContext>> {
   id: string;
   presentation: TenantPresentation;
-  /** Throws TariffConfigError when the tenant's pricing configuration (e.g. margin rules) is invalid. */
-  pricing(asOf: string): PricingContext;
+  /** Throws (or rejects with) TariffConfigError when the tenant's pricing configuration (e.g. margin rules)
+   *  is invalid. The hosted tenant's is asynchronous: it fetches what is dated (FX, fuel index) for the as-of. */
+  pricing(asOf: string): Ctx;
+  /** The languages replies may be in, the first the default for any other (company settings). Omitted:
+   *  whichever the draft-style step chose. */
+  reply_languages?: readonly Language[];
+  /** Name carriers per mode group (company settings). Omitted: the presentation's carrier registry decides. */
+  show_carriers?: CarrierPolicy;
+}
+
+/** An offline tenant: its pricing context is computed, never fetched. */
+export type OfflineTenantConfig = TenantConfig<PricingContext>;
+
+/** The reply's style with the tenant's language rule applied: a language it does not answer in becomes its
+ *  default (the first). Code, after the model's closed-enum choice — the prompt is unchanged. */
+export function replyChoice(tenant: Pick<TenantConfig, "reply_languages">, choice: DraftChoice): DraftChoice {
+  const allowed = tenant.reply_languages;
+  if (!allowed || allowed.length === 0 || allowed.includes(choice.language)) return choice;
+  return { ...choice, language: allowed[0]! };
+}
+
+const CARRIER_GROUP: Readonly<Record<string, keyof CarrierPolicy>> = { FCL: "sea", LCL: "sea", BARGE: "sea", AIR: "air", LTL: "road", FTL: "road" };
+
+/**
+ * The presentation a reply is rendered with. With a carrier policy, an option's carrier is named (by its
+ * registry label, else as the tariff names it) when the policy shows every one of its legs' mode groups; a
+ * carrier that also heads an option the policy hides is not named at all (fail closed). The core renderer
+ * still never names a road haulier (ASSUMPTIONS L75), whatever the policy says.
+ */
+export function presentationFor(tenant: Pick<TenantConfig, "presentation" | "show_carriers">, result: PricingResult): TenantPresentation {
+  const policy = tenant.show_carriers;
+  if (!policy || result.kind !== "priced") return tenant.presentation;
+  const shown = new Set<string>();
+  const hidden = new Set<string>();
+  for (const id of result.presented) {
+    const o = result.candidates.find((c) => c.id === id);
+    if (!o) continue;
+    const named = o.legs.length > 0 && o.legs.every((leg) => {
+      const group = CARRIER_GROUP[leg.mode];
+      return group !== undefined && policy[group];
+    });
+    (named ? shown : hidden).add(o.carrier);
+  }
+  const registry = tenant.presentation.carrier_labels;
+  const carrier_labels: Record<string, string> = {};
+  for (const c of shown) {
+    if (!hidden.has(c)) carrier_labels[c] = Object.hasOwn(registry, c) ? registry[c]! : c;
+  }
+  return { ...tenant.presentation, carrier_labels };
 }
 
 /**
@@ -21,7 +79,7 @@ export interface TenantConfig {
  * so no margin rules and no FX are needed. Quote validity = min(card validity, as_of + 14 days)
  * (ASSUMPTIONS.md H — quote validity default).
  */
-export function legacyTenantConfig(tenantId: string = LINKPORT_TENANT_ID): TenantConfig {
+export function legacyTenantConfig(tenantId: string = LINKPORT_TENANT_ID): OfflineTenantConfig {
   return {
     id: tenantId,
     presentation: {
@@ -43,12 +101,12 @@ export function legacyTenantConfig(tenantId: string = LINKPORT_TENANT_ID): Tenan
   };
 }
 
-export function fromMockRuntime(rt: TenantRuntime): TenantConfig {
+export function fromMockRuntime(rt: TenantRuntime): OfflineTenantConfig {
   return { id: rt.tenant.id, presentation: rt.presentation, pricing: rt.context };
 }
 
 /** A mock-world tenant by id (linkport, elbkai, prairiegate, lumenstrait, kopjeveld, ventoleste). */
-export function mockTenantConfig(id: string): TenantConfig {
+export function mockTenantConfig(id: string): OfflineTenantConfig {
   return fromMockRuntime(tenantRuntime(readMockWorld(), id));
 }
 
@@ -63,7 +121,7 @@ export interface OfflineOptions {
 export function offlineTenant(
   name: string,
   options: OfflineOptions = {},
-): { tenant: TenantConfig; tariffs: TariffSource; fresh: { from: string; to: string; shift_days: number } | null } {
+): { tenant: OfflineTenantConfig; tariffs: TariffSource; fresh: { from: string; to: string; shift_days: number } | null } {
   if (name === "legacy") return { tenant: legacyTenantConfig(), tariffs: legacyStaticSource(LINKPORT_TENANT_ID), fresh: null };
   const pinned = readMockWorld();
   const asOf = options.freshMockWorldAsOf;

@@ -28,6 +28,29 @@ ASSUMPTIONS section P lists every rule.
    All five must be `true`.
 4. **Set the first owner** (below), then deploy the worker and the dashboard.
 
+From this release every hosted quote run (`run-request` on Trigger.dev, `npm run poll:once`, `npm run ingest`)
+reads the tenant's `company_settings` row when it starts. On a database without 0040 there is no row: every
+hosted quote then escalates `tariff_config_error` ("has no company_settings row — apply migration 0040"),
+fail closed, never priced on defaults. Apply 0040 first.
+
+## After deploying
+- Nothing changes until the owner edits the settings: the defaults are today's configuration, and a quote
+  priced from them is byte-identical to one priced before (`settings.test.ts`, `eval:live-settings` §1).
+- What the next quote uses after an edit: quote currency, margin rules, quote validity days, terms
+  reference, reply languages (a language the company does not answer in gets the first one) and which
+  carriers replies name (ASSUMPTIONS P8–P10). The run reads the settings when it starts, so an edit applies
+  from the next run.
+- Stored but not used yet: FX source, fuel sources, LLM caps, the LLM switch and the retention policy.
+  P3a-2 (live FX), P3a-3 (fuel index), P3a-5 (spend cap) and P3b (purge) read them. Until P3a-2 there is
+  still no FX snapshot, so a tariff in another currency than the quote currency escalates as before
+  (ASSUMPTIONS N9, P11).
+- Margin rules are shape-checked by the database and fully checked by the worker when a quote is priced: a
+  rule the core loader refuses (e.g. a markup above 1,000 %) escalates every quote with
+  `tariff_config_error` naming the rule until the owner fixes it.
+- `npm run eval:live-settings` is the end-to-end check, against the **local** stack only (it edits the
+  seeded Linkport tenant's settings and restores them; it refuses any other host). CI runs it in the
+  database job.
+
 ## Setting the first owner
 Nobody is an owner after 0040: every existing account is a reviewer, which keeps approving and activating
 exactly as before. The owner is set by the database owner, once, in the SQL editor (P3b's `quoteagent init`

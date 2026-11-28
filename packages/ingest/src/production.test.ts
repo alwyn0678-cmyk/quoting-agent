@@ -9,20 +9,40 @@ import { loadTariff, type TariffWire } from "../../core/src/tariff/model.js";
 import { ftlLine, ltlLine, roadTariff } from "../../core/src/pricing/road-fixtures.js";
 
 const llm = { client: pipelineLlm(null), routing: { extraction: "anthropic/claude-opus-5-5", draft: "anthropic/claude-opus-5-5" } };
-const db = {} as SupabaseClient;
+
+/** Linkport's company_settings row at migration 0040's defaults (= legacyTenantConfig), as the worker reads it. */
+const DEFAULT_SETTINGS_ROW = {
+  tenant_id: LINKPORT_TENANT_ID, version: 1, quote_currency: "EUR", reply_languages: ["en", "nl", "de", "es", "pt", "zh"], terms_ref: null,
+  show_carriers: { sea: false, air: false, road: false }, quote_validity_days: 14, margin_rules: [], fx_source: "ecb", fuel_sources: {},
+};
+
+/** The settings read productionRunDeps makes: from("company_settings").select(…).eq("tenant_id", id).maybeSingle(). */
+function settingsTable(row: unknown, reads: string[] = []) {
+  return (table: string) => ({
+    select: (_columns: string) => ({
+      eq: (_column: string, value: string) => ({
+        maybeSingle: async () => {
+          reads.push(`${table}:${value}`);
+          return { data: row, error: null };
+        },
+      }),
+    }),
+  });
+}
+const db = { from: settingsTable(DEFAULT_SETTINGS_ROW) } as unknown as SupabaseClient;
 
 describe("production run deps (security review L1)", () => {
-  it("the configured tenant gets its own presentation", () => {
-    expect(productionRunDeps(db, LINKPORT_TENANT_ID, llm).tenant.presentation.name).toBe("Linkport Forwarders BV");
+  it("the configured tenant gets its own presentation", async () => {
+    expect((await productionRunDeps(db, LINKPORT_TENANT_ID, llm)).tenant.presentation.name).toBe("Linkport Forwarders BV");
   });
-  it("an unconfigured tenant is refused, never quoted under another forwarder's name", () => {
-    expect(() => productionRunDeps(db, "99999999-9999-4999-8999-999999999999", llm)).toThrow(/no tenant configuration/);
+  it("an unconfigured tenant is refused, never quoted under another forwarder's name", async () => {
+    await expect(productionRunDeps(db, "99999999-9999-4999-8999-999999999999", llm)).rejects.toThrow(/no tenant configuration/);
   });
 });
 
 describe("production run deps (P2a B2): the hosted pipeline prices from the legacy cards AND the activated snapshots", () => {
-  // SELL rates in EUR (INVENTED), so the hosted tenant's current settings (no margin rules, no FX, no fuel
-  // index — legacyTenantConfig) price them; BUY or fuel-indexed tariffs need P3's per-tenant settings.
+  // SELL rates in EUR (INVENTED), so the hosted tenant's default settings (no margin rules; no FX and no fuel
+  // index until P3a-2/3) price them; a BUY tariff needs a margin rule in its company settings (settings.test.ts).
   const airWire: TariffWire = {
     id: "air-hosted", tenant_id: LINKPORT_TENANT_ID, version: "2026-11-v1", source: { kind: "sheet", ref: "sha256:ab" },
     valid_from: "2026-11-01", valid_to: "2026-12-31", port_groups: {},
@@ -42,6 +62,7 @@ describe("production run deps (P2a B2): the hosted pipeline prices from the lega
   function fakeDb() {
     const calls: { fn: string; args: Record<string, unknown> }[] = [];
     const client = {
+      from: settingsTable(DEFAULT_SETTINGS_ROW),
       rpc: async (fn: string, args: Record<string, unknown>) => {
         calls.push({ fn, args });
         if (fn === "get_rate_card") return { data: null, error: null }; // no legacy card for these lanes
@@ -69,7 +90,7 @@ describe("production run deps (P2a B2): the hosted pipeline prices from the lega
 
   it("its tariff source is the composite of both, each read once per request on the pricing date", async () => {
     const { client, calls } = fakeDb();
-    const deps = productionRunDeps(client, LINKPORT_TENANT_ID, llm);
+    const deps = await productionRunDeps(client, LINKPORT_TENANT_ID, llm);
     expect(deps.tariffs).toBeInstanceOf(CompositeTariffSource);
     const tariffs = await deps.tariffs.snapshot(LINKPORT_TENANT_ID, { mode: "AIR", origin: "AMS", destination: "JFK", asOf: "2026-11-27" });
     expect(tariffs.map((t) => t.id)).toEqual(["air-hosted"]);
@@ -85,7 +106,7 @@ describe("production run deps (P2a B2): the hosted pipeline prices from the lega
     ["FTL", road("FTL"), roadMail, "road-hosted"],
   ] as const)("a hosted %s request quotes from its activated snapshot, and every receipt names that tariff", async (_mode, request, mail, tariffId) => {
     const { client } = fakeDb();
-    const deps = productionRunDeps(client, LINKPORT_TENANT_ID, { ...llm, client: pipelineLlm(request) });
+    const deps = await productionRunDeps(client, LINKPORT_TENANT_ID, { ...llm, client: pipelineLlm(request) });
     const out = await runAgentV2(mail, deps, { asOf: "2026-11-27" });
     expect([out.decision, out.escalation_reason]).toEqual(["quote", null]);
     const receipts = JSON.stringify(out.pricing).match(/"tariff_id":"[^"]+"/g) ?? [];

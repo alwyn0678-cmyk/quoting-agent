@@ -39,7 +39,7 @@ async function main(): Promise<void> {
 
   const llm = createLlmFromEnv();
   if (llm.mode === "demo") throw new Error("poll_once needs a live LLM provider (ANTHROPIC_API_KEY or QUOTEAGENT_MODEL)");
-  const deps = productionRunDeps(supabase, tenantId, llm);
+  const deps = await productionRunDeps(supabase, tenantId, llm); // company settings read once per poll
   const owner = `poll_once:${randomUUID()}`;
   const store = new SupabaseRunStore(supabase);
   let failed = 0;

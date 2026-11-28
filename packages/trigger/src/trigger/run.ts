@@ -8,7 +8,8 @@ import { productionRunDeps } from "../../../ingest/src/production.js";
  * Durable agent-run for ONE request. Wraps the idempotent runAndPersist with the PRODUCTION deps: the
  * env-configured LLM (any provider — createLlmFromEnv), the tenant's tariffs (its live legacy rate cards
  * through get_rate_card and its reviewer-activated tariff snapshots through get_tariff_snapshots, behind
- * one CompositeTariffSource — productionRunDeps), the tenant's configuration, and the service_role
+ * one CompositeTariffSource — productionRunDeps), the tenant's configuration (its company settings, read once
+ * per run: an edit applies from the next run), and the service_role
  * SupabaseRunStore. Demo mode is refused: the autonomous path never answers real mail
  * from recordings.
  *
@@ -36,7 +37,7 @@ export const runRequestTask = task({
       tenantId,
       requestId,
       ctx.run.id,
-      { ...productionRunDeps(client, tenantId, llm), log: (line) => logger.info("quote_run", { ...line }), logInternalError: (line) => logger.error("internal_error", { ...line }) },
+      { ...(await productionRunDeps(client, tenantId, llm)), log: (line) => logger.info("quote_run", { ...line }), logInternalError: (line) => logger.error("internal_error", { ...line }) },
       new SupabaseRunStore(client),
     );
   },

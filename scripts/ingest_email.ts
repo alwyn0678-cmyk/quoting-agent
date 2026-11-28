@@ -58,7 +58,7 @@ function liveLlm() {
   const owner = `ingest_email:${randomUUID()}`;
   let summary;
   try {
-    summary = await runAndPersist(tenantId, requestId, owner, productionRunDeps(supabase, tenantId, liveLlm()), store);
+    summary = await runAndPersist(tenantId, requestId, owner, await productionRunDeps(supabase, tenantId, liveLlm()), store);
   } catch (err) {
     console.error(`pipeline FAILED for request ${requestId}: ${err instanceof Error ? err.message : String(err)}`);
     try {
