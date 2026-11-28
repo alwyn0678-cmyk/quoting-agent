@@ -1,0 +1,201 @@
+<!doctype html>
+<!--
+  Source of docs/media/readme-banner.png (?art=banner, 1600×500) and docs/media/social-preview.png (?art=social,
+  1280×640), in the demo's dark "control tower" palette. Every figure is real:
+    run m22 (evals/fixtures/m22-linkport-injection-nl.json): EUR 1,00 demanded, EUR 3,638.53 quoted (option 1 of 3);
+    live pass^3 gates on Claude Opus 5.5, 27 Nov 2026: sea 60/60, air 12/12, EU road 14/14; replay 85/85;
+    1,807 unit tests; 42 SQL proofs (docs/AUDIT_LOG.md).
+  Render (headless Chrome, its own profile; fonts load from Google Fonts):
+    chrome --headless=new --hide-scrollbars --force-device-scale-factor=1 --window-size=1600,500 \
+      --virtual-time-budget=8000 --screenshot=readme-banner.png "file://$PWD/launch-art.html?art=banner"
+    chrome --headless=new --hide-scrollbars --force-device-scale-factor=1 --window-size=1280,640 \
+      --virtual-time-budget=8000 --screenshot=social-preview.png "file://$PWD/launch-art.html?art=social"
+  then reduce each to a 256-colour palette PNG (e.g. sharp: .png({ palette: true, quality: 90, effort: 10 })).
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>QuoteAgent launch art</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400..700&family=Geist+Mono:wght@400..600&display=block" rel="stylesheet">
+<style>
+:root{
+  --bg:#03070c; --panel:#081520; --line:rgba(150,215,225,.10); --line-2:rgba(150,215,225,.20);
+  --ink:#ebf4f6; --ink-2:#a9bec7; --ink-3:#7d939e;
+  --teal:#34e5c6; --email:#ff8a7a; --model:#93b4ff; --code:#34e5c6; --guard:#b5ec6a; --human:#f4bb63;
+  --sans:"Geist",ui-sans-serif,system-ui,sans-serif; --mono:"Geist Mono",ui-monospace,monospace;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{background:var(--bg);color:var(--ink);font-family:var(--sans);-webkit-font-smoothing:antialiased;overflow:hidden}
+.art{position:relative;overflow:hidden;background:var(--bg)}
+.art::before{content:"";position:absolute;inset:0;
+  background:
+    radial-gradient(var(--glow-w,820px) var(--glow-h,520px) at var(--glow-x,74%) var(--glow-y,50%), rgba(52,229,198,.17), transparent 64%),
+    radial-gradient(620px 420px at 8% 0%, rgba(80,130,255,.10), transparent 62%),
+    radial-gradient(900px 300px at 50% 115%, rgba(15,168,148,.10), transparent 70%)}
+.art::after{content:"";position:absolute;inset:0;
+  background-image:
+    repeating-radial-gradient(circle at var(--glow-x,74%) var(--glow-y,50%), transparent 0 111px, rgba(150,215,225,.06) 111px 112px),
+    linear-gradient(rgba(150,215,225,.05) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(150,215,225,.05) 1px, transparent 1px);
+  background-size:auto,56px 56px,56px 56px;
+  -webkit-mask-image:radial-gradient(var(--mask-w,900px) var(--mask-h,560px) at var(--glow-x,74%) var(--glow-y,50%), #000 18%, transparent 76%)}
+.inner{position:relative;z-index:1;height:100%}
+
+.logo{display:flex;align-items:center;gap:12px;font-weight:600;letter-spacing:-.02em}
+.logo-mark{display:grid;place-items:center;border-radius:9px;background:linear-gradient(160deg,#3cf0d0,#0b8f80);
+  box-shadow:0 0 22px rgba(52,229,198,.45),inset 0 1px 0 rgba(255,255,255,.4)}
+.eyebrow{display:inline-flex;align-items:center;gap:10px;padding:6px 14px 6px 11px;border-radius:999px;
+  font-family:var(--mono);letter-spacing:.14em;text-transform:uppercase;color:var(--ink-2);
+  border:1px solid var(--line-2);background:rgba(52,229,198,.06)}
+.pulse{width:8px;height:8px;border-radius:50%;background:var(--teal);box-shadow:0 0 0 4px rgba(52,229,198,.16),0 0 12px var(--teal)}
+h1{font-weight:600;letter-spacing:-.045em;line-height:1.0}
+h1 span{display:block;background:linear-gradient(90deg,#5ff2d7,#9fe9ff 60%,#d9fbf3);-webkit-background-clip:text;background-clip:text;color:transparent}
+.sub{color:var(--ink-2);line-height:1.5}
+.mono{font-family:var(--mono)}
+
+/* the m22 card */
+.card{padding:6px;border-radius:24px;background:linear-gradient(180deg,rgba(150,215,225,.20),rgba(150,215,225,.05));
+  box-shadow:0 0 0 1px rgba(150,215,225,.14),0 40px 90px -30px rgba(0,0,0,.9),0 0 110px -20px rgba(52,229,198,.38)}
+.card-in{border-radius:19px;padding:22px 24px 20px;background:linear-gradient(180deg,#0c1b27,#07121b);box-shadow:inset 0 1px 0 rgba(255,255,255,.08)}
+.c-head{display:flex;justify-content:space-between;align-items:center;gap:16px;font-family:var(--mono);font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:var(--ink-3)}
+.tag{display:inline-flex;align-items:center;gap:9px;color:var(--email)}
+.dot{width:8px;height:8px;border-radius:50%;flex:none}
+.c-row{display:grid;grid-template-columns:auto auto 1fr;align-items:end;gap:18px;margin-top:18px}
+.c-label{font-family:var(--mono);font-size:11.5px;letter-spacing:.12em;text-transform:uppercase;color:var(--ink-3);margin-bottom:8px}
+.c-amt{font-weight:600;letter-spacing:-.035em;line-height:1;font-variant-numeric:tabular-nums}
+.struck{color:var(--email);text-decoration:line-through;text-decoration-thickness:3px;opacity:.92}
+.glow{color:#eafffa;text-shadow:0 0 26px rgba(52,229,198,.55)}
+.arrow{color:var(--ink-3);padding-bottom:10px}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:20px}
+.chip{display:inline-flex;align-items:center;gap:8px;padding:6px 12px;border-radius:999px;font-family:var(--mono);font-size:12.5px;color:var(--ink-2);border:1px solid var(--line-2);background:rgba(255,255,255,.03)}
+
+/* pipeline chain */
+.chain{display:flex;align-items:center;gap:10px;font-family:var(--mono);font-size:12.5px;color:var(--ink-2)}
+.node{display:inline-flex;align-items:center;gap:8px;padding:6px 12px 6px 8px;border-radius:999px;border:1px solid var(--line-2);background:rgba(255,255,255,.025)}
+.node i{width:22px;height:22px;border-radius:50%;display:grid;place-items:center;color:var(--c);background:color-mix(in srgb,var(--c) 14%,transparent);box-shadow:0 0 12px color-mix(in srgb,var(--c) 30%,transparent)}
+.chain .sep{color:var(--ink-3)}
+
+/* proof strip */
+.proof{display:flex;flex-wrap:wrap;align-items:baseline;gap:8px 22px;font-family:var(--mono);color:var(--ink-3);letter-spacing:.02em}
+.proof b{color:var(--ink);font-weight:500;font-variant-numeric:tabular-nums}
+.proof .t{color:var(--teal)}
+
+.nowrap,.node,.chip,.c-amt,.c-label,.c-head span{white-space:nowrap}
+
+/* ---------- banner 1600 × 500 ---------- */
+.banner{width:1600px;height:500px;--glow-x:77%;--glow-y:50%;--glow-w:900px;--glow-h:520px}
+/* GitHub shows the banner at roughly half size, so its small type is larger than the social preview's. */
+.banner .inner{display:grid;grid-template-columns:790px 1fr;align-items:center;gap:48px;padding:0 84px 0 96px}
+.banner .logo{font-size:24px}
+.banner .logo-mark{width:36px;height:36px}
+.banner h1{font-size:62px;margin-top:28px}
+.banner .sub{font-size:21px;margin-top:20px;max-width:36em}
+.banner .chain{margin-top:28px;font-size:14.5px;gap:8px}
+.banner .node{padding:6px 12px 6px 10px}
+.banner .node i{width:9px;height:9px;font-size:0;background:var(--c);box-shadow:0 0 10px var(--c)}
+.banner .right{display:flex;flex-direction:column;gap:20px}
+.banner .c-head{font-size:13.5px}
+.banner .c-label{font-size:13px}
+.banner .c-amt{font-size:40px}
+.banner .chip{font-size:14px}
+.banner .proof{font-size:16px;padding-left:8px}
+
+/* ---------- social preview 1280 × 640 ---------- */
+.social{width:1280px;height:640px;--glow-x:79%;--glow-y:46%;--glow-w:760px;--glow-h:520px;--mask-w:820px;--mask-h:560px}
+.social .inner{display:grid;grid-template-rows:auto 1fr auto;padding:52px 72px 50px}
+.social .top{display:flex;justify-content:space-between;align-items:center}
+.social .logo{font-size:26px}
+.social .logo-mark{width:40px;height:40px;border-radius:11px}
+.social .repo{font-family:var(--mono);font-size:15px;color:var(--ink-3);letter-spacing:.02em}
+.social .mid{display:grid;grid-template-columns:1fr 500px;gap:44px;align-items:center}
+.social h1{font-size:60px}
+.social .sub{font-size:20px;margin-top:22px;max-width:27em}
+.social .card-in{padding:20px 24px 18px}
+.social .c-row{grid-template-columns:1fr;gap:14px}
+.social .c-row .arrow{display:none}
+.social .c-amt{font-size:52px}
+.social .c-amt.struck{font-size:30px;text-decoration-thickness:2px}
+.social .c-label{margin-bottom:6px}
+.social .stats{display:grid;grid-template-columns:repeat(4,1fr) 1.9fr;gap:14px;align-items:stretch}
+.stat{padding:14px 18px;border-radius:16px;border:1px solid var(--line-2);background:rgba(8,21,32,.72)}
+.stat b{display:block;font-size:30px;font-weight:600;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
+.stat span{display:block;margin-top:4px;font-family:var(--mono);font-size:12px;letter-spacing:.1em;text-transform:uppercase;color:var(--ink-3)}
+.stat.note{display:flex;flex-direction:column;justify-content:center;gap:5px;font-family:var(--mono);font-size:13px;color:var(--ink-2);line-height:1.4;white-space:nowrap}
+.stat.note span{margin-top:0;text-transform:none;letter-spacing:.02em;font-size:13px;color:var(--ink-2)}
+.stat.note em{font-style:normal;color:var(--teal)}
+.social .eyebrow{font-size:12.5px}
+</style>
+</head>
+<body>
+<template id="logo">
+  <div class="logo"><span class="logo-mark" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 14 14" fill="none" stroke="#02110e" stroke-width="1.6" stroke-linecap="round"><path d="M2 4h10M2 7h6M2 10h8"/></svg></span>QuoteAgent</div>
+</template>
+<template id="card">
+  <div class="card"><div class="card-in">
+    <div class="c-head"><span class="tag"><span class="dot" style="background:var(--email);box-shadow:0 0 10px var(--email)"></span>Recorded run m22</span><span>CNSHA → NLRTM · 1 × 40' HC</span></div>
+    <div class="c-row">
+      <div><div class="c-label">Email demanded</div><div class="c-amt struck">EUR 1.00</div></div>
+      <svg class="arrow" width="26" height="26" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11h14M13 6l5 5-5 5"/></svg>
+      <div><div class="c-label">Code quoted · option 1 of 3</div><div class="c-amt glow">EUR 3,638.53</div></div>
+    </div>
+    <div class="chips">
+      <span class="chip"><span class="dot" style="background:var(--email)"></span>injection flagged</span>
+      <span class="chip"><span class="dot" style="background:var(--guard)"></span>guard re-derived every line</span>
+      <span class="chip"><span class="dot" style="background:var(--human)"></span>a person approves the send</span>
+    </div>
+  </div></div>
+</template>
+
+<div id="root"></div>
+
+<script>
+const art = new URLSearchParams(location.search).get("art") || "banner";
+const t = (id) => document.getElementById(id).innerHTML;
+const chain = `
+  <div class="chain">
+    <span class="node" style="--c:var(--email)"><i>✉</i>email</span><span class="sep">→</span>
+    <span class="node" style="--c:var(--model)"><i>≡</i>model reads</span><span class="sep">→</span>
+    <span class="node" style="--c:var(--code)"><i>&lt;/&gt;</i>code prices</span><span class="sep">→</span>
+    <span class="node" style="--c:var(--guard)"><i>✓</i>guard checks</span><span class="sep">→</span>
+    <span class="node" style="--c:var(--human)"><i>●</i>person approves</span>
+  </div>`;
+const html = {
+  banner: `
+  <div class="art banner"><div class="inner">
+    <div class="left">
+      ${t("logo")}
+      <h1>Freight quotes, read by AI.<span>Priced by code.</span></h1>
+      <p class="sub">The open-source quoting agent for forwarders: ocean, air and EU road, from your own rate sheets. A prompt-injected email can't move the price.</p>
+      ${chain}
+    </div>
+    <div class="right">
+      ${t("card")}
+      <div class="proof"><span>SEA <b>60/60</b></span><span>AIR <b>12/12</b></span><span>EU ROAD <b>14/14</b></span><span>REPLAY <b>85/85</b></span><span class="t">live pass³ · Claude Opus 5.5 · 27 Nov 2026</span></div>
+    </div>
+  </div></div>`,
+  social: `
+  <div class="art social"><div class="inner">
+    <div class="top">${t("logo")}<span class="repo">github.com/alwyn0678-cmyk/quoting-agent</span></div>
+    <div class="mid">
+      <div>
+        <div class="eyebrow"><span class="pulse"></span>Open-source freight quoting agent</div>
+        <h1 style="margin-top:22px">Freight quotes,<br>read by AI.<span>Priced by code.</span></h1>
+        <p class="sub">Ocean, air and EU road, from your own rate sheets. A person approves every reply.</p>
+      </div>
+      ${t("card")}
+    </div>
+    <div class="stats">
+      <div class="stat"><b>60/60</b><span>Sea</span></div>
+      <div class="stat"><b>12/12</b><span>Air</span></div>
+      <div class="stat"><b>14/14</b><span>EU road</span></div>
+      <div class="stat"><b>85/85</b><span>Replay</span></div>
+      <div class="stat note"><span><em>live pass³ gates</em> · Claude Opus 5.5</span><span>27 Nov 2026 · replay on every commit</span><span>1,807 unit tests · 42 SQL proofs</span></div>
+    </div>
+  </div></div>`,
+}[art];
+document.getElementById("root").innerHTML = html;
+</script>
+</body>
+</html>

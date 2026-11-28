@@ -1,0 +1,57 @@
+name: Feature request
+description: Propose a change to how QuoteAgent reads, prices, drafts, imports or reviews.
+title: "[feature] "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        A new transport mode or a carrier rate-sheet layout has its own form ("New mode or rate-sheet format").
+        Check [docs/ROADMAP.md](https://github.com/alwyn0678-cmyk/quoting-agent/blob/main/docs/ROADMAP.md) first: it may already be planned.
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem
+      description: What a forwarder, reviewer or developer can't do today, in their words. A concrete example beats a general one.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What you propose
+      description: The behaviour you want, and how a test would show it works.
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      multiple: true
+      options:
+        - Extraction (the model step)
+        - Gate / escalation reasons
+        - Pricing / tariffs / margins / FX
+        - Guard
+        - Reply drafting / phrasebook / languages
+        - Rate-sheet import
+        - Reviewer dashboard
+        - Mail (Graph poll, outbox)
+        - Evals / tests
+        - Self-hosting / install
+        - Docs
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+  - type: checkboxes
+    id: invariants
+    attributes:
+      label: Invariants
+      description: See CONTRIBUTING.md → "The invariants".
+      options:
+        - label: The proposal keeps every number, decision and outbound action in deterministic code. The model handles language only.
+          required: true
+        - label: Nothing in the proposal lets untrusted text (email, attachment, sheet) reach an outbound message or a later prompt as instructions.
+          required: true

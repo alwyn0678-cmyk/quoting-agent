@@ -1,0 +1,80 @@
+name: Bug report
+description: Something priced, escalated, imported or rendered wrongly, or a command that fails.
+title: "[bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. Use **fictional data only**: `*.example` addresses, invented company names, no real
+        tariffs, no keys. A security problem (a prompt injection that moves a price or a recipient, an approval
+        bypass, a tenant leak) goes through [SECURITY.md](https://github.com/alwyn0678-cmyk/quoting-agent/blob/main/SECURITY.md), not here.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Where did it happen?
+      options:
+        - CLI quote, replay mode (no key)
+        - CLI quote, live model
+        - Rate-sheet import (npm run rates)
+        - Reviewer dashboard / npm run trial
+        - Evals (eval:replay, eval:ingest, eval:gate)
+        - SQL proofs / local Supabase
+        - Mail poll / outbox (Graph, Trigger.dev)
+        - Docs
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: command
+    attributes:
+      label: Command or steps
+      description: The exact command (with its flags) or the clicks that reproduce it.
+      placeholder: |
+        export QUOTEAGENT_MODEL=demo/replay QUOTEAGENT_EXTRACT_MODEL=demo/replay QUOTEAGENT_DRAFT_MODEL=demo/replay
+        npm start -- evals/fixtures/m29-linkport-air-volume-wins.json --tenant linkport
+      render: shell
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+      description: For a pricing bug, the price you expected and how you got it (rule, worked example, or source).
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened
+      description: The output, total or escalation reason (e.g. `out_of_scope_lane`), or the error. Paste text, not screenshots, where you can.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: input
+    attributes:
+      label: The email or rate sheet (fictionalised)
+      description: For an extraction or pricing bug, the request as a fixture JSON (`{"from", "subject", "body"}`), or the sheet layout. Attach a small sheet with invented numbers if it helps.
+      render: json
+  - type: input
+    id: version
+    attributes:
+      label: Commit
+      description: Output of `git rev-parse --short HEAD`.
+    validations:
+      required: true
+  - type: input
+    id: env
+    attributes:
+      label: Environment
+      description: OS, `node --version`, and the model if live (e.g. anthropic/claude-opus-5-5).
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before submitting
+      options:
+        - label: The report contains no real customer data, real tariffs, keys or tokens.
+          required: true
+        - label: This is not a security vulnerability (those go to SECURITY.md).
+          required: true

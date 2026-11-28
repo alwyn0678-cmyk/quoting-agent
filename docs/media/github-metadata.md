@@ -1,0 +1,76 @@
+# GitHub repository metadata (proposal)
+
+This is the "About" box, the topics and the social preview for the public repository. Nothing here has been
+applied: the maintainer runs the commands below.
+
+## Description (294 of 350 characters)
+
+> Open-source AI agent that answers freight quote requests from a forwarder's own rate sheets: ocean FCL/LCL, air, EU road. The model reads the email; deterministic TypeScript prices every line, with a receipt. Prompt injections are flagged and cannot move a price. A person approves every reply.
+
+It replaces the current description. That one mentions "Supabase pgvector", but RAG was retired in P1a.
+
+## Website
+
+https://quoteagent-demo.vercel.app (the keyless live demo).
+
+## Topics (15)
+
+`ai-agents` · `llm` · `anthropic` · `evals` · `prompt-injection` · `human-in-the-loop` · `freight` ·
+`freight-forwarding` · `logistics` · `supply-chain` · `shipping` · `quoting` · `pricing-engine` · `typescript` ·
+`supabase`
+
+The changes from today's topics:
+
+| Topic | Change | Why |
+|---|---|---|
+| `ai-agent` | swap for `ai-agents` | the plural is the one large agent repos use (browser-use, crewAI) |
+| `rag`, `pgvector` | remove | RAG was retired in P1a; no vector search ships |
+| `claude` | remove | `anthropic` covers the vendor; the agent is provider-agnostic |
+| `nextjs`, `tdd` | remove | they describe how it is built, not what it is. The 20-topic limit is better spent on discovery terms |
+| `freight`, `supply-chain`, `shipping`, `quoting`, `pricing-engine`, `human-in-the-loop`, `evals` | add | these are what a forwarder, a freight-tech engineer or an agent builder searches for |
+
+## Commands (not run)
+
+```bash
+gh repo edit alwyn0678-cmyk/quoting-agent \
+  --description "Open-source AI agent that answers freight quote requests from a forwarder's own rate sheets: ocean FCL/LCL, air, EU road. The model reads the email; deterministic TypeScript prices every line, with a receipt. Prompt injections are flagged and cannot move a price. A person approves every reply." \
+  --homepage "https://quoteagent-demo.vercel.app" \
+  --remove-topic ai-agent,claude,rag,pgvector,nextjs,tdd \
+  --add-topic ai-agents,evals,human-in-the-loop,freight,supply-chain,shipping,quoting,pricing-engine
+```
+
+The labels the issue forms use. `bug`, `enhancement` and `good first issue` exist by default; `domain` does not:
+
+```bash
+gh label create domain --repo alwyn0678-cmyk/quoting-agent --color 0e8a7d \
+  --description "Freight knowledge: a pricing rule, a rate-sheet layout, a translation"
+```
+
+## By hand (no CLI or API for these)
+
+1. **Social preview:** Settings → General → Social preview → upload `docs/media/social-preview.png`
+   (1280 × 640).
+2. **Private vulnerability reporting:** Settings → Code security → enable it. Then the "Report a vulnerability"
+   link in `SECURITY.md` and the issue chooser works.
+3. **Fill in the placeholders:**
+   - `[INSERT CONTACT METHOD]` in `CODE_OF_CONDUCT.md`
+   - `[SECURITY CONTACT, …]` in `SECURITY.md`
+
+   Use a project address or a form, not a personal inbox.
+4. **Optional:** open one issue per entry in `docs/GOOD_FIRST_ISSUES.md`, labelled `good first issue` (and `domain`
+   for 7–10). GitHub then lists them at `/contribute`.
+
+## The images
+
+| File | Size | Used by |
+|---|---|---|
+| `docs/media/readme-banner.png` | 1600 × 500 | the README's first screen |
+| `docs/media/social-preview.png` | 1280 × 640 | link previews (set by hand, step 1) |
+| `docs/media/demo.gif` | not yet made | the README's "See it catch a prompt injection" section; it is recorded from the redesigned demo |
+
+Both PNGs are rendered from `docs/media/source/launch-art.html` in headless Chrome; the command is in that file.
+They carry only real figures:
+- run m22: EUR 1.00 demanded, EUR 3,638.53 quoted
+- the 27 Nov 2026 live gates: 60/60, 12/12 and 14/14, pass^3, on Claude Opus 5.5
+- replay 85/85
+- 1,807 unit tests and 42 SQL proofs
