@@ -13,7 +13,8 @@ import { xlsxBytes } from "../packages/rates/src/testing/workbook.js";
  * Live proof of the rates CLI's --upload (npm run eval:live-rates-cli; P2a C2). Against a Supabase stack — run
  * it on the LOCAL one, with the keys of `supabase status -o env` (API_URL, ANON_KEY, SERVICE_ROLE_KEY as
  * SUPABASE_URL, SUPABASE_ANON_KEY, SUPABASE_SERVICE_ROLE_KEY):
- *   1. G03 uploads as a draft import through create_rate_import (service role); the stored row's issues,
+ *   1. G03 uploads through create_rate_import (service role), diffed against the mapping's active snapshots
+ *      (get_mapping_active_snapshots, migration 0039 — none: a first import); the stored row's issues,
  *      reconciliation and diff parse in the stored shapes and equal the CLI's own report; a second upload
  *      returns the same import (idempotent);
  *   2. G01 (until further notice) is stored blocked with its tariff open-ended; G12's .xlsm is stored blocked
@@ -59,7 +60,7 @@ async function cli(...argv: string[]): Promise<{ code: number; out: string[]; re
     writeFile: (_p: string, t: string) => { report = JSON.parse(t) as ImportReport; },
   };
   const code = await runRatesCli(argv, deps);
-  const importId = /uploaded: draft import ([0-9a-f-]{36})/.exec(out.join("\n"))?.[1] ?? null;
+  const importId = /uploaded: import ([0-9a-f-]{36})/.exec(out.join("\n"))?.[1] ?? null;
   if (!report) throw new Error(`no report: ${out.join("\n")}`);
   return { code, out, report, importId };
 }
@@ -94,8 +95,9 @@ async function main(): Promise<void> {
     check("… and equal the CLI's report: the one issue list, { tables, totals }, the DiffReport",
       isDeepStrictEqual([back.issues, back.reconciliation, back.diff], [g03.report.issues, g03.report.reconciliation, g03.report.diff]));
   }
+  const withoutHash = row.tariffs.map((x) => { const { canonical_hash: _, ...t } = x as TariffWire & { canonical_hash?: unknown }; return t; });
   check("the stored tariffs are the report's (jsonb orders keys its own way), for the tenant",
-    isDeepStrictEqual(row.tariffs, g03.report.result.tariffs) && row.tariffs.every((x) => x.tenant_id === T));
+    isDeepStrictEqual(withoutHash, g03.report.result.tariffs) && row.tariffs.every((x) => x.tenant_id === T));
   check("the database's diff hash is a sha256", /^[0-9a-f]{64}$/.test(row.diff_hash));
   const again = await cli("import", ...g("G03"));
   check("a second identical upload returns the same import (idempotent)", again.importId === g03.importId, [again.importId, g03.importId]);

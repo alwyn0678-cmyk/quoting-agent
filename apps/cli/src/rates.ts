@@ -7,32 +7,38 @@ import { createClient } from "@supabase/supabase-js";
 import { ensureLocalUnlocode } from "../../../packages/agents/src/sources/unlocode.js";
 import { isIsoDate } from "../../../packages/core/src/time/dates.js";
 import {
-  importRateFile, importRecord, parseMappingYaml, recordViolations,
-  type Catalog, type ImportRecord, type ImportReport, type ImportTariff, type Issue, type MappingSpec,
+  importRateFile, importRecord, parseActiveSnapshots, parseMappingYaml, recordViolations,
+  type ActiveSnapshots, type Catalog, type ImportRecord, type ImportReport, type ImportTariff, type Issue, type MappingSpec,
 } from "../../../packages/rates/src/index.js";
 
 export const USAGE = `usage: npm run rates -- import <file> --mapping <file.yaml> [options]
 
-  Imports a rate sheet (.xlsx / .csv) through a saved mapping, offline, and prints the report: status,
-  blocking issues with their cells, warnings to acknowledge, the reconciliation, the diff, and the path of
-  the full JSON report. Exit code 1 when the import is blocked, 2 on a usage or file error.
+  Imports a rate sheet (.xlsx / .csv) through a saved mapping and prints the report: status, blocking
+  issues with their cells, warnings to acknowledge, the reconciliation, what the diff was computed against,
+  the diff, and the path of the full JSON report. Exit code 1 when the import is blocked, 2 on a usage or
+  file error.
 
   --tenant <id>        the tenant the tariffs are for (default: local); with --upload, the tenant's uuid
   --as-of <date>       the import's as-of date, YYYY-MM-DD (default: today, UTC)
   --valid-to <date>    preview only: what activation would store with this reviewer end date for an
                        open-ended ("until further notice") import — never stored, never applied
-  --previous <file>    the active snapshot to diff against (a tariff JSON, or an array of them)
+  --previous <file>    offline preview only: a snapshot to diff against (a tariff JSON, or an array of
+                       them); refused with --upload
   --catalog <file>     the tenant's charge catalogue {"charge_codes": [...], "fuel_rules": {...}, "tariffs": [...]}
                        (default: the mapping's own codes, so an unknown charge code cannot be caught)
-  --upload             store the import as a draft (create_rate_import) with SUPABASE_URL and
-                       SUPABASE_SERVICE_ROLE_KEY from the environment. Activation is never the CLI's:
-                       a reviewer activates in the dashboard.
+  --upload             store the import, ready or blocked (create_rate_import), with SUPABASE_URL and
+                       SUPABASE_SERVICE_ROLE_KEY from the environment. The diff and every change warning
+                       are computed against the database's active snapshots of the mapping
+                       (get_mapping_active_snapshots), stored as the import's diff base. Activation is
+                       never the CLI's: a reviewer activates in the dashboard.
 
   A port code outside the curated list is checked against the UN/LOCODE list once \`npm run data:unlocode\`
   has installed it; without the list it is imported with the warning INGEST_PLACE_UNVERIFIED.`;
 
-/** What `create_rate_import` is called through (a Supabase client, or a test double). */
+/** What the database is called through (a Supabase client, or a test double). */
 export interface RpcClient {
+  /** get_mapping_active_snapshots (migration 0039): the tenant's active snapshots of one mapping. */
+  activeSnapshots(tenantId: string, mappingId: string): PromiseLike<{ data: unknown; error: { message: string; code?: string } | null }>;
   rpc(fn: "create_rate_import", args: ImportRecord): PromiseLike<{ data: unknown; error: { message: string } | null }>;
   status(importId: string): PromiseLike<string | null>;
 }
@@ -63,8 +69,24 @@ export function mappingCodes(m: MappingSpec): string[] {
 const issueLine = (i: Issue) => `    ${i.code}${i.cell ? `  ${i.cell}` : ""}  ${i.message}`;
 const day = (t: ImportTariff) => `${t.valid_from} → ${t.valid_to ?? "open (until further notice)"}`;
 
-/** The offline report, as printed. */
-export function formatReport(r: ImportReport, ctx: { tenant: string; asOf: string; catalogNote: string | null; reportPath: string }): string[] {
+/** What the diff was computed against, as the report says it. */
+export function diffBaseLine(r: ImportReport, base: { host: string } | { previous: string; tariffs: number } | null): string {
+  if (r.diff_base) {
+    if (r.diff_base.snapshots.length === 0) return "no previous snapshot — first import for this mapping";
+    const list = r.diff_base.snapshots.map((s) => `${s.tariff_id}@${s.version} (snapshot ${s.id.slice(0, 8)}…)`).join(", ");
+    return `diff against the active snapshots of mapping ${r.diff_base.mapping_id}${base && "host" in base ? ` on ${base.host}` : ""}: ${list}`;
+  }
+  if (base && "previous" in base) {
+    const n = `${base.tariffs} tariff${base.tariffs === 1 ? "" : "s"}`;
+    return `diff against --previous ${base.previous} (${n}) — an offline preview; --upload diffs against the database's active snapshots`;
+  }
+  return "diff against nothing — offline without --previous; --upload diffs against the database's active snapshots of this mapping";
+}
+
+/** The report, as printed. */
+export function formatReport(
+  r: ImportReport, ctx: { tenant: string; asOf: string; catalogNote: string | null; reportPath: string; diffBase: string },
+): string[] {
   const out: string[] = [];
   const statusText = { blocked: "BLOCKED", needs_acknowledgement: "NEEDS ACKNOWLEDGEMENT", ready: "READY" } as const;
   out.push(`rates import  ${r.file.name}  (${r.file.bytes} bytes${r.file.sha256 ? `, sha256 ${r.file.sha256.slice(0, 12)}…` : ""})`);
@@ -86,7 +108,8 @@ export function formatReport(r: ImportReport, ctx: { tenant: string; asOf: strin
   out.push(`tariffs: ${r.result.tariffs.length}`);
   for (const t of r.result.tariffs) out.push(`    ${t.id}  ${[...new Set(t.lines.map((l) => l.mode))].join("/")}  ${t.lines.length} lines  ${day(t)}  version ${t.version}`);
   const c = r.diff.counts;
-  out.push(`diff against the previous snapshot: ${c.ADDED} added · ${c.REMOVED} removed · ${c.CHANGED} changed · ${c.VALIDITY_ONLY} validity only · ${c.UNCHANGED} unchanged`);
+  out.push(ctx.diffBase);
+  out.push(`    ${c.ADDED} added · ${c.REMOVED} removed · ${c.CHANGED} changed · ${c.VALIDITY_ONLY} validity only · ${c.UNCHANGED} unchanged`);
   for (const row of r.diff.rows.filter((x) => x.bucket === "CHANGED").slice(0, 10)) {
     out.push(`    ${row.key_text}: ${row.changes.map((ch) => `${ch.field} ${ch.old} → ${ch.new}${ch.delta_pct ? ` (${ch.delta_pct} %)` : ""}`).join("; ")}  ${row.new?.source ?? ""}`);
   }
@@ -131,8 +154,12 @@ export async function runRatesCli(argv: readonly string[], deps: CliDeps): Promi
   const asOf = v["as-of"] ?? deps.today();
   if (!isIsoDate(asOf)) return fail(`--as-of '${asOf}' is not a date (YYYY-MM-DD)`);
   if (v["valid-to"] !== undefined && !isIsoDate(v["valid-to"])) return fail(`--valid-to '${v["valid-to"]}' is not a date (YYYY-MM-DD)`);
-  const tenant = v.tenant ?? "local";
+  // The database stores a tenant uuid in lower case, and the tariffs' core hash covers it.
+  const tenant = v.upload ? (v.tenant ?? "").toLowerCase() : v.tenant ?? "local";
   if (v.upload && !UUID.test(tenant)) return fail("--upload needs --tenant <the tenant's uuid>");
+  if (v.upload && v.previous) {
+    return fail("--previous is for offline previews: --upload diffs against the database's active snapshots of the mapping");
+  }
 
   const load = (p: string, what: string): Uint8Array | null => {
     try {
@@ -180,14 +207,8 @@ export async function runRatesCli(argv: readonly string[], deps: CliDeps): Promi
     catalogNote = null;
   }
 
-  const file = { name: basename(path), bytes };
-  const report = await importRateFile(file, m.mapping, {
-    tenantId: tenant, asOf, catalog, previous, ...(v["valid-to"] !== undefined ? { reviewerValidTo: v["valid-to"] } : {}),
-  });
-  const reportPath = join(tmpdir(), "quoteagent-rates", `${basename(path).replace(/[^A-Za-z0-9._-]/g, "_")}.${(report.file.sha256 ?? "unread").slice(0, 8)}.report.json`);
-  deps.writeFile(reportPath, `${JSON.stringify(report, null, 2)}\n`);
-  for (const line of formatReport(report, { tenant, asOf, catalogNote, reportPath })) deps.out(line);
-
+  // --upload: the diff's base is the database's own active snapshots of the mapping, read first (fail closed).
+  let upload: { client: RpcClient; host: string; active: ActiveSnapshots } | null = null;
   if (v.upload) {
     const url = deps.env.SUPABASE_URL ?? "";
     const key = deps.env.SUPABASE_SERVICE_ROLE_KEY ?? "";
@@ -195,19 +216,47 @@ export async function runRatesCli(argv: readonly string[], deps: CliDeps): Promi
       deps.out("--upload needs SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY in the environment");
       return 2;
     }
+    const client = deps.connect(url, key);
+    const read = await client.activeSnapshots(tenant, m.mapping.mapping);
+    if (read.error) {
+      deps.out(read.error.code === "PGRST202"
+        ? "the database has no get_mapping_active_snapshots (migration 0039): nothing is uploaded"
+        : `cannot read the active snapshots of mapping ${m.mapping.mapping}: ${read.error.message}`);
+      return 2;
+    }
+    const parsed = parseActiveSnapshots(read.data, { tenantId: tenant, mappingId: m.mapping.mapping });
+    if (!parsed.ok) {
+      deps.out(`cannot use the active snapshots of mapping ${m.mapping.mapping}: ${parsed.errors.join("; ")} — nothing is uploaded`);
+      return 2;
+    }
+    upload = { client, host: new URL(url).host, active: parsed.active };
+  }
+
+  const file = { name: basename(path), bytes };
+  const report = await importRateFile(file, m.mapping, {
+    tenantId: tenant, asOf, catalog, ...(upload ? { active: upload.active } : { previous }),
+    ...(v["valid-to"] !== undefined ? { reviewerValidTo: v["valid-to"] } : {}),
+  });
+  const safeName = basename(path).replace(/[^A-Za-z0-9._-]/g, "_");
+  const reportPath = join(tmpdir(), "quoteagent-rates", `${safeName}.${(report.file.sha256 ?? "unread").slice(0, 8)}.report.json`);
+  deps.writeFile(reportPath, `${JSON.stringify(report, null, 2)}\n`);
+  const base = upload ? { host: upload.host } : v.previous ? { previous: v.previous, tariffs: previous.length } : null;
+  for (const line of formatReport(report, { tenant, asOf, catalogNote, reportPath, diffBase: diffBaseLine(report, base) })) deps.out(line);
+
+  if (upload) {
     const record = importRecord(report, file, m.mapping, { tenantId: tenant, createdBy: "rates-cli" });
     const violations = recordViolations(record);
     if (violations.length > 0) {
       deps.out(`not uploaded — the import would be refused: ${violations.join("; ")}`);
       return 2;
     }
-    const client = deps.connect(url, key);
-    const { data, error } = await client.rpc("create_rate_import", record);
+    const { data, error } = await upload.client.rpc("create_rate_import", record);
     if (error || typeof data !== "string") {
       deps.out(`upload failed: ${error?.message ?? "no import id returned"}`);
       return 2;
     }
-    deps.out(`uploaded: draft import ${data} on ${new URL(url).host}, stored ${(await client.status(data)) ?? "?"} — a reviewer activates it in the dashboard`);
+    const stored = (await upload.client.status(data)) ?? "?";
+    deps.out(`uploaded: import ${data} on ${upload.host}, stored ${stored} — a reviewer activates it in the dashboard`);
   }
   return report.activation.status === "blocked" ? 1 : 0;
 }
@@ -224,6 +273,7 @@ export const realDeps = (): CliDeps => ({
   connect: (url, key) => {
     const sb = createClient(url, key, { auth: { autoRefreshToken: false, persistSession: false } });
     return {
+      activeSnapshots: (tenantId, mappingId) => sb.rpc("get_mapping_active_snapshots", { p_tenant_id: tenantId, p_mapping_id: mappingId }),
       rpc: (fn, args) => sb.rpc(fn, args),
       status: async (id) => ((await sb.from("rate_imports").select("status").eq("id", id).maybeSingle()).data as { status: string } | null)?.status ?? null,
     };
