@@ -34,3 +34,13 @@ United Nations Economic Commission for Europe (UNECE).
   in packages/core/src/places/ports.ts, written by this project. The test suite uses a small fixture of real
   codes and names, written into the tests. The United Nations provides its materials "as is", without
   warranty of any kind.
+
+Fonts (the public demo, apps/demo) — SIL Open Font License, Version 1.1 (https://openfontlicense.org/).
+  The demo self-hosts WOFF2 files, Latin subset only, installed from the Fontsource npm packages as
+  devDependencies and bundled into its static build; they are not modified.
+  - Instrument Sans (variable, weights 400–700): Copyright 2022 The Instrument Sans Project Authors
+    (https://github.com/Instrument/instrument-sans). Package @fontsource-variable/instrument-sans 5.3.0.
+  - IBM Plex Mono (400 and 500): Copyright 2017 IBM Corp. (https://github.com/IBM/plex), with Reserved
+    Font Name "Plex". Package @fontsource/ibm-plex-mono 5.3.0.
+  The full licence text ships with each package (node_modules/<package>/LICENSE). The fonts may be used,
+  bundled and redistributed with software; they may not be sold by themselves.

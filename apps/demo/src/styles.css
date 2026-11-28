@@ -1,5 +1,58 @@
-/* QuoteAgent demo — one restrained system: warm neutral paper, ink, and four semantic hues that mark who
-   acts at each step (untrusted input, the model, code, a person). System font stacks: no web fonts. */
+/* QuoteAgent demo, direction "Instrument": a calibrated instrument on warm paper. Warm neutral paper, ink, a
+   highlighter, and four semantic hues that mark who acts at each step (untrusted input, the model, code, a person).
+   Type: Instrument Sans (variable) for text and display, IBM Plex Mono for labels, codes, cells and ids. Both are
+   self-hosted WOFF2, Latin subset only (SIL OFL 1.1, see NOTICE); other scripts (the Chinese reply) keep the system
+   font through unicode-range. The fallbacks are metric-adjusted (size-adjust and overrides from each face's average
+   width and vertical metrics against Arial and Courier New), so the swap barely moves a line. */
+
+@font-face {
+  font-family: "Instrument Sans";
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url("@fontsource-variable/instrument-sans/files/instrument-sans-latin-wght-normal.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: "IBM Plex Mono";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("@fontsource/ibm-plex-mono/files/ibm-plex-mono-latin-400-normal.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: "IBM Plex Mono";
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url("@fontsource/ibm-plex-mono/files/ibm-plex-mono-latin-500-normal.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+/* Instrument Sans: average width 458/1000, ascent 970, descent 250; Arial 913/2048, so size-adjust 102.74 %. */
+@font-face {
+  font-family: "Instrument Sans Fallback";
+  src: local("Arial"), local("ArialMT"), local("Helvetica");
+  size-adjust: 102.74%;
+  ascent-override: 94.42%;
+  descent-override: 24.33%;
+  line-gap-override: 0%;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+/* IBM Plex Mono: average width 600/1000, ascent 1025, descent 275; Courier New 1229/2048, so 99.98 %. */
+@font-face {
+  font-family: "IBM Plex Mono Fallback";
+  src: local("Courier New"), local("CourierNewPSMT");
+  size-adjust: 99.98%;
+  ascent-override: 102.52%;
+  descent-override: 27.5%;
+  line-gap-override: 0%;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
 
 :root {
   color-scheme: light;
@@ -23,13 +76,16 @@
   --escalate-soft: #f9ecdb;
   --human: #15171b;
   --human-soft: #ebebe8;
+  --highlight: #fff0b3;
   --focus: #2c52c4;
   --shadow: 0 1px 0 rgba(255, 255, 255, 0.7) inset, 0 24px 48px -32px rgba(21, 23, 27, 0.28);
   --ease: cubic-bezier(0.32, 0.72, 0, 1);
   --radius: 14px;
-  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
-  --font-display: -apple-system, BlinkMacSystemFont, "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
-  --font-mono: ui-monospace, "SF Mono", SFMono-Regular, "Cascadia Code", "JetBrains Mono", Menlo, Consolas, monospace;
+  --font-sans: "Instrument Sans", "Instrument Sans Fallback", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  --font-display: var(--font-sans);
+  --font-mono: "IBM Plex Mono", "IBM Plex Mono Fallback", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --display-weight: 600;
+  --display-tracking: -0.03em;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -55,6 +111,7 @@
     --escalate-soft: rgba(243, 180, 100, 0.13);
     --human: #ecedef;
     --human-soft: rgba(236, 237, 239, 0.1);
+    --highlight: #524313;
     --focus: #95afff;
     --shadow: 0 1px 0 rgba(255, 255, 255, 0.04) inset, 0 24px 48px -28px rgba(0, 0, 0, 0.7);
   }
@@ -82,6 +139,7 @@
   --escalate-soft: rgba(243, 180, 100, 0.13);
   --human: #ecedef;
   --human-soft: rgba(236, 237, 239, 0.1);
+  --highlight: #524313;
   --focus: #95afff;
   --shadow: 0 1px 0 rgba(255, 255, 255, 0.04) inset, 0 24px 48px -28px rgba(0, 0, 0, 0.7);
 }
@@ -105,7 +163,16 @@ body {
   font-size: 16px;
   line-height: 1.55;
   -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;
+}
+
+/* Only Plex Mono 400 and 500 are loaded: a heavier mono request takes 500, never a smeared fake bold. */
+.mono,
+code,
+pre,
+.code {
+  font-synthesis-weight: none;
 }
 
 h1,
@@ -141,7 +208,16 @@ a:hover {
 .mono {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
-  letter-spacing: -0.01em;
+  letter-spacing: 0;
+}
+
+/* An instrument marking: mono, small, upper case, open tracking. Labels, not prose. */
+.label {
+  font-family: var(--font-mono);
+  font-size: 0.6875rem;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
 }
 
 .muted {
@@ -296,24 +372,31 @@ a:hover {
 .eyebrow {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   margin-bottom: 18px;
-  padding: 5px 11px;
-  border-radius: 999px;
-  background: var(--tint);
   color: var(--ink-2);
+  font-family: var(--font-mono);
   font-size: 0.75rem;
-  font-weight: 600;
-  letter-spacing: 0.08em;
+  font-weight: 500;
+  letter-spacing: 0.07em;
   text-transform: uppercase;
+}
+
+/* A calibration tick: a short rule ending in a square mark. */
+.eyebrow::before {
+  content: "";
+  flex: none;
+  width: 18px;
+  height: 7px;
+  background: linear-gradient(var(--accent), var(--accent)) right / 7px 7px no-repeat, linear-gradient(var(--line-2), var(--line-2)) left center / 11px 1px no-repeat;
 }
 
 h1 {
   font-family: var(--font-display);
   font-size: clamp(2.125rem, 1.45rem + 2.4vw, 3.25rem);
-  font-weight: 680;
-  line-height: 1.04;
-  letter-spacing: -0.036em;
+  font-weight: var(--display-weight);
+  line-height: 1.05;
+  letter-spacing: var(--display-tracking);
   text-wrap: balance;
 }
 
@@ -326,9 +409,9 @@ h1 {
 h2 {
   font-family: var(--font-display);
   font-size: clamp(1.75rem, 1.2rem + 2.2vw, 2.625rem);
-  font-weight: 660;
+  font-weight: var(--display-weight);
   line-height: 1.08;
-  letter-spacing: -0.032em;
+  letter-spacing: var(--display-tracking);
   text-wrap: balance;
 }
 
@@ -532,7 +615,7 @@ h2 {
 .proof-value {
   font-family: var(--font-display);
   font-size: 1.625rem;
-  font-weight: 650;
+  font-weight: var(--display-weight);
   line-height: 1.1;
   letter-spacing: -0.03em;
   font-variant-numeric: tabular-nums;
@@ -664,7 +747,7 @@ h2 {
 .figure-value {
   font-family: var(--font-display);
   font-size: clamp(1.5rem, 1.15rem + 1.3vw, 2rem);
-  font-weight: 650;
+  font-weight: var(--display-weight);
   letter-spacing: -0.03em;
   font-variant-numeric: tabular-nums;
   line-height: 1.15;
@@ -688,9 +771,10 @@ h2 {
   align-items: center;
   padding: 2px 8px;
   border-radius: 999px;
+  font-family: var(--font-mono);
   font-size: 0.6875rem;
-  font-weight: 650;
-  letter-spacing: 0.06em;
+  font-weight: 500;
+  letter-spacing: 0.05em;
   text-transform: uppercase;
   white-space: nowrap;
 }
@@ -944,11 +1028,15 @@ h2 {
   overflow-wrap: anywhere;
 }
 
+.tag.mono {
+  font-size: 0.6875rem;
+}
+
 .trace-title {
   margin-top: 16px;
   font-family: var(--font-display);
   font-size: clamp(1.375rem, 1.1rem + 1vw, 1.75rem);
-  font-weight: 660;
+  font-weight: var(--display-weight);
   line-height: 1.15;
   letter-spacing: -0.028em;
 }
@@ -1468,9 +1556,10 @@ mark.engine {
 }
 
 .check-title {
-  font-size: 0.8125rem;
-  font-weight: 650;
-  letter-spacing: 0.04em;
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  font-weight: 500;
+  letter-spacing: 0.05em;
   text-transform: uppercase;
   color: var(--ink-3);
 }
@@ -1693,7 +1782,7 @@ mark.engine {
 .option-total {
   font-family: var(--font-display);
   font-size: 1.25rem;
-  font-weight: 650;
+  font-weight: var(--display-weight);
   letter-spacing: -0.02em;
   font-variant-numeric: tabular-nums;
 }
@@ -1730,9 +1819,10 @@ td:last-child {
 
 thead th {
   color: var(--ink-3);
-  font-size: 0.75rem;
-  font-weight: 600;
-  letter-spacing: 0.04em;
+  font-family: var(--font-mono);
+  font-size: 0.6875rem;
+  font-weight: 500;
+  letter-spacing: 0.05em;
   text-transform: uppercase;
   white-space: nowrap;
 }
@@ -1754,7 +1844,7 @@ tfoot th {
 tfoot td strong {
   font-family: var(--font-display);
   font-size: 1rem;
-  font-weight: 650;
+  font-weight: var(--display-weight);
   letter-spacing: -0.01em;
 }
 
@@ -2115,9 +2205,10 @@ tfoot td strong {
 
 .mini-k {
   color: var(--ink-3);
+  font-family: var(--font-mono);
   font-size: 0.6875rem;
-  font-weight: 650;
-  letter-spacing: 0.07em;
+  font-weight: 500;
+  letter-spacing: 0.06em;
   text-transform: uppercase;
 }
 
@@ -2898,7 +2989,7 @@ pre.yaml:focus-visible {
   color: var(--ink);
   font-family: var(--font-display);
   font-size: 2rem;
-  font-weight: 650;
+  font-weight: var(--display-weight);
   line-height: 1.1;
   letter-spacing: -0.03em;
   font-variant-numeric: tabular-nums;
@@ -3008,7 +3099,7 @@ pre.yaml:focus-visible {
 .tile-v {
   font-family: var(--font-display);
   font-size: 1.75rem;
-  font-weight: 650;
+  font-weight: var(--display-weight);
   line-height: 1.1;
   letter-spacing: -0.03em;
 }
@@ -3111,9 +3202,10 @@ pre.yaml:focus-visible {
   justify-self: start;
   padding: 1px 8px;
   border-radius: 999px;
+  font-family: var(--font-mono);
   font-size: 0.6875rem;
-  font-weight: 650;
-  letter-spacing: 0.06em;
+  font-weight: 500;
+  letter-spacing: 0.05em;
   text-transform: uppercase;
 }
 
@@ -3255,9 +3347,10 @@ pre.yaml:focus-visible {
   align-items: center;
   gap: 6px 8px;
   color: var(--ink-3);
-  font-size: 0.75rem;
-  font-weight: 650;
-  letter-spacing: 0.04em;
+  font-family: var(--font-mono);
+  font-size: 0.6875rem;
+  font-weight: 500;
+  letter-spacing: 0.05em;
   text-transform: uppercase;
 }
 
@@ -3473,9 +3566,10 @@ pre.yaml:focus-visible {
 
 .chain-k {
   color: var(--ink-3);
+  font-family: var(--font-mono);
   font-size: 0.6875rem;
-  font-weight: 650;
-  letter-spacing: 0.07em;
+  font-weight: 500;
+  letter-spacing: 0.06em;
   text-transform: uppercase;
 }
 

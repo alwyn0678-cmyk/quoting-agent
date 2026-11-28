@@ -6,7 +6,7 @@
   "description": "QuoteAgent public demo — a static, keyless page built from recorded pipeline runs (public/data, written by npm run demo:data at the repo root). Self-contained package (folders, not workspaces).",
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
+    "build": "vite build && node scripts/check-build.mjs",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "smoke": "vite build --ssr src/smoke.tsx --outDir node_modules/.cache/demo-smoke --emptyOutDir && node node_modules/.cache/demo-smoke/smoke.js"
@@ -16,6 +16,8 @@
     "react-dom": "^19.2.6"
   },
   "devDependencies": {
+    "@fontsource-variable/instrument-sans": "5.3.0",
+    "@fontsource/ibm-plex-mono": "5.3.0",
     "@types/react": "^19.2.15",
     "@types/react-dom": "^19.2.3",
     "typescript": "^5.9.3",
