@@ -99,7 +99,7 @@ export async function runTrial(argv: readonly string[], deps: TrialDeps): Promis
     // ── 3. Login ──
     step(3, "Reviewer login");
     const login = await createTrialLogin(db);
-    ok(`${TRIAL_EMAIL} → Linkport Forwarders BV${login.role ? ` (role ${login.role})` : ""}`);
+    ok(`${TRIAL_EMAIL} → Linkport Forwarders BV (role ${login.role})`);
     out(`      email     ${TRIAL_EMAIL}`);
     out(`      password  ${TRIAL_PASSWORD}   (the dashboard signs in by magic link; the password is for API use)`);
     if (!stack.mailUrl) {

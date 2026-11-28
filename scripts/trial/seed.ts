@@ -47,8 +47,11 @@ export async function waitForApi(stack: LocalStack, timeoutMs = 90_000): Promise
   throw new TrialError(`the local API did not come up after the reset (${last})`, "run `supabase status`; if a service is unhealthy, `supabase stop` then `npm run trial`");
 }
 
-/** The trial reviewer: an auth user with a password, mapped to the seeded tenant (role 'owner' where roles exist). */
-export async function createTrialLogin(db: SupabaseClient): Promise<{ userId: string; role: string | null }> {
+/** The trial login: an auth user with a password, mapped to the seeded tenant as its OWNER (migration 0040), so a tester
+ *  can also open Settings and change them — an owner does everything a reviewer does. */
+export const TRIAL_ROLE = "owner";
+
+export async function createTrialLogin(db: SupabaseClient): Promise<{ userId: string; role: string }> {
   const created = await db.auth.admin.createUser({ email: TRIAL_EMAIL, password: TRIAL_PASSWORD, email_confirm: true });
   let userId = created.data.user?.id ?? null;
   if (created.error) {
@@ -61,12 +64,10 @@ export async function createTrialLogin(db: SupabaseClient): Promise<{ userId: st
     if (upd.error) throw new TrialError(`cannot reset the trial login's password: ${upd.error.message}`);
   }
   if (!userId) throw new TrialError("the auth server returned no user for the trial login");
-  // A newer schema adds profiles.role; this one may not have it. Probe the column, then map the profile.
-  const probe = await db.from("profiles").select("role").limit(1);
-  const role = probe.error ? null : "owner";
-  const { error } = await db.from("profiles").upsert(role ? { user_id: userId, tenant_id: TENANT, role } : { user_id: userId, tenant_id: TENANT });
+  // The trial resets to the repo's migrations, so profiles.role (0040) exists: the login is the tenant's owner.
+  const { error } = await db.from("profiles").upsert({ user_id: userId, tenant_id: TENANT, role: TRIAL_ROLE });
   if (error) throw new TrialError(`cannot map the trial login to the seeded tenant: ${error.message}`);
-  return { userId, role };
+  return { userId, role: TRIAL_ROLE };
 }
 
 interface Fixture {
