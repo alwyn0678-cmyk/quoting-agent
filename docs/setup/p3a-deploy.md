@@ -46,7 +46,9 @@ fail closed, never priced on defaults. Apply 0040 first.
   (ASSUMPTIONS N9, P11).
 - Margin rules are shape-checked by the database and fully checked by the worker when a quote is priced: a
   rule the core loader refuses (e.g. a markup above 1,000 %) escalates every quote with
-  `tariff_config_error` naming the rule until the owner fixes it.
+  `tariff_config_error` naming the rule until the owner fixes it. The Settings page checks both before saving.
+- The dashboard shows each account's role under its address. A viewer gets the same pages without Approve,
+  Activate, Reject or Save; the database refuses those acts for a viewer anyway.
 - `npm run eval:live-settings` is the end-to-end check, against the **local** stack only (it edits the
   seeded Linkport tenant's settings and restores them; it refuses any other host). CI runs it in the
   database job.

@@ -1,22 +1,25 @@
 import Link from "next/link";
 import { cookies } from "next/headers";
 import { FLASH_COOKIE } from "../../src/lib/flash";
+import { ROLE_LABEL, ROLE_SUMMARY, type Role } from "../../src/lib/roles";
 import { FlashNote } from "./FlashNote";
 import type { ReactNode } from "react";
 import { LiveRefresh } from "./LiveRefresh";
 
-export type Tab = "inbox" | "quotes" | "archive" | "rates" | "usage";
+export type Tab = "inbox" | "quotes" | "archive" | "rates" | "usage" | "settings";
 const NAV: { tab: Tab; href: string; label: string }[] = [
   { tab: "inbox", href: "/", label: "Inbox" },
   { tab: "quotes", href: "/quotes", label: "Quotations" },
   { tab: "archive", href: "/archive", label: "Archive" },
   { tab: "rates", href: "/rates", label: "Rates" },
   { tab: "usage", href: "/usage", label: "Usage" },
+  { tab: "settings", href: "/settings", label: "Settings" },
 ];
 
 export async function AppShell({
   active,
   userEmail,
+  role,
   title,
   subtitle,
   counts,
@@ -24,6 +27,8 @@ export async function AppShell({
 }: {
   active: Tab;
   userEmail: string;
+  /** The signed-in user's role (migration 0040), shown under their address; null = no company role. */
+  role: Role | null;
   title: string;
   subtitle?: string;
   counts?: Partial<Record<Tab, number>>;
@@ -59,6 +64,9 @@ export async function AppShell({
             <span className="dot" aria-hidden /> Agent online
           </div>
           <span className="email">{userEmail}</span>
+          <span className={`rolechip ${role ?? "none"}`} title={role ? ROLE_SUMMARY[role] : "No role in this company"}>
+            {role ? ROLE_LABEL[role] : "No role"}
+          </span>
           <form action="/auth/signout" method="post">
             <button type="submit">Sign out</button>
           </form>

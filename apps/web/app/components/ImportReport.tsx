@@ -319,7 +319,9 @@ function Reconciliation({ view }: { view: ImportView }) {
 }
 
 /** The reviewer's report of one rate import (P2a C3): what blocks it, what it changes, and the act. */
-export function ImportReport({ view, related }: { view: ImportView; related: Supersession }) {
+/** `canReview`: the signed-in user's role may activate or reject (reviewer or owner, migration 0040). A viewer sees
+ *  the report without the review panel — and the RPCs refuse a viewer anyway (QA403). */
+export function ImportReport({ view, related, canReview }: { view: ImportView; related: Supersession; canReview: boolean }) {
   const pending = PENDING.has(view.status);
   const otherBlocking = view.facts.blocking_codes.some((c) => c !== "INGEST_UFN");
   return (
@@ -419,7 +421,10 @@ export function ImportReport({ view, related }: { view: ImportView; related: Sup
       </div>
       <DiffTable view={view} />
 
-      {pending ? (
+      {pending && !canReview ? (
+        <div className="readonlynote">Read-only — your viewer role can read this import but not activate or reject it. A reviewer or the owner does.</div>
+      ) : null}
+      {pending && canReview ? (
         <div className="reviewbox">
           <div className="sectlabel">Your review</div>
           <ActivatePanel facts={view.facts} warnings={view.warnings} mappingId={view.mapping_id} />

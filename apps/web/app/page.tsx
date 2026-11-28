@@ -8,6 +8,7 @@ import {
   param,
   pageSummary,
 } from "../src/lib/dashboard";
+import { readRole } from "../src/lib/roles";
 import { AppShell } from "./components/AppShell";
 import { RequestList, type RowItem } from "./components/RequestList";
 import { EmailDetail } from "./components/EmailDetail";
@@ -28,9 +29,10 @@ export default async function InboxPage({
   if (!user) redirect("/login");
 
   // One page of active requests (archived rows are excluded in the query) + exact sidebar counts.
-  const [page, counts] = await Promise.all([
+  const [page, counts, role] = await Promise.all([
     listRequestsForTenant(supabase, { page: pageIndex(params.page), after: param(params.after), before: param(params.before) }),
     navCountsForTenant(supabase),
+    readRole(supabase),
   ]);
   const requests = page.views;
   const selected =
@@ -47,6 +49,7 @@ export default async function InboxPage({
     <AppShell
       active="inbox"
       userEmail={user.email ?? ""}
+      role={role}
       title="Inbox"
       subtitle={`${pageSummary(page, "active request")} · ${counts.quotes} awaiting review`}
       counts={counts}

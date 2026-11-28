@@ -9,6 +9,7 @@ import {
   pageSummary,
   type ListOptions,
 } from "../../src/lib/dashboard";
+import { canReview, readRole } from "../../src/lib/roles";
 import { AppShell } from "../components/AppShell";
 import { RequestList, type RowItem } from "../components/RequestList";
 import { QuoteDetail } from "../components/QuoteDetail";
@@ -31,9 +32,10 @@ export default async function QuotesPage({
   } = await supabase.auth.getUser();
   if (!user) redirect("/login");
 
-  const [page, counts] = await Promise.all([
+  const [page, counts, role] = await Promise.all([
     listRequestsForTenant(supabase, { ...TAB, page: pageIndex(params.page), after: param(params.after), before: param(params.before) }),
     navCountsForTenant(supabase),
+    readRole(supabase),
   ]);
   const quotes = page.views;
   const selected =
@@ -51,13 +53,14 @@ export default async function QuotesPage({
     <AppShell
       active="quotes"
       userEmail={user.email ?? ""}
+      role={role}
       title="Quotations"
       subtitle={`${pageSummary(page, "quote")} · ${counts.quotes} awaiting review`}
       counts={counts}
     >
       <RequestList rows={rows} selectedId={selectedId} hrefBase="/quotes" page={page.page} older={page.older} newer={page.newer} at={{ after: param(params.after), before: param(params.before) }} />
       {selected ? (
-        <QuoteDetail r={selected} />
+        <QuoteDetail r={selected} canApprove={canReview(role)} />
       ) : (
         <div className="detail empty">Select a quotation to review.</div>
       )}

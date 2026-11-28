@@ -8,6 +8,7 @@ import {
 import { createSupabaseServerClient } from "../lib/supabase/server";
 import { approveRequest, archiveRequest, unarchiveRequest, requeueRequest, type RpcCaller } from "../src/lib/approve";
 import { activateRateImport, activationState, getRateImport, rejectRateImport, rejectionReason } from "../src/lib/rates";
+import { describeSettingsError, docFromDraft, draftFromJson, updateCompanySettings, type SettingsFormState } from "../src/lib/settings";
 
 /** Re-render every view a mutation can affect. */
 function revalidateAll(): void {
@@ -145,4 +146,31 @@ export async function rejectImportAction(formData: FormData): Promise<void> {
     await rejectRateImport(client, importId, reason.reason);
     return null;
   });
+}
+
+/**
+ * Save the company settings (the owner's act, P3a-1). The posted draft is untrusted: it is parsed by shape
+ * (draftFromJson) and judged field by field (docFromDraft, the same rule the form ran), so an invalid draft
+ * never reaches the RPC; update_company_settings then checks the role (QA403 for anyone but the owner), the
+ * version the owner edited (QA409 when another save landed first) and the shape again, writes the new version,
+ * its history row and an audit row. The result returns to the form (useActionState) — never the database text.
+ */
+export async function saveSettingsAction(_prev: SettingsFormState, formData: FormData): Promise<SettingsFormState> {
+  const draft = draftFromJson(String(formData.get("draft") ?? ""));
+  const expected = Number(formData.get("expected_version"));
+  if (!draft || !Number.isInteger(expected) || expected < 1) {
+    return { status: "refused", message: "The form could not be read — reload the page and make your change again." };
+  }
+  const checked = docFromDraft(draft);
+  if (!checked.ok) return { status: "invalid", message: "Fix the fields marked in red — nothing was saved.", errors: checked.errors };
+  try {
+    const saved = await updateCompanySettings(await createSupabaseServerClient(), checked.doc, expected);
+    revalidatePath("/settings");
+    return saved.changed.length === 0
+      ? { status: "saved", message: "Nothing changed — the settings are as they were.", version: saved.version }
+      : { status: "saved", message: `Saved as version ${saved.version}. The next quote run uses these settings.`, version: saved.version };
+  } catch (error) {
+    console.error("update_company_settings: RPC failed", error);
+    return { status: "refused", message: describeSettingsError(error) };
+  }
 }

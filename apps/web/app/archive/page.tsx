@@ -8,6 +8,7 @@ import {
   param,
   type ListOptions,
 } from "../../src/lib/dashboard";
+import { readRole } from "../../src/lib/roles";
 import { AppShell } from "../components/AppShell";
 import { RequestList, type RowItem } from "../components/RequestList";
 import { ArchiveDetail } from "../components/ArchiveDetail";
@@ -29,9 +30,10 @@ export default async function ArchivePage({
   } = await supabase.auth.getUser();
   if (!user) redirect("/login");
 
-  const [page, counts] = await Promise.all([
+  const [page, counts, role] = await Promise.all([
     listRequestsForTenant(supabase, { ...TAB, page: pageIndex(params.page), after: param(params.after), before: param(params.before) }),
     navCountsForTenant(supabase),
+    readRole(supabase),
   ]);
   const archived = page.views;
   const selected =
@@ -50,6 +52,7 @@ export default async function ArchivePage({
     <AppShell
       active="archive"
       userEmail={user.email ?? ""}
+      role={role}
       title="Archive"
       subtitle={`${counts.archive} archived request${counts.archive === 1 ? "" : "s"}`}
       counts={counts}
