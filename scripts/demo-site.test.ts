@@ -208,7 +208,8 @@ describe("demo site — row excerpts", () => {
     ]);
     // The header row and the merged note row show only the cell itself.
     expect(rowExcerpt(w, "FCL Q1!K5").cells.map((c) => c.ref)).toEqual(["K5"]);
-    expect(rowExcerpt(w, "FCL Q1!A14").cells.map((c) => c.ref)).toEqual(["A14"]);
+    // A merged row is one cell across the sheet: it takes no column heading.
+    expect(rowExcerpt(w, "FCL Q1!A14").cells.map((c) => [c.ref, c.head])).toEqual([["A14", ""]]);
     // A row reference (a reconciliation row) shows the naming columns only.
     expect(rowExcerpt(w, 15).cells.map((c) => c.ref)).toEqual(["A15", "B15", "C15"]);
   });

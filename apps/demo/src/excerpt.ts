@@ -66,7 +66,8 @@ export function rowExcerpt(w: IngestWalkthrough, ref: string | number): Excerpt 
       return {
         ref: `${colLetter(c)}${row}`,
         col: colLetter(c),
-        head: header > 0 && row > header ? (cell(header, c)?.v ?? "") : "",
+        // A merged row is one cell across the sheet: no column heading applies to it.
+        head: header > 0 && row > header && !merged ? (cell(header, c)?.v ?? "") : "",
         v: own?.v ?? "",
         k: own ? own.k : "empty",
         target: target !== null && target.col === c,

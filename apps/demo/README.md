@@ -7,13 +7,21 @@ customer's language, and the human approval step. No server, no API key, no anal
 The data in `public/data/` is produced by the real v2 pipeline in replay mode (recorded model responses,
 the pinned mock world). Every forwarder, carrier, rate and customer is fictional.
 
+The home page opens on the price-injection run (m22): its hero card replays the run in four beats built
+only from the exported trace (`src/beats.ts`, `src/replay.ts`; the final frame is the static default and
+reduced motion never autoplays), and "Walk through an example" opens it. In a run's trace, hovering or
+focusing an extracted value highlights its verbatim words in the email (`src/brush.ts`: exact substrings
+only, never fuzzy). Type is Instrument Sans and IBM Plex Mono, self-hosted WOFF2 (Latin subset, SIL OFL;
+see NOTICE).
+
 A second page, `rate-import/` ("Rate import" in the nav, linked from the home hero), walks one golden rate
 sheet from the carrier's spreadsheet to a priced quote: G03 (`evals/ingest/G03`, a German forwarder's FCL buy
 sheet) through the real `packages/rates` import, offline. Six steps: the sheet as sent, with its quirks numbered
 on the grid; the saved mapping; the importer's issues and the row reconciliation; the change report against a
 previous quarter; activation and what the database enforces; and a quote priced from the imported tariff whose
-receipt traces option 1's freight to cell `FCL Q1!I9`. Any cell reference on the page highlights that cell in
-step 1. Two inputs are made for the page and say so: the previous quarter (G03's sheet at Q4 dates and rates)
+receipt traces option 1's freight to cell `FCL Q1!I9`. From 1100 px the sheet stays in view beside the steps
+and a cell reference lights its cell there; below that, a reference opens an inline excerpt of the sheet's
+own cells (`src/excerpt.ts`). Two inputs are made for the page and say so: the previous quarter (G03's sheet at Q4 dates and rates)
 and the request email, priced on its gold reading (no model call; the rest is the real pipeline).
 
 ## Rebuild the data
@@ -43,10 +51,11 @@ comment lines (one restates a sheet amount); the quote is totals-only. A test wa
 cd apps/demo
 npm ci
 npm run dev        # http://localhost:5173/quoting-agent/ (walkthrough: /quoting-agent/rate-import/)
-npm run build      # static files in dist/ (index.html and rate-import/index.html)
+npm run build      # static files in dist/ (index.html, rate-import/index.html, og.png), then scripts/check-build.mjs:
+                   # only self-hosted WOFF2 fonts within 90 KB, JS within the budget, og.png 1200 × 630 and its meta tags
 npx vite preview   # serve dist/ at http://localhost:4173/quoting-agent/
 npm run typecheck
-npm run smoke      # server-renders every example and the walkthrough, and checks their titles and figures
+npm run smoke      # server-renders the hero replay, every example and the walkthrough: figures, rail, brushing, layout
 ```
 
 ## Publish
@@ -54,3 +63,8 @@ npm run smoke      # server-renders every example and the walkthrough, and check
 `.github/workflows/demo-pages.yml` builds and deploys to GitHub Pages. It runs only when started by hand
 (workflow_dispatch), after Pages is enabled for the repository with GitHub Actions as the source. The
 Vite `base` is `/quoting-agent/` for the project page.
+
+The share card (`og.png`) is rendered at build time from the exported m22 trace (`src/share.ts`,
+`scripts/og.ts`: resvg in WebAssembly, with the card's own fonts). Its `og:image` must be an absolute URL; it
+defaults to `https://alwyn0678-cmyk.github.io/quoting-agent/`. Set `DEMO_SITE_URL` at build time if the page
+is served elsewhere.

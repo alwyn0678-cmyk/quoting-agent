@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import type { IngestChangeRow, IngestIndex, IngestIssue, IngestWalkthrough, SheetGrid, SheetMarker } from "./data/types";
 import { useJson } from "./data/load";
 import { Icon, type IconName } from "./icons";
@@ -132,7 +132,7 @@ export function Walkthrough({ w }: { w: IngestWalkthrough }) {
   const seq = useRef(0);
   const show = useCallback<Show>((cells, label) => setHl({ cells, label, seq: ++seq.current }), []);
   const payoff = w.quote?.receipt.lines[0]?.cell ?? null;
-  const steps = STEPS.filter((s) => (s.id === "changes" ? w.change : s.id === "quote" ? w.quote : true));
+  const steps = useMemo(() => STEPS.filter((s) => (s.id === "changes" ? w.change : s.id === "quote" ? w.quote : true)), [w]);
   const n = (id: (typeof STEPS)[number]["id"]) => steps.findIndex((s) => s.id === id) + 1;
   // From 1100 px the sheet holds the left column across every step (the head and quirks of step 1, then
   // steps 2–6): it spans that many grid rows.

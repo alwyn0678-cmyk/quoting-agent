@@ -3329,7 +3329,7 @@ tfoot td strong {
   margin-top: 8px;
   border-radius: 10px;
   background: var(--surface);
-  box-shadow: inset 0 0 0 1px var(--line-2);
+  border: 1px solid var(--line-2);
   overflow: hidden;
   text-align: left;
   animation: reveal 320ms var(--ease) both;
