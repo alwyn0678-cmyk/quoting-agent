@@ -4,6 +4,58 @@ Per-phase audit trail (self-review + codex second-opinion + reconciliation). New
 
 ---
 
+## 2026-11-28 — pricing date, demo rate-import walkthrough, `npm run trial`, P3a-1 settings + roles
+
+### Pricing date (ASSUMPTIONS H4)
+Cargo is priced on its ready date when that is on or after the quote date, else on the quote date; FX and fuel
+freshness stay relative to the quote date; drafts state "Rates apply to cargo ready from <date>". A gap found while
+merging: the pipeline still **read** tariffs on the quote date, so a same-id successor sheet (next quarter) was
+invisible to next quarter's cargo. Fixed — the tariff query uses the engine's `pricingDate` (two tests).
+
+### Demo: rate-import walkthrough (`apps/demo/rate-import/`)
+Golden sheet G03 through the real `importRateFile`: the sheet with its 8 quirks → the saved mapping → reconciliation
+→ change report against a previous quarter (a 28.57 % jump, a dropped lane) → activation → a priced quote whose
+freight links to its cell (`FCL Q1!I9`; the build fails if it stops doing so). Disclosed on the page: the quote's
+request is a hand-written reading (no recorded model run for that lane); the demo tenant's FX is dated 5 Jan 2027
+to satisfy the 7-day freshness rule. Verified at 1440 px and 390 px, light and dark.
+
+### `npm run trial` (docs/TRIAL.md)
+One command on a **local** stack (refuses a non-local API; never opens `.env`): reset, six recorded requests (FCL,
+LCL, air, road, a flagged injection, an escalated DG request), golden sheet G03 waiting for activation, and the
+dashboard on 127.0.0.1:3100 with an owner login. Found a **product bug** on the way: `/auth/callback` and
+`/auth/signout` built absolute redirects from `request.url` (Next reports 127.0.0.1 as localhost; behind a reverse
+proxy it is the internal host), so sign-in landed on a host without the session. Now relative `Location` headers
+(`apps/web/src/lib/redirect.ts`); the open-redirect guard on `next` is unchanged; route tests failed 5/5 before.
+
+### P3a-1 — company settings and roles (migration 0040)
+`profiles.role` (owner | reviewer | viewer); `company_settings` (one row per tenant, validated by a trigger, version
++1 per write, who/when) with an append-only, undeletable history; owner-only `update_company_settings` (QA403 /
+QA409 stale version); the hosted pipeline prices from settings (currency, margin rules through `loadMarginRules`,
+validity, terms, languages, carrier display) and fails closed (`tariff_config_error`) on a missing or malformed row.
+Dashboard Settings page; viewers see no review buttons. `eval:live-settings` in CI: an owner switches to ZAR with a
+12 % markup and the next hosted quote is ZAR 11,200.00 on a ZAR 10,000.00 buy.
+
+**Independent review** (fresh agent, the code not the conclusions) — 9 findings, all fixed test-first:
+1. a viewer could still re-run (billed model calls), archive and unarchive requests → role check on
+   `requeue_request` / `archive_request` / `unarchive_request`, buttons hidden, proofs;
+2. Settings form lost update (draft kept, live version prop submitted) → the save names its base version;
+3. receipts did not name the settings version (invariants 2/8) → `settings_version` on the trace, quote snapshot and
+   audit row (hosted path only; replay and demo data byte-identical);
+4. a tariff's raw carrier text could reach outbound mail (invariant 3) → only an owner-authored `carrier_labels`
+   entry is ever printed;
+5. a proof that could not fail; 6. three different `terms_ref` rules → one (code points, no C0/DEL/C1);
+7. role changes unaudited → audit trigger; 8. settings row deletable → refused; 9. accepted: viewers see who last
+   changed settings (ASSUMPTIONS P13).
+Also traced: a screenshot with two identical options came from a screenshot script's second activated tariff, not the
+pipeline; tests now assert exactly one option. Open for the owner: identical offers from two sheets are both shown.
+
+### Evidence
+1,691 unit tests (82 files), 42 SQL proofs on a freshly reset stack, `eval:replay` 85/85, `eval:ingest` 22/22,
+`eval:ingest-e2e` and `eval:live-settings` pass, three typechecks and the web production build clean, demo data
+fresh and smoke-rendered; `npm run trial` run end to end on the merged code. No live model spend.
+
+---
+
 ## Phase 2a Rate ingestion (deterministic) — research → parallel build → three review rounds · 2026-11-28
 
 ### Scope
