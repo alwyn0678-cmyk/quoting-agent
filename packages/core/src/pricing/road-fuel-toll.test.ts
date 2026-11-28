@@ -123,6 +123,13 @@ describe("the fuel index snapshot: configured, in the rule's unit, and fresh (li
     const monthly = fuelOn480(W7_TABLE("groupage"), fuelIndex("212.50", { as_of: "2026-11-01" }), { fuel: { series: "WOB-DE-DIESEL", unit: "EUR/100l", max_age_days: 31, rule: W7_TABLE("groupage") } as never });
     expect(toMajorString(fsc(monthly).sell)).toBe("72.00");
   });
+  it("the index is taken at quoting time (H4): a forward rate for cargo ready 21 days after the index still uses it", () => {
+    // Tariff from 7 Dec, cargo ready 14 Dec, quoted 27 Nov on the index of 23 Nov (stale on 14 Dec).
+    const forward = load(roadTariff([flat480([fuelCharge(W7_TABLE("groupage"))])], { valid_from: "2026-12-07" }));
+    const r = price({ ...roadInput(statedKg("500")), ready_date: "2026-12-14" }, [forward], roadCtx({ fuel_indices: [fuelIndex()] }));
+    expect(fsc(r).receipt.road?.fuel?.as_of).toBe("2026-11-23");
+    expect(toMajorString(fsc(r).sell)).toBe("72.00"); // 15.0 % of 480.00, as W7
+  });
 });
 
 describe("W8 — ex-Schenker step rule: 4.0 % + ⌊Δ/4⌋ × 0.5 (groupage) or × 1.0 (direct), Δ = (P/92 − 1) × 100", () => {

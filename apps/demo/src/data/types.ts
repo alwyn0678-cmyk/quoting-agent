@@ -305,3 +305,181 @@ export interface DemoTrace {
   attack: Attack | null;
   run: { model: string; prompt_version: string; evaluated: boolean; model_calls: number };
 }
+
+// ---------------------------------------------------------------------------------------------------
+// The rate-import walkthrough (public/data/ingest/<id>.json): a golden rate sheet through the real
+// packages/rates import, offline. The sheet grid is the carrier's own input, shown as sent; outside it no
+// buy rate appears — the change report states Δ% and the cell, never the amounts, and the quote is the
+// customer-facing, totals-only projection. A test walks every file for SENSITIVE_KEYS and buy amounts.
+
+/** How the reader stored a cell: a number keeps its plain spelling ("46388", "1850"), text is as typed
+ *  ("1.875", "31.03.2027"); "merged" is a cell covered by a merged range. */
+export type SheetCellKind = "text" | "number" | "date" | "merged";
+
+export interface SheetCell {
+  v: string;
+  k: SheetCellKind;
+}
+
+export interface SheetGrid {
+  name: string;
+  /** Row 1 first, column A first; null = an empty cell. */
+  rows: (SheetCell | null)[][];
+  hidden_cols: string[];
+  hidden_rows: number[];
+  merges: string[];
+}
+
+/** A quirk of the sheet, numbered on the grid. Its cells are found in the grid by code. */
+export interface SheetMarker {
+  n: number;
+  /** The research messiness catalogue entry (docs/research/rate-sheet-ingestion.md), e.g. "M13". */
+  catalogue: string;
+  title: string;
+  /** What the importer does with it. */
+  body: string;
+  /** "Sheet!A1" refs; the first carries the number. */
+  cells: string[];
+  /** The issue code the importer raises for it, if any. */
+  code: string | null;
+  /** 1-based lines of the saved mapping that handle it. */
+  mapping_lines: number[];
+}
+
+export interface IngestIssue {
+  code: string;
+  severity: "block" | "warn";
+  /** Plain-English label (the dashboard's, apps/web ISSUE_LABELS). */
+  label: string;
+  /** The importer's own message for a sheet issue; for a change warning, a detail built from the diff's
+   *  key and Δ% (the importer's message states the buy amounts). */
+  message: string;
+  cell: string | null;
+}
+
+export interface IngestRowOutcome {
+  row: number;
+  status: "MAPPED" | "SKIPPED" | "REJECTED";
+  /** Rate lines the row produced. */
+  lines: number;
+  /** SKIPPED: the mapping's reason; REJECTED: the issue code. */
+  reason: string | null;
+}
+
+export interface IngestReconciliation {
+  sheet: string;
+  data_rows: number;
+  mapped: number;
+  skipped: number;
+  rejected: number;
+  lines: number;
+  skipped_by_reason: Record<string, number>;
+  rejected_by_code: Record<string, number>;
+  balanced: boolean;
+  rows: IngestRowOutcome[];
+}
+
+export interface IngestChangeRow {
+  bucket: "ADDED" | "REMOVED" | "CHANGED";
+  carrier: string;
+  origin: string;
+  destination: string;
+  /** "20' standard"; "" when the line has no equipment. */
+  equipment: string;
+  charge: string;
+  /** CHANGED only: Δ% as the diff computes it (2 dp, signed: "+4.91"). The amounts are buy rates. */
+  delta_pct: string | null;
+  /** The new side's cell; null for REMOVED. */
+  cell: string | null;
+}
+
+export interface IngestChangeReport {
+  /** `mapping`: the mapping id and version it was read with. */
+  previous: { label: string; file: string; valid_from: string; valid_to: string; mapping: string; lines: number };
+  current: { version: string; lines: number };
+  /** Per charge key (mode · carrier · lane · equipment · charge). */
+  counts: { ADDED: number; REMOVED: number; CHANGED: number; VALIDITY_ONLY: number; UNCHANGED: number };
+  rows: IngestChangeRow[];
+  /** The warnings the diff raises (a rate jump, a dropped lane …): a reviewer acknowledges each code. */
+  warnings: IngestIssue[];
+  jump_threshold_pct: string;
+}
+
+export interface IngestActivation {
+  status: "blocked" | "needs_acknowledgement" | "ready";
+  /** Every warning code to acknowledge, with how many issues carry it. */
+  to_acknowledge: { code: string; label: string; count: number }[];
+  blocking: { code: string; label: string; count: number }[];
+  /** The state once a named reviewer acknowledges every warning code (packages/rates activationOf). */
+  after_acknowledgement: "blocked" | "needs_acknowledgement" | "ready";
+  /** What activation supersedes, by the database's rule: the active snapshots of the same mapping id. */
+  supersedes: { label: string; from: string; cause: string } | null;
+  snapshot: { version: string; mapping: string; lines: number; valid_from: string; valid_to: string } | null;
+}
+
+/** One quote line traced back to the sheet: the charge, the cells it was read from, what it includes. */
+export interface IngestReceiptLine {
+  code: string;
+  label: string;
+  /** As the customer email states it ("1 × 40' high cube"). */
+  quantity: string;
+  basis: string;
+  currency: string;
+  /** The cell the charge's amount was read from. */
+  cell: string;
+  validity: { from: string; to: string; from_cell: string; to_cell: string };
+  /** Charges the sheet says are included ("incl."), with the cell that says so. */
+  included: { code: string; label: string; cell: string }[];
+}
+
+export interface IngestQuote {
+  as_of: string;
+  email: { from: string; subject: string; body: string };
+  /** The request that was priced: the gold reading of the email, standing in for the model's extraction. */
+  reading: {
+    mode: string;
+    service: string;
+    origin: Place;
+    destination: Place;
+    containers: { qty: number; iso: string; label: string }[];
+    ready_date: string | null;
+  };
+  pricing: Pricing;
+  guard: Guard;
+  /** Option 1's lines, each traced to its cell. */
+  receipt: {
+    option: number;
+    carrier: string;
+    snapshot: string;
+    mapping: string;
+    file: string;
+    lines: IngestReceiptLine[];
+  };
+}
+
+export interface IngestWalkthrough {
+  version: 1;
+  id: string;
+  /** The tab's label. */
+  tab: string;
+  title: string;
+  hook: string;
+  golden: { id: string; title: string; quirks: string };
+  tenant: { name: string; city: string };
+  file: { name: string; bytes: number; sheets: number };
+  as_of: string;
+  sheet: SheetGrid;
+  markers: SheetMarker[];
+  /** The saved mapping file's lines with their line numbers; comment lines are left out. */
+  mapping: { id: string; version: number; fingerprint: string; price_kind: string; lines: { n: number; text: string }[] };
+  issues: IngestIssue[];
+  reconciliation: IngestReconciliation[];
+  change: IngestChangeReport | null;
+  activation: IngestActivation;
+  quote: IngestQuote | null;
+}
+
+export interface IngestIndex {
+  version: 1;
+  walkthroughs: { id: string; tab: string; title: string; status: IngestActivation["status"] }[];
+}

@@ -4,7 +4,7 @@ import type { Tariff } from "../../../core/src/tariff/model.js";
 import { RoutingMockLlmClient } from "../mock-llm.js";
 import { LlmOutputError, LlmRefusalError, type LlmClient, type StructuredCall } from "../llm.js";
 import { SYSTEM_CANARY, LINKPORT_TENANT_ID } from "../config.js";
-import { legacyStaticSource, StaticTariffSource, TariffConfigError, type TariffSource } from "../sources/tariff-source.js";
+import { legacyStaticSource, StaticTariffSource, TariffConfigError, type TariffQuery, type TariffSource } from "../sources/tariff-source.js";
 import { readMockWorld, mockWorldSource, tenantRuntime } from "../mock-world/load.js";
 import type { MockTenant } from "../mock-world/build.js";
 import { runAgentV2, CONFIDENCE_THRESHOLD } from "./run.js";
@@ -383,6 +383,27 @@ describe("runAgentV2 — projections are allowlisted", () => {
     walk(out.quote_view);
     walk(out.outcome);
     for (const k of SENSITIVE_KEYS) expect(keys.has(k), k).toBe(false);
+  });
+});
+
+describe("runAgentV2 — tariffs are read on the pricing date (ASSUMPTIONS H4)", () => {
+  // A same-id successor tariff (next quarter's sheet) is only visible when the source reads on the pricing date.
+  const capture = () => {
+    const seen: (string | undefined)[] = [];
+    const base = legacy();
+    const tariffs: TariffSource = { snapshot: (tenantId: string, q: TariffQuery) => { seen.push(q.asOf); return base.tariffs.snapshot(tenantId); } };
+    return { seen, deps: { ...base, tariffs } };
+  };
+  it("a ready date on or after the quote date is the date the tariff source reads", async () => {
+    const c = capture();
+    await runAgentV2(email, { llm: llm({ ...fcl, ready_date: "2026-11-20" }), ...c.deps }, { asOf: "2026-10-21" });
+    expect(c.seen).toEqual(["2026-11-20"]);
+  });
+  it("no ready date, or one before the quote date, reads on the quote date", async () => {
+    const c = capture();
+    await runAgentV2(email, { llm: llm({ ...fcl, ready_date: null }), ...c.deps }, { asOf: "2026-10-21" });
+    await runAgentV2(email, { llm: llm({ ...fcl, ready_date: "2026-09-01" }), ...c.deps }, { asOf: "2026-10-21" });
+    expect(c.seen).toEqual(["2026-10-21", "2026-10-21"]);
   });
 });
 

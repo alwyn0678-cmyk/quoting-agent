@@ -89,6 +89,11 @@ and drafting run for real. To process any email, set a key for any provider
 (`ANTHROPIC_API_KEY`, or `QUOTEAGENT_MODEL=openai/… | google/… | ollama/… | openrouter/…`); a run on a
 model the golden set wasn't recorded on is stamped `evaluated: false`.
 
+## Try it locally
+`npm run trial` resets a **local** Supabase stack in Docker and runs six recorded quote requests through the
+pipeline. It also uploads a carrier rate sheet and opens the reviewer dashboard. No API key, no spend, and the
+hosted project is never touched. See [docs/TRIAL.md](docs/TRIAL.md).
+
 ## Import your rates
 ```bash
 npm run rates -- import evals/ingest/G03/sheet.xlsx --mapping evals/ingest/G03/mapping.yaml --tenant elbkai --as-of 2026-11-27

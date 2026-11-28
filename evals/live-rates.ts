@@ -38,9 +38,9 @@ import { scoreFixture, type Fixture } from "./score.js";
  *      sheet (§4's broken AIR tariff, not in this one) is superseded and no longer read;
  *   6. a supplier's next-period sheet (a renamed AIR tariff that starts later) reaches the engine: with the
  *      as-of in the first period both tariffs come back; a request made and ready inside the second period
- *      prices from it; one made in the first period with a ready date in the second escalates as the
- *      matcher's rule says (a line must be valid on the as-of AND the ready date, ASSUMPTIONS H4 — so
- *      rate_expired); one ready before either starts escalates rate_not_yet_valid.
+ *      prices from it; one made in the first period with a ready date in the second prices from the second
+ *      period's tariff too (a line must be valid on the pricing date — the ready date — alone, ASSUMPTIONS
+ *      H4) and says from when its rates apply; one ready before either starts escalates rate_not_yet_valid.
  * Per-run tenants; the rows stay (service_role cannot delete evidence); the seeded users are removed.
  * Requires SUPABASE_URL + SUPABASE_ANON_KEY + SUPABASE_SERVICE_ROLE_KEY.
  */
@@ -307,7 +307,7 @@ async function main(): Promise<void> {
   check(`m36 prices from the filled UFN snapshot as on the static mock world (${m36.expected.quote?.totals.join(", ")})`,
     ufnScore.pass, ufnScore.checks.filter((c) => !c.pass));
 
-  // ── 6. the next period's sheet reaches the engine, which prices by the as-of and the ready date ──
+  // ── 6. the next period's sheet reaches the engine, which prices on the pricing date (the ready date) ──
   // (dates within the mock FX snapshot's 7-day window of 2026-10-21, so any conversion is fresh)
   console.log("a supplier's sheet per period (a renamed tariff that starts later)");
   const P1 = "periods-air-p1", P2 = "periods-air-p2";
@@ -329,8 +329,9 @@ async function main(): Promise<void> {
   check("made and ready inside the second period: prices from the second period's tariff, and only from it",
     priced.kind === "priced" && tariffIds(priced).join(",") === P2, priced.kind === "priced" ? tariffIds(priced) : priced);
   const across = price(airRequest("2026-10-27"), inP1, ctxP("2026-10-21"));
-  check("made in the first period, ready in the second: rate_expired — a line must be valid on the as-of and the ready date (H4)",
-    across.kind === "unpriceable" && across.reason === "rate_expired", across.kind === "unpriceable" ? across.reason : tariffIds(across));
+  check("made in the first period, ready in the second: prices from the second period's tariff only, and says from when (H4: the ready date alone)",
+    across.kind === "priced" && tariffIds(across).join(",") === P2 && across.candidates.every((o) => o.rates_valid_from === "2026-10-24"),
+    across.kind === "unpriceable" ? across.reason : { tariffs: tariffIds(across), from: across.candidates.map((o) => o.rates_valid_from) });
   const beforeAll = await periodSource.snapshot(TP, { ...lane, asOf: "2026-09-20" });
   const notYet = price(airRequest("2026-09-25"), beforeAll, ctxP("2026-09-20"));
   check("ready before any period starts: both tariffs reach the engine, which names rate_not_yet_valid",

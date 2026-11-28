@@ -105,12 +105,14 @@ describe("matching — specificity partial order, priority, validity, mixed equi
     expect(r.offers[0]!.lines.map((l) => l.equipment).sort()).toEqual(["22G1", "45G1"]);
     expect(r.trace.excluded).toContainEqual({ key: "T1/Aurora Shipping/O2", reason: "incomplete_equipment" });
   });
-  it("validity must cover both as-of and the pricing date (inclusive end)", () => {
-    const t = ok(tariff([line({ valid_to: "2026-11-15" })]));
+  it("validity is checked on the pricing date alone (inclusive ends; H4): a line that starts after the as-of still matches", () => {
+    const t = ok(tariff([line({ valid_from: "2026-11-01", valid_to: "2026-11-15" })]));
+    expect(matchOffers([t], q({ pricing_date: "2026-11-01" })).kind).toBe("matched");
     expect(matchOffers([t], q({ pricing_date: "2026-11-15" })).kind).toBe("matched");
-    const r = matchOffers([t], q({ pricing_date: "2026-11-16" }));
-    expect(r.kind).toBe("none");
-    if (r.kind === "none") expect(r.reason).toBe("rate_expired");
+    const late = matchOffers([t], q({ pricing_date: "2026-11-16" }));
+    expect(late.kind === "none" && late.reason).toBe("rate_expired");
+    const early = matchOffers([t], q({ pricing_date: "2026-10-31" }));
+    expect(early.kind === "none" && early.reason).toBe("rate_not_yet_valid");
   });
   it("no lane at all → out_of_scope_lane; lane but no line for the requested equipment → out_of_scope_container", () => {
     const t = ok(tariff([line()]));

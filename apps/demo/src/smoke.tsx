@@ -4,9 +4,10 @@
  * No browser, no test framework — a thrown error fails the run.
  */
 import { renderToString } from "react-dom/server";
-import type { DemoIndex, DemoTrace } from "./data/types";
+import type { DemoIndex, DemoTrace, IngestIndex, IngestWalkthrough } from "./data/types";
 import { Picker } from "./App";
 import { TraceView } from "./Trace";
+import { Walkthrough } from "./RateImport";
 import { money, num } from "./format";
 
 const index = (import.meta.glob("../public/data/index.json", { eager: true, import: "default" }) as Record<string, DemoIndex>)["../public/data/index.json"];
@@ -54,5 +55,49 @@ for (const t of traces) {
   }
 }
 
+// The rate-import walkthrough: every walkthrough the index lists renders its sheet, quirks, findings,
+// reconciliation, change report, activation rules and the quote with its receipt.
+const ingestIndex = (import.meta.glob("../public/data/ingest/index.json", { eager: true, import: "default" }) as Record<string, IngestIndex>)["../public/data/ingest/index.json"];
+const walkthroughs = import.meta.glob("../public/data/ingest/*.json", { eager: true, import: "default" }) as Record<string, IngestWalkthrough | IngestIndex>;
+if (!ingestIndex) throw new Error("smoke: public/data/ingest/index.json not found");
+expect(ingestIndex.walkthroughs.length > 0, "ingest index lists a walkthrough");
+for (const entry of ingestIndex.walkthroughs) {
+  const w = walkthroughs[`../public/data/ingest/${entry.id}.json`] as IngestWalkthrough | undefined;
+  if (!w) {
+    failures.push(`ingest ${entry.id}: no file`);
+    continue;
+  }
+  // React marks the seams between adjacent text nodes with empty comments; read the text without them.
+  const html = renderToString(<Walkthrough w={w} />).replace(/<!-- -->/g, "");
+  const has = (s: string, what: string) => expect(html.includes(esc(s)), `ingest ${w.id}: ${what}`);
+  has(w.title, "title");
+  for (const row of w.sheet.rows) for (const c of row) if (c && c.v !== "") has(c.v, `sheet cell "${c.v}"`);
+  for (const m of w.markers) {
+    has(m.title, `quirk ${m.n} title`);
+    expect(html.includes(`>${m.n}</span><span class="sr-only">(quirk ${m.n})</span>`), `ingest ${w.id}: quirk ${m.n} numbered on the grid`);
+  }
+  for (const i of [...w.issues, ...(w.change?.warnings ?? [])]) {
+    has(i.code, `issue ${i.code}`);
+    has(i.label, `issue label ${i.label}`);
+    if (i.cell) has(`Show ${i.cell} in the sheet`, `issue ${i.code} links its cell`);
+  }
+  for (const t of w.reconciliation) {
+    // The reconciliation must add up, as shown.
+    expect(t.balanced && t.data_rows === t.mapped + t.skipped + t.rejected && t.rows.length === t.data_rows, `ingest ${w.id}: ${t.sheet} rows add up`);
+    expect(t.rows.filter((r) => r.status === "MAPPED").reduce((n, r) => n + r.lines, 0) === t.lines, `ingest ${w.id}: ${t.sheet} lines add up`);
+    has(`${t.rows.filter((r) => r.status === "MAPPED").map((r) => r.lines).join(" + ")} = `, `${t.sheet} line sum`);
+  }
+  for (const r of w.change?.rows ?? []) if (r.delta_pct) has(`${r.delta_pct} %`, `Δ ${r.delta_pct}`);
+  for (const a of w.activation.to_acknowledge) has(a.label, `acknowledgement ${a.code}`);
+  for (const rule of ["Reviewer only", "Idempotent", "The diff base is checked", "The old snapshot is retired by supplier mapping", "Frozen afterwards"]) has(rule, `rule "${rule}"`);
+  if (w.quote) {
+    const o = w.quote.pricing.options[0]!;
+    has(money(o.total), "option 1 total");
+    for (const l of w.quote.receipt.lines) has(`Show ${l.cell} in the sheet`, `receipt cell ${l.cell}`);
+    // A cost-based option is totals-only: no line amount anywhere in the quote.
+    if (!o.itemized) for (const l of o.lines) expect(l.amount === null, `ingest ${w.id}: ${l.code} has no amount`);
+  }
+}
+
 if (failures.length > 0) throw new Error(`smoke: ${failures.length} failure(s):\n  ${failures.join("\n  ")}`);
-console.log(`smoke: picker + ${traces.length} traces render with their titles, outcomes and figures`);
+console.log(`smoke: picker + ${traces.length} traces render with their titles, outcomes and figures; ${ingestIndex.walkthroughs.length} rate-import walkthrough(s) render`);

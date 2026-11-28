@@ -54,7 +54,8 @@
     "mockworld:gen": "node --import tsx scripts/gen-mock-world.ts",
     "data:unlocode": "node --import tsx scripts/fetch-unlocode.ts",
     "demo:data": "node --import tsx scripts/build-demo-data.ts",
-    "golden:gen": "node --import tsx scripts/gen-messy-sheets.ts"
+    "golden:gen": "node --import tsx scripts/gen-messy-sheets.ts",
+    "trial": "node --import tsx scripts/trial/run.ts"
   },
   "devDependencies": {
     "@types/big.js": "7.0.0",

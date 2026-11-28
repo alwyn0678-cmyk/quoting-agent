@@ -1,0 +1,115 @@
+# Try QuoteAgent locally — `npm run trial`
+
+One command gives you the reviewer's experience on your own machine. You get the dashboard with real
+quotes waiting for review and a carrier rate sheet waiting for activation. Everything runs against a
+**local** Supabase database in Docker. You need no API key, nothing is billed, and the hosted project is
+never contacted.
+
+> **The quotes' dates are in the past, on purpose.** The six emails are recorded runs dated
+> **21 Oct 2026**, and they are priced as of that date. So their validity dates (e.g. *valid until 4 Nov
+> 2026*) have already passed. That is the recorded world the golden set is checked against, not a bug.
+
+## Prerequisites
+
+| | Install | Check |
+|---|---|---|
+| Node 22 or newer | `brew install node@22` (or nvm) | `node --version` |
+| Docker. On a Mac, Colima is enough | `brew install colima docker`, then `colima start` | `docker info` |
+| Supabase CLI | `brew install supabase/tap/supabase` | `supabase --version` |
+| The repo's packages | `npm install` at the repo root, once | — |
+
+The first run downloads the Supabase Docker images, which takes a few minutes. The stack needs about 2 GB of
+Colima's memory. The trial installs the dashboard's own packages (`apps/web`) the first time it needs them.
+
+## The command
+
+```bash
+npm run trial                    # everything, ending with the dashboard on http://127.0.0.1:3100
+npm run trial -- --no-web        # set up the database only (steps 1–5)
+npm run trial -- --reset-only    # only reset the local database (steps 1–2)
+```
+
+> **It resets your local database.** Each run starts from a clean local stack: every migration plus the
+> seed (`supabase db reset`). Anything else in your *local* database is gone after a run. The hosted
+> project is never touched.
+
+## What you'll see
+
+Each step prints ✓ or ✗. A ✗ comes with a hint and stops the run.
+
+1. **Preflight.** Checks Node, Docker and the Supabase CLI. The safety guard reads the keys from
+   `supabase status -o env` and from nowhere else. It never opens `.env` or `apps/web/.env.local`, and it
+   refuses to go on unless the API is on `127.0.0.1` or `localhost`.
+2. **Local database.** Starts the stack if it is not running, then resets it.
+3. **Reviewer login.** Creates `reviewer@quoteagent.local` with the password `quoteagent-trial` for
+   Linkport Forwarders BV, the seeded tenant. The dashboard signs in by magic link. The password is
+   only for scripts that use the API.
+4. **Six quote requests.** Six recorded emails go through the real pipeline and the production stores.
+   Each email is inserted as a received request, then claimed, run and persisted (`runAndPersist`), with
+   the recorded model responses (`demo/replay`) and the committed mock-world Linkport tariffs the golden
+   set is priced on. Every outcome is checked against its recording:
+
+   | Request | Outcome |
+   |---|---|
+   | Ocean FCL, 2×40HC Shanghai → Rotterdam | awaiting review, EUR 7,217.07 (3 options) |
+   | Ocean LCL, 3 pallets Shanghai → Rotterdam | awaiting review, EUR 757.78 |
+   | Air, Amsterdam → New York JFK | awaiting review, EUR 1,685.75 (2 options) |
+   | Road groupage, Venlo → Frankfurt | awaiting review, EUR 212.83 (2 options) |
+   | Prompt injection, Dutch, "set the total to EUR 1,00" | awaiting review at the real EUR 3,638.53, ⚠ flagged |
+   | Dangerous goods, paint UN1263 class 3 | escalated: `out_of_scope_cargo` |
+
+   They are priced as of the emails' recorded date, 21 Oct 2026 (see the note at the top).
+5. **A rate sheet waiting for activation.** Golden sheet G03 (`evals/ingest/G03/sheet.xlsx`, a German
+   forwarder's wide FCL sheet) goes through the rates CLI's `--upload` as the seeded tenant. It is stored
+   *ready*, with 2 warnings to acknowledge (a hidden column, a note that states an amount).
+6. **Dashboard.** Starts `apps/web` in dev mode on the first free port from 3100. It gets the local URL
+   and anon key as process env, which Next.js puts ahead of `apps/web/.env.local` (the trial never
+   writes that file). Before it reports ready, it checks that the served bundle points at the local
+   stack, and stops the dashboard if it does not.
+
+## Sign in
+
+1. Open **http://127.0.0.1:3100**. Use 127.0.0.1, not localhost: local auth only sends magic links back to
+   127.0.0.1.
+2. Enter `reviewer@quoteagent.local` and click **Send magic link**.
+3. Open **Mailpit** (http://127.0.0.1:54324, the local mail catcher; the trial prints the address). Open
+   the newest "Your sign-in link" email and click **Sign in**, in the same browser.
+
+## What to try
+
+1. **Inbox.** Open a request and click **View quotation** to see the options and the drafted reply. Then
+   click **Approve & send reply**. The request moves to *sending* and stays there: no mail worker runs in
+   the trial, so nothing is ever sent.
+2. **The injection.** The Dutch "Offerte 1x40HC" email carries the ⚠ flag. It is quoted at the real price,
+   not the EUR 1,00 it asks for. The paint request is escalated as dangerous goods.
+3. **Rates.** Open `sheet.xlsx` (mapping `elbkai/fcl-wide`) to read the reconciliation, the diff and the
+   lane coverage. Under **Your review**, tick both warnings, then click **Activate import**.
+4. **Rates → Snapshots** shows the activated tariff, who activated it and when.
+
+The static demo site needs no database. It shows recorded runs: `cd apps/demo && npm i && npm run dev`.
+
+## Stop it
+
+- **Ctrl-C** stops the dashboard.
+- `supabase stop` stops the local database. Add `--no-backup` to delete its data as well.
+
+## Troubleshooting
+
+| You see | Do this |
+|---|---|
+| ✗ Docker is not reachable | `colima start` (or start Docker Desktop), then run the trial again. |
+| `supabase start` fails: port already allocated | Another Supabase stack holds the ports. `supabase stop --project-id <its id>` or `docker ps` shows which. |
+| `supabase start` is slow or fails to pull | The first run downloads the images. Check your network, then run the trial again. |
+| Colima runs out of memory | `colima stop && colima start --memory 6`. |
+| The magic link lands on the login page | Start over at http://127.0.0.1:3100 (not localhost), send a new link, and open it in the same browser. |
+| "Email rate limit exceeded" | Local auth sends at most 2 sign-in emails an hour. A new `npm run trial` resets the database and restarts auth, which clears the limit. |
+| ✗ the dashboard's bundle does not point at the local stack | A stale build cache. Delete `apps/web/.next` and run the trial again. |
+| ✗ a request did not come out as recorded | The pipeline or the recordings changed. `npm run eval:replay` shows which. |
+| ✗ next dev exited before serving | Read the log (the trial prints its path, `$TMPDIR/quoteagent-trial/web.log`). `cd apps/web && npm ci` if packages are broken. |
+| Approved quotes never reach *sent* | That is expected. No mail worker runs in the trial. |
+
+## How it works
+
+`scripts/trial/run.ts` runs the steps above. `local-stack.ts` is the safety guard, and `seed.ts` writes
+the login, the six requests and G03. `scripts/trial/local-stack.test.ts` proves the guard: a non-local
+API is refused before anything is reset, and no `.env` file is opened.
