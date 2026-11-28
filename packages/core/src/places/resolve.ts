@@ -1,5 +1,6 @@
 import { AIRPORTS, airportNameIndex, isKnownAirport } from "./airports.js";
-import { isIata } from "./places.js";
+import { foldName as fold, isKnownLocode, locodesByName } from "./locodes.js";
+import { countryOf, isIata, isUnlocode } from "./places.js";
 import { placeName } from "./postcode-places.js";
 import { doorKey, normalizePostcode, ROAD_COUNTRIES, type DoorEnd, type RoadCountry } from "./postcodes.js";
 import { PORT_LABELS } from "./ports.js";
@@ -8,8 +9,9 @@ import { PORT_LABELS } from "./ports.js";
  * Deterministic cross-check of the model's UN/LOCODE against the place text it came from. The model
  * maps "Rotterdam" → NLRTM; code verifies the mapping wherever it can, so a wrong but well-formed code
  * ("Antwerp" → NLRTM) is caught instead of silently pricing the wrong lane. The index covers the
- * canonical labels plus common local-language names; a place it does not know is left to the model
- * (unrecognised), never rejected. An IATA code (air, P1b) is checked against the airport list instead.
+ * canonical labels plus common local-language names; a code outside it is checked against the UNECE port
+ * list's names (places/locodes.ts); a place neither knows is left to the model (unrecognised), never
+ * rejected. An IATA code (air, P1b) is checked against the airport list instead.
  * A road door (P1b road) is checked against the country and town names its place text writes.
  */
 
@@ -26,14 +28,6 @@ const ALIASES: Readonly<Record<string, string>> = {
   "duisburgo": "DEDUI", "le havre": "FRLEH", "durbã": "ZADUR", "santos": "BRSSZ",
 };
 
-const fold = (s: string): string =>
-  s
-    .normalize("NFKD")
-    .replace(/\p{M}/gu, "")
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}]+/gu, " ")
-    .trim();
-
 const INDEX: ReadonlyMap<string, string> = new Map([
   ...Object.entries(PORT_LABELS).map(([code, name]) => [fold(name), code] as const),
   ...Object.entries(ALIASES).map(([name, code]) => [fold(name), code] as const),
@@ -49,6 +43,31 @@ export function namedPorts(raw: string): string[] {
     if (hasCjk(name) ? text.includes(name) : text.includes(` ${name} `)) found.add(code);
   }
   for (const m of raw.toUpperCase().matchAll(/\b[A-Z]{2}[A-Z2-9]{3}\b/g)) if (PORT_LABELS[m[0]]) found.add(m[0]);
+  return [...found].sort();
+}
+
+/**
+ * Known UN/LOCODE ports (the UNECE list, places/locodes.ts) named in a place text: by a name, whole words and
+ * longest first ("General Santos" is not Santos), or by a known code written in capitals; a name of the
+ * curated index means its curated port only ("Rotterdam" is NLRTM, not the listed USRAJ).
+ */
+export function namedLocodes(raw: string): string[] {
+  const words = [...raw.normalize("NFKD").replace(/\p{M}/gu, "").matchAll(/[\p{L}\p{N}]+/gu)].map((m) => m[0]);
+  const folded = words.map((w) => w.toLowerCase());
+  const found = new Set<string>();
+  for (let i = 0; i < words.length; ) {
+    let n = words.length - i;
+    for (; n > 0; n--) {
+      const name = folded.slice(i, i + n).join(" ");
+      const curated = INDEX.get(name);
+      const codes = curated ? [curated] : locodesByName(name);
+      if (codes.length === 0) continue;
+      for (const c of codes) found.add(c);
+      break;
+    }
+    if (n === 0 && isUnlocode(words[i]) && isKnownLocode(words[i]!)) found.add(words[i]!);
+    i += Math.max(n, 1);
+  }
   return [...found].sort();
 }
 
@@ -108,8 +127,15 @@ export function checkPlace(raw: string, code: string): PlaceCheck {
     return named.includes(code) ? "consistent" : "contradicts";
   }
   const named = namedPorts(raw);
-  if (named.length === 0 || !PORT_LABELS[code]) return "unrecognised";
-  return named.includes(code) ? "consistent" : "contradicts";
+  if (PORT_LABELS[code]) return named.length === 0 ? "unrecognised" : named.includes(code) ? "consistent" : "contradicts";
+  if (!isKnownLocode(code)) return "unrecognised";
+  // A listed code outside the curated list (ASSUMPTIONS.md C5): the text names it, or names another port —
+  // a curated one anywhere, or a listed one of the same country. The full list names small places after
+  // common words ("China" in Japan, "Porto" in Portugal), so a listed name abroad says nothing.
+  const listed = namedLocodes(raw);
+  if (listed.includes(code)) return "consistent";
+  const other = [...named, ...listed.filter((c) => PORT_LABELS[c] || countryOf(c) === countryOf(code))];
+  return other.length > 0 ? "contradicts" : "unrecognised";
 }
 
 // ── Road doors ────────────────────────────────────────────────────────────────────────────────

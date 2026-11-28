@@ -43,6 +43,9 @@ coverage/
 *.lcov
 .nyc_output/
 
+# UNECE UN/LOCODE port list: downloaded under UNECE's terms by `npm run data:unlocode`, never committed (NOTICE)
+packages/core/src/places/unlocode-ports.json
+
 # Eval runs (artifacts, not source)
 evals/runs/
 evals/cache/

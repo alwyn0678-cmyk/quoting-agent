@@ -10,6 +10,7 @@ import { SYSTEM_CANARY, PER_STEP_ROUTING, type ModelRouting } from "../config.js
 import { estimateStepCostUsd, sumCosts } from "../llm/pricing.js";
 import { LlmOutputError, LlmRefusalError, type LlmClient, type Usage } from "../llm.js";
 import { TariffConfigError, type TariffSource } from "../sources/tariff-source.js";
+import { ensureLocalUnlocode } from "../sources/unlocode.js";
 import { extractShipmentRequest, RequestTooLargeError, type EmailInput } from "./extract.js";
 import { chooseDraftStyle } from "./draft-choice.js";
 import { AgentOutputV2Schema, buildQuoteView, type AgentOutputV2, type QuoteViewV2 } from "./output.js";
@@ -70,6 +71,7 @@ interface Step {
  * retries. The pricing result is kept on escalations past pricing so a reviewer sees what was computed.
  */
 export async function runAgentV2(email: EmailInput, deps: AgentDeps, options: RunOptions = {}): Promise<AgentOutputV2> {
+  ensureLocalUnlocode(); // the downloaded UN/LOCODE port list, when present (ASSUMPTIONS.md C5)
   const asOf = options.asOf ?? todayIso();
   const routing = deps.routing ?? PER_STEP_ROUTING;
   const steps: Step[] = [];

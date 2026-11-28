@@ -50,6 +50,7 @@
     "eval:record": "QUOTEAGENT_RECORD=1 node --env-file-if-exists=.env --import tsx evals/run.ts",
     "typecheck:trigger": "tsc --noEmit -p packages/trigger",
     "mockworld:gen": "node --import tsx scripts/gen-mock-world.ts",
+    "data:unlocode": "node --import tsx scripts/fetch-unlocode.ts",
     "demo:data": "node --import tsx scripts/build-demo-data.ts",
     "golden:gen": "node --import tsx scripts/gen-messy-sheets.ts"
   },
