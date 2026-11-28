@@ -62,6 +62,11 @@ jobs:
       - run: |
           eval "$(supabase status -o env | grep -E '^(API_URL|ANON_KEY|SERVICE_ROLE_KEY)=')"
           SUPABASE_URL="$API_URL" SUPABASE_ANON_KEY="$ANON_KEY" SUPABASE_SERVICE_ROLE_KEY="$SERVICE_ROLE_KEY" npm run eval:ingest-e2e
+      # Company settings end to end (P3a-1): the seeded tenant's defaults price like the legacy config, a viewer
+      # is refused, and the owner's edit (ZAR, a 12 % margin) prices the next hosted quote. Local stack only.
+      - run: |
+          eval "$(supabase status -o env | grep -E '^(API_URL|ANON_KEY|SERVICE_ROLE_KEY)=')"
+          SUPABASE_URL="$API_URL" SUPABASE_ANON_KEY="$ANON_KEY" SUPABASE_SERVICE_ROLE_KEY="$SERVICE_ROLE_KEY" npm run eval:live-settings
 
   web:
     name: Web — typecheck + production build (Next.js dashboard)

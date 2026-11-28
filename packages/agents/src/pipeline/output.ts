@@ -59,6 +59,8 @@ export const QuoteViewV2Schema = z
     options: z.array(QuoteOptionViewSchema).min(1),
     /** Code-rendered assumptions the quote rests on (spec §15.3), as stated in the customer email. */
     assumptions: z.array(z.string()),
+    /** Hosted runs: the company settings version the quote was priced with (P3a-1). Absent offline. */
+    settings_version: z.number().int().min(1).optional(),
   })
   .strict();
 export type QuoteViewV2 = z.infer<typeof QuoteViewV2Schema>;
@@ -72,6 +74,8 @@ export const OutcomeDetailPublicSchema = z
     /** false when the run's models or call parameters differ from the evaluated setup (the cassettes
      *  and golden set): the run still happens, but is marked as never evaluated (review R1). */
     evaluated: z.boolean(),
+    /** Hosted runs: the company settings version the run used (P3a-1) — persisted on the request and its audit row. */
+    settings_version: z.number().int().min(1).optional(),
   })
   .strict();
 export type OutcomeDetailPublic = z.infer<typeof OutcomeDetailPublicSchema>;

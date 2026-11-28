@@ -58,6 +58,9 @@ export interface PricingContext {
   port_groups: PortGroups;
   /** Road: the tenant's fuel index snapshots, one per series (only read by a FUEL_INDEX charge). */
   fuel_indices?: readonly FuelIndex[];
+  /** The company settings version this context was built from (hosted tenants, P3a-1), recorded on the trace so a
+   *  receipt names the configuration it was priced with (invariants 2, 8). Absent offline: the trace has no key. */
+  settings_version?: number;
 }
 
 export interface PriceInput {
@@ -408,6 +411,7 @@ export function price(
     }
     const trace: PricingTrace = {
       as_of: ctx.as_of, ...pricingDate(ctx.as_of, input.ready_date), considered: 0, excluded: [], margin_rule_ids: [], fx_age_days: null,
+      ...settingsVersion(ctx),
     };
     return { kind: "unpriceable", reason: "tariff_config_error", detail, trace };
   }
@@ -425,6 +429,11 @@ export function pricingDate(asOf: string, ready: string | null): Pick<PricingTra
   return ready !== null && ready >= asOf ? { pricing_date: ready, pricing_date_source: "ready_date" } : { pricing_date: asOf, pricing_date_source: "as_of" };
 }
 
+/** The trace's settings version: present only when the context names one (hosted), so offline traces are unchanged. */
+function settingsVersion(ctx: PricingContext): Pick<PricingTrace, "settings_version"> {
+  return ctx.settings_version !== undefined ? { settings_version: ctx.settings_version } : {};
+}
+
 function priceOrThrow(input: PriceInput, tariffs: readonly Tariff[], ctx: PricingContext): PricingResult {
   const { pricing_date, pricing_date_source } = pricingDate(ctx.as_of, input.ready_date);
   const trace: PricingTrace = {
@@ -435,6 +444,7 @@ function priceOrThrow(input: PriceInput, tariffs: readonly Tariff[], ctx: Pricin
     excluded: [],
     margin_rule_ids: [],
     fx_age_days: null,
+    ...settingsVersion(ctx),
   };
   const fail = (reason: UnpriceableReason, detail: string): PricingResult => ({ kind: "unpriceable", reason, detail, trace });
   // Context validation: an option count below one is a tenant configuration error, never clamped

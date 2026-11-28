@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { createSupabaseServerClient } from "../../../lib/supabase/server";
 import { navCountsForTenant } from "../../../src/lib/dashboard";
 import { getRateImport, relatedSnapshots } from "../../../src/lib/rates";
+import { canReview, readRole } from "../../../src/lib/roles";
 import { AppShell } from "../../components/AppShell";
 import { ImportReport } from "../../components/ImportReport";
 
@@ -17,19 +18,20 @@ export default async function RateImportPage({ params }: { params: Promise<{ id:
   } = await supabase.auth.getUser();
   if (!user) redirect("/login");
 
-  const [view, counts] = await Promise.all([getRateImport(supabase, id), navCountsForTenant(supabase)]);
+  const [view, counts, role] = await Promise.all([getRateImport(supabase, id), navCountsForTenant(supabase), readRole(supabase)]);
   const related = view ? await relatedSnapshots(supabase, view) : null;
 
   return (
     <AppShell
       active="rates"
       userEmail={user.email ?? ""}
+      role={role}
       title="Rate import"
       subtitle={view ? `${view.mapping_id} v${view.mapping_version} · ${view.chip.text}` : "Not found"}
       counts={counts}
     >
       {view && related ? (
-        <ImportReport view={view} related={related} />
+        <ImportReport view={view} related={related} canReview={canReview(role)} />
       ) : (
         <div className="ratewrap">
           <Link href="/rates" className="back">

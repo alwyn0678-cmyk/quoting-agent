@@ -99,7 +99,9 @@ function BreakdownV2({ q }: { q: QuoteV2View }) {
   );
 }
 
-export function QuoteDetail({ r }: { r: RequestView }) {
+/** `canApprove`: the signed-in user's role may approve (reviewer or owner, migration 0040). A viewer sees no
+ *  Approve button — and approve_request refuses a viewer anyway (QA403): the database decides, not this. */
+export function QuoteDetail({ r, canApprove }: { r: RequestView; canApprove: boolean }) {
   const q = r.quote;
   if (!q) return null; // the Quotations page only passes quoted requests
 
@@ -148,7 +150,7 @@ export function QuoteDetail({ r }: { r: RequestView }) {
 
       {/* Approve only what the reviewer can see will be sent: a readable quote, a draft, a recipient —
           bound to this exact view by its fingerprint (the database refuses it if anything changed). */}
-      {r.status === "awaiting_review" && q.version !== "unreadable" && r.draft && r.send_to && r.approval_fingerprint ? (
+      {canApprove && r.status === "awaiting_review" && q.version !== "unreadable" && r.draft && r.send_to && r.approval_fingerprint ? (
         <div className="actions">
           <form action={approveAction}>
             <input type="hidden" name="requestId" value={r.id} />
@@ -156,6 +158,9 @@ export function QuoteDetail({ r }: { r: RequestView }) {
             <SubmitButton className="btn primary">✓ Approve &amp; send reply</SubmitButton>
           </form>
         </div>
+      ) : null}
+      {!canApprove && r.status === "awaiting_review" ? (
+        <div className="readonlynote">Read-only — your viewer role can read this quote but not approve it. A reviewer or the owner approves.</div>
       ) : null}
 
       {r.status === "sending" ? (
@@ -197,12 +202,14 @@ export function QuoteDetail({ r }: { r: RequestView }) {
               </div>
             </div>
           )}
+          {canApprove ? (
           <div className="actions">
             <form action={archiveAction}>
               <input type="hidden" name="requestId" value={r.id} />
               <SubmitButton className="btn ghost">Archive</SubmitButton>
             </form>
           </div>
+          ) : null}
         </>
       ) : null}
     </div>

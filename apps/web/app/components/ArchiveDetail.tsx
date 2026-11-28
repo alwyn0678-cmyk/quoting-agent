@@ -5,7 +5,8 @@ import { SubmitButton } from "./SubmitButton";
 import { unarchiveAction, requeueAction } from "../actions";
 
 /** Archive detail: a read-only summary of an archived request + restore / re-run controls. */
-export function ArchiveDetail({ r }: { r: RequestView }) {
+/** `canReview`: the role may restore and re-run (reviewer or owner, migration 0040); the RPCs refuse a viewer anyway. */
+export function ArchiveDetail({ r, canReview }: { r: RequestView; canReview: boolean }) {
   return (
     <div className="detail">
       <div className="dhdr">
@@ -33,6 +34,7 @@ export function ArchiveDetail({ r }: { r: RequestView }) {
         </div>
       )}
 
+      {canReview ? (
       <div className="actions">
         <form action={unarchiveAction}>
           <input type="hidden" name="requestId" value={r.id} />
@@ -45,6 +47,7 @@ export function ArchiveDetail({ r }: { r: RequestView }) {
           </form>
         ) : null}
       </div>
+      ) : null}
     </div>
   );
 }

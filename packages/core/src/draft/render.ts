@@ -41,7 +41,8 @@ export interface TenantPresentation {
   signature: string;
   /** Trusted, admin-authored name of the tenant's trading conditions. */
   terms_ref: string | null;
-  /** Trusted registry: tariff carrier key → display label. Carriers not listed are not named; road
+  /** Trusted, owner-authored registry: tariff carrier key → display label (hosted: company_settings.carrier_labels,
+   *  validated; never the tariff's own text, which is untrusted). Carriers not listed are not named; road
    *  options name none (carrierLabel). */
   carrier_labels: Readonly<Record<string, string>>;
   /**
@@ -68,13 +69,14 @@ export function draftLocale(tenantLocale: string, lang: Language): string {
 /** One printable line: NFKC-normalised; every control (Cc) and format (Cf) character removed. */
 export function sanitizeLine(s: string | null | undefined, max = 120): string {
   if (!s) return "";
-  return s
+  const clean = s
     .normalize("NFKC")
     .replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, " ")
     .replace(/\{\{|\}\}/g, "")
     .replace(/\s+/g, " ")
-    .trim()
-    .slice(0, max);
+    .trim();
+  // the cap counts characters (code points), so an astral character is never cut in half
+  return Array.from(clean).slice(0, max).join("");
 }
 
 /** A plain personal name (letters, spaces, apostrophes, hyphens, periods; ≤ 40) — otherwise null. */

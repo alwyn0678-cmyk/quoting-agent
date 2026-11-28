@@ -72,8 +72,8 @@ describe("P2a C3 — rate-import activation and rejection refusals read as plain
     expect(missing).toEqual([]);
   });
 
-  it("every refusal activate_rate_import / reject_rate_import raises, in any migration, has its own message (QA409 is matched by code)", () => {
-    const unmatched = RPC_REFUSALS_IN_SQL.filter((r) => !r.qa409 && !RATE_RPC_REFUSALS.some(([fragment]) => r.text.includes(fragment)));
+  it("every refusal activate_rate_import / reject_rate_import raises, in any migration, has its own message (QA409 and QA403 are matched by code)", () => {
+    const unmatched = RPC_REFUSALS_IN_SQL.filter((r) => !r.byCode && !RATE_RPC_REFUSALS.some(([fragment]) => r.text.includes(fragment)));
     expect(RPC_REFUSALS_IN_SQL.length).toBeGreaterThan(20); // the scan found the refusals of 0036, 0038 and 0039
     expect(unmatched.map((r) => r.text)).toEqual([]);
   });
@@ -125,14 +125,32 @@ describe("P2a final review — the refusals 0038 and 0039 added, and the stale i
   });
 });
 
+describe("P3a-1 — a viewer's refused act (QA403, migration 0040) says why and what to do, never the database text", () => {
+  it("approve, activate and reject each name the viewer role and point to the owner", () => {
+    const approve = describeMutationError("approve", { code: "QA403", message: "approve_request: the viewer role cannot approve a reply — approving needs the reviewer or owner role" });
+    expect(approve).toBe("Your account has the viewer role: it can read requests but not approve them — ask the owner for the reviewer role.");
+    for (const action of ["activate", "reject"] as const) {
+      const msg = describeRateImportError(action, { code: "QA403", message: `${action}_rate_import: the viewer role cannot ${action} an import` });
+      expect(msg).toBe(`Your account has the viewer role: it can read rate imports but not ${action} them — ask the owner for the reviewer role.`);
+    }
+  });
+
+  it("the role refusal is raised with QA403 by all three RPCs in 0040 (so the code, not the text, decides)", () => {
+    const sql = readFileSync(join(MIGRATIONS_DIR, "0040_company_settings_roles.sql"), "utf8");
+    for (const fn of ["approve_request", "activate_rate_import", "reject_rate_import"]) {
+      expect(sql).toMatch(new RegExp(`raise exception '${fn}: the % role cannot [^']*'[^;]*'QA403'`));
+    }
+  });
+});
+
 // apps/web builds as CommonJS (no import.meta): resolve from this file's directory
 const MIGRATIONS_DIR = join(__dirname, "../../../../supabase/migrations");
 const MIGRATIONS = readdirSync(MIGRATIONS_DIR).filter((f) => f.endsWith(".sql")).sort().map((f) => readFileSync(join(MIGRATIONS_DIR, f), "utf8"));
 /** Every `raise exception 'activate_rate_import: …'` / `'reject_rate_import: …'` literal in the migrations,
- *  and whether that raise uses the stale code QA409 (described by code, not by text). */
+ *  and whether that raise uses the stale code QA409 or the role code QA403 (described by code, not by text). */
 const RPC_REFUSALS_IN_SQL = MIGRATIONS.flatMap((sql) =>
   [...sql.matchAll(/raise exception '((?:activate|reject)_rate_import: (?:[^']|'')*)'([^;]*);/g)].map((m) => ({
     text: m[1]!.replace(/''/g, "'"),
-    qa409: m[2]!.includes("'QA409'"),
+    byCode: m[2]!.includes("'QA409'") || m[2]!.includes("'QA403'"),
   })),
 );

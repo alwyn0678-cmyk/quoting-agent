@@ -5,7 +5,8 @@ import { StatusBadge } from "./StatusBadge";
 import { SubmitButton } from "./SubmitButton";
 import { archiveAction, requeueAction } from "../actions";
 
-export function EmailDetail({ r }: { r: RequestView }) {
+/** `canReview`: the role may re-run and archive (reviewer or owner, migration 0040); the RPCs refuse a viewer anyway. */
+export function EmailDetail({ r, canReview }: { r: RequestView; canReview: boolean }) {
   const terminal = r.status === "escalated" || r.status === "error";
 
   return (
@@ -52,7 +53,7 @@ export function EmailDetail({ r }: { r: RequestView }) {
         </div>
       )}
 
-      {terminal ? (
+      {terminal && canReview ? (
         <div className="actions">
           <form action={requeueAction}>
             <input type="hidden" name="requestId" value={r.id} />
@@ -65,7 +66,7 @@ export function EmailDetail({ r }: { r: RequestView }) {
         </div>
       ) : null}
 
-      {r.status === "sent" ? (
+      {r.status === "sent" && canReview ? (
         <div className="actions">
           <form action={archiveAction}>
             <input type="hidden" name="requestId" value={r.id} />

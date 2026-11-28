@@ -14,7 +14,7 @@ import { ensureLocalUnlocode } from "../sources/unlocode.js";
 import { extractShipmentRequest, RequestTooLargeError, type EmailInput } from "./extract.js";
 import { chooseDraftStyle } from "./draft-choice.js";
 import { AgentOutputV2Schema, buildQuoteView, type AgentOutputV2, type QuoteViewV2 } from "./output.js";
-import type { TenantConfig } from "./tenant.js";
+import { presentationFor, replyChoice, type TenantConfig } from "./tenant.js";
 import { promptVersion, PROMPT_VERSION, internalErrorLogLine, type InternalErrorLogLine } from "./observability.js";
 
 /** Overall-confidence floor below which a priceable request goes to a human. ASSUMPTIONS.md E1. */
@@ -127,10 +127,10 @@ export async function runAgentV2(email: EmailInput, deps: AgentDeps, options: Ru
       throw err;
     }
 
-    // 4. Price.
+    // 4. Price (the hosted tenant's context is fetched for the date: company settings, P3a-1).
     let ctx;
     try {
-      ctx = deps.tenant.pricing(asOf);
+      ctx = await deps.tenant.pricing(asOf);
     } catch (err) {
       if (err instanceof TariffConfigError) {
         escalate("tariff_config_error", err.message);
@@ -166,13 +166,14 @@ export async function runAgentV2(email: EmailInput, deps: AgentDeps, options: Ru
       break outcome;
     }
 
-    // 7. Style choice (closed enums) → the whole email rendered by code.
+    // 7. Style choice (closed enums; the tenant's reply languages apply) → the whole email rendered by code,
+    //    naming carriers as the tenant's policy allows.
     let choice;
     try {
       const c = await chooseDraftStyle(email, deps.llm, routing.draft);
       steps.push({ model: c.model, usage: c.usage, label: "draft" });
-      choice = c.choice;
-      style = c.choice;
+      choice = replyChoice(deps.tenant, c.choice);
+      style = choice;
     } catch (err) {
       if (err instanceof LlmRefusalError) escalate("model_refused", "draft style refused by the model");
       else if (err instanceof LlmOutputError) escalate("model_output_invalid", err.message);
@@ -180,10 +181,12 @@ export async function runAgentV2(email: EmailInput, deps: AgentDeps, options: Ru
       break outcome;
     }
     try {
-      draft = renderQuoteEmail({ choice, tenant: deps.tenant.presentation, request, result: pricing });
-      quoteView = buildQuoteView(pricing, deps.tenant.presentation, request);
+      const presentation = presentationFor(deps.tenant, pricing);
+      draft = renderQuoteEmail({ choice, tenant: presentation, request, result: pricing });
+      quoteView = buildQuoteView(pricing, presentation, request);
+      if (deps.tenant.settings_version !== undefined) quoteView = { ...quoteView, settings_version: deps.tenant.settings_version };
       // The customer text must state every presented total exactly as the engine computed it.
-      const locale = draftLocale(deps.tenant.presentation.locale, choice.language);
+      const locale = draftLocale(presentation.locale, choice.language);
       for (const id of pricing.presented) {
         const o = pricing.candidates.find((c) => c.id === id)!;
         if (!draft.body.includes(formatMoney(o.totals.quote, locale))) throw new Error(`draft does not state option total ${o.id}`);
@@ -214,6 +217,7 @@ export async function runAgentV2(email: EmailInput, deps: AgentDeps, options: Ru
       options_presented: reason === null && finalPricing?.kind === "priced" ? finalPricing.presented.length : 0,
       candidates: finalPricing?.kind === "priced" ? finalPricing.candidates.length : 0,
       evaluated: version === PROMPT_VERSION,
+      ...(deps.tenant.settings_version !== undefined ? { settings_version: deps.tenant.settings_version } : {}),
     },
     draft: reason === null ? draft : null,
     draft_style: style,

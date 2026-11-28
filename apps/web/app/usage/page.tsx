@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { createSupabaseServerClient } from "../../lib/supabase/server";
 import { listUsageForTenant } from "../../src/lib/usage";
 import { navCountsForTenant } from "../../src/lib/dashboard";
+import { readRole } from "../../src/lib/roles";
 import { AppShell } from "../components/AppShell";
 
 export const dynamic = "force-dynamic";
@@ -18,12 +19,13 @@ export default async function UsagePage() {
 
   // RLS scopes audit_log to the caller's tenant (AC-5 model) — no manual filter. Totals come from the
   // usage_summary() RPC over every run; the table below shows only the latest runs.
-  const [usage, counts] = await Promise.all([listUsageForTenant(supabase), navCountsForTenant(supabase)]);
+  const [usage, counts, role] = await Promise.all([listUsageForTenant(supabase), navCountsForTenant(supabase), readRole(supabase)]);
 
   return (
     <AppShell
       active="usage"
       userEmail={user.email ?? ""}
+      role={role}
       title="Usage & cost"
       subtitle="Token + estimated cost per agent run (audit log)"
       counts={counts}

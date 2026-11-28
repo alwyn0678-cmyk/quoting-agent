@@ -4,6 +4,7 @@ import { createSupabaseServerClient } from "../../lib/supabase/server";
 import { navCountsForTenant, pageIndex, param } from "../../src/lib/dashboard";
 import { diffSummary, listRateImports } from "../../src/lib/rates";
 import { utc } from "../../src/lib/format";
+import { readRole } from "../../src/lib/roles";
 import { AppShell } from "../components/AppShell";
 import { Pager } from "../components/RequestList";
 import { RateChip, RatesTabs } from "../components/RateParts";
@@ -23,9 +24,10 @@ export default async function RatesPage({
   } = await supabase.auth.getUser();
   if (!user) redirect("/login");
 
-  const [page, counts] = await Promise.all([
+  const [page, counts, role] = await Promise.all([
     listRateImports(supabase, { page: pageIndex(params.page), after: param(params.after), before: param(params.before) }),
     navCountsForTenant(supabase),
+    readRole(supabase),
   ]);
   const n = page.items.length;
 
@@ -33,6 +35,7 @@ export default async function RatesPage({
     <AppShell
       active="rates"
       userEmail={user.email ?? ""}
+      role={role}
       title="Rates"
       subtitle={`Uploaded rate sheets — review the report, then activate${n ? ` · ${n} import${n === 1 ? "" : "s"} on this page` : ""}`}
       counts={counts}

@@ -41,9 +41,10 @@ Each step prints ✓ or ✗. A ✗ comes with a hint and stops the run.
    `supabase status -o env` and from nowhere else. It never opens `.env` or `apps/web/.env.local`, and it
    refuses to go on unless the API is on `127.0.0.1` or `localhost`.
 2. **Local database.** Starts the stack if it is not running, then resets it.
-3. **Reviewer login.** Creates `reviewer@quoteagent.local` with the password `quoteagent-trial` for
-   Linkport Forwarders BV, the seeded tenant. The dashboard signs in by magic link. The password is
-   only for scripts that use the API.
+3. **Login.** Creates `reviewer@quoteagent.local` with the password `quoteagent-trial` for Linkport
+   Forwarders BV, the seeded tenant, with the **owner** role: it can approve and activate like a reviewer
+   and also change the company settings. The dashboard signs in by magic link. The password is only for
+   scripts that use the API.
 4. **Six quote requests.** Six recorded emails go through the real pipeline and the production stores.
    Each email is inserted as a received request, then claimed, run and persisted (`runAndPersist`), with
    the recorded model responses (`demo/replay`) and the committed mock-world Linkport tariffs the golden
@@ -85,6 +86,9 @@ Each step prints ✓ or ✗. A ✗ comes with a hint and stops the run.
 3. **Rates.** Open `sheet.xlsx` (mapping `elbkai/fcl-wide`) to read the reconciliation, the diff and the
    lane coverage. Under **Your review**, tick both warnings, then click **Activate import**.
 4. **Rates → Snapshots** shows the activated tariff, who activated it and when.
+5. **Settings.** Your role is shown under your address. As the owner you can change the quote currency,
+   reply languages, carrier names, margin rules and the rest; every save is a new version with a history
+   entry, and the next quote run uses it. A `viewer` (set by SQL) sees the same pages read-only.
 
 The static demo site needs no database. It shows recorded runs: `cd apps/demo && npm i && npm run dev`.
 

@@ -35,7 +35,12 @@ insert into expected_tbl values
   -- are read and frozen with the rest of the row: no new grant.
   ('rate_mappings',    '', 'r', 'r'),
   ('rate_imports',     '', 'r', 'r'),
-  ('tariff_snapshots', '', 'r', 'r');
+  ('tariff_snapshots', '', 'r', 'r'),
+  -- company settings (0040): every tenant role reads its settings and the worker reads them to price; only
+  -- update_company_settings (an owner) writes them. The history is read by owners and reviewers (RLS) and
+  -- written only by the settings trigger; its own trigger refuses update/delete/truncate for every role.
+  ('company_settings',         '', 'r', 'r'),
+  ('company_settings_history', '', 'r', '');
 
 create temp table priv_failures (msg text) on commit drop;
 grant insert, select on priv_failures to service_role;
@@ -104,6 +109,7 @@ end $$;
 -- ── 1c. sequences: an explicit matrix too (r=SELECT w=UPDATE U=USAGE); the browser roles get none ──
 create temp table expected_seq (seq text primary key, anon text, authn text, svc text) on commit drop;
 insert into expected_seq values
+  -- 0040 adds none: company_settings_history is keyed by (tenant_id, version), not a sequence
   ('audit_log_seq_seq', '', '', 'rwU');   -- audit_log.seq identity (0024); written by definer paths only
 
 create function pg_temp.seq_privs(p_role text, p_seq oid) returns text language sql stable as $$
