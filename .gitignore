@@ -62,3 +62,6 @@ graphify-out/
 
 # Agent worktrees (Claude Code)
 .claude/worktrees/
+
+# Playwright MCP browser session logs (local tooling)
+.playwright-mcp/
