@@ -155,7 +155,7 @@ outputs; others via the Vercel AI SDK) · Supabase Postgres + RLS · Next.js · 
 Vitest.
 
 ## How it's built
-By Alwyn van Vuuren, with AI coding agents under his supervision: research against primary sources → written
+Built by Alwyn van Vuuren, directing and reviewing AI coding agents: research against primary sources → written
 spec → test-first implementation → independent review agents → live evaluation, every step recorded in the
 audit log. See the [case study](docs/CASE_STUDY.md).
 

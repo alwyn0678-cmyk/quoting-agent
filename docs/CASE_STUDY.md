@@ -97,7 +97,7 @@ the spec, not the author's conclusions. Selected findings, each fixed with a tes
   least-privilege worker role is planned (Phase 3) and recorded in the audit log.
 
 ## How it was built
-QuoteAgent was built by Alwyn van Vuuren with AI coding agents under his supervision. The work followed a
+QuoteAgent was built by Alwyn van Vuuren, directing and reviewing AI coding agents. The work followed a
 fixed loop: research against primary sources, then a written spec, then a task plan. Implementer agents built
 one task at a time, test first. The coordinator checked every commit, and independent review agents ran after
 each group plus one over the whole branch. Live model spend was approved explicitly. The audit log records
