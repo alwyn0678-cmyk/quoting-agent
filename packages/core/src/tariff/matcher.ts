@@ -6,8 +6,9 @@ import { CONTAINER_MODES, type RateLine, type RateLineEnd, type Tariff, type Tar
 
 /**
  * Tariff matching. Deterministic, explainable, and never silently picks between equals:
- *  1. Candidates: same mode, both lane ends match, FCL equipment requested, valid (inclusive) on BOTH
- *     the as-of date and the pricing date.
+ *  1. Candidates: same mode, both lane ends match, FCL equipment requested, valid (inclusive) on the
+ *     pricing date — the shipping date, not the quote date (ASSUMPTIONS.md H4): a forward rate prices
+ *     cargo ready inside its window.
  *  2. Per (tariff, carrier, offer, equipment) group: keep the non-dominated set under the specificity
  *     partial order (A dominates B iff A ≥ B on origin AND destination score and > on one), then the
  *     highest priority. One line left ⇒ resolved; more ⇒ AMBIGUOUS (escalate — fix the data).
@@ -25,7 +26,9 @@ export interface MatchQuery {
   destination: string;
   /** Distinct requested ISO types (FCL); empty for LCL. */
   equipment: IsoType[];
-  as_of: string;
+  /** @deprecated Not read: validity is decided on `pricing_date` alone (ASSUMPTIONS.md H4). */
+  as_of?: string;
+  /** The date every candidate line must be valid on (the engine's pricing date). */
   pricing_date: string;
 }
 
@@ -96,8 +99,8 @@ export function matchOffers(tariffs: readonly Tariff[], q: MatchQuery): MatchRes
       stats.seen += 1;
       perEquipment.set(eqKey, stats);
       trace.considered += 1;
-      if (!validOn(line, q.as_of) || !validOn(line, q.pricing_date)) {
-        const reason = line.valid_from > q.as_of || line.valid_from > q.pricing_date ? "not_yet_valid" : "expired";
+      if (!validOn(line, q.pricing_date)) {
+        const reason = line.valid_from > q.pricing_date ? "not_yet_valid" : "expired";
         if (reason === "not_yet_valid") stats.notYetValid += 1;
         trace.excluded.push({ key: line.id, reason });
         continue;

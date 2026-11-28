@@ -212,13 +212,15 @@ export function cargoText(q: Quantities, lang: Language, locale: string, mode?: 
  *    (each line's volume divisor), so two airlines can rate one shipment at different weights;
  *  - "Rated at 300.0 kg (higher weight break)" for each freight line rated above the chargeable weight;
  *  - road: "Diesel surcharge 15.0 % (index 212.50 €/100 l, week 49)" for a floater line, and the basis
- *    of a zone toll line.
- * Shown on itemised and total-only options alike: weights, percentages and bases, never amounts.
+ *    of a zone toll line;
+ *  - a forward rate (its lines start after the quote date, ASSUMPTIONS.md H4): "Rates apply to cargo
+ *    ready from 1 Apr 2027", first.
+ * Shown on itemised and total-only options alike: weights, percentages, bases and dates, never amounts.
  */
 export function optionNotes(o: RouteOption, summary: Quantities, lang: Language, locale: string): string[] {
   const mode = o.legs[0]?.mode;
   const shown = cargoText(summary, lang, locale, mode);
-  const notes: string[] = [];
+  const notes: string[] = o.rates_valid_from ? [phrase(lang, "rates_from", { date: formatDate(o.rates_valid_from, locale) })] : [];
   for (const leg of o.legs) {
     const own = cargoText(leg.quantities, lang, locale, leg.mode);
     if (own !== shown) notes.push(`${phrase(lang, "cargo")}: ${own}`);
