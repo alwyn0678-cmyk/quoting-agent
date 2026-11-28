@@ -202,12 +202,14 @@ export function QuoteDetail({ r, canApprove }: { r: RequestView; canApprove: boo
               </div>
             </div>
           )}
+          {canApprove ? (
           <div className="actions">
             <form action={archiveAction}>
               <input type="hidden" name="requestId" value={r.id} />
               <SubmitButton className="btn ghost">Archive</SubmitButton>
             </form>
           </div>
+          ) : null}
         </>
       ) : null}
     </div>

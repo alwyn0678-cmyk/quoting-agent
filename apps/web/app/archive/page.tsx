@@ -8,7 +8,7 @@ import {
   param,
   type ListOptions,
 } from "../../src/lib/dashboard";
-import { readRole } from "../../src/lib/roles";
+import { canReview, readRole } from "../../src/lib/roles";
 import { AppShell } from "../components/AppShell";
 import { RequestList, type RowItem } from "../components/RequestList";
 import { ArchiveDetail } from "../components/ArchiveDetail";
@@ -59,7 +59,7 @@ export default async function ArchivePage({
     >
       <RequestList rows={rows} selectedId={selectedId} hrefBase="/archive" page={page.page} older={page.older} newer={page.newer} at={{ after: param(params.after), before: param(params.before) }} />
       {selected ? (
-        <ArchiveDetail r={selected} />
+        <ArchiveDetail r={selected} canReview={canReview(role)} />
       ) : (
         <div className="detail empty">Select an archived request.</div>
       )}

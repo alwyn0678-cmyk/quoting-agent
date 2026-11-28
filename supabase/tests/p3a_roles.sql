@@ -1,8 +1,9 @@
 -- P3a-1 (migration 0040): roles — owner | reviewer | viewer on profiles, and the reviewer's acts gated by them.
 -- Proves: a profile created without a role is a reviewer (every existing profile became one); a role outside the
 -- enum is refused; auth_role() is the caller's own role (null without a session); a viewer cannot approve a reply,
--- activate an import or reject one — each refused with the named QA403, nothing written — yet still reads its
--- tenant's requests and imports; a reviewer approves, activates and rejects; an owner does too (owner ⊇ reviewer).
+-- activate or reject an import, re-run, archive or restore a request — each refused with the named QA403, nothing
+-- written — yet still reads its tenant's requests and imports; a member of another tenant (a reviewer there) is
+-- refused all six on this tenant's rows; a reviewer of the tenant does all six; an owner does too (owner ⊇ reviewer).
 -- Failures are collected and raised together. Rolls back.
 begin;
 
@@ -10,16 +11,20 @@ create temp table role_failures (msg text) on commit drop;
 create temp table imp (k text primary key, id uuid) on commit drop;
 grant insert, select on role_failures, imp to authenticated, service_role;
 
-insert into public.tenants (id, name) values ('0e401000-0000-4000-8000-0000000000a1','P3a Roles Tenant');
+insert into public.tenants (id, name) values
+  ('0e401000-0000-4000-8000-0000000000a1','P3a Roles Tenant'),
+  ('0e401000-0000-4000-8000-0000000000b1','P3a Roles Other Tenant');
 insert into auth.users (instance_id, id, aud, role, email, created_at, updated_at) values
   ('00000000-0000-0000-0000-000000000000','1e401000-0000-4000-8000-0000000000a1','authenticated','authenticated','role-owner@test.local', now(), now()),
   ('00000000-0000-0000-0000-000000000000','1e401000-0000-4000-8000-0000000000a2','authenticated','authenticated','role-reviewer@test.local', now(), now()),
   ('00000000-0000-0000-0000-000000000000','1e401000-0000-4000-8000-0000000000a3','authenticated','authenticated','role-viewer@test.local', now(), now()),
-  ('00000000-0000-0000-0000-000000000000','1e401000-0000-4000-8000-0000000000a4','authenticated','authenticated','role-default@test.local', now(), now());
+  ('00000000-0000-0000-0000-000000000000','1e401000-0000-4000-8000-0000000000a4','authenticated','authenticated','role-default@test.local', now(), now()),
+  ('00000000-0000-0000-0000-000000000000','1e401000-0000-4000-8000-0000000000b1','authenticated','authenticated','role-other@test.local', now(), now());
 insert into public.profiles (user_id, tenant_id, role) values
   ('1e401000-0000-4000-8000-0000000000a1','0e401000-0000-4000-8000-0000000000a1','owner'),
   ('1e401000-0000-4000-8000-0000000000a2','0e401000-0000-4000-8000-0000000000a1','reviewer'),
-  ('1e401000-0000-4000-8000-0000000000a3','0e401000-0000-4000-8000-0000000000a1','viewer');
+  ('1e401000-0000-4000-8000-0000000000a3','0e401000-0000-4000-8000-0000000000a1','viewer'),
+  ('1e401000-0000-4000-8000-0000000000b1','0e401000-0000-4000-8000-0000000000b1','reviewer');
 -- the way every profile was created before 0040: no role named
 insert into public.profiles (user_id, tenant_id) values ('1e401000-0000-4000-8000-0000000000a4','0e401000-0000-4000-8000-0000000000a1');
 
@@ -53,6 +58,12 @@ insert into public.drafts (request_id, tenant_id, subject, body) values
 insert into public.quotes (request_id, tenant_id, rate_card_version, container_type, container_qty, all_in_total, breakdown_snapshot, validity_through) values
   ('0c401000-0000-4000-8000-0000000000a1','0e401000-0000-4000-8000-0000000000a1','t','40HC',1,100,'{}'::jsonb,'2026-12-31'),
   ('0c401000-0000-4000-8000-0000000000a2','0e401000-0000-4000-8000-0000000000a1','t','40HC',1,100,'{}'::jsonb,'2026-12-31');
+-- a3, a6: escalated / error (re-runnable); a4: escalated, not archived (archivable); a5: archived (restorable)
+insert into public.quote_requests (id, tenant_id, source, from_email, status, archived_at) values
+  ('0c401000-0000-4000-8000-0000000000a3','0e401000-0000-4000-8000-0000000000a1','sample','buyer-3@example.com','escalated', null),
+  ('0c401000-0000-4000-8000-0000000000a4','0e401000-0000-4000-8000-0000000000a1','sample','buyer-4@example.com','escalated', null),
+  ('0c401000-0000-4000-8000-0000000000a5','0e401000-0000-4000-8000-0000000000a1','sample','buyer-5@example.com','escalated', now()),
+  ('0c401000-0000-4000-8000-0000000000a6','0e401000-0000-4000-8000-0000000000a1','sample','buyer-6@example.com','error', null);
 
 -- three ready imports, each its own supplier sheet (a mapping id), so no activation supersedes another
 create function pg_temp.new_import(p_id text, p_sha text)
@@ -90,7 +101,7 @@ begin
   if public.auth_role() is distinct from 'viewer' then
     insert into role_failures values (format('auth_role() for the viewer is %s', public.auth_role()));
   end if;
-  if v_fp is null or (select count(*) from public.quote_requests) <> 2 or (select count(*) from public.rate_imports) <> 4 then
+  if v_fp is null or (select count(*) from public.quote_requests) <> 6 or (select count(*) from public.rate_imports) <> 4 then
     insert into role_failures values ('the viewer does not read its tenant''s requests and imports');
   end if;
   begin
@@ -117,6 +128,54 @@ begin
       insert into role_failures values (format('the reject refusal reads %L', sqlerrm));
     end if;
   end;
+  begin
+    perform public.requeue_request('0c401000-0000-4000-8000-0000000000a3');
+    insert into role_failures values ('a viewer re-ran a request');
+  exception when sqlstate 'QA403' then
+    if sqlerrm <> 'requeue_request: the viewer role cannot re-run a request — re-running needs the reviewer or owner role' then
+      insert into role_failures values (format('the requeue refusal reads %L', sqlerrm));
+    end if;
+  end;
+  begin
+    perform public.archive_request('0c401000-0000-4000-8000-0000000000a4');
+    insert into role_failures values ('a viewer archived a request');
+  exception when sqlstate 'QA403' then
+    if sqlerrm <> 'archive_request: the viewer role cannot archive a request — archiving needs the reviewer or owner role' then
+      insert into role_failures values (format('the archive refusal reads %L', sqlerrm));
+    end if;
+  end;
+  begin
+    perform public.unarchive_request('0c401000-0000-4000-8000-0000000000a5');
+    insert into role_failures values ('a viewer restored an archived request');
+  exception when sqlstate 'QA403' then
+    if sqlerrm <> 'unarchive_request: the viewer role cannot restore a request — restoring needs the reviewer or owner role' then
+      insert into role_failures values (format('the unarchive refusal reads %L', sqlerrm));
+    end if;
+  end;
+end $$;
+
+-- ── 2b. a member of another tenant (a reviewer there) is refused all six on this tenant's rows ──
+select set_config('request.jwt.claims', '{"sub":"1e401000-0000-4000-8000-0000000000b1"}', true);
+do $$
+declare c record;
+begin
+  if (select count(*) from public.quote_requests) <> 0 or (select count(*) from public.rate_imports) <> 0 then
+    insert into role_failures values ('the other tenant''s reviewer reads this tenant''s requests or imports');
+  end if;
+  for c in select * from (values
+    ('approve',   $q$select public.approve_request('0c401000-0000-4000-8000-0000000000a1', 'any-fingerprint')$q$),
+    ('activate',  format('select public.activate_rate_import(%L, null)', (select id from imp where k = 'a'))),
+    ('reject',    format('select public.reject_rate_import(%L, %L)', (select id from imp where k = 'b'), 'not ours')),
+    ('requeue',   $q$select public.requeue_request('0c401000-0000-4000-8000-0000000000a3')$q$),
+    ('archive',   $q$select public.archive_request('0c401000-0000-4000-8000-0000000000a4')$q$),
+    ('unarchive', $q$select public.unarchive_request('0c401000-0000-4000-8000-0000000000a5')$q$)
+  ) as t(act, stmt) loop
+    begin
+      execute c.stmt;
+      insert into role_failures values (format('another tenant''s reviewer could %s on this tenant''s row', c.act));
+    exception when check_violation then null;
+    end;
+  end loop;
 end $$;
 reset role;
 select set_config('request.jwt.claims', '', true);
@@ -125,6 +184,11 @@ do $$
 begin
   if (select status from public.quote_requests where id = '0c401000-0000-4000-8000-0000000000a1') <> 'awaiting_review' then
     insert into role_failures values ('the viewer''s refused approval moved the request');
+  end if;
+  if (select array_agg((status, archived_at is not null)::text order by id) from public.quote_requests
+       where id in ('0c401000-0000-4000-8000-0000000000a3', '0c401000-0000-4000-8000-0000000000a4', '0c401000-0000-4000-8000-0000000000a5', '0c401000-0000-4000-8000-0000000000a6'))
+     <> array['(escalated,f)', '(escalated,f)', '(escalated,t)', '(error,f)'] then
+    insert into role_failures values ('a refused re-run, archive or restore changed a request');
   end if;
   if (select array_agg(status order by k) from public.rate_imports i join imp on imp.id = i.id) <> array['ready', 'ready', 'ready', 'ready'] then
     insert into role_failures values ('the viewer''s refused activation or rejection changed an import');
@@ -150,6 +214,8 @@ begin
     (select q.approval_fingerprint from public.quote_requests q where q.id = '0c401000-0000-4000-8000-0000000000a1'));
   perform public.activate_rate_import((select id from imp where k = 'a'), null);
   perform public.reject_rate_import((select id from imp where k = 'b'), 'wrong carrier sheet');
+  perform public.requeue_request('0c401000-0000-4000-8000-0000000000a3');
+  perform public.archive_request('0c401000-0000-4000-8000-0000000000a4');
 end $$;
 select set_config('request.jwt.claims', '{"sub":"1e401000-0000-4000-8000-0000000000a1"}', true);
 do $$
@@ -161,13 +227,21 @@ begin
     (select q.approval_fingerprint from public.quote_requests q where q.id = '0c401000-0000-4000-8000-0000000000a2'));
   perform public.activate_rate_import((select id from imp where k = 'c'), null);
   perform public.reject_rate_import((select id from imp where k = 'd'), 'superseded by the supplier');
+  perform public.unarchive_request('0c401000-0000-4000-8000-0000000000a5');
+  perform public.requeue_request('0c401000-0000-4000-8000-0000000000a6');
 end $$;
 reset role;
 select set_config('request.jwt.claims', '', true);
 
 do $$
 begin
-  if (select array_agg(status order by id) from public.quote_requests where tenant_id = '0e401000-0000-4000-8000-0000000000a1')
+  if (select array_agg((status, archived_at is not null)::text order by id) from public.quote_requests
+       where id in ('0c401000-0000-4000-8000-0000000000a3', '0c401000-0000-4000-8000-0000000000a4', '0c401000-0000-4000-8000-0000000000a5', '0c401000-0000-4000-8000-0000000000a6'))
+     <> array['(received,f)', '(escalated,t)', '(escalated,f)', '(received,f)'] then
+    insert into role_failures values ('the reviewer''s and the owner''s re-runs, archive and restore did not land');
+  end if;
+  if (select array_agg(status order by id) from public.quote_requests
+       where id in ('0c401000-0000-4000-8000-0000000000a1', '0c401000-0000-4000-8000-0000000000a2'))
      <> array['sending', 'sending'] then
     insert into role_failures values ('the reviewer''s and the owner''s approvals did not claim both requests for send');
   end if;
@@ -192,4 +266,4 @@ end $$;
 
 rollback;
 
-select 'PASS: profiles carry owner | reviewer | viewer (default reviewer); a viewer reads but cannot approve, activate or reject (QA403); a reviewer and an owner can' as result;
+select 'PASS: profiles carry owner | reviewer | viewer (default reviewer); a viewer reads but cannot approve, activate, reject, re-run, archive or restore (QA403); another tenant cannot either; a reviewer and an owner can' as result;

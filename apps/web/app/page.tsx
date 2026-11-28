@@ -8,7 +8,7 @@ import {
   param,
   pageSummary,
 } from "../src/lib/dashboard";
-import { readRole } from "../src/lib/roles";
+import { canReview, readRole } from "../src/lib/roles";
 import { AppShell } from "./components/AppShell";
 import { RequestList, type RowItem } from "./components/RequestList";
 import { EmailDetail } from "./components/EmailDetail";
@@ -56,7 +56,7 @@ export default async function InboxPage({
     >
       <RequestList rows={rows} selectedId={selectedId} hrefBase="/" page={page.page} older={page.older} newer={page.newer} at={{ after: param(params.after), before: param(params.before) }} />
       {selected ? (
-        <EmailDetail r={selected} />
+        <EmailDetail r={selected} canReview={canReview(role)} />
       ) : (
         <div className="detail empty">Select a request to view the email.</div>
       )}

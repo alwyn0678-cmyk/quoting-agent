@@ -26,9 +26,10 @@
 --                    version the owner edited (QA409 when another change landed first — optimistic
 --                    concurrency), one audit_log row (actor snapshot, versions, changed keys). Saving an
 --                    unchanged document writes nothing and returns the current version.
---   approve_request, activate_rate_import, reject_rate_import  now require the reviewer or owner role: a
---                    viewer gets the named refusal QA403. Each is restated verbatim from 0031 / 0039 / 0036
---                    plus that check.
+--   approve_request, activate_rate_import, reject_rate_import, requeue_request, archive_request,
+--                    unarchive_request  now require the reviewer or owner role: a viewer gets the named refusal
+--                    QA403. Each is restated verbatim from its latest definition (0031 / 0039 / 0036 / 0028 / 0011 /
+--                    0011) plus that check.
 -- Access: every tenant role reads its own settings (RLS); owners and reviewers read the history; the worker
 -- (service_role) reads the settings and nothing else here; nobody writes either table except through the RPC.
 -- Known limit: as for approvals (ASSUMPTIONS J1), the service key can write profiles, so it can mint an owner;
@@ -809,6 +810,88 @@ begin
   return v_imp.id;
 end; $$;
 
+-- requeue_request: verbatim from 0028, plus the role check (re-running calls the model again).
+create or replace function public.requeue_request(p_request_id uuid)
+returns uuid language plpgsql security definer set search_path = public as $$
+declare v_tenant uuid := public.auth_tenant_id(); v_role public.tenant_role := public.auth_role(); v_id uuid;
+begin
+  if v_tenant is null then
+    raise exception 'requeue_request: caller has no tenant' using errcode = 'check_violation';
+  end if;
+  -- 0040: re-running is a reviewer's or the owner's act; a viewer only reads
+  if v_role is distinct from 'reviewer' and v_role is distinct from 'owner' then
+    raise exception 'requeue_request: the % role cannot re-run a request — re-running needs the reviewer or owner role', coalesce(v_role::text, 'unknown')
+      using errcode = 'QA403';
+  end if;
+  update public.quote_requests q
+     set status = 'received', escalation_reason = null, injection_flag = false, archived_at = null,
+         send_claimed_at = null, outcome_detail = null, claim_owner = null, claimed_at = null,
+         requeue_generation = requeue_generation + 1
+   where q.id = p_request_id and q.tenant_id = v_tenant and q.status in ('escalated','error')
+     and not exists (select 1 from public.audit_log a
+                      where a.request_id = q.id and a.event = 'transition'
+                        and a.detail->>'to' = 'sending' and a.actor_type = 'user')
+     and not exists (select 1 from public.drafts d where d.request_id = q.id and d.sent_at is not null)
+  returning q.id into v_id;
+  if not found then
+    raise exception 'requeue_request: % not re-runnable (wrong tenant, not escalated/error, or it was approved — approval evidence is kept)', p_request_id
+      using errcode = 'check_violation';
+  end if;
+  delete from public.quotes where request_id = p_request_id and tenant_id = v_tenant;
+  delete from public.drafts where request_id = p_request_id and tenant_id = v_tenant;
+  delete from public.quote_internals where request_id = p_request_id and tenant_id = v_tenant;
+  return v_id;
+end; $$;
+
+-- archive_request: verbatim from 0011, plus the role check.
+create or replace function public.archive_request(p_request_id uuid)
+returns uuid language plpgsql security definer set search_path = public as $$
+declare v_tenant uuid := public.auth_tenant_id(); v_role public.tenant_role := public.auth_role(); v_id uuid;
+begin
+  if v_tenant is null then
+    raise exception 'archive_request: caller has no tenant' using errcode = 'check_violation';
+  end if;
+  -- 0040: archiving is a reviewer's or the owner's act; a viewer only reads
+  if v_role is distinct from 'reviewer' and v_role is distinct from 'owner' then
+    raise exception 'archive_request: the % role cannot archive a request — archiving needs the reviewer or owner role', coalesce(v_role::text, 'unknown')
+      using errcode = 'QA403';
+  end if;
+  update public.quote_requests
+     set archived_at = now()
+   where id = p_request_id and tenant_id = v_tenant
+     and archived_at is null and status in ('sent','escalated','error')
+  returning id into v_id;
+  if not found then
+    raise exception 'archive_request: % not archivable (wrong tenant, already archived, or not terminal)', p_request_id
+      using errcode = 'check_violation';
+  end if;
+  return v_id;
+end; $$;
+
+-- unarchive_request: verbatim from 0011, plus the role check.
+create or replace function public.unarchive_request(p_request_id uuid)
+returns uuid language plpgsql security definer set search_path = public as $$
+declare v_tenant uuid := public.auth_tenant_id(); v_role public.tenant_role := public.auth_role(); v_id uuid;
+begin
+  if v_tenant is null then
+    raise exception 'unarchive_request: caller has no tenant' using errcode = 'check_violation';
+  end if;
+  -- 0040: restoring is a reviewer's or the owner's act; a viewer only reads
+  if v_role is distinct from 'reviewer' and v_role is distinct from 'owner' then
+    raise exception 'unarchive_request: the % role cannot restore a request — restoring needs the reviewer or owner role', coalesce(v_role::text, 'unknown')
+      using errcode = 'QA403';
+  end if;
+  update public.quote_requests
+     set archived_at = null
+   where id = p_request_id and tenant_id = v_tenant and archived_at is not null
+  returning id into v_id;
+  if not found then
+    raise exception 'unarchive_request: % not un-archivable (wrong tenant or not archived)', p_request_id
+      using errcode = 'check_violation';
+  end if;
+  return v_id;
+end; $$;
+
 -- ── grants (lint: hardening_function_privileges.sql) ──────────────────────────────────────────────
 revoke all on function public.auth_role() from public, anon, service_role;
 grant execute on function public.auth_role() to authenticated;
@@ -825,3 +908,9 @@ revoke all on function public.activate_rate_import(uuid, text[], date) from publ
 grant execute on function public.activate_rate_import(uuid, text[], date) to authenticated;
 revoke all on function public.reject_rate_import(uuid, text) from public, anon, service_role;
 grant execute on function public.reject_rate_import(uuid, text) to authenticated;
+revoke all on function public.requeue_request(uuid) from public, anon, service_role;
+grant execute on function public.requeue_request(uuid) to authenticated;
+revoke all on function public.archive_request(uuid) from public, anon, service_role;
+grant execute on function public.archive_request(uuid) to authenticated;
+revoke all on function public.unarchive_request(uuid) from public, anon, service_role;
+grant execute on function public.unarchive_request(uuid) to authenticated;
