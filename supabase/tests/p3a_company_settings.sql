@@ -81,6 +81,9 @@ begin
     ('twice a language',   jsonb_set(d, '{reply_languages}', '["en","en"]'),               'reply_languages must list'),
     ('terms two lines',    jsonb_set(d, '{terms_ref}', to_jsonb(E'FENEX\n2018'::text)),          'terms_ref must be'),
     ('terms too long',     jsonb_set(d, '{terms_ref}', to_jsonb(repeat('x', 81))),         'terms_ref must be'),
+    ('terms with NEL',     jsonb_set(d, '{terms_ref}', to_jsonb(U&'FENEX\0085 2018'::text)),   'terms_ref must be'),
+    ('terms with DEL',     jsonb_set(d, '{terms_ref}', to_jsonb(U&'FENEX\007F'::text)),        'terms_ref must be'),
+    ('terms with a C1',    jsonb_set(d, '{terms_ref}', to_jsonb(U&'FENEX\009F'::text)),        'terms_ref must be'),
     ('carriers',           jsonb_set(d, '{show_carriers}', '{"sea":true,"air":false}'),    'show_carriers must be'),
     ('validity 0',         jsonb_set(d, '{quote_validity_days}', '0'),                     'quote_validity_days must be'),
     ('validity 91',        jsonb_set(d, '{quote_validity_days}', '91'),                    'quote_validity_days must be'),
@@ -101,6 +104,11 @@ begin
       insert into cs_failures values (format('shape check (%s): expected a problem starting %L, got %s', c.label, c.expected, p));
     end if;
   end loop;
+  -- terms_ref counts code points (as the dashboard and the worker do): 80 accented or 60 astral characters are fine
+  if cardinality(public.company_settings_problems(jsonb_set(d, '{terms_ref}', to_jsonb(repeat(U&'\00E9', 80))))) <> 0
+     or cardinality(public.company_settings_problems(jsonb_set(d, '{terms_ref}', to_jsonb(repeat(U&'\+01F600', 60))))) <> 0 then
+    insert into cs_failures values ('a terms reference of 80 accented or 60 astral characters was refused (code points, not bytes)');
+  end if;
   -- a document the core loader will judge (an out-of-range markup) is still the right SHAPE: the worker refuses it
   if cardinality(public.company_settings_problems(jsonb_set(d, '{margin_rules}',
        '[{"id":"air-12","match":{"mode":"AIR"},"kind":"MARKUP_ON_BUY","value":"11","applies_to":"ALL","priority":0}]'))) <> 0 then

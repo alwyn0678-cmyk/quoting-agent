@@ -138,12 +138,22 @@ describe("P3a-1 settings — draft ⇄ document", () => {
     ["a default it does not answer in", { languages: ["en", "nl"], default_language: "de" }, "default_language", /must be one of the languages/],
     ["a terms reference of 81 characters", { terms_ref: "x".repeat(81) }, "terms_ref", /At most 80 characters/],
     ["a terms reference with a tab", { terms_ref: "Dutch\tFENEX" }, "terms_ref", /without tabs or line breaks/],
+    ["a terms reference with NEL (U+0085)", { terms_ref: "FENEX\u0085 2018" }, "terms_ref", /control characters/],
+    ["a terms reference with DEL", { terms_ref: "FENEX\u007f" }, "terms_ref", /control characters/],
+    ["a terms reference of 81 astral characters", { terms_ref: "😀".repeat(81) }, "terms_ref", /At most 80 characters/],
     ["0 days' validity", { quote_validity_days: "0" }, "quote_validity_days", /1 to 90/],
     ["91 days' validity", { quote_validity_days: "91" }, "quote_validity_days", /1 to 90/],
     ["1.5 days' validity", { quote_validity_days: "1.5" }, "quote_validity_days", /whole number/],
     ["an unknown FX source", { fx_source: "bank" }, "fx_source", /FX rates come from/],
   ] as const)("%s is refused at its field", (_label, over, field, message) => {
     expect(errorsOf(draft(over as Partial<SettingsDraft>))[field]).toMatch(message);
+  });
+
+  it("a terms reference is counted in characters (code points), as the database and the worker count it", () => {
+    for (const t of ["😀".repeat(60), "😀".repeat(80), "é".repeat(80)]) {
+      const r = docFromDraft(draft({ terms_ref: t }));
+      expect(r.ok && r.doc.terms_ref).toBe(t);
+    }
   });
 
   it("caps must go per call ≤ per day ≤ per month, in USD above 0", () => {

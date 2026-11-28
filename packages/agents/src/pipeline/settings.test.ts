@@ -13,7 +13,7 @@ import { SupabaseCompanySettingsStore } from "../sources/company-settings.js";
 import { runAgentV2 } from "./run.js";
 import { legacyTenantConfig, presentationFor, replyChoice } from "./tenant.js";
 import { pipelineLlm, SAMPLE_DRAFT_CHOICE, SAMPLE_FCL_REQUEST } from "./testing.js";
-import { COMPANY_SETTINGS_COLUMNS, loadTenantConfig, settingsTenantConfig, TODAYS_PRICING_SOURCES, type PricingSources } from "./settings.js";
+import { COMPANY_SETTINGS_COLUMNS, loadTenantConfig, parseCompanySettings, settingsTenantConfig, TODAYS_PRICING_SOURCES, type PricingSources } from "./settings.js";
 
 const MIGRATION = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), "../../../../supabase/migrations/0040_company_settings_roles.sql"), "utf8");
 
@@ -138,6 +138,8 @@ describe("P3a-1 — the hosted tenant is configured from its company settings", 
     ["no settings row", null, /has no company_settings row — apply migration 0040/],
     ["another tenant's row", { ...EDITED_ROW, tenant_id: "99999999-9999-4999-8999-999999999999" }, /belongs to tenant 9999/],
     ["an unsupported currency", { ...EDITED_ROW, quote_currency: "CHF" }, /quote_currency: not a supported currency/],
+    ["a terms reference with NEL (U+0085)", { ...EDITED_ROW, terms_ref: "FENEX\u0085 2018" }, /terms_ref: one line of 1–80 characters/],
+    ["a terms reference of 81 characters", { ...EDITED_ROW, terms_ref: "x".repeat(81) }, /terms_ref: one line of 1–80 characters/],
     ["a malformed row", { ...EDITED_ROW, show_carriers: { sea: true } }, /show_carriers/],
     ["margin rules the core loader refuses (a 1,100 % markup)", { ...EDITED_ROW, margin_rules: [{ ...AIR_12, value: "11" }] }, /margin rules of .* \(company settings v2\): margin rule 'air-12': MARKUP_ON_BUY must be in \[0, 10\]/],
     // loadMarginRules cannot know the company's port groups (it defines none): the engine refuses the rule when it selects it
@@ -147,6 +149,13 @@ describe("P3a-1 — the hosted tenant is configured from its company settings", 
     expect([out.decision, out.escalation_reason]).toEqual(["escalate", "tariff_config_error"]);
     expect(out.detail).toMatch(detail);
     expect(out.draft).toBeNull();
+  });
+
+  it("a terms reference is counted in characters (code points): 60 astral characters load and are printed whole", async () => {
+    const terms = "😀".repeat(60);
+    expect(parseCompanySettings(L, { ...EDITED_ROW, terms_ref: terms })).toMatchObject({ ok: true, settings: { terms_ref: terms } });
+    const out = await runAir({ ...EDITED_ROW, terms_ref: terms });
+    expect(out.draft!.body).toContain(`All business is subject to our ${terms}.`);
   });
 
   it("FX and fuel index come through the seams, asked per quote date with the tenant's settings (P3a-2/3 fill them)", async () => {

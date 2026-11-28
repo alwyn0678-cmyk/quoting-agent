@@ -37,6 +37,10 @@ export const CATEGORY_SHORT: Record<Category, string> = { FREIGHT: "Freight", SU
 export const FUEL_SOURCES = ["eu_weekly_oil_bulletin", "manual"] as const;
 export const FUEL_SOURCE_LABEL: Record<(typeof FUEL_SOURCES)[number], string> = { eu_weekly_oil_bulletin: "EU Weekly Oil Bulletin", manual: "Manual entry" };
 
+/** Control characters — C0, DEL and C1 (U+0080–U+009F, NEL U+0085 among them) — refused in any printed setting.
+ *  The same rule as 0040's company_settings_problems and the worker's loader; lengths count code points. */
+export const CONTROL_CHARS = /[\u0000-\u001f\u007f-\u009f]/;
+
 export const MAX_MARGIN_RULES = 500;
 export const MAX_FUEL_SERIES = 50;
 export const TERMS_MAX = 80;
@@ -345,8 +349,8 @@ export function docFromDraft(d: SettingsDraft): { ok: true; doc: CompanySettings
   const reply_languages = [d.default_language, ...languages.filter((l) => l !== d.default_language)];
 
   const terms = d.terms_ref.trim();
-  if (terms.length > TERMS_MAX) errors.terms_ref = `At most ${TERMS_MAX} characters (replies print it on one line).`;
-  else if (/[\u0000-\u001f\u007f]/.test(terms)) errors.terms_ref = "One line of text, without tabs or line breaks.";
+  if ([...terms].length > TERMS_MAX) errors.terms_ref = `At most ${TERMS_MAX} characters (replies print it on one line).`;
+  else if (CONTROL_CHARS.test(terms)) errors.terms_ref = "One line of text, without tabs or line breaks or other control characters.";
 
   const validity = wholeNumber(d.quote_validity_days, 1, 90);
   if (validity === null) errors.quote_validity_days = "A whole number of days from 1 to 90.";

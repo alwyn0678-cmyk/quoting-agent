@@ -175,11 +175,13 @@ begin
     v := v || ('reply_languages must list 1–6 distinct languages of ' || array_to_string(c_languages, ', ') || ' (the first is the default)');
   end if;
 
-  -- terms_ref: none, or one line of 1–80 characters (the renderer prints it on one line, 80 at most)
+  -- terms_ref: none, or one line of 1–80 characters counted in code points (the renderer prints it on one line, 80 at
+  -- most), no control character (C0, DEL, C1 — U+0085 among them), no leading or trailing space. The same rule as the
+  -- dashboard (settings.ts CONTROL_CHARS) and the worker (pipeline/settings.ts isTermsRef).
   v_x := p -> 'terms_ref';
   if v_x is not null and v_x <> 'null'::jsonb then
     if not coalesce(jsonb_typeof(v_x) = 'string' and length(v_x #>> '{}') between 1 and 80
-                    and (v_x #>> '{}') = btrim(v_x #>> '{}') and (v_x #>> '{}') !~ '[[:cntrl:]]', false) then
+                    and (v_x #>> '{}') = btrim(v_x #>> '{}', ' ') and (v_x #>> '{}') !~ '[\u0001-\u001f\u007f-\u009f]', false) then
       v := v || 'terms_ref must be empty or one line of 1–80 characters without leading or trailing spaces'::text;
     end if;
   end if;

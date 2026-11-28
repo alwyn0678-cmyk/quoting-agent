@@ -99,6 +99,10 @@ describe("sanitising policy", () => {
   });
   it("normalises (NFKC) and strips every control and format character", () => {
     expect(sanitizeLine("Ｒotterdam​؜‎\n x")).toBe("Rotterdam x");
+    // the cap counts characters (code points): an astral character is never cut in half (no lone surrogate)
+    expect(sanitizeLine("😀".repeat(60), 80)).toBe("😀".repeat(60));
+    expect(sanitizeLine("😀".repeat(81), 80)).toBe("😀".repeat(80));
+    expect(sanitizeLine("a" + "😀".repeat(5), 3)).toBe("a😀😀");
   });
 });
 

@@ -68,6 +68,13 @@ export interface CompanySettingsStore {
   read(tenantId: string): Promise<unknown | null>;
 }
 
+/** The terms reference rule, as 0040's company_settings_problems and the dashboard state it: 1–80 characters counted
+ *  in code points, no control character (C0, DEL, C1 — U+0085 among them), no leading or trailing space. */
+export function isTermsRef(s: string): boolean {
+  const n = [...s].length;
+  return n >= 1 && n <= 80 && !/[\u0000-\u001f\u007f-\u009f]/.test(s) && s === s.replace(/^ +| +$/g, "");
+}
+
 const CompanySettingsRowSchema = z
   .object({
     tenant_id: z.string(),
@@ -78,7 +85,7 @@ const CompanySettingsRowSchema = z
       .min(1)
       .max(LANGUAGES.length)
       .refine((l) => new Set(l).size === l.length, "a language is listed twice"),
-    terms_ref: z.string().min(1).max(80).nullable(),
+    terms_ref: z.string().refine(isTermsRef, "one line of 1–80 characters, without control characters or surrounding spaces").nullable(),
     show_carriers: z.object({ sea: z.boolean(), air: z.boolean(), road: z.boolean() }).strict(),
     quote_validity_days: z.number().int().min(1).max(90),
     margin_rules: z.unknown(),
