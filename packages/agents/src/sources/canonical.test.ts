@@ -89,15 +89,22 @@ describe("SupabaseCanonicalTariffSource (P2a B2): the tenant's activated snapsho
     await expect(new SupabaseCanonicalTariffSource(client).snapshot(TENANT, AIR)).rejects.toThrow(/more than 500/);
   });
 
-  it("get_tariff_snapshots' own bound (QA413: over 500 in effect) → tariff_config_error naming the mode, not an infrastructure retry", async () => {
+  it("get_tariff_snapshots' own bound (QA413: over 500 tariffs) → tariff_config_error naming the mode, not an infrastructure retry", async () => {
     const tooMany = {
       code: "QA413", details: null, hint: null,
-      message: "get_tariff_snapshots: tenant x has 501 AIR tariffs in effect on 2026-12-20, more than the 500 one read returns",
+      message: "get_tariff_snapshots: tenant x has 501 AIR tariffs active or in effect on 2026-12-20, more than the 500 one read returns",
     };
     const { client } = fakeClient(() => ({ data: null, error: tooMany }));
     const err = await new SupabaseCanonicalTariffSource(client).snapshot(TENANT, AIR).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(TariffConfigError);
-    expect((err as TariffConfigError).message).toMatch(/more than 500 AIR tariffs in effect/);
+    expect((err as TariffConfigError).message).toMatch(/more than 500 AIR tariffs active or in effect/);
+  });
+
+  it("a tariff that starts after the as-of date is returned and priced by the engine on the dates (not dropped by the read)", async () => {
+    const later = airWire("air-q2", { valid_from: "2027-04-01", valid_to: "2027-06-30" });
+    const { client } = fakeClient(() => ({ data: [row(airWire("air-q1")), row(later)], error: null }));
+    const tariffs = await new SupabaseCanonicalTariffSource(client).snapshot(TENANT, { ...AIR, asOf: "2027-01-15" });
+    expect(tariffs.map((t) => t.id)).toEqual(["air-q1", "air-q2"]);
   });
 
   it("a snapshot whose loadTariff hash is not its stored canonical_hash → tariff_config_error naming that snapshot", async () => {

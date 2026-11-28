@@ -23,7 +23,7 @@ const todayUtc = (): string => new Date().toISOString().slice(0, 10);
 
 /** PostgREST's "function not found in the schema cache": the database has no get_tariff_snapshots. */
 const FUNCTION_NOT_FOUND = "PGRST202";
-/** get_tariff_snapshots' bounded read: more tariffs in effect than one read returns (migration 0039). */
+/** get_tariff_snapshots' bounded read: more tariffs than one read returns (migration 0039). */
 const TOO_MANY_IN_EFFECT = "QA413";
 const errorCode = (e: unknown): unknown => (typeof e === "object" && e !== null ? (e as { code?: unknown }).code : undefined);
 
@@ -32,10 +32,11 @@ export type WarnLine = Record<string, unknown>;
 const warnToStderr = (line: WarnLine): void => console.warn(JSON.stringify(line));
 
 /**
- * Production canonical source (P2a): the tenant's ACTIVATED tariff snapshots for the request's mode, as in
- * effect on the pricing date — one atomic read (get_tariff_snapshots, migration 0039: per tariff id, the
- * snapshot in effect — started and not yet superseded — so a superseded tariff keeps pricing until its
- * successor's valid_from, and a successor that has not started is not read). Every snapshot runs through
+ * Production canonical source (P2a): the tenant's ACTIVATED tariff snapshots for the request's mode, for a
+ * quote made on the as-of date — one atomic read (get_tariff_snapshots, migration 0039: per tariff id, the
+ * snapshot in effect on that date, else the active one, started or not — so a superseded tariff keeps
+ * pricing until its successor's valid_from, and a tariff that starts later still reaches the engine, which
+ * checks every line against the as-of and the ready date, ASSUMPTIONS H4). Every snapshot runs through
  * the strict loadTariff again: the database stores the tariff, the code decides whether it prices — and
  * loadTariff's content hash must be the canonical_hash stored at import, so a receipt names the tariff the
  * reviewer activated, read as it was then (a loader that now reads it differently is caught, not priced).
@@ -59,7 +60,7 @@ export class SupabaseCanonicalTariffSource implements TariffSource {
   async snapshot(tenantId: string, q: TariffQuery): Promise<Tariff[]> {
     const asOf = q.asOf ?? this.today();
     const tooMany = () => new TariffConfigError(
-      [`more than ${MAX_CANONICAL_TARIFFS_PER_READ} ${q.mode} tariffs in effect for one tenant on ${asOf} (bounded read)`],
+      [`more than ${MAX_CANONICAL_TARIFFS_PER_READ} ${q.mode} tariffs active or in effect for one tenant on ${asOf} (bounded read)`],
       `${q.mode} tariff snapshots`,
     );
     const { data, error } = await this.client.rpc("get_tariff_snapshots", {

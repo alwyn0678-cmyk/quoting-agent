@@ -35,13 +35,15 @@
 -- without a canonical_hash (an import stored before 0039). The serialisation relies on READ COMMITTED (each
 -- statement after the lock sees what the previous holder committed) — PostgREST's default.
 --
--- get_tariff_snapshots (same arguments; two more columns, so it is dropped and created again): per tariff id,
--- only the snapshot in effect on p_as_of — started (valid_from ≤ p_as_of) and not yet superseded
--- (p_as_of < superseded_from) — the latest-activated when two are. A snapshot that has not started is never
--- returned, so a renamed tariff of the next period no longer appears beside the current one (review L2); one
--- that has ended and that nothing replaced still is, so the engine names rate_expired rather than a missing
--- lane. Returns canonical_hash and reviewer_valid_to (the reader accepts a missing hash only beside it). More
--- than 500 tariffs in effect for one tenant and mode raise QA413 naming them (bounded read, never a cut).
+-- get_tariff_snapshots (same arguments; two more columns, so it is dropped and created again): the candidates
+-- are every ACTIVE snapshot, started or not, and every superseded one still in effect on p_as_of (superseded
+-- after it); one superseded on or before p_as_of is dropped. The engine, not the read, decides validity: it
+-- checks each line against the as-of date and the request's ready date (ASSUMPTIONS H4), so a tariff that
+-- starts later must reach it — to price a later ready date, or to name rate_not_yet_valid. One snapshot per
+-- tariff id (a combined snapshot refuses duplicate tariff ids): the one in effect on p_as_of when there is one,
+-- else the latest activated — 0036's selection, unchanged. Returns canonical_hash and reviewer_valid_to (the
+-- reader accepts a missing hash only beside it). More than 500 tariff ids for one tenant and mode raise
+-- QA413 naming them (bounded read, never a cut; review L2).
 -- Messages keep the fragments apps/web/src/lib/flash.ts matches. Proofs: supabase/tests/p2a_rate_*.sql
 -- (p2a_rate_diff_base.sql, p2a_rate_canonical_hash.sql, p2a_rate_effective_read.sql); matrices:
 -- hardening_function_privileges.sql. ASSUMPTIONS N17+.
@@ -591,10 +593,11 @@ begin
   return v_result;
 end; $$;
 
--- ── 6. get_tariff_snapshots: what is in effect on a date, for the worker ─────────────────────────
--- Per tariff id of the tenant and mode, the snapshot in effect on p_as_of: started (valid_from ≤ p_as_of)
--- and not yet superseded (p_as_of < superseded_from); the latest-activated when two are. An ended one that
--- nothing replaced is in effect (its own validity then names rate_expired); one that has not started is not.
+-- ── 6. get_tariff_snapshots: what can price a quote made on a date, for the worker ───────────────
+-- Candidates: every active snapshot of the tenant and mode, started or not, and every superseded one still
+-- in effect on p_as_of (p_as_of < superseded_from). The engine checks validity per line against the as-of
+-- and the ready date (H4). Per tariff id, one: the one in effect on p_as_of (started, not yet superseded)
+-- when there is one, else the latest activated (0036's selection; a combined snapshot refuses duplicate ids).
 drop function if exists public.get_tariff_snapshots(uuid, text, date);
 create function public.get_tariff_snapshots(p_tenant_id uuid, p_mode text, p_as_of date)
 returns table (snapshot_id uuid, tariff_id text, version text, content_hash text, canonical_hash text, reviewer_valid_to date, tariff jsonb)
@@ -608,17 +611,19 @@ begin
   select count(distinct s.tariff_id) into v_n
     from public.tariff_snapshots s
    where s.tenant_id = p_tenant_id and p_mode = any (s.modes)
-     and s.valid_from <= p_as_of and (s.status = 'active' or p_as_of < s.superseded_from);
+     and (s.status = 'active' or p_as_of < s.superseded_from);
   if v_n > 500 then
-    raise exception 'get_tariff_snapshots: tenant % has % % tariffs in effect on %, more than the 500 one read returns — refused rather than cut (ASSUMPTIONS N7)',
+    raise exception 'get_tariff_snapshots: tenant % has % % tariffs active or in effect on %, more than the 500 one read returns — refused rather than cut (ASSUMPTIONS N7)',
       p_tenant_id, v_n, p_mode, p_as_of using errcode = 'QA413';
   end if;
   return query
   select distinct on (s.tariff_id) s.id, s.tariff_id, s.version, s.content_hash, s.canonical_hash, s.reviewer_valid_to, s.tariff
     from public.tariff_snapshots s
    where s.tenant_id = p_tenant_id and p_mode = any (s.modes)
-     and s.valid_from <= p_as_of and (s.status = 'active' or p_as_of < s.superseded_from)
-   order by s.tariff_id, s.activated_at desc;
+     and (s.status = 'active' or p_as_of < s.superseded_from)
+   order by s.tariff_id,
+            (s.valid_from <= p_as_of and (s.superseded_from is null or p_as_of < s.superseded_from)) desc,
+            s.activated_at desc;
 end; $$;
 
 -- ── grants (lint: hardening_function_privileges.sql) ──────────────────────────────────────────────

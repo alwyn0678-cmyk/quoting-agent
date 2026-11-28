@@ -4,8 +4,8 @@
 -- renamed tariff id (a quarter in the id) supersedes the old one; snapshots from a different mapping, and
 -- another tenant's snapshots of the same mapping id, are untouched; the activation result names each
 -- superseded snapshot with its cause; the old import is retired; get_tariff_snapshots keeps the retired
--- snapshots in effect until the new valid_from and returns none of them after — nor the renamed tariff
--- before its own valid_from (0039, review L2); an import of the same mapping created before that activation
+-- snapshots in effect until the new valid_from and returns none of them after (the renamed tariff beside
+-- them before its own valid_from); an import of the same mapping created before that activation
 -- is refused as stale (QA409: its diff base is the retired set, 0039), while one of another mapping is not.
 -- Failures are collected and raised together. Rolls back.
 begin;
@@ -145,8 +145,9 @@ do $$
 declare a uuid := '0e368000-0000-4000-8000-0000000000a1'; r record;
 begin
   for r in select * from (values
-    -- the renamed Q2 tariff is not returned beside the Q1 one before its own valid_from (0039, review L2)
-    ('AIR', '2027-03-15'::date, 'lp-air-2027q1@v1,other-air@v1'),
+    -- the renamed Q2 tariff comes back beside the Q1 one before its own valid_from: the engine checks it
+    -- against the request's ready date (0039: p2a_rate_effective_read.sql)
+    ('AIR', '2027-03-15'::date, 'lp-air-2027q1@v1,lp-air-2027q2@v1,other-air@v1'),
     ('AIR', '2027-04-10'::date, 'lp-air-2027q2@v1,other-air@v1'),
     ('LTL', '2027-03-15'::date, 'lp-ltl@v1'),
     ('LTL', '2027-04-10'::date, '')) t(mode, as_of, expected)

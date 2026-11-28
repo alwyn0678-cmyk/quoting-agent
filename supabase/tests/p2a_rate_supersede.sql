@@ -4,8 +4,8 @@
 -- 'superseded' (superseded_from = the new valid_from, superseded_by_import, superseded_at) and keeps it
 -- (receipts need it); the earlier import becomes 'superseded' only once none of its snapshots is active;
 -- get_tariff_snapshots (service_role only) returns, per tariff id, the snapshot in effect on the as-of
--- date — the superseded one until the new valid_from, then the new one; none before any has started
--- (0039, review L2: p2a_rate_effective_read.sql) — filtered by tenant and mode; an import whose tariff
+-- date — the superseded one until the new valid_from, then the new one; the active one when none is in
+-- effect (0039: p2a_rate_effective_read.sql) — filtered by tenant and mode; an import whose tariff
 -- gained a newer active snapshot after the import was created is refused (QA409: its diff is stale); a
 -- tariff version already activated cannot be activated again; at most one active snapshot per tariff id
 -- (unique backstop for concurrent activations). Within one mapping an activation supersedes the mapping's
@@ -143,7 +143,7 @@ begin
     ('2027-01-14'::date, 'T@v1', 'T v1 is in effect on the day before T v2 starts'),
     ('2027-01-15'::date, 'T@v2', 'T v2 is in effect from its valid_from'),
     ('2027-03-10'::date, 'T@v2', 'T v2 after T v1 would have expired'),
-    ('2026-11-01'::date, '',     'before any snapshot has started, none (0039, review L2 — was the active one)')) t(as_of, expected, what)
+    ('2026-11-01'::date, 'T@v2', 'before any snapshot is in effect, the active one (the engine checks its validity against the as-of and ready dates)')) t(as_of, expected, what)
   loop
     if pg_temp.effective(a, 'AIR', r.as_of) <> r.expected then
       insert into sup_failures values (format('%s: got %L on %s', r.what, pg_temp.effective(a, 'AIR', r.as_of), r.as_of));

@@ -10,6 +10,8 @@ import { SupabaseLegacyTariffSource } from "../packages/agents/src/sources/tarif
 import { SupabaseCanonicalTariffSource } from "../packages/agents/src/sources/canonical.js";
 import { CompositeTariffSource } from "../packages/agents/src/sources/composite.js";
 import { loadTariff, type Tariff, type TariffWire } from "../packages/core/src/tariff/model.js";
+import { price, type PriceInput } from "../packages/core/src/pricing/engine.js";
+import { normalizeCargo } from "../packages/core/src/request/normalize.js";
 import { scoreFixture, type Fixture } from "./score.js";
 
 /**
@@ -33,7 +35,12 @@ import { scoreFixture, type Fixture } from "./score.js";
  *   5. an open-ended (INGEST_UFN) LTL tariff is refused without the reviewer's end date; with it, the
  *      snapshot passes loadTariff (the tariff and every line end on that date), records the date as the
  *      reviewer's, and m36 prices from it exactly as on the static mock world; the same mapping's earlier
- *      sheet (§4's broken AIR tariff, not in this one) is superseded and no longer read.
+ *      sheet (§4's broken AIR tariff, not in this one) is superseded and no longer read;
+ *   6. a supplier's next-period sheet (a renamed AIR tariff that starts later) reaches the engine: with the
+ *      as-of in the first period both tariffs come back; a request made and ready inside the second period
+ *      prices from it; one made in the first period with a ready date in the second escalates as the
+ *      matcher's rule says (a line must be valid on the as-of AND the ready date, ASSUMPTIONS H4 — so
+ *      rate_expired); one ready before either starts escalates rate_not_yet_valid.
  * Per-run tenants; the rows stay (service_role cannot delete evidence); the seeded users are removed.
  * Requires SUPABASE_URL + SUPABASE_ANON_KEY + SUPABASE_SERVICE_ROLE_KEY.
  */
@@ -59,6 +66,8 @@ const T = randomUUID(); // the forwarder whose rate sheet is activated
 const TW = randomUUID(); // another tenant: a foreign reviewer, and a broken snapshot of its own
 const EMAIL_T = "rates-reviewer@test.local";
 const EMAIL_W = "rates-other@test.local";
+const TP = randomUUID(); // a forwarder whose supplier sends one sheet per period (§6)
+const EMAIL_P = "rates-periods@test.local";
 const PW = "Test-RATES-pw-5d81c9";
 const VERSION = `eval-${RUN.slice(0, 10)}-${T.slice(0, 8)}`;
 
@@ -76,6 +85,7 @@ async function deleteUserByEmail(email: string): Promise<void> {
 async function cleanup(): Promise<void> {
   await deleteUserByEmail(EMAIL_T);
   await deleteUserByEmail(EMAIL_W);
+  await deleteUserByEmail(EMAIL_P);
 }
 async function seedTenant(tenantId: string, email: string, name: string): Promise<void> {
   must(await admin.from("tenants").insert({ id: tenantId, name: `eval:live-rates ${name} ${RUN}` }), `seed tenant ${name}`);
@@ -159,12 +169,30 @@ async function createImport(tenantId: string, tariffs: TariffWire[], issues: unk
 
 const readFixture = (id: string): Fixture => JSON.parse(readFileSync(new URL(`./fixtures/${id}.json`, import.meta.url), "utf8")) as Fixture;
 
+/** §6: the mock world's Linkport AIR tariff as one supplier period's sheet — its own id and validity, line
+ *  ids prefixed with the tariff id (as the interpreter's are), lines inheriting the tariff's validity. */
+function period(id: string, from: string, to: string): TariffWire {
+  const w = cut(TP, "AIR", id);
+  return { ...w, valid_from: from, valid_to: to, lines: w.lines.map(({ valid_from: _f, valid_to: _t, ...l }) => ({ ...l, id: `${id}:${l.id}` })) };
+}
+/** §6: a one-piece air request AMS → JFK with its cargo-ready date. */
+const airRequest = (ready: string | null): PriceInput => ({
+  mode: "AIR", origin: "AMS", destination: "JFK", ready_date: ready,
+  cargo: normalizeCargo({
+    containers: [], stated_total_weight: null, stated_total_volume: null, commodity: null, dangerous_goods: null, temperature_controlled: null,
+    pieces: [{ qty: 1, length: { value: "120", unit: "cm" }, width: { value: "80", unit: "cm" }, height: { value: "100", unit: "cm" },
+      weight_each: { value: "150", unit: "kg" }, stackable: null }],
+  }),
+});
+
 async function main(): Promise<void> {
   await cleanup();
   await seedTenant(T, EMAIL_T, "forwarder");
   await seedTenant(TW, EMAIL_W, "other");
+  await seedTenant(TP, EMAIL_P, "periods");
   const reviewer = await sessionFor(EMAIL_T);
   const other = await sessionFor(EMAIL_W);
+  const periods = await sessionFor(EMAIL_P);
 
   // ── 1. the worker path stores a ready import ──
   console.log("create_rate_import (service_role)");
@@ -278,6 +306,36 @@ async function main(): Promise<void> {
   const ufnScore = scoreFixture(m36, ufnOut);
   check(`m36 prices from the filled UFN snapshot as on the static mock world (${m36.expected.quote?.totals.join(", ")})`,
     ufnScore.pass, ufnScore.checks.filter((c) => !c.pass));
+
+  // ── 6. the next period's sheet reaches the engine, which prices by the as-of and the ready date ──
+  // (dates within the mock FX snapshot's 7-day window of 2026-10-21, so any conversion is fresh)
+  console.log("a supplier's sheet per period (a renamed tariff that starts later)");
+  const P1 = "periods-air-p1", P2 = "periods-air-p2";
+  for (const [k, sheet] of [["p1", period(P1, "2026-10-01", "2026-10-23")], ["p2", period(P2, "2026-10-24", "2026-12-31")]] as const) {
+    const id = await createImport(TP, [sheet], [], `periods-${k}.xlsx`, true);
+    must(await periods.rpc("activate_rate_import", { p_import_id: id, p_acknowledged_warning_codes: [] }), `activate period ${k}`);
+  }
+  const periodSource = new CompositeTariffSource([new SupabaseLegacyTariffSource(admin), new SupabaseCanonicalTariffSource(admin)]);
+  const lane = { mode: "AIR", origin: "AMS", destination: "JFK" };
+  const tenantP = mockTenantConfig("linkport");
+  const ctxP = (asOf: string) => tenantP.pricing(asOf);
+  const tariffIds = (r: ReturnType<typeof price>) =>
+    r.kind === "priced" ? [...new Set(r.candidates.flatMap((o) => o.legs.flatMap((g) => g.lines.map((l) => l.receipt.tariff_id))))] : [];
+  const inP1 = await periodSource.snapshot(TP, { ...lane, asOf: "2026-10-21" });
+  check("as-of in the first period: the next period's tariff, which starts later, comes back beside the current one",
+    inP1.map((t) => t.id).sort().join(",") === `${P1},${P2}`, inP1.map((t) => t.id));
+  const inP2 = await periodSource.snapshot(TP, { ...lane, asOf: "2026-10-25" });
+  const priced = price(airRequest("2026-10-27"), inP2, ctxP("2026-10-25"));
+  check("made and ready inside the second period: prices from the second period's tariff, and only from it",
+    priced.kind === "priced" && tariffIds(priced).join(",") === P2, priced.kind === "priced" ? tariffIds(priced) : priced);
+  const across = price(airRequest("2026-10-27"), inP1, ctxP("2026-10-21"));
+  check("made in the first period, ready in the second: rate_expired — a line must be valid on the as-of and the ready date (H4)",
+    across.kind === "unpriceable" && across.reason === "rate_expired", across.kind === "unpriceable" ? across.reason : tariffIds(across));
+  const beforeAll = await periodSource.snapshot(TP, { ...lane, asOf: "2026-09-20" });
+  const notYet = price(airRequest("2026-09-25"), beforeAll, ctxP("2026-09-20"));
+  check("ready before any period starts: both tariffs reach the engine, which names rate_not_yet_valid",
+    beforeAll.length === 2 && notYet.kind === "unpriceable" && notYet.reason === "rate_not_yet_valid",
+    { tariffs: beforeAll.map((t) => t.id), result: notYet.kind === "unpriceable" ? notYet.reason : tariffIds(notYet) });
 
   await cleanup();
   console.log(`\nP2a live rates: ${pass ? "PASS" : "FAIL"}`);

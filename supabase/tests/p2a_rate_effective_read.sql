@@ -1,11 +1,14 @@
--- P2a final review L2 (migration 0039): get_tariff_snapshots returns only the snapshots in effect on p_as_of.
--- Proves: per tariff id, the snapshot that has started (valid_from ≤ as-of) and is not yet superseded
--- (as-of < superseded_from), the latest-activated when two are — so a renamed tariff of the next period is
--- not returned beside the current one, a tariff whose only snapshot has not started is not returned, and a
--- snapshot superseded before it started never is; one that has ended and that nothing replaced still is (the
--- engine then names rate_expired, not a missing lane). Past 500 tariffs in effect for one tenant and mode it
--- raises QA413, naming the tenant, mode, date and count, rather than cutting the list; 500 are returned
--- whole. Failures are collected and raised together. Rolls back.
+-- P2a final review (migration 0039): what get_tariff_snapshots returns for a quote made on p_as_of — the engine
+-- then checks each line against the as-of and the request's ready date (ASSUMPTIONS H4), so the read must not
+-- decide validity. Proves: every ACTIVE snapshot comes back, started or not — with the as-of in Q1, the Q2
+-- sheet's renamed tariff that starts later comes back beside the Q1 one, and before anything has started every
+-- active tariff does (the engine names rate_not_yet_valid); a superseded snapshot comes back while it is still
+-- in effect (superseded after the as-of) and is dropped from its superseded_from on; an active one that has
+-- ended still comes back (rate_expired). One snapshot per tariff id (a combined snapshot refuses duplicate
+-- ids): the one in effect on the as-of when there is one — the old version until its successor's start —
+-- else the latest activated. Past 500 tariff ids for one tenant and mode it raises QA413, naming the tenant,
+-- mode, date and count, rather than cutting the list; 500 are returned whole. Failures are collected and
+-- raised together. Rolls back.
 begin;
 
 create temp table eff_failures (msg text) on commit drop;
@@ -77,12 +80,16 @@ do $$
 declare r record;
 begin
   for r in select * from (values
-    ('2027-01-15'::date, 'ended-air@v1,q-air-2027q1@v1,x-air@v1',          'Q1: the current tariffs only — not the renamed Q2 one, not one that starts in May'),
-    ('2027-02-10'::date, 'ended-air@v1,q-air-2027q1@v1,x-air@v3',          'x-air v3 is in effect from 2027-02-01 (it superseded v2, which never started)'),
-    ('2027-03-15'::date, 'ended-air@v1,q-air-2027q1@v1,x-air@v3',          'an ended tariff nothing replaced is still returned (rate_expired); x-air v2, superseded before it started, never is'),
-    ('2027-04-10'::date, 'ended-air@v1,q-air-2027q2@v1,x-air@v3',          'Q2: the renamed tariff from its valid_from; the Q1 one no longer'),
-    ('2027-05-10'::date, 'ended-air@v1,later-air@v1,q-air-2027q2@v1,x-air@v3', 'a tariff is returned once it has started'),
-    ('2026-12-15'::date, 'ended-air@v1',                               'before a tariff starts it is not returned, even when it is the only one')) t(as_of, expected, what)
+    ('2027-01-15'::date, 'ended-air@v1,later-air@v1,q-air-2027q1@v1,q-air-2027q2@v1,x-air@v1',
+      'as-of in Q1: the Q2 tariff that starts later comes back beside the Q1 one, as does one that starts in May; x-air v1 (in effect) rather than v3 (active, not started)'),
+    ('2027-02-10'::date, 'ended-air@v1,later-air@v1,q-air-2027q1@v1,q-air-2027q2@v1,x-air@v3',
+      'x-air v3 is in effect from 2027-02-01: of two in effect, the latest activated'),
+    ('2027-03-15'::date, 'ended-air@v1,later-air@v1,q-air-2027q1@v1,q-air-2027q2@v1,x-air@v3',
+      'an active tariff that has ended still comes back (rate_expired); x-air v1, superseded from 2027-03-01, no longer'),
+    ('2027-04-10'::date, 'ended-air@v1,later-air@v1,q-air-2027q2@v1,x-air@v3',
+      'Q2: the Q1 tariff, superseded from 2027-04-01, is dropped'),
+    ('2026-12-15'::date, 'ended-air@v1,later-air@v1,q-air-2027q1@v1,q-air-2027q2@v1,x-air@v3',
+      'before anything has started, every active tariff comes back (rate_not_yet_valid); of x-air, the latest activated')) t(as_of, expected, what)
   loop
     if pg_temp.effective('AIR', r.as_of) <> r.expected then
       insert into eff_failures values (format('%s: on %s got %L, expected %L', r.what, r.as_of, pg_temp.effective('AIR', r.as_of), r.expected));
@@ -126,16 +133,16 @@ begin
   perform 1 from public.get_tariff_snapshots('0e36b000-0000-4000-8000-0000000000a1', 'RAIL', '2027-02-01');
   insert into eff_failures values ('501 tariffs in effect were returned (or cut) instead of refused');
 exception when sqlstate 'QA413' then
-  if sqlerrm not like '%0e36b000-0000-4000-8000-0000000000a1%501 RAIL tariffs in effect on 2027-02-01%more than the 500%refused rather than cut%' then
+  if sqlerrm not like '%0e36b000-0000-4000-8000-0000000000a1%501 RAIL tariffs active or in effect on 2027-02-01%more than the 500%refused rather than cut%' then
     insert into eff_failures values (format('the bounded-read refusal does not name the tenant, mode, date and count: %s', sqlerrm));
   end if;
 end $$;
--- the bound counts what is in effect: before the 501 start, nothing is refused
+-- the bound counts every active tariff, started or not: before the 501 start it is refused too
 do $$
 begin
-  if pg_temp.effective('RAIL', '2026-12-31') <> '' then
-    insert into eff_failures values ('tariffs that have not started were counted or returned');
-  end if;
+  perform 1 from public.get_tariff_snapshots('0e36b000-0000-4000-8000-0000000000a1', 'RAIL', '2026-12-31');
+  insert into eff_failures values ('501 active tariffs that have not started were returned instead of refused');
+exception when sqlstate 'QA413' then null;
 end $$;
 reset role;
 
