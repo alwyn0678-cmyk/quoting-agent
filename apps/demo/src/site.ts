@@ -11,7 +11,7 @@ export const EVAL_MODEL = "Claude Opus 5.5";
 /** The live gates pass only when every case passes k runs out of k (pass^k). */
 export const EVAL_K = 3;
 
-export const BYLINE = "By Alwyn van Vuuren, with AI coding agents under his supervision.";
+export const BYLINE = "Built by Alwyn van Vuuren, directing and reviewing AI coding agents.";
 
 /** The run the hero replays, and the one "Walk through an example" opens: the price injection. */
 export const HERO_EXAMPLE = "m22-linkport-injection-nl";
