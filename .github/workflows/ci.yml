@@ -50,6 +50,18 @@ jobs:
           version: 2.121.0
       - run: supabase start -x studio,imgproxy,mailpit,edge-runtime,logflare,vector,supavisor,realtime,storage-api
       - run: bash scripts/db-test-local.sh
+      # Rate ingestion end to end on the same fresh stack: golden sheets → create_rate_import → a reviewer's
+      # activation → hosted pricing equal to the static tariffs, and a next-quarter sheet diffed against the
+      # active one. The keys are the local stack's own (supabase status), never a secret.
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - run: npm ci
+      - run: |
+          eval "$(supabase status -o env | grep -E '^(API_URL|ANON_KEY|SERVICE_ROLE_KEY)=')"
+          SUPABASE_URL="$API_URL" SUPABASE_ANON_KEY="$ANON_KEY" SUPABASE_SERVICE_ROLE_KEY="$SERVICE_ROLE_KEY" npm run eval:ingest-e2e
 
   web:
     name: Web — typecheck + production build (Next.js dashboard)
