@@ -73,12 +73,14 @@ function directory(b: Uint8Array): DirEntry[] | string {
     if (p + 46 + nameLen > eocd) return "corrupt ZIP directory";
     const raw = b.subarray(p + 46, p + 46 + nameLen);
     // Bit 11: the name is UTF-8; otherwise one byte per character, as the reader library decodes it.
-    const name = (flags & 0x800 ? new TextDecoder().decode(raw) : Array.from(raw, (c) => String.fromCharCode(c)).join("")).replace(/^\//, "");
+    const decoded = flags & 0x800 ? new TextDecoder().decode(raw) : Array.from(raw, (c) => String.fromCharCode(c)).join("");
+    const name = decoded.replace(/^\//, "");
     if (flags & 0x1) return `'${name.slice(0, 80)}' is encrypted`;
     if (method !== 0 && method !== 8) return `'${name.slice(0, 80)}' uses compression method ${method} (only stored and deflate are read)`;
     if (seen.has(name)) return `two parts are named '${name.slice(0, 80)}'`;
     seen.add(name);
-    entries.push({ name, method, compressed: view.getUint32(p + 20, true), declared: view.getUint32(p + 24, true), localOffset: view.getUint32(p + 42, true) });
+    const [compressed, declared, localOffset] = [20, 24, 42].map((o) => view.getUint32(p + o, true)) as [number, number, number];
+    entries.push({ name, method, compressed, declared, localOffset });
     p += 46 + nameLen + extraLen + commentLen;
   }
   if (p !== eocd) return "corrupt ZIP directory (its entries do not fill it)";
@@ -177,7 +179,9 @@ function expansionTooLarge(parts: readonly PackagePart[]): string | null {
   for (const m of workbook ? text(workbook).matchAll(/<definedName\b[^>]*>([\s\S]*?)<\/definedName>/g) : []) {
     for (const ref of decodeXml(m[1]!).matchAll(/\$?[A-Za-z]+\$?\d+\s*:\s*\$?[A-Za-z]+\$?\d+/g)) {
       const r = cornersOf(ref[0].replace(/\s+/g, ""));
-      if (!r || r.rows * r.cols > sheetArea) return `xl/workbook.xml: defined name range '${ref[0].slice(0, 40)}' covers more than ${sheetArea} cells`;
+      if (!r || r.rows * r.cols > sheetArea) {
+        return `xl/workbook.xml: defined name range '${ref[0].slice(0, 40)}' covers more than ${sheetArea} cells`;
+      }
     }
   }
   return null;
@@ -189,9 +193,12 @@ export function openPackage(fileName: string, bytes: Uint8Array): Opened {
   const dir = directory(bytes);
   if (typeof dir === "string") return refuse("INGEST_FILE_SIGNATURE", dir);
   const declared = dir.reduce((n, e) => n + e.declared, 0);
-  if (declared > READ_LIMITS.maxUnzippedBytes) return refuse("INGEST_TOO_LARGE", `its headers declare ${declared} bytes unzipped (at most ${READ_LIMITS.maxUnzippedBytes})`);
+  if (declared > READ_LIMITS.maxUnzippedBytes) {
+    return refuse("INGEST_TOO_LARGE", `its headers declare ${declared} bytes unzipped (at most ${READ_LIMITS.maxUnzippedBytes})`);
+  }
   const named = dir.find((e) => MACRO_NAME.test(e.name));
-  if (named) return refuse("INGEST_FILE_TYPE", `holds a VBA project or macro sheets (part '${named.name}'): a macro-enabled workbook, refused unopened`);
+  const macroWhy = (what: string) => `holds a VBA project or macro sheets (${what}): a macro-enabled workbook, refused unopened`;
+  if (named) return refuse("INGEST_FILE_TYPE", macroWhy(`part '${named.name}'`));
   const parts: PackagePart[] = [];
   let total = 0;
   for (const e of dir) {
@@ -207,7 +214,7 @@ export function openPackage(fileName: string, bytes: Uint8Array): Opened {
     parts.push({ name: e.name, bytes: got.bytes });
   }
   const macro = macroPart(parts);
-  if (macro) return refuse("INGEST_FILE_TYPE", `holds a VBA project or macro sheets (${macro}): a macro-enabled workbook, refused unopened`);
+  if (macro) return refuse("INGEST_FILE_TYPE", macroWhy(macro));
   if (!parts.some((p) => p.name === "[Content_Types].xml") || !parts.some((p) => p.name === "xl/workbook.xml")) {
     return refuse("INGEST_FILE_SIGNATURE", "a ZIP package but not an Excel workbook");
   }

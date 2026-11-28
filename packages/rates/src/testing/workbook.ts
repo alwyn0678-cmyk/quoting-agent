@@ -32,7 +32,9 @@ export interface SheetSpec {
 function cellValue(v: CellSpec): ExcelJS.CellValue {
   if (v === null || typeof v !== "object") return v;
   if ("date" in v) return new Date(`${v.date}T00:00:00Z`);
-  return v.result === undefined ? ({ formula: v.formula } as ExcelJS.CellFormulaValue) : ({ formula: v.formula, result: v.result } as ExcelJS.CellFormulaValue);
+  return v.result === undefined
+    ? ({ formula: v.formula } as ExcelJS.CellFormulaValue)
+    : ({ formula: v.formula, result: v.result } as ExcelJS.CellFormulaValue);
 }
 
 export async function xlsxBytes(sheets: readonly SheetSpec[]): Promise<Uint8Array> {
@@ -152,7 +154,8 @@ export interface XmlPackageSpec {
  * put in a file, not only on what a library produces.
  */
 export function xmlPackage(spec: XmlPackageSpec = {}): Uint8Array {
-  const sheet = spec.sheet ?? `<sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>POL</t></is></c><c r="B1"><v>3050</v></c></row></sheetData>`;
+  const sheet = spec.sheet
+    ?? `<sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>POL</t></is></c><c r="B1"><v>3050</v></c></row></sheetData>`;
   return zipBytes([
     {
       name: "[Content_Types].xml",
@@ -160,17 +163,24 @@ export function xmlPackage(spec: XmlPackageSpec = {}): Uint8Array {
         + `<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>`
         + `<Default Extension="xml" ContentType="application/xml"/>`
         + `<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>`
-        + `<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`
+        + `<Override PartName="/xl/worksheets/sheet1.xml" `
+        + `ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`
         + `${spec.contentTypes ?? ""}</Types>`,
     },
-    { name: "_rels/.rels", data: `<Relationships xmlns="${REL_NS}"><Relationship Id="rId1" Type="${OFFICE_REL}/officeDocument" Target="xl/workbook.xml"/></Relationships>` },
+    {
+      name: "_rels/.rels",
+      data: `<Relationships xmlns="${REL_NS}">`
+        + `<Relationship Id="rId1" Type="${OFFICE_REL}/officeDocument" Target="xl/workbook.xml"/></Relationships>`,
+    },
     {
       name: "xl/workbook.xml",
-      data: `<workbook xmlns="${MAIN_NS}" xmlns:r="${OFFICE_REL}"><sheets><sheet name="S" sheetId="1" r:id="rId1"/></sheets>${spec.workbook ?? ""}</workbook>`,
+      data: `<workbook xmlns="${MAIN_NS}" xmlns:r="${OFFICE_REL}"><sheets><sheet name="S" sheetId="1" r:id="rId1"/></sheets>`
+        + `${spec.workbook ?? ""}</workbook>`,
     },
     {
       name: "xl/_rels/workbook.xml.rels",
-      data: `<Relationships xmlns="${REL_NS}"><Relationship Id="rId1" Type="${OFFICE_REL}/worksheet" Target="worksheets/sheet1.xml"/>${spec.rels ?? ""}</Relationships>`,
+      data: `<Relationships xmlns="${REL_NS}"><Relationship Id="rId1" Type="${OFFICE_REL}/worksheet" Target="worksheets/sheet1.xml"/>`
+        + `${spec.rels ?? ""}</Relationships>`,
     },
     { name: "xl/worksheets/sheet1.xml", ...(spec.sheetEntry ?? { data: `<worksheet xmlns="${MAIN_NS}">${sheet}</worksheet>` }) },
     ...(spec.parts ?? []),

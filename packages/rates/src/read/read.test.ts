@@ -13,6 +13,7 @@ const grid = (r: ReadResult): Grid => {
 };
 const codes = (r: ReadResult): string[] => (r.ok ? [] : r.issues.map((i) => i.code));
 const sheet = (g: Grid, name: string) => g.sheets.find((s) => s.name === name)!;
+const UTF8_CSV = { csv: { delimiter: ",", encoding: "utf-8" } } as const;
 
 describe(".xlsx reads into a grid", () => {
   it("a merged two-row header keeps its range, and the merged-over cell shows the origin's text", async () => {
@@ -27,7 +28,10 @@ describe(".xlsx reads into a grid", () => {
 
   it("hidden columns, rows and sheets (hidden or very hidden) are flagged, not dropped", async () => {
     const g = grid(await readRateFile({ name: "elbkai.xlsx", bytes: await xlsxBytes([
-      { name: "FCL", rows: [["POL", "POD", "Int. Kosten"], ["Hamburg", "Shanghai", 120], ["old", "row", 1]], hiddenCols: ["C"], hiddenRows: [3] },
+      {
+        name: "FCL", rows: [["POL", "POD", "Int. Kosten"], ["Hamburg", "Shanghai", 120], ["old", "row", 1]],
+        hiddenCols: ["C"], hiddenRows: [3],
+      },
       { name: "Old rates (do not use)", hidden: true, rows: [["POL"]] },
       { name: "VH", hidden: "veryHidden", rows: [["x"]] },
     ]) }));
@@ -59,7 +63,8 @@ describe(".xlsx reads into a grid", () => {
     }]) }));
     const s = sheet(g, "T");
     expect([1, 2, 3, 4, 5, 6].map((c) => [cellAt(s, 1, c)!.type, cellAt(s, 1, c)!.text])).toEqual([
-      ["number", "46388"], ["date", "2027-01-31"], ["number", "30.57"], ["boolean", "true"], ["string", "USD 10,000"], ["string", " Ningbo* "],
+      ["number", "46388"], ["date", "2027-01-31"], ["number", "30.57"], ["boolean", "true"],
+      ["string", "USD 10,000"], ["string", " Ningbo* "],
     ]);
     expect([s.rowCount, s.colCount]).toEqual([1, 6]);
   });
@@ -67,32 +72,36 @@ describe(".xlsx reads into a grid", () => {
   it("the grid carries the file's name, kind, size and sha256", async () => {
     const bytes = await xlsxBytes([{ name: "S", rows: [["a"]] }]);
     const g = grid(await readRateFile({ name: "rates.xlsx", bytes }));
-    expect(g.file).toEqual({ name: "rates.xlsx", kind: "xlsx", bytes: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex") });
+    const sha256 = createHash("sha256").update(bytes).digest("hex");
+    expect(g.file).toEqual({ name: "rates.xlsx", kind: "xlsx", bytes: bytes.length, sha256 });
   });
 });
 
 describe(".csv reads with a declared delimiter and encoding", () => {
   it("a Windows-1252 semicolon CSV with decimal commas: umlauts decode and numbers stay raw text", async () => {
-    const text = "Von PLZ;Nach PLZ;Preis je LKW;Gültig bis;Bemerkung\r\n20;80;1.234,50;31.12.2026;\r\n21;81;0,55;31.12.2026;auf Anfrage\r\n";
-    const g = grid(await readRateFile({ name: "heidewind-ftl.csv", bytes: csvBytes(text, "windows-1252") }, { csv: { delimiter: ";", encoding: "windows-1252" } }));
+    const text = "Von PLZ;Nach PLZ;Preis je LKW;Gültig bis;Bemerkung\r\n"
+      + "20;80;1.234,50;31.12.2026;\r\n21;81;0,55;31.12.2026;auf Anfrage\r\n";
+    const dialect = { csv: { delimiter: ";", encoding: "windows-1252" } } as const;
+    const g = grid(await readRateFile({ name: "heidewind-ftl.csv", bytes: csvBytes(text, "windows-1252") }, dialect));
     expect(g.file.kind).toBe("csv");
     const s = g.sheets[0]!;
     expect([s.name, s.hidden, s.rowCount, s.colCount]).toEqual(["csv", false, 3, 5]);
-    expect([textAt(s, 1, 4), textAt(s, 2, 3), textAt(s, 3, 3), textAt(s, 3, 5)]).toEqual(["Gültig bis", "1.234,50", "0,55", "auf Anfrage"]);
+    const texts = [textAt(s, 1, 4), textAt(s, 2, 3), textAt(s, 3, 3), textAt(s, 3, 5)];
+    expect(texts).toEqual(["Gültig bis", "1.234,50", "0,55", "auf Anfrage"]);
     expect(cellAt(s, 2, 3)!.type).toBe("string");
     expect(cellAt(s, 2, 5)).toBeUndefined();
   });
 
   it("quoted fields hold the delimiter, line breaks and doubled quotes; a UTF-8 BOM is dropped", async () => {
     const text = "﻿Orig,Dest,Remark\n\"SIN\",FRA,\"via DXB, \"\"daily\"\"\nsecond line\"\n";
-    const s = grid(await readRateFile({ name: "air.csv", bytes: csvBytes(text) }, { csv: { delimiter: ",", encoding: "utf-8" } })).sheets[0]!;
+    const s = grid(await readRateFile({ name: "air.csv", bytes: csvBytes(text) }, UTF8_CSV)).sheets[0]!;
     expect([textAt(s, 1, 1), textAt(s, 2, 1), textAt(s, 2, 3)]).toEqual(["Orig", "SIN", "via DXB, \"daily\"\nsecond line"]);
   });
 
   it("bytes that are not valid in the declared encoding, an unterminated quote, or no declared dialect are unreadable", async () => {
     const bad = new Uint8Array([0x4f, 0x72, 0x69, 0x67, 0x0a, 0xc3, 0x28]);
-    expect(codes(await readRateFile({ name: "x.csv", bytes: bad }, { csv: { delimiter: ",", encoding: "utf-8" } }))).toEqual(["INGEST_FILE_UNREADABLE"]);
-    expect(codes(await readRateFile({ name: "x.csv", bytes: csvBytes("a,\"b\n") }, { csv: { delimiter: ",", encoding: "utf-8" } }))).toEqual(["INGEST_FILE_UNREADABLE"]);
+    expect(codes(await readRateFile({ name: "x.csv", bytes: bad }, UTF8_CSV))).toEqual(["INGEST_FILE_UNREADABLE"]);
+    expect(codes(await readRateFile({ name: "x.csv", bytes: csvBytes("a,\"b\n") }, UTF8_CSV))).toEqual(["INGEST_FILE_UNREADABLE"]);
     expect(codes(await readRateFile({ name: "x.csv", bytes: csvBytes("a,b\n") }))).toEqual(["INGEST_FILE_UNREADABLE"]);
   });
 });
@@ -110,27 +119,33 @@ describe("file checks run before anything is opened, each with its named code", 
   });
   it("bytes that do not match the extension: not a zip, a zip that is not a workbook, a zip or binary named .csv", async () => {
     expect(codes(await readRateFile({ name: "rates.xlsx", bytes: csvBytes("POL,POD\n") }))).toEqual(["INGEST_FILE_SIGNATURE"]);
-    expect(codes(await readRateFile({ name: "rates.xlsx", bytes: zipBytes([{ name: "word/document.xml" }]) }))).toEqual(["INGEST_FILE_SIGNATURE"]);
+    const notWorkbook = zipBytes([{ name: "word/document.xml" }]);
+    expect(codes(await readRateFile({ name: "rates.xlsx", bytes: notWorkbook }))).toEqual(["INGEST_FILE_SIGNATURE"]);
     const dialect = { csv: { delimiter: ",", encoding: "utf-8" } } as const;
-    expect(codes(await readRateFile({ name: "rates.csv", bytes: await xlsxBytes([{ name: "S" }]) }, dialect))).toEqual(["INGEST_FILE_SIGNATURE"]);
-    expect(codes(await readRateFile({ name: "rates.csv", bytes: new Uint8Array([0x61, 0x00, 0x62]) }, dialect))).toEqual(["INGEST_FILE_SIGNATURE"]);
+    for (const bytes of [await xlsxBytes([{ name: "S" }]), new Uint8Array([0x61, 0x00, 0x62])]) {
+      expect(codes(await readRateFile({ name: "rates.csv", bytes }, dialect))).toEqual(["INGEST_FILE_SIGNATURE"]);
+    }
   });
-  it(`a file over ${READ_LIMITS.maxFileBytes / 1024 / 1024} MB is too big; a package declaring more than ${READ_LIMITS.maxUnzippedBytes / 1024 / 1024} MB unzipped is too large`, async () => {
+  const [fileMb, unzippedMb] = [READ_LIMITS.maxFileBytes / 1024 / 1024, READ_LIMITS.maxUnzippedBytes / 1024 / 1024];
+  it(`a file over ${fileMb} MB is too big; a package declaring more than ${unzippedMb} MB unzipped is too large`, async () => {
     const big = new Uint8Array(READ_LIMITS.maxFileBytes + 1);
-    expect(codes(await readRateFile({ name: "big.csv", bytes: big }, { csv: { delimiter: ",", encoding: "utf-8" } }))).toContain("INGEST_FILE_TOO_BIG");
+    expect(codes(await readRateFile({ name: "big.csv", bytes: big }, UTF8_CSV))).toContain("INGEST_FILE_TOO_BIG");
     const sheet = { name: "xl/worksheets/sheet1.xml", declaredSize: READ_LIMITS.maxUnzippedBytes + 1 };
     const bomb = zipBytes([{ name: "[Content_Types].xml" }, { name: "xl/workbook.xml" }, sheet]);
     expect(codes(await readRateFile({ name: "bomb.xlsx", bytes: bomb }))).toEqual(["INGEST_TOO_LARGE"]);
   });
-  it(`more than ${READ_LIMITS.maxRowsPerSheet} rows or ${READ_LIMITS.maxColsPerSheet} columns on a sheet is too large; no grid is returned`, async () => {
+  const [maxRows, maxCols] = [READ_LIMITS.maxRowsPerSheet, READ_LIMITS.maxColsPerSheet];
+  it(`more than ${maxRows} rows or ${maxCols} columns on a sheet is too large; no grid is returned`, async () => {
     const rows = Array.from({ length: READ_LIMITS.maxRowsPerSheet + 1 }, (_, i) => [`r${i}`]);
-    const tall = await readRateFile({ name: "g12.xlsx", bytes: await xlsxBytes([{ name: "Rates", rows: [["ok"]] }, { name: "Second", rows }]) });
+    const tallBytes = await xlsxBytes([{ name: "Rates", rows: [["ok"]] }, { name: "Second", rows }]);
+    const tall = await readRateFile({ name: "g12.xlsx", bytes: tallBytes });
     expect(tall.ok).toBe(false);
     expect(codes(tall)).toEqual(["INGEST_TOO_LARGE"]);
-    const wide = await readRateFile({ name: "wide.xlsx", bytes: await xlsxBytes([{ name: "W", rows: [Array.from({ length: READ_LIMITS.maxColsPerSheet + 1 }, () => "x")] }]) });
+    const wideRow = Array.from({ length: READ_LIMITS.maxColsPerSheet + 1 }, () => "x");
+    const wide = await readRateFile({ name: "wide.xlsx", bytes: await xlsxBytes([{ name: "W", rows: [wideRow] }]) });
     expect(codes(wide)).toEqual(["INGEST_TOO_LARGE"]);
     const csv = rows.map((r) => r[0]).join("\n");
-    expect(codes(await readRateFile({ name: "tall.csv", bytes: csvBytes(csv) }, { csv: { delimiter: ",", encoding: "utf-8" } }))).toEqual(["INGEST_TOO_LARGE"]);
+    expect(codes(await readRateFile({ name: "tall.csv", bytes: csvBytes(csv) }, UTF8_CSV))).toEqual(["INGEST_TOO_LARGE"]);
   });
   it("a corrupt workbook is unreadable, never a crash", async () => {
     const bytes = zipBytes([{ name: "[Content_Types].xml", data: "<not xml" }, { name: "xl/workbook.xml", data: "garbage" }]);
@@ -155,15 +170,19 @@ describe("the package is opened by this code first, within its caps, before exce
     expect(grew).toBeLessThan(120); // the review measured 759 MB RSS before the cap
   });
 
-  it(`each part is capped at ${READ_LIMITS.maxPartBytes / MB} MB and the parts together at ${READ_LIMITS.maxUnzippedBytes / MB} MB, inflated`, async () => {
-    const part = (n: number) => ({ name: `xl/media/fill${n}.bin`, data: deflateWithFill("", 20 * MB, ""), deflated: true, declaredSize: 10 });
+  const [partMb, totalMb] = [READ_LIMITS.maxPartBytes / MB, READ_LIMITS.maxUnzippedBytes / MB];
+  it(`each part is capped at ${partMb} MB and the parts at ${totalMb} MB together, inflated`, async () => {
+    const fill = deflateWithFill("", 20 * MB, "");
+    const part = (n: number) => ({ name: `xl/media/fill${n}.bin`, data: fill, deflated: true, declaredSize: 10 });
     expect(codes(await read(xmlPackage({ parts: [part(1), part(2)] })))).toEqual([]);
     const three = await read(xmlPackage({ parts: [part(1), part(2), part(3)] }));
-    expect([...codes(three), three.ok ? "" : three.issues[0]!.message]).toEqual(["INGEST_TOO_LARGE", expect.stringMatching(/inflate past 52428800 bytes in total/)]);
+    const why = three.ok ? "" : three.issues[0]!.message;
+    expect([...codes(three), why]).toEqual(["INGEST_TOO_LARGE", expect.stringMatching(/inflate past 52428800 bytes in total/)]);
   });
 
-  it("rows and columns are counted by content: a formatted empty row 6000 or a styled empty cell in column XFD is no row or column", async () => {
-    const sheet = `<sheetData><row r="1"><c r="A1"><v>1</v></c><c r="XFD1" s="0"/></row><row r="6000" ht="20" customHeight="1"/></sheetData>`;
+  it("rows and columns are counted by content: a formatted empty row 6000 or a styled empty cell in column XFD is neither", async () => {
+    const sheet = `<sheetData><row r="1"><c r="A1"><v>1</v></c><c r="XFD1" s="0"/></row>`
+      + `<row r="6000" ht="20" customHeight="1"/></sheetData>`;
     const s = grid(await read(xmlPackage({ sheet }))).sheets[0]!;
     expect([s.rowCount, s.colCount, [...s.cells.keys()]]).toEqual([1, 1, ["A1"]]);
     const tall = `<sheetData><row r="1"><c r="A1"><v>1</v></c></row><row r="5001"><c r="A5001"><v>2</v></c></row></sheetData>`;
@@ -172,16 +191,21 @@ describe("the package is opened by this code first, within its caps, before exce
 
   it("a VBA project is found by its content type or relationship type, whatever the part is called (entities decoded)", async () => {
     const part = { name: "xl/project.dat", data: "VBA-ish bytes" };
-    const byType = xmlPackage({ parts: [part], contentTypes: `<Override PartName="/xl/project.dat" ContentType="application/vnd.ms-office.vbaProject"/>` });
-    const escaped = xmlPackage({ parts: [part], contentTypes: `<Default Extension="dat" ContentType="application/vnd.ms-office.vba&#80;roject"/>` });
-    const byRel = xmlPackage({ parts: [part], rels: `<Relationship Id="rId9" Type="http://schemas.microsoft.com/office/2006/relationships/vbaProject" Target="project.dat"/>` });
+    const vbaRel = "http://schemas.microsoft.com/office/2006/relationships/vbaProject";
+    const typed = (contentTypes: string) => xmlPackage({ parts: [part], contentTypes });
+    const byType = typed(`<Override PartName="/xl/project.dat" ContentType="application/vnd.ms-office.vbaProject"/>`);
+    const escaped = typed(`<Default Extension="dat" ContentType="application/vnd.ms-office.vba&#80;roject"/>`);
+    const byRel = xmlPackage({ parts: [part], rels: `<Relationship Id="rId9" Type="${vbaRel}" Target="project.dat"/>` });
     for (const bytes of [byType, escaped, byRel]) expect(codes(await read(bytes))).toEqual(["INGEST_FILE_TYPE"]);
   });
 
   it("ranges exceljs would expand cell by cell are bounded before it runs: a merge, a column definition, a defined name", async () => {
-    const merge = (ref: string) => `<sheetData><row r="1"><c r="A1"><v>1</v></c></row></sheetData><mergeCells count="1"><mergeCell ref="${ref}"/></mergeCells>`;
+    const merge = (ref: string) =>
+      `<sheetData><row r="1"><c r="A1"><v>1</v></c></row></sheetData><mergeCells count="1"><mergeCell ref="${ref}"/></mergeCells>`;
     expect(codes(await read(xmlPackage({ sheet: merge("A1:B2") })))).toEqual([]);
-    for (const ref of ["A1:IV5000", "A1:XFD1048576", "A1:&#88;FD1048576"]) expect(codes(await read(xmlPackage({ sheet: merge(ref) })))).toEqual(["INGEST_TOO_LARGE"]);
+    for (const ref of ["A1:IV5000", "A1:XFD1048576", "A1:&#88;FD1048576"]) {
+      expect(codes(await read(xmlPackage({ sheet: merge(ref) })))).toEqual(["INGEST_TOO_LARGE"]);
+    }
     const cols = `<cols><col min="1" max="2000000000" width="9"/></cols><sheetData/>`;
     expect(codes(await read(xmlPackage({ sheet: cols })))).toEqual(["INGEST_TOO_LARGE"]);
     const names = `<definedNames><definedName name="all">S!$A$1:$XFD$1048576</definedName></definedNames>`;
@@ -190,7 +214,8 @@ describe("the package is opened by this code first, within its caps, before exce
 
   it("data validations, which the grid never reads, are not loaded: one over the whole sheet costs nothing", async () => {
     const dv = `<sheetData><row r="1"><c r="A1"><v>1</v></c></row></sheetData>`
-      + `<dataValidations count="1"><dataValidation type="whole" sqref="A1:XFD1048576"><formula1>1</formula1></dataValidation></dataValidations>`;
+      + `<dataValidations count="1"><dataValidation type="whole" sqref="A1:XFD1048576">`
+      + `<formula1>1</formula1></dataValidation></dataValidations>`;
     const t0 = Date.now();
     expect(grid(await read(xmlPackage({ sheet: dv }))).sheets[0]!.rowCount).toBe(1);
     expect(Date.now() - t0).toBeLessThan(2000);

@@ -36,7 +36,8 @@ describe("G03 elbkai-fcl-q1.xlsx — the German forwarder's wide FCL sheet", () 
       skipped_by_reason: { note: 1 }, rejected_by_code: {}, balanced: true,
     }]);
     expect(r.rows.find((o) => o.row === 14)).toEqual({ sheet: "FCL Q1", table: 0, row: 14, status: "SKIPPED", reason: "note" });
-    expect(r.rows.filter((o) => o.status === "MAPPED").map((o) => (o.status === "MAPPED" ? o.lines.length : 0))).toEqual([3, 3, 2, 3, 3, 2, 3, 3, 3]);
+    const perRow = r.rows.filter((o) => o.status === "MAPPED").map((o) => (o.status === "MAPPED" ? o.lines.length : 0));
+    expect(perRow).toEqual([3, 3, 2, 3, 3, 2, 3, 3, 3]);
   });
 
   it("the Hanse lines carry no BAF charge and record BAF as included on the freight's receipt", async () => {
@@ -59,7 +60,8 @@ describe("G03 elbkai-fcl-q1.xlsx — the German forwarder's wide FCL sheet", () 
     expect(p.validity).toEqual({ from: "FCL Q1!E6", to: "FCL Q1!F6" });
     expect([t.tenant_id, t.source.kind, t.valid_from, t.valid_to]).toEqual(["elbkai", "rate-import", "2027-01-01", "2027-03-31"]);
     expect(loadTariff(t).ok).toBe(true);
-    expect(new Set(t.lines.map((l) => l.offer_id))).toEqual(new Set(["NORTHWIND_LINES", "HANSE_OCEAN_CARRIERS", "MERIDIAN_CONTAINER_LINE"]));
+    const offers = new Set(["NORTHWIND_LINES", "HANSE_OCEAN_CARRIERS", "MERIDIAN_CONTAINER_LINE"]);
+    expect(new Set(t.lines.map((l) => l.offer_id))).toEqual(offers);
   });
 });
 
@@ -71,9 +73,10 @@ describe("mapping ranges are capped before anything is allocated (P2a review)", 
     return m.ok ? [] : m.issues.map((i) => `${i.code} ${i.message}`);
   };
 
-  it("a range of more cells than the largest sheet read (5,000 × 256) is INGEST_MAPPING_INVALID: A1:XFD1048576 no longer throws, A1:ZZ20000 no longer takes seconds", () => {
+  it("a range of more cells than the largest sheet read (5,000 × 256) is INGEST_MAPPING_INVALID: A1:XFD1048576, A1:ZZ20000", () => {
     for (const range of ["A1:XFD1048576", "A1:ZZ20000"]) {
-      expect(errors(ranged(range))).toEqual([expect.stringMatching(/^INGEST_MAPPING_INVALID ignore_cells\.0\.range: .*at most 1280000 cells/)]);
+      const invalid = expect.stringMatching(/^INGEST_MAPPING_INVALID ignore_cells\.0\.range: .*at most 1280000 cells/);
+      expect(errors(ranged(range))).toEqual([invalid]);
     }
     const notes = G03_MAPPING.replace("ignore_cells:", `notes: [{ sheet: FCL Q1, range: "A1:XFD1048576" }]\nignore_cells:`);
     expect(errors(notes)).toEqual([expect.stringMatching(/^INGEST_MAPPING_INVALID notes\.0\.range/)]);
@@ -82,7 +85,8 @@ describe("mapping ranges are capped before anything is allocated (P2a review)", 
   it("a range within the cap but past the sheet, or an end row far past it, is read only over the sheet's used area", async () => {
     const t0 = Date.now();
     const wide = await importSheets(G03_SHEETS, ranged("A1:IV5000"), { catalog: G03_CATALOG });
-    const deep = await importSheets(G03_SHEETS, G03_MAPPING.replace("data: { start_row: 6, stop: { blank_rows: 2 } }", "data: { start_row: 6, end_row: 900000000 }"), { catalog: G03_CATALOG });
+    const farEnd = G03_MAPPING.replace("data: { start_row: 6, stop: { blank_rows: 2 } }", "data: { start_row: 6, end_row: 900000000 }");
+    const deep = await importSheets(G03_SHEETS, farEnd, { catalog: G03_CATALOG });
     expect(Date.now() - t0).toBeLessThan(3000);
     expect(wide.tariffs[0]!.lines).toHaveLength(25);
     expect(deep.tariffs[0]!.lines).toHaveLength(25);

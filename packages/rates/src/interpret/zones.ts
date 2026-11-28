@@ -107,7 +107,9 @@ export function buildZones(ctx: Ctx, sources: readonly ZoneSourceSpec[]): ZonesR
       out.cells.set(id, e.labelRef);
     }
     for (const label of Object.keys(src.ids)) {
-      if (!entries.some((e) => e.label === label)) ctx.add("INGEST_MAPPING_MISMATCH", `zone '${label}' is not on sheet '${sheet.name}'`, cellRef(sheet.name, address(1, 1)));
+      if (!entries.some((e) => e.label === label)) {
+        ctx.add("INGEST_MAPPING_MISMATCH", `zone '${label}' is not on sheet '${sheet.name}'`, cellRef(sheet.name, address(1, 1)));
+      }
     }
     if (zones.length > 0) out.tables[src.table] = zones;
   }

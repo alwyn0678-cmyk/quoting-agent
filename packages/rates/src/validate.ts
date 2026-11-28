@@ -36,10 +36,11 @@ export const REVIEWER_CELL = "reviewer:valid_to";
 
 /** Why a reviewer's end date cannot close a validity starting `validFrom`, or null when it can. */
 export function checkReviewerValidTo(validFrom: string, validTo: string): Issue | null {
-  if (!isIsoDate(validTo)) return issue("INGEST_REVIEWER_VALID_TO", `the reviewer's end date '${validTo}' is not a calendar date (YYYY-MM-DD)`, REVIEWER_CELL);
-  if (validTo < validFrom) return issue("INGEST_REVIEWER_VALID_TO", `the reviewer's end date ${validTo} is before the validity's start ${validFrom}`, REVIEWER_CELL);
+  const refuse = (why: string): Issue => issue("INGEST_REVIEWER_VALID_TO", `the reviewer's end date ${why}`, REVIEWER_CELL);
+  if (!isIsoDate(validTo)) return refuse(`'${validTo}' is not a calendar date (YYYY-MM-DD)`);
+  if (validTo < validFrom) return refuse(`${validTo} is before the validity's start ${validFrom}`);
   const last = addDays(validFrom, MAX_REVIEWER_SPAN_DAYS);
-  if (validTo > last) return issue("INGEST_REVIEWER_VALID_TO", `the reviewer's end date ${validTo} is more than ${MAX_REVIEWER_SPAN_DAYS} days after ${validFrom} (at most ${last})`, REVIEWER_CELL);
+  if (validTo > last) return refuse(`${validTo} is more than ${MAX_REVIEWER_SPAN_DAYS} days after ${validFrom} (at most ${last})`);
   return null;
 }
 
@@ -59,39 +60,48 @@ export function diffWarnings(diff: DiffReport): Issue[] {
   for (const r of diff.rows) {
     if (r.bucket === "REMOVED") {
       const lineKept = kept.get(laneKey(r.key))?.has(r.key.equipment || "*") ?? false;
-      if (lineKept) out.push(issue("INGEST_CHARGE_REMOVED", `${r.key_text}: ${r.old!.amount} in the active snapshot (${r.old!.source}) is not in this import`));
+      const why = `${r.key_text}: ${r.old!.amount} in the active snapshot (${r.old!.source}) is not in this import`;
+      if (lineKept) out.push(issue("INGEST_CHARGE_REMOVED", why));
       continue;
     }
     if (r.bucket !== "CHANGED") continue;
     for (const c of r.changes) {
       if (c.field === "currency") {
-        out.push(issue("INGEST_CURRENCY_CHANGED", `${r.key_text}: currency ${c.old} → ${c.new} (${r.old!.amount} → ${r.new!.amount})`, r.new!.source));
+        const why = `${r.key_text}: currency ${c.old} → ${c.new} (${r.old!.amount} → ${r.new!.amount})`;
+        out.push(issue("INGEST_CURRENCY_CHANGED", why, r.new!.source));
         continue;
       }
       if (c.delta === null || c.old === null || c.new === null) continue;
       if (c.delta_pct === null) {
         // Δ% has no base when the old amount is 0: any non-zero amount now is a jump.
-        if (Dec.parse(c.old).isZero() && !Dec.parse(c.new).isZero()) out.push(issue("INGEST_RATE_JUMP", `${r.key_text}: ${c.field} ${c.old} → ${c.new} (from 0)`, r.new!.source));
+        if (Dec.parse(c.old).isZero() && !Dec.parse(c.new).isZero()) {
+          out.push(issue("INGEST_RATE_JUMP", `${r.key_text}: ${c.field} ${c.old} → ${c.new} (from 0)`, r.new!.source));
+        }
         continue;
       }
       const p = Dec.parse(c.delta_pct);
       if ((p.isNegative() ? p.neg() : p).cmp(limit) > 0) {
-        out.push(issue("INGEST_RATE_JUMP", `${r.key_text}: ${c.field} ${c.old} → ${c.new} (${c.delta_pct} %, over ${RATE_JUMP_PCT} %)`, r.new!.source));
+        const why = `${r.key_text}: ${c.field} ${c.old} → ${c.new} (${c.delta_pct} %, over ${RATE_JUMP_PCT} %)`;
+        out.push(issue("INGEST_RATE_JUMP", why, r.new!.source));
       }
     }
   }
   for (const l of diff.coverage) {
     const lane = `${l.mode} · ${l.carrier} · ${l.origin} → ${l.destination}`;
-    if (l.status === "dropped") out.push(issue("INGEST_LANE_DROPPED", `${lane} (${l.before.join(", ")}) is in the active snapshot and not in this import`));
+    if (l.status === "dropped") {
+      out.push(issue("INGEST_LANE_DROPPED", `${lane} (${l.before.join(", ")}) is in the active snapshot and not in this import`));
+    }
     const dropped = l.status === "changed" ? l.before.filter((e) => !l.after.includes(e)) : [];
     if (dropped.length > 0) {
-      out.push(issue("INGEST_LANE_DROPPED", `${lane} drops ${dropped.join(", ")} (the active snapshot has ${l.before.join(", ")}; this import ${l.after.join(", ")})`));
+      const why = `${lane} drops ${dropped.join(", ")} (the active snapshot has ${l.before.join(", ")}; this import ${l.after.join(", ")})`;
+      out.push(issue("INGEST_LANE_DROPPED", why));
     }
   }
   return out;
 }
 
-const laneKey = (l: { mode: string; carrier: string; origin: string; destination: string }): string => [l.mode, l.carrier, l.origin, l.destination].join("\u0000");
+const laneKey = (l: { mode: string; carrier: string; origin: string; destination: string }): string =>
+  [l.mode, l.carrier, l.origin, l.destination].join("\u0000");
 
 export interface ActivationReport {
   status: "blocked" | "needs_acknowledgement" | "ready";
@@ -119,7 +129,9 @@ export function activationOf(all: readonly Issue[], acknowledged: readonly Issue
 }
 
 /** The import's activation state: its issues, the diff's warnings and the acknowledged warning codes. */
-export function activationReport(result: InterpretResult, diff: DiffReport | null, acknowledged: readonly IssueCode[] = []): ActivationReport {
+export function activationReport(
+  result: InterpretResult, diff: DiffReport | null, acknowledged: readonly IssueCode[] = [],
+): ActivationReport {
   return activationOf(importIssues(result, diff), acknowledged);
 }
 
@@ -139,13 +151,16 @@ export interface ReviewerPreview {
  * valid_from … valid_from + MAX_REVIEWER_SPAN_DAYS; it fills the tariff's and every open line's end, and the
  * closed tariff must pass the strict loader. A preview: never stored, never activation itself.
  */
-export function previewReviewerValidTo(tariffs: readonly ImportTariff[], stored: readonly Issue[], validTo: string, acknowledged: readonly IssueCode[] = []): ReviewerPreview {
+export function previewReviewerValidTo(
+  tariffs: readonly ImportTariff[], stored: readonly Issue[], validTo: string, acknowledged: readonly IssueCode[] = [],
+): ReviewerPreview {
   const refuse = (i: Issue): ReviewerPreview => {
     const issues = [...stored, i];
     return { valid_to: validTo, tariffs: [], issues, activation: activationOf(issues, acknowledged) };
   };
   if (!stored.some((i) => i.code === "INGEST_UFN")) {
-    return refuse(issue("INGEST_REVIEWER_VALID_TO", "a reviewer's end date resolves INGEST_UFN only, and this import states its validity", REVIEWER_CELL));
+    const why = "a reviewer's end date resolves INGEST_UFN only, and this import states its validity";
+    return refuse(issue("INGEST_REVIEWER_VALID_TO", why, REVIEWER_CELL));
   }
   const issues = stored.filter((i) => i.code !== "INGEST_UFN");
   const closed: TariffWire[] = [];
@@ -156,7 +171,9 @@ export function previewReviewerValidTo(tariffs: readonly ImportTariff[], stored:
     }
     const c = closeTariff(t, validTo);
     const loaded = loadTariff(c);
-    if (!loaded.ok) issues.push(...loaded.errors.map((e) => issue("INGEST_LOADER_ERROR", `tariff '${t.id}' closed on ${validTo}: ${e}`, REVIEWER_CELL)));
+    if (!loaded.ok) {
+      issues.push(...loaded.errors.map((e) => issue("INGEST_LOADER_ERROR", `tariff '${t.id}' closed on ${validTo}: ${e}`, REVIEWER_CELL)));
+    }
     closed.push(c);
   }
   return { valid_to: validTo, tariffs: closed, issues, activation: activationOf(issues, acknowledged) };

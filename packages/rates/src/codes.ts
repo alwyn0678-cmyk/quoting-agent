@@ -13,7 +13,8 @@ export const ISSUE_CODES = {
   INGEST_FILE_TOO_BIG: { severity: "block", meaning: "the file is over the upload size limit" },
   INGEST_TOO_LARGE: {
     severity: "block",
-    meaning: "too much content: the package inflates past its cap, a range would expand past the sheet, or too many sheets, rows or columns",
+    meaning: "too much content: the package inflates past its cap, a range would expand past the sheet, "
+      + "or too many sheets, rows or columns",
   },
   INGEST_FILE_UNREADABLE: { severity: "block", meaning: "the file could not be decoded" },
   INGEST_FORMULA_CELL: { severity: "block", meaning: "a formula cell is read; formulas are never evaluated" },
@@ -25,7 +26,8 @@ export const ISSUE_CODES = {
   INGEST_UNPARSEABLE_CELL: { severity: "block", meaning: "a cell that does not parse as its column declares" },
   INGEST_NUMBER_AMBIGUOUS: {
     severity: "block",
-    meaning: "a number whose only separator is followed by exactly three digits (\"2,950\", \"1.850\"), and the mapping declares no numbers.three_digit_group",
+    meaning: "a number whose only separator is followed by exactly three digits (\"2,950\", \"1.850\"), "
+      + "and the mapping declares no numbers.three_digit_group",
   },
   INGEST_UNKNOWN_PLACE: { severity: "block", meaning: "a place that is not a code, an alias or a group (no fuzzy match)" },
   INGEST_UNKNOWN_CHARGE_CODE: { severity: "block", meaning: "a charge code outside the tenant's charge catalogue" },
@@ -43,7 +45,9 @@ export const ISSUE_CODES = {
   INGEST_NO_LINES: { severity: "block", meaning: "the import produced no rate line (it would supersede the active snapshot with nothing)" },
   // Warnings: a named person acknowledges each before activation (D6 "W").
   INGEST_RATE_JUMP: { severity: "warn", meaning: "a rate moved more than the jump threshold (or off 0) against the active snapshot" },
-  INGEST_LANE_DROPPED: { severity: "warn", meaning: "a lane of the active snapshot, or an equipment type of a lane, is not in the new one" },
+  INGEST_LANE_DROPPED: {
+    severity: "warn", meaning: "a lane of the active snapshot, or an equipment type of a lane, is not in the new one",
+  },
   INGEST_CHARGE_REMOVED: { severity: "warn", meaning: "a charge of the active snapshot is missing from a line the new one still has" },
   INGEST_CURRENCY_CHANGED: { severity: "warn", meaning: "a charge of the active snapshot is in another currency in the new one" },
   INGEST_EXPIRED_ROWS: { severity: "warn", meaning: "rows already expired on the as-of date: reported, not imported" },

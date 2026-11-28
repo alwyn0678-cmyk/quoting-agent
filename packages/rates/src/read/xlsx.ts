@@ -36,7 +36,8 @@ function readCell(c: ExcelJS.Cell, row: number, col: number): GridCell {
   if (c.type === ExcelJS.ValueType.Formula) {
     const v = c.value as ExcelJS.CellFormulaValue | ExcelJS.CellSharedFormulaValue;
     const result = plain(v.result);
-    return { ...at, type: "formula", formula: c.formula ?? ("formula" in v ? v.formula : "") ?? "", text: result.text, resultType: result.type };
+    const formula = c.formula ?? ("formula" in v ? v.formula : "") ?? "";
+    return { ...at, type: "formula", formula, text: result.text, resultType: result.type };
   }
   return { ...at, ...plain(c.value) };
 }
@@ -80,7 +81,8 @@ export async function readXlsx(parts: readonly PackagePart[]): Promise<{ sheets:
   try {
     await wb.xlsx.load(packStored(parts) as unknown as ExcelJS.Buffer, { ignoreNodes: ["dataValidations"] });
   } catch (e) {
-    return { issues: [issue("INGEST_FILE_UNREADABLE", `the workbook could not be decoded (${e instanceof Error ? e.message.slice(0, 120) : "unknown error"})`)] };
+    const why = e instanceof Error ? e.message.slice(0, 120) : "unknown error";
+    return { issues: [issue("INGEST_FILE_UNREADABLE", `the workbook could not be decoded (${why})`)] };
   }
   if (wb.worksheets.length > READ_LIMITS.maxSheets) {
     return { issues: [issue("INGEST_TOO_LARGE", `${wb.worksheets.length} sheets (at most ${READ_LIMITS.maxSheets})`)] };
@@ -88,8 +90,9 @@ export async function readXlsx(parts: readonly PackagePart[]): Promise<{ sheets:
   const sheets = wb.worksheets.map(readSheet);
   const sizes: Issue[] = [];
   for (const s of sheets) {
-    if (s.rowCount > READ_LIMITS.maxRowsPerSheet) sizes.push(issue("INGEST_TOO_LARGE", `sheet '${s.name}' has ${s.rowCount} rows (at most ${READ_LIMITS.maxRowsPerSheet})`));
-    if (s.colCount > READ_LIMITS.maxColsPerSheet) sizes.push(issue("INGEST_TOO_LARGE", `sheet '${s.name}' has ${s.colCount} columns (at most ${READ_LIMITS.maxColsPerSheet})`));
+    const { maxRowsPerSheet: rows, maxColsPerSheet: cols } = READ_LIMITS;
+    if (s.rowCount > rows) sizes.push(issue("INGEST_TOO_LARGE", `sheet '${s.name}' has ${s.rowCount} rows (at most ${rows})`));
+    if (s.colCount > cols) sizes.push(issue("INGEST_TOO_LARGE", `sheet '${s.name}' has ${s.colCount} columns (at most ${cols})`));
   }
   return sizes.length > 0 ? { issues: sizes } : { sheets };
 }

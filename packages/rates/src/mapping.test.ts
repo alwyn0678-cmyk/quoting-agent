@@ -82,17 +82,23 @@ describe("a mapping that does not validate is INGEST_MAPPING_INVALID, naming the
     expect(errors(parseMappingYaml(withTable("    colums: {}\n")))).toMatch(/tables\.0.*colums/);
   });
   it("two day/month orders for one column are refused: a date is never read two ways", () => {
-    expect(errors(parseMappingYaml(D2_YAML.replace("{ date: [DMY, excel_serial] } }\n      valid_to", "{ date: [DMY, MDY] } }\n      valid_to")))).toMatch(/at most one day\/month order/);
+    const twoOrders = D2_YAML.replace("{ date: [DMY, excel_serial] } }\n      valid_to", "{ date: [DMY, MDY] } }\n      valid_to");
+    expect(errors(parseMappingYaml(twoOrders))).toMatch(/at most one day\/month order/);
   });
   it("equipment outside the core ISO table, a bad regex, a bad charge code, a column both by header and letter", () => {
     expect(errors(parseMappingYaml(D2_YAML.replace("40HC: 45G1", "40HC: 40HC")))).toMatch(/ISO 6346/);
     expect(errors(parseMappingYaml(D2_YAML.replace("regex: \"^\\\\*{3}\"", "regex: \"([\"")))).toMatch(/valid regular expression/);
-    expect(errors(parseMappingYaml(D2_YAML.replace("code: BAF, category: SURCHARGE, basis: PER_CONTAINER, equipment: [22G1]", "code: baf, category: SURCHARGE, basis: PER_CONTAINER, equipment: [22G1]")))).toMatch(/upper-case/);
-    expect(errors(parseMappingYaml(D2_YAML.replace("carrier:     { header: Carrier }", "carrier:     { header: Carrier, col: A }")))).toMatch(/exactly one of header and col/);
+    const lowerCode = D2_YAML.replace("code: BAF, category: SURCHARGE, basis: PER_CONTAINER, equipment: [22G1]",
+      "code: baf, category: SURCHARGE, basis: PER_CONTAINER, equipment: [22G1]");
+    expect(errors(parseMappingYaml(lowerCode))).toMatch(/upper-case/);
+    const twoLocators = D2_YAML.replace("carrier:     { header: Carrier }", "carrier:     { header: Carrier, col: A }");
+    expect(errors(parseMappingYaml(twoLocators))).toMatch(/exactly one of header and col/);
   });
   it("a tariff field naming an undeclared column, a table with no freight shape, and a missing tariff id", () => {
-    expect(errors(parseMappingYaml(D2_YAML.replace("carrier: { column: carrier }", "carrier: { column: transit_days }")))).toMatch(/names column 'transit_days'/);
-    expect(errors(parseMappingYaml(D2_YAML.replace("carrier:     { header: Carrier }", "carrier_name: { header: Carrier }")))).toMatch(/tables\.0\.columns/);
+    const undeclared = D2_YAML.replace("carrier: { column: carrier }", "carrier: { column: transit_days }");
+    expect(errors(parseMappingYaml(undeclared))).toMatch(/names column 'transit_days'/);
+    const unknownRole = D2_YAML.replace("carrier:     { header: Carrier }", "carrier_name: { header: Carrier }");
+    expect(errors(parseMappingYaml(unknownRole))).toMatch(/tables\.0\.columns/);
     expect(errors(parseMappingYaml(D2_YAML.replace("mode: FCL", "mode: AIR")))).toMatch(/an unpivot table does not fit mode AIR/);
     const noFreight = D2_YAML.replace(/    unpivot:\n.*\n.*\n/, "");
     expect(errors(parseMappingYaml(noFreight))).toMatch(/exactly one of unpivot, freight, breaks, bands, band_columns and long/);
@@ -104,7 +110,8 @@ describe("a mapping that does not validate is INGEST_MAPPING_INVALID, naming the
     expect(errors(parseMappingYaml(`${D2_YAML}\nversion: 5\n`))).toMatch(/yaml:.*unique|yaml:.*[Dd]uplicate/);
   });
   it("numbers.three_digit_group is decimal or thousands, declared explicitly (P2a review)", () => {
-    const declare = (v: string) => parseMappingYaml(D2_YAML.replace(`strip: ["USD", "EUR", "€"] }`, `strip: ["USD", "EUR", "€"], three_digit_group: ${v} }`));
+    const declare = (v: string) =>
+      parseMappingYaml(D2_YAML.replace(`strip: ["USD", "EUR", "€"] }`, `strip: ["USD", "EUR", "€"], three_digit_group: ${v} }`));
     expect(ok(declare("thousands")).numbers.three_digit_group).toBe("thousands");
     expect(ok(parseMappingYaml(D2_YAML)).numbers.three_digit_group).toBeUndefined();
     expect(errors(declare("guess"))).toMatch(/numbers\.three_digit_group/);
@@ -123,9 +130,13 @@ describe("match: the layout fingerprint", () => {
   it("a sheet whose name and header words match fits; a missing header word, another sheet name or file kind does not", async () => {
     const m = ok(parseMappingYaml(D2_YAML));
     expect(matchMapping(m, await gridOf("FCL Q1", ["Carrier", "POL", "POD", " 40hc "]))).toEqual({ ok: true });
-    expect(matchMapping(m, await gridOf("FCL Q1", ["Carrier", "POL", "POD", "40' HC"]))).toEqual({ ok: false, reasons: ["no cell reads '40HC' in the first 50 rows"] });
-    expect(matchMapping(m, await gridOf("Tarif", ["POL", "POD", "40HC"]))).toMatchObject({ ok: false, reasons: [expect.stringMatching(/no sheet name matches/), expect.anything(), expect.anything(), expect.anything()] });
-    expect(matchMapping({ match: { file: ["csv"] } }, await gridOf("FCL", []))).toEqual({ ok: false, reasons: ["file kind xlsx is not csv"] });
+    const noWord = matchMapping(m, await gridOf("FCL Q1", ["Carrier", "POL", "POD", "40' HC"]));
+    expect(noWord).toEqual({ ok: false, reasons: ["no cell reads '40HC' in the first 50 rows"] });
+    const otherSheet = matchMapping(m, await gridOf("Tarif", ["POL", "POD", "40HC"]));
+    const reasons = [expect.stringMatching(/no sheet name matches/), expect.anything(), expect.anything(), expect.anything()];
+    expect(otherSheet).toMatchObject({ ok: false, reasons });
+    const otherKind = matchMapping({ match: { file: ["csv"] } }, await gridOf("FCL", []));
+    expect(otherKind).toEqual({ ok: false, reasons: ["file kind xlsx is not csv"] });
   });
 
   it("the fingerprint hashes the match block, stable under key order and changed by any rule", () => {

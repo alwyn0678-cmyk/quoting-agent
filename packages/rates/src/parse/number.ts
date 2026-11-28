@@ -72,7 +72,10 @@ export function parseDecimal(text: string, locale: NumberLocale, typed?: CellTyp
   const grouped = locale.thousands === "" ? null : new RegExp(`^(\\d{1,3}(?:${esc(locale.thousands)}\\d{3})+)(?:${d}(\\d+))?$`);
   const plainRe = new RegExp(`^(\\d+)(?:${d}(\\d+))?$`);
   const m = plainRe.exec(t) ?? grouped?.exec(t) ?? null;
-  if (!m) return unparseable(`'${text.trim()}' is not a number in the declared locale (decimal '${locale.decimal}', thousands '${locale.thousands}')`);
+  if (!m) {
+    const declared = `decimal '${locale.decimal}', thousands '${locale.thousands}'`;
+    return unparseable(`'${text.trim()}' is not a number in the declared locale (${declared})`);
+  }
   return bounded(m[1]!.split(locale.thousands || "\u0000").join(""), m[2], text.trim());
 }
 
@@ -82,7 +85,10 @@ export function parseDecimal(text: string, locale: NumberLocale, typed?: CellTyp
  * does not keep the cell's format — so the two cannot be told apart (fail closed; ASSUMPTIONS.md O2).
  */
 export function parsePercent(text: string, locale: NumberLocale, typed?: CellType): Parsed<string> {
-  if (typed === "number") return unparseable(`'${text.trim()}' is a stored number in a percent column: write it as text ("8,2" or "8,2 %"), since Excel stores 8,2 % as 0.082`);
+  if (typed === "number") {
+    const why = `write it as text ("8,2" or "8,2 %"), since Excel stores 8,2 % as 0.082`;
+    return unparseable(`'${text.trim()}' is a stored number in a percent column: ${why}`);
+  }
   const n = parseDecimal(text.replace(/\s*%\s*$/, ""), { ...locale, strip: [] });
   if (!n.ok) return n.code === AMBIGUOUS ? n : unparseable(`'${text.trim()}' is not a percentage in the declared locale`);
   const d = Dec.parse(n.value);
@@ -113,8 +119,12 @@ export function parseMoney(text: string, locale: NumberLocale, typed?: CellType)
   return ok({ amount: n.value, currency });
 }
 
-const AMOUNT_CODES = [...Object.keys(CURRENCIES), "AUD", "CAD", "CHF", "DKK", "SEK", "NOK", "PLN", "CZK", "HUF", "AED", "MYR", "THB", "KRW", "TWD", "MXN", "NZD"];
-const AMOUNT = new RegExp(`(?:\\b(?:${AMOUNT_CODES.join("|")})|[€$£¥])\\s?\\d|\\d\\s?(?:(?:${AMOUNT_CODES.join("|")})\\b|[€$£¥])|\\d\\s?%`);
+const AMOUNT_CODES = [
+  ...Object.keys(CURRENCIES),
+  "AUD", "CAD", "CHF", "DKK", "SEK", "NOK", "PLN", "CZK", "HUF", "AED", "MYR", "THB", "KRW", "TWD", "MXN", "NZD",
+];
+const CODES = AMOUNT_CODES.join("|");
+const AMOUNT = new RegExp(`(?:\\b(?:${CODES})|[€$£¥])\\s?\\d|\\d\\s?(?:(?:${CODES})\\b|[€$£¥])|\\d\\s?%`);
 
 /** Whether a note states a price: a currency next to a number, or a percentage (research M12). */
 export const statesAmount = (text: string): boolean => AMOUNT.test(text.replace(SPACES, " "));

@@ -102,16 +102,19 @@ describe("validity (M8, M14, M19)", () => {
   });
   it("'Until Further Notice' is INGEST_UFN on a row kept open-ended; a blank end is INGEST_NO_VALIDITY and rejects the row with the cell", async () => {
     const r = await run([ROW({ 3: "Until Further Notice" }), ROW({ 2: "Ningbo", 3: null })]);
-    expect(r.rows.map((o) => (o.status === "REJECTED" ? [o.code, o.cell] : o.status))).toEqual(["MAPPED", ["INGEST_NO_VALIDITY", "Rates!D3"]]);
+    const outcomes = r.rows.map((o) => (o.status === "REJECTED" ? [o.code, o.cell] : o.status));
+    expect(outcomes).toEqual(["MAPPED", ["INGEST_NO_VALIDITY", "Rates!D3"]]);
     expect(codesOf(r)).toEqual(["INGEST_NO_VALIDITY @Rates!D3", "INGEST_UFN @Rates!D2"]);
     expect(r.tariffs[0]!.lines.map((l) => [l.valid_from, l.valid_to])).toEqual([["2026-12-01", undefined], ["2026-12-01", undefined]]);
   });
   it("an out-of-range serial in a validity cell (123456789) is INGEST_UNPARSEABLE_CELL, never a crash", async () => {
-    const r = await importSheets(fclSheet([ROW({ 3: 123456789 })]), FCL().replace("{ date: [DMY] }", "{ date: [DMY, excel_serial] }"), { catalog: CAT });
+    const serial = FCL().replace("{ date: [DMY] }", "{ date: [DMY, excel_serial] }");
+    const r = await importSheets(fclSheet([ROW({ 3: 123456789 })]), serial, { catalog: CAT });
     expect(codesOf(r)).toEqual(["INGEST_UNPARSEABLE_CELL @Rates!D2"]);
   });
   it("a numeric date under an undeclared order is INGEST_DATE_ORDER_UNDECLARED, never guessed", async () => {
-    const r = await importSheets(fclSheet([ROW({ 3: "03/31/2027" })]), FCL().replace("{ date: [DMY] }", "{ date: [excel_serial] }"), { catalog: CAT });
+    const serialOnly = FCL().replace("{ date: [DMY] }", "{ date: [excel_serial] }");
+    const r = await importSheets(fclSheet([ROW({ 3: "03/31/2027" })]), serialOnly, { catalog: CAT });
     expect(codesOf(r)).toEqual(["INGEST_DATE_ORDER_UNDECLARED @Rates!D2"]);
   });
 });
@@ -174,7 +177,8 @@ tables:
 numbers: { decimal: ",", thousands: "." }
 `;
     const r = await importSheets(sheets, air, { catalog: { charge_codes: ["FRT"] } });
-    expect([codesOf(r), r.rows.map((o) => o.status === "REJECTED" && o.code)]).toEqual([["INGEST_NUMBER_AMBIGUOUS @Rates!F1"], ["INGEST_NUMBER_AMBIGUOUS"]]);
+    const rejected = r.rows.map((o) => o.status === "REJECTED" && o.code);
+    expect([codesOf(r), rejected]).toEqual([["INGEST_NUMBER_AMBIGUOUS @Rates!F1"], ["INGEST_NUMBER_AMBIGUOUS"]]);
   });
 });
 
@@ -199,7 +203,8 @@ describe("duplicates, unmapped columns, unknown codes and places", () => {
   it("a new column nobody mapped blocks (INGEST_UNMAPPED_COLUMN); a header the mapping needs and the file lacks rejects every row", async () => {
     const extra = await importSheets([{ name: "Rates", rows: [[...HEAD, "PSS"], [...ROW(), 150]] }], FCL(), { catalog: CAT });
     expect(codesOf(extra)).toEqual(["INGEST_UNMAPPED_COLUMN @Rates!H1"]);
-    const missing = await importSheets([{ name: "Rates", rows: [HEAD.map((h) => (h === "BAF" ? "BAF 20" : h)), ROW(), ROW({ 2: "Ningbo" })] }], FCL(), { catalog: CAT });
+    const renamed = HEAD.map((h) => (h === "BAF" ? "BAF 20" : h));
+    const missing = await importSheets([{ name: "Rates", rows: [renamed, ROW(), ROW({ 2: "Ningbo" })] }], FCL(), { catalog: CAT });
     expect(missing.rows.map((o) => o.status === "REJECTED" && o.code)).toEqual(["INGEST_MAPPING_MISMATCH", "INGEST_MAPPING_MISMATCH"]);
     expect(missing.issues.map((i) => i.message)).toContain("table 1 (charge BAF): no column is headed 'BAF'");
   });
@@ -211,19 +216,24 @@ describe("duplicates, unmapped columns, unknown codes and places", () => {
 
 describe("sheets, tables and notes nobody mapped are reported (M2, M3, M12, M13)", () => {
   it("a hidden sheet is INGEST_HIDDEN_SHEET_IGNORED; another sheet with content is INGEST_TABLE_IGNORED; a declared 'Read me' is silent", async () => {
-    const sheets: SheetSpec[] = [...fclSheet([ROW()]), { name: "Old rates (do not use)", hidden: true, rows: [["2025"]] }, { name: "Outport", rows: [["Outport Additionals"]] }, { name: "Read me", rows: [["How to read this sheet"]] }];
+    const sheets: SheetSpec[] = [
+      ...fclSheet([ROW()]), { name: "Old rates (do not use)", hidden: true, rows: [["2025"]] },
+      { name: "Outport", rows: [["Outport Additionals"]] }, { name: "Read me", rows: [["How to read this sheet"]] },
+    ];
     const r = await importSheets(sheets, FCL("ignore_sheets: [{ sheet: Read me, reason: instructions }]\n"), { catalog: CAT });
     expect(codesOf(r)).toEqual(["INGEST_HIDDEN_SHEET_IGNORED @Old rates (do not use)!A1", "INGEST_TABLE_IGNORED @Outport!A1"]);
   });
   it("content below a mapped table, and a declared add-on table, are INGEST_TABLE_IGNORED", async () => {
     const r = await run([ROW(), [], [], ["Outport Additionals"], ["Ningbo", 150]]);
     expect(codesOf(r)).toEqual(["INGEST_TABLE_IGNORED @Rates!A5"]);
-    const declared = await run([ROW(), [], [], ["Outport Additionals"], ["Ningbo", 150]], "ignore_tables: [{ sheet: Rates, range: A5:B6, reason: add-on table (M20) }]\n");
+    const ignored = "ignore_tables: [{ sheet: Rates, range: A5:B6, reason: add-on table (M20) }]\n";
+    const declared = await run([ROW(), [], [], ["Outport Additionals"], ["Ningbo", 150]], ignored);
     expect(codesOf(declared)).toEqual(["INGEST_TABLE_IGNORED @Rates!A5"]);
     expect(declared.issues[0]!.message).toMatch(/add-on table/);
   });
   it("subject-to charges from the remarks: linked or not charged resolve; the rest block, each at its cell (G01)", async () => {
-    const sheets: SheetSpec[] = [...fclSheet([ROW()]), { name: "Remarks", rows: [["The Basic Ocean Rate is subject to OBS, EES, THC and PSS"]] }];
+    const remarks = { name: "Remarks", rows: [["The Basic Ocean Rate is subject to OBS, EES, THC and PSS"]] };
+    const sheets: SheetSpec[] = [...fclSheet([ROW()]), remarks];
     const patch = `subject_to:
   - { code: OBS, source: "Remarks!A1" }
   - { code: EES, source: "Remarks!A1" }
@@ -242,8 +252,8 @@ describe("air: N, M and Q-break columns, split airport cells (G05 shape)", () =>
 mapping: test/air
 version: 1
 match: {}
-tariff: { id: t-air, mode: AIR, price_kind: BUY, carrier: { const: Kestrelline Air Cargo }, currency: { cell: A1, pattern: "rates in ([A-Z]{3})" },
-          validity: ${validity}, origin: { const: SIN } }
+tariff: { id: t-air, mode: AIR, price_kind: BUY, carrier: { const: Kestrelline Air Cargo },
+          currency: { cell: A1, pattern: "rates in ([A-Z]{3})" }, validity: ${validity}, origin: { const: SIN } }
 tables:
   - sheet: GCR
     header_rows: [3]
@@ -258,20 +268,25 @@ tables:
 numbers: { decimal: ",", thousands: "" }
 ignore_cells: [{ sheet: GCR, range: A1, reason: title }]
 `;
-  const sheet = (row4: CellSpec[] = [1, "Singapore-Frankfurt", "FRA/HHN", "85,00", "4,20", "3,60", "3,10", "2,05", "2,10", "1,95"]): SheetSpec[] => [{
+  const FRA: CellSpec[] = [1, "Singapore-Frankfurt", "FRA/HHN", "85,00", "4,20", "3,60", "3,10", "2,05", "2,10", "1,95"];
+  const sheet = (row4: CellSpec[] = FRA): SheetSpec[] => [{
     name: "GCR",
-    rows: [["rates in USD — valid from 01.12.2026"], [], ["№", "Direction", "IATA", "MIN", "NORM", "+ 45 kg", "+ 100 kg", "+ 300 kg", "+ 500 kg", "+ 1000 kg"],
+    rows: [["rates in USD — valid from 01.12.2026"], [],
+      ["№", "Direction", "IATA", "MIN", "NORM", "+ 45 kg", "+ 100 kg", "+ 300 kg", "+ 500 kg", "+ 1000 kg"],
       [1, "Singapore-London", "LHR/LGW", "85,00", "4,50", "3,80", "3,30", "2,90", "2,60", "2,40"], row4],
   }];
   it("one line per airport of a split cell; N is the rate, M the minimum, the headers the break minimums", async () => {
-    const r = await importSheets(sheet([2, "Singapore-Amsterdam", "AMS", "80,00", "4,10", "3,50", "3,00", "2,70", "2,50", "2,30"]), AIR(), { catalog: { charge_codes: ["FRT"] } });
+    const ams: CellSpec[] = [2, "Singapore-Amsterdam", "AMS", "80,00", "4,10", "3,50", "3,00", "2,70", "2,50", "2,30"];
+    const r = await importSheets(sheet(ams), AIR(), { catalog: { charge_codes: ["FRT"] } });
     const br = (rates: string[]) => ["45", "100", "300", "500", "1000"].map((min_kg, i) => ({ min_kg, rate: rates[i]! }));
     const air = (dest: string, min: string, n: string, rates: string[]) => ({
       mode: "AIR", carrier: "Kestrelline Air Cargo", origin: { iata: "SIN" }, destination: { iata: dest }, price_kind: "BUY" as const,
-      valid_from: "2026-12-01", valid_to: "2027-01-31", charges: [{ code: "FRT", basis: "PER_KG_CHARGEABLE", currency: "USD", rate: n, min, breaks: br(rates) }],
+      valid_from: "2026-12-01", valid_to: "2027-01-31",
+      charges: [{ code: "FRT", basis: "PER_KG_CHARGEABLE", currency: "USD", rate: n, min, breaks: br(rates) }],
     });
     expect(scoreLines([
-      air("LHR", "85.00", "4.50", ["3.80", "3.30", "2.90", "2.60", "2.40"]), air("LGW", "85.00", "4.50", ["3.80", "3.30", "2.90", "2.60", "2.40"]),
+      air("LHR", "85.00", "4.50", ["3.80", "3.30", "2.90", "2.60", "2.40"]),
+      air("LGW", "85.00", "4.50", ["3.80", "3.30", "2.90", "2.60", "2.40"]),
       air("AMS", "80.00", "4.10", ["3.50", "3.00", "2.70", "2.50", "2.30"]),
     ], r.tariffs)).toMatchObject({ precision: 1, recall: 1 });
     expect(r.rows[0]).toMatchObject({ status: "MAPPED", lines: ["t-air:t1r4c5s1", "t-air:t1r4c5s2"] });
@@ -283,8 +298,9 @@ ignore_cells: [{ sheet: GCR, range: A1, reason: title }]
     expect(e.map((i) => [i.cell, /break rates are not monotonic/.test(i.message)])).toEqual([["GCR!E5", true], ["GCR!E5", true]]);
     expect(r.tariffs).toEqual([]);
   });
-  it("a blank break cell is that break not offered, said with INGEST_BREAK_BLANK on the cell; a declared token is silent (P2a review)", async () => {
-    const ams = (plus500: CellSpec): CellSpec[] => [2, "Singapore-Amsterdam", "AMS", "80,00", "4,10", "3,50", "3,00", "2,70", plus500, "2,30"];
+  it("a blank break cell is that break not offered, warned on the cell; a declared token is silent (P2a review)", async () => {
+    const ams = (plus500: CellSpec): CellSpec[] =>
+      [2, "Singapore-Amsterdam", "AMS", "80,00", "4,10", "3,50", "3,00", "2,70", plus500, "2,30"];
     const r = await importSheets(sheet(ams(null)), AIR(), { catalog: { charge_codes: ["FRT"] } });
     expect(codesOf(r)).toEqual(["INGEST_BREAK_BLANK @GCR!I5"]);
     expect(r.issues[0]).toMatchObject({ severity: "warn", message: expect.stringMatching(/\+ 500 kg.*not offered/) });
@@ -304,7 +320,8 @@ describe("LCL: one freight column per W/M with a minimum (G04 shape)", () => {
 mapping: test/lcl
 version: 1
 match: {}
-tariff: { id: t-lcl, mode: LCL, price_kind: BUY, carrier: { const: Straits Express Line }, validity: { from: { const: "2026-12-01" }, to: { const: "2027-02-28" } } }
+tariff: { id: t-lcl, mode: LCL, price_kind: BUY, carrier: { const: Straits Express Line },
+          validity: { from: { const: "2026-12-01" }, to: { const: "2027-02-28" } } }
 tables:
   - sheet: LCL
     header_rows: [1]
@@ -313,7 +330,9 @@ tables:
     freight: { header: Rate W/M, min: { header: Min }, min_unit: ${minUnit}, charge: { code: OF, category: FREIGHT, basis: PER_WM } }
 numbers: { decimal: ".", thousands: "," }
 `;
-  const rows: CellSpec[][] = [["POL", "POD", "Rate W/M", "Min", "Currency"], ["NLRTM", "SGSIN", 48, "USD 65", "USD"], ["NLRTM", "CNSHA", 52, "1 cbm", "USD"]];
+  const rows: CellSpec[][] = [
+    ["POL", "POD", "Rate W/M", "Min", "Currency"], ["NLRTM", "SGSIN", 48, "USD 65", "USD"], ["NLRTM", "CNSHA", 52, "1 cbm", "USD"],
+  ];
   it("a money minimum is read as money; '1 cbm' becomes rate × 1 only when the mapping declares min_unit: wm", async () => {
     const r = await importSheets([{ name: "LCL", rows }], LCL("wm"), { catalog: { charge_codes: ["OF"] } });
     expect(r.tariffs[0]!.lines.map((l) => [l.destination, l.charges[0]!.rate, l.charges[0]!.min, l.charges[0]!.currency])).toEqual([
@@ -336,16 +355,26 @@ tables:
     header_rows: [1]
     data: { start_row: 2 }
     ignore_columns: [{ header: Bemerkung, reason: free text }]
-    columns: { origin: { header: Von PLZ, parse: place }, destination: { header: Nach PLZ, parse: place }, valid_to: { header: Gültig bis, parse: { date: [DMY] } } }
+    columns:
+      origin: { header: Von PLZ, parse: place }
+      destination: { header: Nach PLZ, parse: place }
+      valid_to: { header: Gültig bis, parse: { date: [DMY] } }
     freight: { header: Preis je LKW, charge: { code: TRK, category: FREIGHT, basis: PER_TRUCK } }
 numbers: { decimal: ",", thousands: "." }
 tokens: { "auf Anfrage": ON_REQUEST }
 places: { aliases: { "20": HW-20, "80": HW-80, "60": HW-60 } }
-zones: [{ table: HW-PLZ2, const: [{ id: HW-20, country: DE, prefix_len: 2, prefixes: ["20"] }, { id: HW-60, country: DE, prefix_len: 2, prefixes: ["60"] }, { id: HW-80, country: DE, prefix_len: 2, prefixes: ["80"] }] }]
+zones:
+  - table: HW-PLZ2
+    const:
+      - { id: HW-20, country: DE, prefix_len: 2, prefixes: ["20"] }
+      - { id: HW-60, country: DE, prefix_len: 2, prefixes: ["60"] }
+      - { id: HW-80, country: DE, prefix_len: 2, prefixes: ["80"] }
 `;
-  const text = "Von PLZ;Nach PLZ;Preis je LKW;Gültig bis;Bemerkung\r\n20;80;1.234,50;31.03.2027;\r\n20;60;auf Anfrage;31.03.2027;Kühlware\r\n";
+  const text = "Von PLZ;Nach PLZ;Preis je LKW;Gültig bis;Bemerkung\r\n"
+    + "20;80;1.234,50;31.03.2027;\r\n20;60;auf Anfrage;31.03.2027;Kühlware\r\n";
   const go = async (validity: string) => {
-    const read = await readRateFile({ name: "elbkai-ftl-lanes.csv", bytes: csvBytes(text, "windows-1252") }, { csv: { delimiter: ";", encoding: "windows-1252" } });
+    const dialect = { csv: { delimiter: ";", encoding: "windows-1252" } } as const;
+    const read = await readRateFile({ name: "elbkai-ftl-lanes.csv", bytes: csvBytes(text, "windows-1252") }, dialect);
     const m = parseMappingYaml(FTL(validity));
     if (!read.ok || !m.ok) throw new Error("setup");
     return interpret(read.grid, m.mapping, { tenantId: "elbkai", asOf: "2026-11-27", catalog: { charge_codes: ["TRK"] } });
@@ -354,7 +383,8 @@ zones: [{ table: HW-PLZ2, const: [{ id: HW-20, country: DE, prefix_len: 2, prefi
     const none = await go("{ to: { column: valid_to } }");
     expect(none.rows.map((o) => o.status === "REJECTED" && o.code)).toEqual(["INGEST_NO_VALIDITY", "INGEST_NO_VALIDITY"]);
     const r = await go(`{ from: { const: "2026-12-01" }, to: { column: valid_to } }`);
-    expect(r.tariffs[0]!.lines.map((l) => [l.origin, l.destination, l.charges[0]!.basis, l.charges[0]!.rate])).toEqual([[{ zone: "HW-20" }, { zone: "HW-80" }, "PER_TRUCK", "1234.50"]]);
+    const lines = r.tariffs[0]!.lines.map((l) => [l.origin, l.destination, l.charges[0]!.basis, l.charges[0]!.rate]);
+    expect(lines).toEqual([[{ zone: "HW-20" }, { zone: "HW-80" }, "PER_TRUCK", "1234.50"]]);
     expect(r.rows[1]).toMatchObject({ status: "SKIPPED", reason: "on_request" });
     expect(r.tariffs[0]!.lines[0]!.source_ref).toMatch(/ · csv!C2 · test\/ftl@1$/);
     expect(codesOf(r)).toEqual([]);

@@ -2,7 +2,8 @@ import { createHash } from "node:crypto";
 import YAML from "yaml";
 import { z } from "zod";
 import {
-  CONTAINER_MODES, ChargeBasisSchema, ChargeCategorySchema, ChargeableWeightWireSchema, GaugeWireSchema, GroupageLimitsWireSchema, NonNegDecimalSchema,
+  CONTAINER_MODES, ChargeBasisSchema, ChargeCategorySchema, ChargeableWeightWireSchema, GaugeWireSchema, GroupageLimitsWireSchema,
+  NonNegDecimalSchema,
   TariffModeSchema, TruckWireSchema, canonicalJson,
 } from "../../core/src/tariff/model.js";
 import { isIsoType } from "../../core/src/places/equipment.js";
@@ -47,7 +48,8 @@ const RangeAddr = z.string().regex(/^[A-Z]{1,3}[1-9]\d{0,6}(?::[A-Z]{1,3}[1-9]\d
   .refine((r) => rangeCells(r) <= MAX_RANGE_CELLS, `a range of at most ${MAX_RANGE_CELLS} cells (the largest sheet read)`);
 const Unlocode = z.string().regex(/^[A-Z]{2}[A-Z2-9]{3}$/);
 const Iso = z.string().refine(isIsoType, "an ISO 6346 equipment code from the core table (22G1, 42G1, 45G1, …)");
-const headers = z.union([z.string().min(1).max(120), z.array(z.string().min(1).max(120)).min(1).max(10)]).transform((h) => (Array.isArray(h) ? h : [h]));
+const headers = z.union([z.string().min(1).max(120), z.array(z.string().min(1).max(120)).min(1).max(10)])
+  .transform((h) => (Array.isArray(h) ? h : [h]));
 const reason = z.string().min(1).max(120);
 
 export const DateOrderSchema = z.enum(["DMY", "MDY", "YMD", "excel_serial"]);
@@ -79,7 +81,9 @@ export const ColumnSchema = z.object({
 export type ColumnSpec = z.infer<typeof ColumnSchema>;
 
 /** What a declared column means. Columns that only inform (Via, Remarks) are ignored with a reason. */
-export const ColumnRoleSchema = z.enum(["origin", "destination", "carrier", "valid_from", "valid_to", "currency", "transit_days", "equipment"]);
+export const ColumnRoleSchema = z.enum([
+  "origin", "destination", "carrier", "valid_from", "valid_to", "currency", "transit_days", "equipment",
+]);
 export type ColumnRole = z.infer<typeof ColumnRoleSchema>;
 
 /** A tariff-level value: a constant, a cell (optionally one capture group of a pattern), or a column. */
@@ -170,10 +174,17 @@ const TableSchema = z.object({
   /** Wide container columns → one line each (research D2). */
   unpivot: z.object({ columns: z.record(z.string().min(1).max(120), Iso), charge: ChargeTemplateSchema }).strict().optional(),
   /** One freight column → one line per row (LCL, FTL). */
-  freight: z.object({ ...locator, charge: ChargeTemplateSchema, min: LocatorSchema.optional(), min_unit: z.enum(["money", "wm"]).default("money") })
+  freight: z.object({
+    ...locator, charge: ChargeTemplateSchema, min: LocatorSchema.optional(), min_unit: z.enum(["money", "wm"]).default("money"),
+  })
     .strict().refine(hasOneLocator, ONE_LOCATOR).optional(),
   /** AIR: N rate, M minimum and Q-break columns, whose minimums come from their headers ("+ 45 kg", "45-99 kg"). */
-  breaks: z.object({ normal: LocatorSchema, min: LocatorSchema.optional(), columns: z.array(z.string().min(1).max(120)).min(1).max(20), charge: ChargeTemplateSchema })
+  breaks: z.object({
+    normal: LocatorSchema,
+    min: LocatorSchema.optional(),
+    columns: z.array(z.string().min(1).max(120)).min(1).max(20),
+    charge: ChargeTemplateSchema,
+  })
     .strict().optional(),
   /** Road matrix: a weight column down the rows and one line per zone column (research G07). */
   bands: z.object({
@@ -208,7 +219,10 @@ const TableSchema = z.object({
   charges: z.array(ChargeColumnSchema).max(40).default([]),
   included: IncludedSchema.optional(),
 }).strict()
-  .refine((t) => [t.unpivot, t.freight, t.breaks, t.bands, t.band_columns, t.long].filter(Boolean).length === 1, "exactly one of unpivot, freight, breaks, bands, band_columns and long")
+  .refine(
+    (t) => [t.unpivot, t.freight, t.breaks, t.bands, t.band_columns, t.long].filter(Boolean).length === 1,
+    "exactly one of unpivot, freight, breaks, bands, band_columns and long",
+  )
   .refine((t) => (t.layout === "matrix") === (t.bands !== undefined), "bands go with layout: matrix, and only there")
   .refine((t) => !t.long || t.charges.length === 0, "a long table's charges come from its code column, not charge columns");
 export type TableSpec = z.infer<typeof TableSchema>;
@@ -299,23 +313,36 @@ export const MappingSchema = z.object({
   m.tables.forEach((t, i) => {
     const merged = { ...m.tariff, ...t.tariff };
     for (const key of ["id", "mode", "price_kind", "carrier"] as const) {
-      if (merged[key] === undefined) ctx.addIssue({ code: "custom", path: ["tables", i, "tariff", key], message: `${key} is required (mapping tariff or table tariff)` });
+      if (merged[key] === undefined) {
+        const message = `${key} is required (mapping tariff or table tariff)`;
+        ctx.addIssue({ code: "custom", path: ["tables", i, "tariff", key], message });
+      }
     }
-    for (const [field, src] of [["carrier", merged.carrier], ["origin", merged.origin], ["destination", merged.destination], ["currency", merged.currency], ["valid_from", merged.validity?.from], ["valid_to", merged.validity?.to]] as const) {
+    const sources = [
+      ["carrier", merged.carrier], ["origin", merged.origin], ["destination", merged.destination], ["currency", merged.currency],
+      ["valid_from", merged.validity?.from], ["valid_to", merged.validity?.to],
+    ] as const;
+    for (const [field, src] of sources) {
       if (src && "column" in src && !Object.hasOwn(t.columns, src.column)) {
-        ctx.addIssue({ code: "custom", path: ["tables", i, "columns"], message: `${field} names column '${src.column}', which the table does not declare` });
+        const message = `${field} names column '${src.column}', which the table does not declare`;
+        ctx.addIssue({ code: "custom", path: ["tables", i, "columns"], message });
       }
     }
     // The freight shape fits the mode: container columns, air breaks, the road band matrix.
     const mode = merged.mode;
-    const shape = t.unpivot ? "unpivot" : t.breaks ? "breaks" : t.bands ? "bands" : t.band_columns ? "band_columns" : t.long ? "long" : "freight";
+    const shape = t.unpivot ? "unpivot" : t.breaks ? "breaks" : t.bands ? "bands"
+      : t.band_columns ? "band_columns" : t.long ? "long" : "freight";
     const single = shape === "freight" || shape === "long";
     const fits = mode === undefined ? true
       : shape === "unpivot" ? CONTAINER_MODES.has(mode)
       : shape === "breaks" ? mode === "AIR"
       : shape === "bands" || shape === "band_columns" ? mode === "LTL"
       : mode !== "AIR" && mode !== "LTL" && (!CONTAINER_MODES.has(mode) || t.columns.equipment !== undefined);
-    if (!fits) ctx.addIssue({ code: "custom", path: ["tables", i], message: `${shape === "unpivot" ? "an" : "a"} ${shape} table does not fit mode ${mode}${single && mode && CONTAINER_MODES.has(mode) ? " without an equipment column" : ""}` });
+    if (!fits) {
+      const without = single && mode && CONTAINER_MODES.has(mode) ? " without an equipment column" : "";
+      const message = `${shape === "unpivot" ? "an" : "a"} ${shape} table does not fit mode ${mode}${without}`;
+      ctx.addIssue({ code: "custom", path: ["tables", i], message });
+    }
   });
 });
 
@@ -362,7 +389,9 @@ const FINGERPRINT_ROWS = 50;
 /** Whether a grid has the layout a mapping's fingerprint describes, and why not. */
 export function matchMapping(m: Pick<MappingSpec, "match">, grid: Grid): { ok: true } | { ok: false; reasons: string[] } {
   const reasons: string[] = [];
-  if (m.match.file && !m.match.file.includes(grid.file.kind)) reasons.push(`file kind ${grid.file.kind} is not ${m.match.file.join(" or ")}`);
+  if (m.match.file && !m.match.file.includes(grid.file.kind)) {
+    reasons.push(`file kind ${grid.file.kind} is not ${m.match.file.join(" or ")}`);
+  }
   const sheetRe = m.match.sheet ? new RegExp(m.match.sheet, "u") : null;
   const sheets = grid.sheets.filter((s) => !sheetRe || sheetRe.test(s.name));
   if (sheets.length === 0) reasons.push(`no sheet name matches /${m.match.sheet}/`);

@@ -22,7 +22,7 @@ describe("money and decimals in a declared locale (M4, M5)", () => {
     expect(val(parseDecimal("0,55", DE))).toBe("0.55");
     expect(val(parseDecimal("30,57", DE))).toBe("30.57");
   });
-  it("the confusable pair is never read the other locale's way: '1.850,00' is not English, '2,950' is 2950 only in English, as declared", () => {
+  it("the confusable pair is never read the other locale's way: '1.850,00' is not English; '2,950' reads as declared", () => {
     expect(val(parseDecimal("1.850,00", EN))).toBe("ERR INGEST_UNPARSEABLE_CELL");
     expect(val(parseDecimal("2,950", { ...EN, three_digit_group: "thousands" }))).toBe("2950");
     expect(val(parseDecimal("2,950", { ...DE, three_digit_group: "decimal" }))).toBe("2.950");
@@ -92,11 +92,16 @@ describe("dates: declared orders and Excel serials; an undeclared order is never
     expect(val(parseDate("2026-12-01", []))).toBe("2026-12-01");
   });
   it("not a real date, a two-digit year, a serial outside 2000–2099 (123456789 too — never a RangeError) or with a time part is unparseable", () => {
-    for (const [t, typed] of [["31.02.2027", undefined], ["31.12.26", undefined], ["2950", "number"], ["46388.5", "number"], ["valid till Until Further Notice", undefined],
-      ["123456789", "number"], ["123456789", undefined], ["99999999999999999999", "number"], ["36525", "number"], ["73051", "number"]] as const) {
+    const bad = [
+      ["31.02.2027", undefined], ["31.12.26", undefined], ["2950", "number"], ["46388.5", "number"],
+      ["valid till Until Further Notice", undefined],
+      ["123456789", "number"], ["123456789", undefined], ["99999999999999999999", "number"], ["36525", "number"], ["73051", "number"],
+    ] as const;
+    for (const [t, typed] of bad) {
       expect(val(parseDate(t, ["DMY", "excel_serial"], typed))).toBe("ERR INGEST_UNPARSEABLE_CELL");
     }
-    expect([val(parseDate("36526", ["excel_serial"], "number")), val(parseDate("73050", ["excel_serial"], "number"))]).toEqual(["2000-01-01", "2099-12-31"]);
+    const edges = [val(parseDate("36526", ["excel_serial"], "number")), val(parseDate("73050", ["excel_serial"], "number"))];
+    expect(edges).toEqual(["2000-01-01", "2099-12-31"]);
   });
 });
 
@@ -164,7 +169,8 @@ describe("places: LOCODE, IATA, alias, group, zone — no fuzzy match (M9, M16)"
 
 describe("equipment synonyms → ISO 6346 via the core table", () => {
   it("carrier spellings: '20DRY', '40HDRY' (G02), \"40' HC\", '40 HC Reefer', '40FT' (XEN-VAL)", () => {
-    expect(["20DRY", "40HDRY", "40' HC", "40 HC Reefer", "40FT", "45G1"].map((t) => val(parseEquipment(t)))).toEqual(["22G1", "45G1", "45G1", "45R1", "42G1", "45G1"]);
+    const spellings = ["20DRY", "40HDRY", "40' HC", "40 HC Reefer", "40FT", "45G1"];
+    expect(spellings.map((t) => val(parseEquipment(t)))).toEqual(["22G1", "45G1", "45G1", "45R1", "42G1", "45G1"]);
   });
   it("text that names no specific type is unparseable", () => {
     expect(val(parseEquipment("container"))).toBe("ERR INGEST_UNPARSEABLE_CELL");
@@ -182,10 +188,15 @@ describe("split: several values in one cell (M10)", () => {
 });
 
 describe("tokens → value states (D3, M6, M7)", () => {
-  const tokens = { "incl.": "INCLUDED", "inkl.": "INCLUDED", "n/a": "NOT_OFFERED", "auf Anfrage": "ON_REQUEST", "sob consulta": "ON_REQUEST", "subject to": "SUBJECT_TO", "at cost": "SUBJECT_TO" } as const;
+  const tokens = {
+    "incl.": "INCLUDED", "inkl.": "INCLUDED", "n/a": "NOT_OFFERED", "auf Anfrage": "ON_REQUEST", "sob consulta": "ON_REQUEST",
+    "subject to": "SUBJECT_TO", "at cost": "SUBJECT_TO",
+  } as const;
   it("declared tokens match trimmed and case-insensitively; anything else is a number to parse", () => {
-    expect(["incl.", " INKL. ", "auf  anfrage", "Sob consulta", "at cost", "n/a", "2950"].map((t) => valueState(t, tokens, "not_offered"))).toEqual([
-      { state: "INCLUDED" }, { state: "INCLUDED" }, { state: "ON_REQUEST" }, { state: "ON_REQUEST" }, { state: "SUBJECT_TO" }, { state: "NOT_OFFERED" }, { state: "NUMBER", text: "2950" },
+    const texts = ["incl.", " INKL. ", "auf  anfrage", "Sob consulta", "at cost", "n/a", "2950"];
+    expect(texts.map((t) => valueState(t, tokens, "not_offered"))).toEqual([
+      { state: "INCLUDED" }, { state: "INCLUDED" }, { state: "ON_REQUEST" }, { state: "ON_REQUEST" }, { state: "SUBJECT_TO" },
+      { state: "NOT_OFFERED" }, { state: "NUMBER", text: "2950" },
     ]);
   });
   it("blank is NOT_OFFERED (research O1) unless the column declares zero, which beats a blank token", () => {
@@ -198,7 +209,8 @@ describe("tokens → value states (D3, M6, M7)", () => {
 describe("P2a C1a: header bands, percentages and the mapping's own equipment spellings", () => {
   it("G08's band headers read as written, en dash and all: '1–100', '101–200', '502–1000', '1001–2500'", () => {
     expect(["1–100", "101–200", "201–500", "502–1000", "1001–2500"].map((h) => val(parseRange(h, DE)))).toEqual([
-      { from: "1", to: "100" }, { from: "101", to: "200" }, { from: "201", to: "500" }, { from: "502", to: "1000" }, { from: "1001", to: "2500" },
+      { from: "1", to: "100" }, { from: "101", to: "200" }, { from: "201", to: "500" }, { from: "502", to: "1000" },
+      { from: "1001", to: "2500" },
     ]);
   });
   it("a percentage as written becomes its fraction, exactly: 'Maut %' 8,2 → 0.082; a stored number is refused (Excel keeps 8,2 % as 0.082)", () => {
@@ -227,8 +239,10 @@ describe("a lone separator before exactly three digits is ambiguous unless the m
     expect(r.ok ? "" : r.message).toMatch(/'2,950' reads as 2\.950 or as 2950/);
   });
   it("unambiguous forms are unaffected: '1.850,00', '2,950.00', '0,55', '1.234.567', '2950', and a stored number", () => {
-    expect([val(parseDecimal("1.850,00", DE)), val(parseDecimal("2,950.00", EN)), val(parseDecimal("0,55", DE))]).toEqual(["1850.00", "2950.00", "0.55"]);
-    expect([val(parseDecimal("1.234.567", DE)), val(parseDecimal("1,234,567", EN)), val(parseDecimal("2950", DE))]).toEqual(["1234567", "1234567", "2950"]);
+    const grouped = [val(parseDecimal("1.850,00", DE)), val(parseDecimal("2,950.00", EN)), val(parseDecimal("0,55", DE))];
+    expect(grouped).toEqual(["1850.00", "2950.00", "0.55"]);
+    const many = [val(parseDecimal("1.234.567", DE)), val(parseDecimal("1,234,567", EN)), val(parseDecimal("2950", DE))];
+    expect(many).toEqual(["1234567", "1234567", "2950"]);
     expect([val(parseDecimal("2950", DE, "number")), val(parseDecimal("1.85", EN, "number"))]).toEqual(["2950", "1.85"]);
   });
   it("the declaration reads the separator only in its declared locale role; a separator in the other role stays ambiguous", () => {

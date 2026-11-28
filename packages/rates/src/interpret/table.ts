@@ -47,7 +47,8 @@ export interface Frame {
 export function buildFrame(ctx: Ctx, index: number, spec: TableSpec): Frame | { missingSheet: Fatal } {
   const sheet = ctx.sheet(spec.sheet);
   if (!sheet) {
-    return { missingSheet: { code: "INGEST_MAPPING_MISMATCH", message: `table ${index + 1}: the file has no sheet '${spec.sheet}'`, ref: cellRef(spec.sheet, "A1") } };
+    const message = `table ${index + 1}: the file has no sheet '${spec.sheet}'`;
+    return { missingSheet: { code: "INGEST_MAPPING_MISMATCH", message, ref: cellRef(spec.sheet, "A1") } };
   }
   const tariff = { ...ctx.mapping.tariff, ...spec.tariff } as MergedTariff;
   const width = sheet.colCount;
@@ -81,7 +82,8 @@ export function buildFrame(ctx: Ctx, index: number, spec: TableSpec): Frame | { 
         claimed.add(col);
         return col;
       }
-      frame.fatal ??= { code: "INGEST_MAPPING_MISMATCH", message: `table ${index + 1} (${what}): ${col.why}`, ref: cellRef(sheet.name, address(spec.header_rows[0]!, 1)) };
+      const ref = cellRef(sheet.name, address(spec.header_rows[0]!, 1));
+      frame.fatal ??= { code: "INGEST_MAPPING_MISMATCH", message: `table ${index + 1} (${what}): ${col.why}`, ref };
       return null;
     },
     roleCol(role) {
@@ -103,7 +105,8 @@ function findColumn(headers: readonly string[], locator: Locator): number | { wh
   const hits = headers.flatMap((h, col) => (col > 0 && wanted.has(normalizeHeader(h)) ? [col] : []));
   if (hits.length === 1) return hits[0]!;
   const names = (locator.header ?? []).map((h) => `'${h}'`).join(" or ");
-  return hits.length === 0 ? { why: `no column is headed ${names}` } : { why: `${names} heads columns ${hits.map(colLetters).join(" and ")}` };
+  if (hits.length === 0) return { why: `no column is headed ${names}` };
+  return { why: `${names} heads columns ${hits.map(colLetters).join(" and ")}` };
 }
 
 const rowHasContent = (sheet: GridSheet, row: number): boolean => {
@@ -147,7 +150,10 @@ export function skipReason(ctx: Ctx, frame: Frame, row: number): string | null {
     if (!read.ok || !new RegExp(rule.regex, "u").test(read.cell.text)) continue;
     if (rule.reason === "note") {
       const ref = read.cell.ref;
-      if (statesAmount(read.cell.text)) ctx.addOnce("INGEST_NOTE_WITH_AMOUNT", `note row ${row} states an amount and is not imported: '${read.cell.text.trim().slice(0, 120)}'`, ref);
+      const note = read.cell.text.trim().slice(0, 120);
+      if (statesAmount(read.cell.text)) {
+        ctx.addOnce("INGEST_NOTE_WITH_AMOUNT", `note row ${row} states an amount and is not imported: '${note}'`, ref);
+      }
       else ctx.addOnce("INGEST_NOTE_IGNORED", `note row ${row} is not imported: '${read.cell.text.trim().slice(0, 120)}'`, ref);
     }
     return rule.reason;
@@ -171,13 +177,15 @@ export function checkColumns(ctx: Ctx, frame: Frame, readRows: readonly number[]
     if (typeof col !== "number") continue; // nothing there to ignore
     ignored.add(col);
     if (frame.sheet.hiddenCols.has(col)) {
-      ctx.addOnce("INGEST_HIDDEN_COLUMN_IGNORED", `hidden column ${colLetters(col)} '${frame.headerText(col)}' is ignored (${ig.reason})`, frame.headerRef(col));
+      const message = `hidden column ${colLetters(col)} '${frame.headerText(col)}' is ignored (${ig.reason})`;
+      ctx.addOnce("INGEST_HIDDEN_COLUMN_IGNORED", message, frame.headerRef(col));
     }
   }
   for (let col = 1; col <= frame.sheet.colCount; col++) {
     if (claimed.has(col) || ignored.has(col)) continue;
     if (frame.headerText(col) !== "") {
-      ctx.addOnce("INGEST_UNMAPPED_COLUMN", `column ${colLetters(col)} '${frame.headerText(col)}' is neither mapped nor ignored with a reason`, frame.headerRef(col));
+      const message = `column ${colLetters(col)} '${frame.headerText(col)}' is neither mapped nor ignored with a reason`;
+      ctx.addOnce("INGEST_UNMAPPED_COLUMN", message, frame.headerRef(col));
       continue;
     }
     const withData = readRows.find((r) => {
@@ -185,7 +193,8 @@ export function checkColumns(ctx: Ctx, frame: Frame, readRows: readonly number[]
       return c && c.type !== "merge" && c.text.trim() !== "";
     });
     if (withData !== undefined) {
-      ctx.addOnce("INGEST_UNMAPPED_COLUMN", `column ${colLetters(col)} has no header but holds data`, cellRef(frame.sheet.name, address(withData, col)));
+      const ref = cellRef(frame.sheet.name, address(withData, col));
+      ctx.addOnce("INGEST_UNMAPPED_COLUMN", `column ${colLetters(col)} has no header but holds data`, ref);
     }
   }
 }

@@ -33,7 +33,10 @@ export async function readRateFile(file: RateFile, options: ReadOptions = {}): P
   if (checked.kind === null || checked.issues.length > 0) return { ok: false, issues: checked.issues };
   let read;
   if (checked.kind === "csv") {
-    if (!options.csv) return { ok: false, issues: [issue("INGEST_FILE_UNREADABLE", "a CSV needs a declared delimiter and encoding (the mapping's csv block)")] };
+    if (!options.csv) {
+      const why = "a CSV needs a declared delimiter and encoding (the mapping's csv block)";
+      return { ok: false, issues: [issue("INGEST_FILE_UNREADABLE", why)] };
+    }
     read = readCsv(file.bytes, options.csv);
   } else {
     const opened = openPackage(file.name, file.bytes);

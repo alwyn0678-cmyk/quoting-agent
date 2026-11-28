@@ -34,7 +34,9 @@ const startsWith = (b: Uint8Array, magic: readonly number[]) => magic.every((x, 
 export function extensionKind(name: string): { kind: FileKind } | { issue: Issue } {
   const ext = /\.([A-Za-z0-9]+)$/.exec(name)?.[1]?.toLowerCase() ?? "";
   if (ext === "xlsx" || ext === "csv") return { kind: ext };
-  const why = MACRO_EXTENSIONS.has(ext) ? `'.${ext}' is a macro-enabled or legacy Excel format and is refused unopened` : `'${name}' is not an .xlsx or .csv file`;
+  const why = MACRO_EXTENSIONS.has(ext)
+    ? `'.${ext}' is a macro-enabled or legacy Excel format and is refused unopened`
+    : `'${name}' is not an .xlsx or .csv file`;
   return { issue: issue("INGEST_FILE_TYPE", why) };
 }
 
@@ -48,10 +50,15 @@ export function checkFile(name: string, bytes: Uint8Array): { kind: FileKind; is
     return { kind: ext.kind, issues };
   }
   if (ext.kind === "csv") {
-    if (startsWith(bytes, ZIP_MAGIC) || startsWith(bytes, OLE_MAGIC)) issues.push(issue("INGEST_FILE_SIGNATURE", `'${name}' is a binary package, not CSV text`));
-    else if (bytes.subarray(0, 8192).includes(0)) issues.push(issue("INGEST_FILE_SIGNATURE", `'${name}' holds NUL bytes, so it is not CSV text`));
+    const binary = startsWith(bytes, ZIP_MAGIC) || startsWith(bytes, OLE_MAGIC);
+    if (binary) issues.push(issue("INGEST_FILE_SIGNATURE", `'${name}' is a binary package, not CSV text`));
+    else if (bytes.subarray(0, 8192).includes(0)) {
+      issues.push(issue("INGEST_FILE_SIGNATURE", `'${name}' holds NUL bytes, so it is not CSV text`));
+    }
     return { kind: ext.kind, issues };
   }
-  if (!startsWith(bytes, ZIP_MAGIC)) return { kind: ext.kind, issues: [issue("INGEST_FILE_SIGNATURE", `'${name}' is not a ZIP package, so not an .xlsx workbook`)] };
+  if (!startsWith(bytes, ZIP_MAGIC)) {
+    return { kind: ext.kind, issues: [issue("INGEST_FILE_SIGNATURE", `'${name}' is not a ZIP package, so not an .xlsx workbook`)] };
+  }
   return { kind: ext.kind, issues };
 }

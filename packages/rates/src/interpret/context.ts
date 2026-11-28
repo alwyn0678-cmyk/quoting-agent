@@ -1,6 +1,8 @@
 import { issue, type Issue, type IssueCode } from "../codes.js";
 import type { MappingSpec } from "../mapping.js";
-import { address, cellRef, parseAddress, parseRange, sheetByName, valueCell, type CellType, type Grid, type GridSheet } from "../read/grid.js";
+import {
+  address, cellRef, parseAddress, parseRange, sheetByName, valueCell, type CellType, type Grid, type GridSheet,
+} from "../read/grid.js";
 import type { FuelRuleWire } from "../../../core/src/pricing/fuel.js";
 
 /**
@@ -110,7 +112,8 @@ export class Ctx {
 
   /** A mapping cell address ("B2" on `defaultSheet`, or "Sheet!B2"), read. */
   readAddress(addr: string, defaultSheet: string): CellRead {
-    const [sheetName, a] = addr.includes("!") ? [addr.slice(0, addr.lastIndexOf("!")), addr.slice(addr.lastIndexOf("!") + 1)] : [defaultSheet, addr];
+    const bang = addr.lastIndexOf("!");
+    const [sheetName, a] = bang >= 0 ? [addr.slice(0, bang), addr.slice(bang + 1)] : [defaultSheet, addr];
     const sheet = this.sheet(sheetName);
     const at = parseAddress(a);
     if (!sheet || !at) {
