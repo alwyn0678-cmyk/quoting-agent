@@ -208,7 +208,9 @@ async function main(): Promise<void> {
     const after = await nextQuote();
     const opt = after.quote_view?.options[0];
     check("it quotes", after.decision === "quote", [after.escalation_reason, after.detail]);
-    check("in ZAR: the ZAR 10,000.00 buy + 12 % = ZAR 11,200.00", after.quote_view?.quote_currency === "ZAR" && isDeepStrictEqual(opt?.total, { minor: "1120000", currency: "ZAR" }), opt?.total);
+    check("exactly one option, in ZAR: the ZAR 10,000.00 buy + 12 % = ZAR 11,200.00",
+      after.quote_view?.quote_currency === "ZAR" && isDeepStrictEqual(after.quote_view?.options.map((o) => o.total), [{ minor: "1120000", currency: "ZAR" }]),
+      after.quote_view?.options.map((o) => o.total));
     check("valid 10 days (min of the tariff's end and the as-of + 10)", opt?.valid_until === "2026-12-07", opt?.valid_until);
     check("the receipt names the margin rule and the activated tariff", JSON.stringify(after.pricing).includes('"margin_rule_id":"air-12"') && JSON.stringify(after.pricing).includes(`"tariff_id":"${TARIFF_ID}"`));
     check("the terms are stated and the air carrier named (by the owner's label)", (after.draft?.body ?? "").includes("All business is subject to our Linkport STC 2026.") && opt?.carrier_label === "Karoo Air");

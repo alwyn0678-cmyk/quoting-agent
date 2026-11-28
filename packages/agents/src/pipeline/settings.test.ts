@@ -113,7 +113,8 @@ describe("P3a-1 — the hosted tenant is configured from its company settings", 
     expect([out.decision, out.escalation_reason]).toEqual(["quote", null]);
     const view = out.quote_view!;
     expect(view.quote_currency).toBe("ZAR");
-    expect(view.options[0]!.total).toEqual({ minor: "1120000", currency: "ZAR" }); // 200 kg × 50.00 = 10,000.00 → × 1.12
+    // exactly one option from the one tariff, and its total: 200 kg × 50.00 = 10,000.00 → × 1.12
+    expect(view.options.map((o) => o.total)).toEqual([{ minor: "1120000", currency: "ZAR" }]);
     expect(view.options[0]!.valid_until).toBe("2026-12-07"); // min(tariff end 2026-12-31, as-of + 10 days)
     expect(JSON.stringify(out.pricing)).toContain('"margin_rule_id":"air-12"');
     expect(out.draft!.body).toContain("ZAR 11,200.00");
