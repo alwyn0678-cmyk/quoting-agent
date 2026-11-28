@@ -2,12 +2,15 @@ import ExcelJS from "exceljs";
 import { issue, type Issue } from "../codes.js";
 import { READ_LIMITS } from "./checks.js";
 import { address, parseRange, type CellType, type GridCell, type GridSheet } from "./grid.js";
+import { packStored, type PackagePart } from "./package.js";
 
 /**
- * .xlsx → grid sheets via exceljs (already the repo's workbook library). exceljs decodes the package
- * but evaluates nothing: a formula arrives as its text plus the result Excel cached, and both are
- * kept as data. Sheet, row and column limits are checked on the decoded workbook before any row is
- * copied into the grid; the file checks (checks.ts) bounded the decoded size before this ran.
+ * .xlsx → grid sheets via exceljs (already the repo's workbook library). exceljs reads a stored copy of
+ * the parts `openPackage` inflated within its caps — it never inflates anything itself — and evaluates
+ * nothing: a formula arrives as its text plus the result Excel cached, and both are kept as data. Data
+ * validations are not loaded (the grid never reads them, and exceljs expands their ranges cell by cell).
+ * Sheet, row and column limits are counted by content — the last row and column holding a value, so a
+ * formatted empty row 6000 is no row — on each grid sheet, before the interpreter reads any row.
  */
 
 type Plain = Exclude<CellType, "formula" | "merge">;
@@ -41,7 +44,8 @@ function readCell(c: ExcelJS.Cell, row: number, col: number): GridCell {
 function readSheet(ws: ExcelJS.Worksheet): GridSheet {
   const cells = new Map<string, GridCell>();
   const hiddenRows = new Set<number>();
-  ws.eachRow({ includeEmpty: true }, (row, r) => {
+  // Rows with a value only: a formatted empty row is not one (and is never materialised).
+  ws.eachRow((row, r) => {
     if (row.hidden) hiddenRows.add(r);
     row.eachCell({ includeEmpty: false }, (c, col) => {
       if (c.type === ExcelJS.ValueType.Merge) return; // set from the merge list below
@@ -60,30 +64,32 @@ function readSheet(ws: ExcelJS.Worksheet): GridSheet {
       }
     }
   }
-  const hiddenCols = new Set<number>();
-  for (let col = 1; col <= ws.columnCount; col++) if (ws.getColumn(col).hidden) hiddenCols.add(col);
   let rowCount = 0;
   let colCount = 0;
   for (const c of cells.values()) {
     rowCount = Math.max(rowCount, c.row);
     colCount = Math.max(colCount, c.col);
   }
+  const hiddenCols = new Set<number>();
+  for (let col = 1; col <= Math.min(colCount, READ_LIMITS.maxColsPerSheet); col++) if (ws.getColumn(col).hidden) hiddenCols.add(col);
   return { name: ws.name, hidden: ws.state !== "visible", rowCount, colCount, hiddenRows, hiddenCols, merges, cells };
 }
 
-export async function readXlsx(bytes: Uint8Array): Promise<{ sheets: GridSheet[] } | { issues: Issue[] }> {
+export async function readXlsx(parts: readonly PackagePart[]): Promise<{ sheets: GridSheet[] } | { issues: Issue[] }> {
   const wb = new ExcelJS.Workbook();
   try {
-    await wb.xlsx.load(Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength) as unknown as ExcelJS.Buffer);
+    await wb.xlsx.load(packStored(parts) as unknown as ExcelJS.Buffer, { ignoreNodes: ["dataValidations"] });
   } catch (e) {
     return { issues: [issue("INGEST_FILE_UNREADABLE", `the workbook could not be decoded (${e instanceof Error ? e.message.slice(0, 120) : "unknown error"})`)] };
   }
-  const sizes: Issue[] = [];
-  if (wb.worksheets.length > READ_LIMITS.maxSheets) sizes.push(issue("INGEST_TOO_LARGE", `${wb.worksheets.length} sheets (at most ${READ_LIMITS.maxSheets})`));
-  for (const ws of wb.worksheets) {
-    if (ws.rowCount > READ_LIMITS.maxRowsPerSheet) sizes.push(issue("INGEST_TOO_LARGE", `sheet '${ws.name}' has ${ws.rowCount} rows (at most ${READ_LIMITS.maxRowsPerSheet})`));
-    if (ws.columnCount > READ_LIMITS.maxColsPerSheet) sizes.push(issue("INGEST_TOO_LARGE", `sheet '${ws.name}' has ${ws.columnCount} columns (at most ${READ_LIMITS.maxColsPerSheet})`));
+  if (wb.worksheets.length > READ_LIMITS.maxSheets) {
+    return { issues: [issue("INGEST_TOO_LARGE", `${wb.worksheets.length} sheets (at most ${READ_LIMITS.maxSheets})`)] };
   }
-  if (sizes.length > 0) return { issues: sizes };
-  return { sheets: wb.worksheets.map(readSheet) };
+  const sheets = wb.worksheets.map(readSheet);
+  const sizes: Issue[] = [];
+  for (const s of sheets) {
+    if (s.rowCount > READ_LIMITS.maxRowsPerSheet) sizes.push(issue("INGEST_TOO_LARGE", `sheet '${s.name}' has ${s.rowCount} rows (at most ${READ_LIMITS.maxRowsPerSheet})`));
+    if (s.colCount > READ_LIMITS.maxColsPerSheet) sizes.push(issue("INGEST_TOO_LARGE", `sheet '${s.name}' has ${s.colCount} columns (at most ${READ_LIMITS.maxColsPerSheet})`));
+  }
+  return sizes.length > 0 ? { issues: sizes } : { sheets };
 }

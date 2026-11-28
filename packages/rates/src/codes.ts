@@ -10,8 +10,11 @@ export const ISSUE_CODES = {
   // File checks — before the workbook is opened (D6 "B, file").
   INGEST_FILE_TYPE: { severity: "block", meaning: "not an .xlsx or .csv file, or a macro-enabled workbook" },
   INGEST_FILE_SIGNATURE: { severity: "block", meaning: "the bytes are not what the extension says" },
-  INGEST_FILE_TOO_BIG: { severity: "block", meaning: "the file, or its unzipped content, is over the size limit" },
-  INGEST_TOO_LARGE: { severity: "block", meaning: "too many sheets, rows or columns (checked before any row is read)" },
+  INGEST_FILE_TOO_BIG: { severity: "block", meaning: "the file is over the upload size limit" },
+  INGEST_TOO_LARGE: {
+    severity: "block",
+    meaning: "too much content: the package inflates past its cap, a range would expand past the sheet, or too many sheets, rows or columns",
+  },
   INGEST_FILE_UNREADABLE: { severity: "block", meaning: "the file could not be decoded" },
   INGEST_FORMULA_CELL: { severity: "block", meaning: "a formula cell is read; formulas are never evaluated" },
   // Mapping and data (D6 "B, mapping and data").

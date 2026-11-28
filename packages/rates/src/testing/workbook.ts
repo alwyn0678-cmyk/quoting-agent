@@ -1,3 +1,4 @@
+import zlib from "node:zlib";
 import ExcelJS from "exceljs";
 
 /**
@@ -57,48 +58,126 @@ export function excelSerial(iso: string): number {
   return Math.round(Date.parse(`${iso}T00:00:00Z`) / 86_400_000) + 25_569;
 }
 
+/** An entry of a hand-built ZIP: stored text or bytes, or (`deflated`) raw-deflate bytes the reader must inflate. */
+export interface ZipEntrySpec {
+  name: string;
+  data?: string | Uint8Array;
+  deflated?: boolean;
+  /** The uncompressed size the headers claim; default the data's own length. A lie makes a zip bomb. */
+  declaredSize?: number;
+}
+
 /**
- * A bare ZIP package (stored entries, CRC left 0) whose central directory declares the given names and
- * uncompressed sizes — for the file checks, which read only the directory and refuse the file before
- * anything opens it. `declaredSize` lets a test claim a size the bytes do not have (a zip bomb).
+ * A bare ZIP package (CRC left 0) whose headers declare the given names and uncompressed sizes — for the
+ * package checks, which walk the directory and inflate each entry themselves before any library opens it.
+ * `declaredSize` lets a test claim a size the bytes do not have; `deflated` entries hold raw deflate.
  */
-export function zipBytes(entries: readonly { name: string; data?: string; declaredSize?: number }[]): Uint8Array {
+export function zipBytes(entries: readonly ZipEntrySpec[]): Uint8Array {
   const enc = new TextEncoder();
   const locals: Uint8Array[] = [];
   const centrals: Uint8Array[] = [];
   let offset = 0;
   for (const e of entries) {
     const name = enc.encode(e.name);
-    const data = enc.encode(e.data ?? "");
+    const data = typeof e.data === "string" || e.data === undefined ? enc.encode(e.data ?? "") : e.data;
     const size = e.declaredSize ?? data.length;
-    const local = new DataView(new ArrayBuffer(30));
-    local.setUint32(0, 0x04034b50, true);
-    local.setUint16(4, 20, true);
-    local.setUint32(18, data.length, true);
-    local.setUint32(22, size, true);
-    local.setUint16(26, name.length, true);
-    const localBytes = new Uint8Array([...new Uint8Array(local.buffer), ...name, ...data]);
-    const central = new DataView(new ArrayBuffer(46));
-    central.setUint32(0, 0x02014b50, true);
-    central.setUint16(4, 20, true);
-    central.setUint16(6, 20, true);
-    central.setUint32(20, data.length, true);
-    central.setUint32(24, size, true);
-    central.setUint16(28, name.length, true);
-    central.setUint32(42, offset, true);
-    centrals.push(new Uint8Array([...new Uint8Array(central.buffer), ...name]));
+    const method = e.deflated ? 8 : 0;
+    const local = Buffer.alloc(30);
+    local.writeUInt32LE(0x04034b50, 0);
+    local.writeUInt16LE(20, 4);
+    local.writeUInt16LE(method, 8);
+    local.writeUInt32LE(data.length, 18);
+    local.writeUInt32LE(size, 22);
+    local.writeUInt16LE(name.length, 26);
+    const central = Buffer.alloc(46);
+    central.writeUInt32LE(0x02014b50, 0);
+    central.writeUInt16LE(20, 4);
+    central.writeUInt16LE(20, 6);
+    central.writeUInt16LE(method, 10);
+    central.writeUInt32LE(data.length, 20);
+    central.writeUInt32LE(size, 24);
+    central.writeUInt16LE(name.length, 28);
+    central.writeUInt32LE(offset, 42);
+    const localBytes = Buffer.concat([local, name, data]);
+    centrals.push(Buffer.concat([central, name]));
     locals.push(localBytes);
     offset += localBytes.length;
   }
   const cdSize = centrals.reduce((n, c) => n + c.length, 0);
-  const eocd = new DataView(new ArrayBuffer(22));
-  eocd.setUint32(0, 0x06054b50, true);
-  eocd.setUint16(8, entries.length, true);
-  eocd.setUint16(10, entries.length, true);
-  eocd.setUint32(12, cdSize, true);
-  eocd.setUint32(16, offset, true);
-  return new Uint8Array([...locals.flatMap((b) => [...b]), ...centrals.flatMap((b) => [...b]), ...new Uint8Array(eocd.buffer)]);
+  const eocd = Buffer.alloc(22);
+  eocd.writeUInt32LE(0x06054b50, 0);
+  eocd.writeUInt16LE(entries.length, 8);
+  eocd.writeUInt16LE(entries.length, 10);
+  eocd.writeUInt32LE(cdSize, 12);
+  eocd.writeUInt32LE(offset, 16);
+  return new Uint8Array(Buffer.concat([...locals, ...centrals, eocd]));
 }
+
+/**
+ * Raw deflate of `prefix`, then `fill` spaces, then `suffix` — built a megabyte block at a time, so a test can
+ * make a part that inflates to hundreds of MB from a few hundred KB without holding the inflated bytes itself.
+ */
+export function deflateWithFill(prefix: string, fill: number, suffix: string): Uint8Array {
+  const sync = { finishFlush: zlib.constants.Z_SYNC_FLUSH };
+  const MB = 1024 * 1024;
+  const block = zlib.deflateRawSync(Buffer.alloc(MB, 0x20), sync);
+  const blocks = [zlib.deflateRawSync(Buffer.from(prefix), sync), ...Array.from({ length: Math.floor(fill / MB) }, () => block)];
+  if (fill % MB > 0) blocks.push(zlib.deflateRawSync(Buffer.alloc(fill % MB, 0x20), sync));
+  blocks.push(zlib.deflateRawSync(Buffer.from(suffix)));
+  return new Uint8Array(Buffer.concat(blocks));
+}
+
+const MAIN_NS = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+const REL_NS = "http://schemas.openxmlformats.org/package/2006/relationships";
+const OFFICE_REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+
+/** What a hand-written package holds beyond its one sheet: extra content types, relationships, workbook XML, parts. */
+export interface XmlPackageSpec {
+  /** The worksheet's inner XML (default: one cell). */
+  sheet?: string;
+  /** The worksheet part's entry, when it is not stored text (a deflated bomb). */
+  sheetEntry?: Omit<ZipEntrySpec, "name">;
+  /** XML after `<sheets>` in xl/workbook.xml (e.g. `<definedNames>`). */
+  workbook?: string;
+  /** Extra `<Default>` / `<Override>` elements in [Content_Types].xml. */
+  contentTypes?: string;
+  /** Extra `<Relationship>` elements in xl/_rels/workbook.xml.rels. */
+  rels?: string;
+  parts?: readonly ZipEntrySpec[];
+}
+
+/**
+ * A minimal .xlsx written by hand, part by part — for XML exceljs would never write (a formatted empty row,
+ * a renamed VBA part, a merged range over the whole sheet), so the reader is tested on what an attacker can
+ * put in a file, not only on what a library produces.
+ */
+export function xmlPackage(spec: XmlPackageSpec = {}): Uint8Array {
+  const sheet = spec.sheet ?? `<sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>POL</t></is></c><c r="B1"><v>3050</v></c></row></sheetData>`;
+  return zipBytes([
+    {
+      name: "[Content_Types].xml",
+      data: `<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">`
+        + `<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>`
+        + `<Default Extension="xml" ContentType="application/xml"/>`
+        + `<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>`
+        + `<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`
+        + `${spec.contentTypes ?? ""}</Types>`,
+    },
+    { name: "_rels/.rels", data: `<Relationships xmlns="${REL_NS}"><Relationship Id="rId1" Type="${OFFICE_REL}/officeDocument" Target="xl/workbook.xml"/></Relationships>` },
+    {
+      name: "xl/workbook.xml",
+      data: `<workbook xmlns="${MAIN_NS}" xmlns:r="${OFFICE_REL}"><sheets><sheet name="S" sheetId="1" r:id="rId1"/></sheets>${spec.workbook ?? ""}</workbook>`,
+    },
+    {
+      name: "xl/_rels/workbook.xml.rels",
+      data: `<Relationships xmlns="${REL_NS}"><Relationship Id="rId1" Type="${OFFICE_REL}/worksheet" Target="worksheets/sheet1.xml"/>${spec.rels ?? ""}</Relationships>`,
+    },
+    { name: "xl/worksheets/sheet1.xml", ...(spec.sheetEntry ?? { data: `<worksheet xmlns="${MAIN_NS}">${sheet}</worksheet>` }) },
+    ...(spec.parts ?? []),
+  ]);
+}
+
+export const WORKSHEET_OPEN = `<worksheet xmlns="${MAIN_NS}">`;
 
 /** CSV text as bytes in the given encoding (only the characters Windows-1252 has, for that one). */
 export function csvBytes(text: string, encoding: "utf-8" | "windows-1252" = "utf-8"): Uint8Array {
