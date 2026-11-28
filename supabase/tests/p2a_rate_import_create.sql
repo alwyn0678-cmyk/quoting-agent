@@ -1,7 +1,8 @@
 -- P2a B1 (migrations 0036, 0038): create_rate_import — the worker/CLI path that stores a rate import.
 -- Proves: only service_role may call it (a browser reviewer and anon may not); the status is decided by
 -- the database from the issues (any issue that is not severity 'warn' blocks — fail closed); malformed
--- issues, a ready import without tariffs, and a tariff of another tenant are refused; a reconciliation
+-- issues, a ready import without tariffs, and a tariff of another tenant (or none, or not a uuid) are
+-- refused, while an upper-case spelling of the tenant's uuid is accepted and stored canonical; a reconciliation
 -- that is not { tables: [...], totals: { mapped, skipped, rejected, lines } } is refused, saying so; the mapping is
 -- stored once per (tenant, id, version) and a different spec under the same version is refused
 -- (invariant 8: a changed mapping is a new version); an identical call is idempotent (same id, one row);
@@ -92,6 +93,20 @@ begin
   if (select i.status from public.rate_imports i join created c on c.id = i.id where c.k = 'refused') is distinct from 'blocked' then
     insert into create_failures values ('a refused file is not a blocked import');
   end if;
+
+  -- the tariff's tenant is compared as a uuid, not as text: an upper-case spelling is the same tenant,
+  -- and the stored tariff carries the canonical spelling (the worker's loader compares strings)
+  begin
+    insert into created values ('upper', pg_temp.new_import('0e361000-0000-4000-8000-0000000000a1',
+      jsonb_build_array(jsonb_set(pg_temp.tariff('0e361000-0000-4000-8000-0000000000a1', 'air', 'v1', '2026-12-01', '2027-02-28'),
+                                  '{tenant_id}', to_jsonb(upper('0e361000-0000-4000-8000-0000000000a1')))), '[]', repeat('7', 64)));
+    if (select i.tariffs -> 0 ->> 'tenant_id' from public.rate_imports i join created c on c.id = i.id where c.k = 'upper')
+       is distinct from '0e361000-0000-4000-8000-0000000000a1' then
+      insert into create_failures values ('an upper-case tenant uuid is not stored in its canonical spelling');
+    end if;
+  exception when check_violation then
+    insert into create_failures values (format('an upper-case spelling of the tenant''s uuid was refused: %s', sqlerrm));
+  end;
 end $$;
 
 -- ── 3. refused inputs (each named, nothing written) ──
@@ -106,6 +121,8 @@ begin
     ('issues that are not an array',          '{"code":"INGEST_UNKNOWN_PLACE","severity":"block"}'::jsonb, v_t),
     ('a ready import with no tariffs',        '[]'::jsonb, '[]'::jsonb),
     ('a tariff of another tenant',            '[]'::jsonb, jsonb_build_array(pg_temp.tariff('0e361000-0000-4000-8000-0000000000b1', 'air', 'v1', '2026-12-01', '2027-02-28'))),
+    ('a tariff whose tenant is not a uuid',   '[]'::jsonb, jsonb_build_array(jsonb_set(pg_temp.tariff('0e361000-0000-4000-8000-0000000000a1', 'air', 'v1', '2026-12-01', '2027-02-28'), '{tenant_id}', '"tenant-a"'))),
+    ('a tariff without a tenant',             '[]'::jsonb, jsonb_build_array(pg_temp.tariff('0e361000-0000-4000-8000-0000000000a1', 'air', 'v1', '2026-12-01', '2027-02-28') - 'tenant_id')),
     ('a tariff with an unknown mode',         '[]'::jsonb, jsonb_build_array(pg_temp.tariff('0e361000-0000-4000-8000-0000000000a1', 'air', 'v1', '2026-12-01', '2027-02-28', 'SPACE'))),
     ('a tariff with a non-date valid_from',   '[]'::jsonb, jsonb_build_array(pg_temp.tariff('0e361000-0000-4000-8000-0000000000a1', 'air', 'v1', '2026-02-30', '2027-02-28'))),
     ('two tariffs with one id',               '[]'::jsonb, v_t || v_t)) t(what, issues, tariffs)

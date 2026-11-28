@@ -2,10 +2,12 @@
 -- 0037 (docs/setup/p2a-deploy.md). The contract the database reads from packages/rates (owner-decided):
 --   reconciliation  { "tables": [TableReconciliation, …], "totals": { "mapped", "skipped", "rejected", "lines" } }
 --                   — every total a non-negative integer; any other shape is refused with an error naming it.
+--   tariffs[].tenant_id  the import's tenant as a uuid in any spelling (compared as a uuid, not as text);
+--                   stored in its canonical spelling, since the worker's loader compares it as text.
 -- Proofs: supabase/tests/p2a_rate_*.sql; ASSUMPTIONS N10+.
 
 -- ── create_rate_import: the worker / CLI stores one import (service_role) ─────────────────────────
--- 0036's rules, plus: the reconciliation shape above.
+-- 0036's rules, plus: the reconciliation shape and the tenant comparison above.
 create or replace function public.create_rate_import(
   p_tenant_id uuid, p_file_sha256 text, p_file_name text,
   p_mapping_id text, p_mapping_version int, p_mapping_spec jsonb, p_mapping_fingerprint text,
@@ -13,7 +15,7 @@ create or replace function public.create_rate_import(
 returns uuid language plpgsql security definer set search_path = public as $$
 declare
   v_issue jsonb; v_t jsonb; v_ids text[] := '{}'; v_blocked boolean := false;
-  v_map public.rate_mappings; v_id uuid; v_d date;
+  v_map public.rate_mappings; v_id uuid; v_d date; v_tariffs jsonb;
 begin
   if p_tenant_id is null or not exists (select 1 from public.tenants t where t.id = p_tenant_id) then
     raise exception 'create_rate_import: unknown tenant %', p_tenant_id using errcode = 'check_violation';
@@ -59,8 +61,11 @@ begin
        or coalesce(length(v_t ->> 'version'), 0) not between 1 and 60 then
       raise exception 'create_rate_import: every tariff needs an id and a version' using errcode = 'check_violation';
     end if;
-    if v_t ->> 'tenant_id' is distinct from p_tenant_id::text then
-      raise exception 'create_rate_import: tariff % belongs to another tenant (%)', v_t ->> 'id', v_t ->> 'tenant_id' using errcode = 'check_violation';
+    -- a uuid, compared as one (an upper-case spelling is the same tenant); stored canonical, below
+    if (case when pg_input_is_valid(coalesce(v_t ->> 'tenant_id', ''), 'uuid') then (v_t ->> 'tenant_id')::uuid is distinct from p_tenant_id
+             else true end) then
+      raise exception 'create_rate_import: tariff % belongs to another tenant (%)', v_t ->> 'id', coalesce(v_t ->> 'tenant_id', 'none')
+        using errcode = 'check_violation';
     end if;
     if (v_t ->> 'id') = any (v_ids) then
       raise exception 'create_rate_import: two tariffs share the id %', v_t ->> 'id' using errcode = 'check_violation';
@@ -84,6 +89,9 @@ begin
       raise exception 'create_rate_import: tariff % needs lines, each with a core tariff mode', v_t ->> 'id' using errcode = 'check_violation';
     end if;
   end loop;
+  -- every tariff names the tenant in its canonical spelling (the worker's loader compares it as text)
+  v_tariffs := (select coalesce(jsonb_agg(jsonb_set(e.t, '{tenant_id}', to_jsonb(p_tenant_id::text)) order by e.ord), '[]'::jsonb)
+                  from jsonb_array_elements(p_tariffs) with ordinality e(t, ord));
 
   -- the mapping: stored once per version; the same version with another spec is refused (invariant 8)
   if jsonb_typeof(p_mapping_spec) is distinct from 'object' then
@@ -102,7 +110,7 @@ begin
   select i.id into v_id from public.rate_imports i
    where i.tenant_id = p_tenant_id and i.file_sha256 = p_file_sha256 and i.file_name = p_file_name
      and i.mapping_id = p_mapping_id and i.mapping_version = p_mapping_version
-     and i.issues = p_issues and i.reconciliation = p_reconciliation and i.tariffs = p_tariffs and i.diff = p_diff
+     and i.issues = p_issues and i.reconciliation = p_reconciliation and i.tariffs = v_tariffs and i.diff = p_diff
    order by i.created_at
    limit 1;
   if v_id is not null then
@@ -113,7 +121,7 @@ begin
                                    issues, reconciliation, tariffs, diff, created_by)
   values (p_tenant_id, p_file_sha256, p_file_name, p_mapping_id, p_mapping_version,
           case when v_blocked then 'blocked' else 'ready' end,
-          p_issues, p_reconciliation, p_tariffs, p_diff, p_created_by)
+          p_issues, p_reconciliation, v_tariffs, p_diff, p_created_by)
   returning id into v_id;
   return v_id;
 end; $$;
