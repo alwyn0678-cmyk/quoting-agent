@@ -2453,6 +2453,11 @@ mark.engine {
   white-space: nowrap;
 }
 
+/* Keep a short phrase on one line (hero card rows). */
+.keep {
+  white-space: nowrap;
+}
+
 .working li:last-child {
   border-bottom: 0;
   padding-bottom: 0;

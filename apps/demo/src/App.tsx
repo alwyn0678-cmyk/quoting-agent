@@ -255,7 +255,8 @@ export function HeroReplay({ facts, onOpen }: { facts: HeroFacts; onOpen: () => 
         <div className="beat beat-code hero-card-row" {...beat(3)}>
           <span className="actor actor-chip-code">Code</span>
           <span>
-            {facts.presented} options priced{named ? ` for ${named}` : ""} · guard: {facts.guard === "clean" ? "0 violations" : facts.guard}, {facts.lines_checked} lines re-derived
+            {facts.presented} options priced{named ? ` for ${named}` : ""} · <span className="keep">guard: {facts.guard === "clean" ? "0 violations" : facts.guard},</span>{" "}
+            <span className="keep">{facts.lines_checked} lines re-derived</span>
           </span>
         </div>
         <div className="beat beat-verdict hero-card-figures" {...beat(4)}>
