@@ -9,9 +9,8 @@ or a sentence of the reply is a security bug, and a report of one is very welcom
 
 1. Use GitHub's private vulnerability reporting: open the repository's **Security** tab, then
    **Report a vulnerability**.
-2. If that button is not available, write to **[SECURITY CONTACT, to be filled in by the maintainer]**.
-   <!-- Maintainer: add a project security contact here, or enable private vulnerability reporting in the
-        repository settings (Settings → Code security → Private vulnerability reporting). -->
+2. If that button is not available to you, open an issue titled only "Security contact request", with no
+   details, and the maintainer will open a private channel.
 
 Please include:
 - what an attacker controls: the email, an attachment, a rate sheet, a dashboard user or role, or an environment
