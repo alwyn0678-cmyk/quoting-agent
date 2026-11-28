@@ -8,6 +8,9 @@ import { buildDemoData, checkDemoFiles, demoFiles, writeDemoFiles, DEMO_DATA_DIR
  * Fails if any example's outcome differs from its fixture expectation.
  *   --check   write nothing; exit 1 if the committed data differs from a fresh export (CI).
  */
+
+// Hermetic like eval:replay: a UN/LOCODE list installed by `npm run data:unlocode` must not change the demo.
+process.env.QUOTEAGENT_UNLOCODE = "off";
 async function main(): Promise<void> {
   const { values } = parseArgs({ options: { check: { type: "boolean", default: false } } });
   const files = demoFiles(await buildDemoData());
