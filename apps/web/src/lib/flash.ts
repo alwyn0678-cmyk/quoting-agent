@@ -17,11 +17,17 @@ const VERB: Record<ReviewerAction, string> = {
 const STATE_CONFLICT_CODES = new Set(["23514", "P0001"]);
 /** approve_request: the request changed since the reviewer's view was rendered (migration 0031). */
 const CHANGED_SINCE_VIEWED = "QA409";
+/** approve_request / activate_rate_import / reject_rate_import: the caller's role may not do this — a viewer
+ *  (migration 0040: those acts need the reviewer or owner role). Matched by code, never by the database text. */
+export const ROLE_REFUSED = "QA403";
 
 export function describeMutationError(action: ReviewerAction, error: unknown): string {
   const code = (error as { code?: unknown } | null)?.code;
   if (code === CHANGED_SINCE_VIEWED) {
     return "This request changed since you viewed it — reload and review it again before approving.";
+  }
+  if (code === ROLE_REFUSED) {
+    return `Your account has the viewer role: it can read requests but not ${VERB[action]} them — ask the owner for the reviewer role.`;
   }
   if (typeof code === "string" && STATE_CONFLICT_CODES.has(code)) {
     return "This request has already been handled or changed — the list now shows its current state.";
@@ -90,6 +96,9 @@ export function describeRateImportError(action: RateImportAction, error: unknown
   }
   if (code === UNIQUE_VIOLATION) {
     return "Another activation of the same tariff happened at the same moment — reload to see which one is now active.";
+  }
+  if (code === ROLE_REFUSED) {
+    return `Your account has the viewer role: it can read rate imports but not ${action} them — ask the owner for the reviewer role.`;
   }
   if (typeof code === "string" && STATE_CONFLICT_CODES.has(code)) {
     const text = typeof e?.message === "string" ? e.message : "";

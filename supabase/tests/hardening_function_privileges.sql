@@ -13,6 +13,8 @@ begin
   insert into expected_exec values
     -- RLS helper: evaluated inside policies for every role.
     ('auth_tenant_id',           true,  true,  true),
+    -- RLS helper (0040): the caller's role, evaluated inside the history policy and the role-gated RPCs.
+    ('auth_role',                false, true,  false),
     -- trigger function: never called directly.
     ('enforce_sent_via_approve', false, false, false),
     ('log_request_transition',   false, false, false),
@@ -25,7 +27,11 @@ begin
     ('guard_rate_mapping',       false, false, false),
     ('guard_rate_import',        false, false, false),
     ('guard_tariff_snapshot',    false, false, false),
-    -- human reviewer actions: authenticated users only (a worker must never approve or requeue).
+    ('guard_company_settings',   false, false, false),
+    ('record_company_settings_version', false, false, false),
+    ('company_settings_history_append_only', false, false, false),
+    -- human reviewer actions: authenticated users only (a worker must never approve or requeue); approve,
+    -- activate and reject also need the reviewer or owner role (0040, checked inside each RPC).
     ('approve_request',          false, true,  false),
     -- dashboard computed columns (0031): the parsed recipient and the approval fingerprint of a view.
     ('send_to',                  false, true,  false),
@@ -36,6 +42,8 @@ begin
     -- rate ingestion (0036): activating or rejecting an import is a reviewer's act (auth.uid() required).
     ('activate_rate_import',     false, true,  false),
     ('reject_rate_import',       false, true,  false),
+    -- company settings (0040): changing them is an owner's act (the RPC checks the role; auth.uid() required).
+    ('update_company_settings',  false, true,  false),
     -- dashboard computed columns over rate_imports (0037): issue counts and the candidate tariffs' heads.
     ('import_blocking_count',    false, true,  false),
     ('import_warning_count',     false, true,  false),
@@ -60,7 +68,10 @@ begin
     ('get_mapping_active_snapshots', false, false, true),
     -- rate ingestion (0039): internal to create_rate_import / activate_rate_import (SECURITY DEFINER): no API role.
     ('rate_mapping_active_set',  false, false, false),
-    ('rate_activation_lock_key', false, false, false);
+    ('rate_activation_lock_key', false, false, false),
+    -- company settings (0040): internal to its trigger and update_company_settings (SECURITY DEFINER): no API role.
+    ('company_settings_doc',     false, false, false),
+    ('company_settings_problems', false, false, false);
 
   for r in
     select p.oid, p.proname
