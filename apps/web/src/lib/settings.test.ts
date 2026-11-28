@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   CATEGORIES, CURRENCIES, CURRENCY_DECIMALS, KINDS, LANGUAGES, MODES, SETTINGS_KEYS, SETTINGS_RPC_REFUSALS,
-  blankFuelSource, blankMarginRule, changedSettings, describeSettingsError, docFromDraft, draftFromDoc, draftFromJson,
+  baseAfterSave, blankFuelSource, blankMarginRule, changedSettings, describeSettingsError, docFromDraft, draftFromDoc, draftFromJson, staleNotice,
   parseLaneEnd, readSettingsView, shiftDecimal, updateCompanySettings,
   type CompanySettingsDoc, type MarginRuleDraft, type SettingsDraft, type SettingsReader,
 } from "./settings.js";
@@ -279,5 +279,25 @@ describe("P3a-1 settings — the owner's save and its refusals", () => {
     expect(raised.length).toBe(7);
     expect(raised.filter((r) => !r.byCode && !SETTINGS_RPC_REFUSALS.some(([f]) => r.text.includes(f))).map((r) => r.text)).toEqual([]);
     expect(SETTINGS_RPC_REFUSALS.map(([f]) => f).filter((f) => !MIGRATION.includes(f))).toEqual([]);
+  });
+});
+
+describe("P3a-1 review — no lost update: a save names the version the draft was based on", () => {
+  it("the base moves only with the owner's own successful save; a refused or invalid save keeps it", () => {
+    expect(baseAfterSave(3, { status: "idle" })).toBe(3);
+    expect(baseAfterSave(3, { status: "saved", message: "Saved as version 4.", version: 4 })).toBe(4);
+    expect(baseAfterSave(4, { status: "refused", message: "…" })).toBe(4);
+    expect(baseAfterSave(4, { status: "invalid", message: "…", errors: {} })).toBe(4);
+  });
+
+  it("when the live version moves past the base (someone else saved), the form says so; at or below it, nothing", () => {
+    expect(staleNotice(3, 3)).toBeNull();
+    expect(staleNotice(4, 3)).toBeNull(); // the page has not caught up with the owner's own save yet
+    expect(staleNotice(3, 4)).toBe("Settings changed since you opened them — reload to see the new version. Saving now will be refused.");
+  });
+
+  it("…and the refusal of a save over the old base reads clearly (QA409)", () => {
+    expect(describeSettingsError({ code: "QA409", message: "update_company_settings: … version 4 is current, you edited version 3 …" }))
+      .toBe("Someone saved the settings after you opened them — reload to see their version, then make your change again.");
   });
 });

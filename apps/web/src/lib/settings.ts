@@ -604,6 +604,21 @@ export type SettingsFormState =
   | { status: "saved"; message: string; version: number };
 
 /**
+ * No lost update (P3a-1 review). A draft is based on the version it was opened at; a save names that base as the
+ * expected version, so a save after someone else's lands is refused (QA409) — never the live version the page has
+ * since refreshed to, which would overwrite their change unseen. The base moves only with the owner's own
+ * successful save.
+ */
+export function baseAfterSave(base: number, state: SettingsFormState): number {
+  return state.status === "saved" ? state.version : base;
+}
+
+/** Shown while the live version is ahead of the draft's base: someone else saved since it was opened. */
+export function staleNotice(base: number, live: number): string | null {
+  return live > base ? "Settings changed since you opened them — reload to see the new version. Saving now will be refused." : null;
+}
+
+/**
  * update_company_settings' refusals in plain English (migration 0040), matched by code and then by a fragment of
  * the refusal's own text — a test asserts every fragment occurs in 0040 and every refusal there is matched. The
  * database text is never shown.

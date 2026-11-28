@@ -555,6 +555,7 @@ table.rt.rules select.kind { min-width: 122px; }
 .formmsg { margin: 12px 0 0; padding: 10px 14px; border-radius: var(--radius-sm); font-size: 13px; font-weight: 600; }
 .formmsg.ok { color: var(--sent); background: var(--sent-bg); border: 1px solid var(--sent-bd); }
 .formmsg.bad { color: var(--danger); background: var(--danger-bg); border: 1px solid var(--danger-bd); }
+.formmsg.stale { margin: 0 0 16px; position: sticky; top: 0; z-index: 3; -webkit-backdrop-filter: blur(var(--blur)); backdrop-filter: blur(var(--blur)); }
 .sgroup.history { margin-top: 26px; }
 table.rt.historytable tr.current td { background: rgba(28, 184, 164, 0.07); }
 table.rt.historytable td.num { white-space: nowrap; }

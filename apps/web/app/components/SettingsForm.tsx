@@ -1,8 +1,8 @@
 "use client";
 
-import { startTransition, useActionState, useState, type FormEvent, type ReactNode } from "react";
+import { startTransition, useActionState, useEffect, useState, type FormEvent, type ReactNode } from "react";
 import {
-  blankCarrierLabel, blankFuelSource, blankMarginRule, MAX_CARRIER_LABELS, CATEGORIES, CATEGORY_LABEL, CATEGORY_SHORT, KIND_HINT, CURRENCIES, docFromDraft, draftFromDoc, FUEL_SOURCE_LABEL, FUEL_SOURCES,
+  baseAfterSave, blankCarrierLabel, blankFuelSource, staleNotice, blankMarginRule, MAX_CARRIER_LABELS, CATEGORIES, CATEGORY_LABEL, CATEGORY_SHORT, KIND_HINT, CURRENCIES, docFromDraft, draftFromDoc, FUEL_SOURCE_LABEL, FUEL_SOURCES,
   KIND_LABEL, KINDS, LANGUAGE_LABEL, LANGUAGES, MAX_FUEL_SERIES, MAX_MARGIN_RULES, MODES, TERMS_MAX,
   type CompanySettingsDoc, type FieldErrors, type MarginRuleDraft, type SettingsDraft, type SettingsFormState,
 } from "../../src/lib/settings";
@@ -19,7 +19,13 @@ const has = (k: string): k is (typeof KINDS)[number] => (KINDS as readonly strin
  */
 export function SettingsForm({ doc, version, editable }: { doc: CompanySettingsDoc; version: number; editable: boolean }) {
   const [draft, setDraft] = useState<SettingsDraft>(() => draftFromDoc(doc));
+  // the version the draft is based on: a save names it, so another owner's save in between is refused (QA409),
+  // never overwritten; it moves only with this form's own successful save (`version` is the live one)
+  const [base, setBase] = useState(version);
   const [state, dispatch, pending] = useActionState<SettingsFormState, FormData>(saveSettingsAction, { status: "idle" });
+  useEffect(() => setBase((b) => baseAfterSave(b, state)), [state]);
+  const current = baseAfterSave(base, state); // this render already knows a save that just succeeded
+  const stale = editable ? staleNotice(current, version) : null;
   const [local, setLocal] = useState<FieldErrors | null>(null);
   const errors: FieldErrors = local ?? (state.status === "invalid" ? state.errors : {});
   const message = local ? "Fix the fields marked in red — nothing was saved." : state.status === "idle" ? null : state.message;
@@ -40,12 +46,17 @@ export function SettingsForm({ doc, version, editable }: { doc: CompanySettingsD
     setLocal(null);
     const fd = new FormData();
     fd.set("draft", JSON.stringify(draft));
-    fd.set("expected_version", String(version));
+    fd.set("expected_version", String(current));
     startTransition(() => dispatch(fd));
   };
 
   return (
     <form className="sform" onSubmit={submit} noValidate>
+      {stale ? (
+        <p className="formmsg bad stale" role="status" aria-live="polite">
+          {stale}
+        </p>
+      ) : null}
       <fieldset disabled={!editable || pending}>
         <section className="sgroup">
           <h2>Quoting</h2>
@@ -369,7 +380,7 @@ export function SettingsForm({ doc, version, editable }: { doc: CompanySettingsD
       {editable ? (
         <div className="savebar">
           <button type="submit" className="btn primary" disabled={pending}>
-            {pending ? "Saving…" : `Save as version ${version + 1}`}
+            {pending ? "Saving…" : `Save as version ${current + 1}`}
           </button>
           <span className="hint">Every save is a new version, kept in the history below with your name.</span>
         </div>
