@@ -1,8 +1,9 @@
 import { createHash } from "node:crypto";
-import { describe, expect, it } from "vitest";
+import ExcelJS from "exceljs";
+import { describe, expect, it, vi } from "vitest";
 import { readRateFile, READ_LIMITS, type ReadResult } from "./index.js";
 import { cellAt, textAt, type Grid } from "./grid.js";
-import { WORKSHEET_OPEN, csvBytes, deflateWithFill, xlsxBytes, xmlPackage, zipBytes } from "../testing/workbook.js";
+import { WORKSHEET_OPEN, csvBytes, deflateChunks, deflateWithFill, xlsxBytes, xmlPackage, zipBytes } from "../testing/workbook.js";
 
 /** P2a A1: files become a grid — sheets, hidden flags, merges, raw text and types — after the file
  *  checks, and nothing in a file is ever executed. */
@@ -230,5 +231,87 @@ describe("the package is opened by this code first, within its caps, before exce
     expect(codes(await read(encrypted))).toEqual(["INGEST_FILE_SIGNATURE"]);
     const shifted = new Uint8Array([0x50, 0x4b, 0x03, 0x04, ...xmlPackage()]);
     expect(codes(await read(shifted))).toEqual(["INGEST_FILE_SIGNATURE"]);
+  });
+});
+
+describe("the caps are per workbook, counted in the XML before exceljs loads anything (P2a final review M2)", () => {
+  const MB = 1024 * 1024;
+  const read = (bytes: Uint8Array) => readRateFile({ name: "probe.xlsx", bytes });
+  /** RSS growth and time of one read, and whether exceljs was asked to load anything. */
+  async function measured(bytes: Uint8Array): Promise<{ r: ReadResult; mb: number; ms: number; loaded: boolean }> {
+    const load = vi.spyOn(ExcelJS.Workbook.prototype, "xlsx", "get");
+    try {
+      const [before, t0] = [process.memoryUsage().rss, Date.now()];
+      const r = await read(bytes);
+      return { r, mb: (process.memoryUsage().rss - before) / MB, ms: Date.now() - t0, loaded: load.mock.calls.length > 0 };
+    } finally {
+      load.mockRestore();
+    }
+  }
+  const why = (r: ReadResult) => (r.ok ? "" : r.issues.map((i) => i.message).join("; "));
+  const mergedSheet = (count: number) => '<sheetData><row r="1"><c r="A1"><v>1</v></c></row></sheetData>'
+    + `<mergeCells count="${count}">${Array.from({ length: count }, (_, i) => `<mergeCell ref="A${1 + i * 200}:Y${200 + i * 200}"/>`).join("")}</mergeCells>`;
+
+  it(`merged cells: at most ${READ_LIMITS.maxMergedCells} across the workbook — 50 sheets × 50,000 (a 20 KB file the review measured at +1.3 GB) are refused cheaply`, async () => {
+    const bytes = xmlPackage({ sheets: Array.from({ length: 50 }, () => mergedSheet(10)) });
+    expect(bytes.length).toBeLessThan(64 * 1024); // stored, not deflated (the review's copy: 19.6 KB)
+    const { r, mb, ms, loaded } = await measured(bytes);
+    expect([codes(r), why(r), loaded]).toEqual([["INGEST_TOO_LARGE"], expect.stringMatching(/merged ranges cover more than 50000 cells across the workbook/), false]);
+    expect(mb).toBeLessThan(60);
+    expect(ms).toBeLessThan(1000);
+    expect(codes(await read(xmlPackage({ sheets: [mergedSheet(5), mergedSheet(5)] })))).toEqual([]); // 50,000 in all: at the cap
+    expect(codes(await read(xmlPackage({ sheets: [mergedSheet(5), mergedSheet(5), mergedSheet(1)] })))).toEqual(["INGEST_TOO_LARGE"]);
+  });
+
+  it(`rows: at most ${READ_LIMITS.maxRowElements} <row> elements across the workbook — a 494,331-row sheet is refused before exceljs, within a measured RSS bound`, async () => {
+    const ROWS = 494_331; // the review's many_rows.xlsx: 2.4 MB, +907 MB RSS in exceljs before the per-sheet count refused it
+    const chunks = function* () {
+      yield WORKSHEET_OPEN + "<sheetData>";
+      for (let r = 1; r <= ROWS; r += 10_000) {
+        yield Array.from({ length: Math.min(10_000, ROWS - r + 1) }, (_, k) => `<row r="${r + k}"><c r="A${r + k}"><v>1</v></c></row>`).join("");
+      }
+      yield "</sheetData></worksheet>";
+    };
+    const bytes = xmlPackage({ sheetEntry: { data: deflateChunks(chunks()), deflated: true } });
+    const { r, mb, loaded } = await measured(bytes);
+    expect([codes(r), why(r), loaded]).toEqual([["INGEST_TOO_LARGE"], expect.stringMatching(/494331 rows in the workbook's sheet XML \(at most 50000, formatted empty rows included\)/), false]);
+    expect(mb).toBeLessThan(150);
+    const split = (n: number) => `<sheetData>${Array.from({ length: n }, (_, i) => `<row r="${i + 1}"/>`).join("")}</sheetData>`;
+    expect(codes(await read(xmlPackage({ sheets: [split(25_000), split(25_000)] })))).toEqual([]); // formatted empty rows, 50,000 in all
+    expect(codes(await read(xmlPackage({ sheets: [split(25_000), split(25_001)] })))).toEqual(["INGEST_TOO_LARGE"]);
+  });
+
+  it(`cells: at most ${READ_LIMITS.maxCellElements} <c> elements across the workbook, before exceljs`, async () => {
+    const cells = (rows: number) => `<sheetData>${Array.from({ length: rows }, (_, r) => `<row r="${r + 1}">${
+      Array.from({ length: 50 }, (_, c) => `<c r="${c < 26 ? "" : "A"}${String.fromCharCode(65 + (c % 26))}${r + 1}"><v>1</v></c>`).join("")}</row>`).join("")}</sheetData>`;
+    const { r, loaded } = await measured(xmlPackage({ sheets: [cells(2_500), cells(2_501)] }));
+    expect([codes(r), why(r), loaded]).toEqual([["INGEST_TOO_LARGE"], expect.stringMatching(/250050 cells in the workbook's sheet XML \(at most 250000\)/), false]);
+  });
+
+  it(`defined names: at most ${READ_LIMITS.maxDefinedNameCells} cells across all of them — ten whole-sheet names (+1.2 GB before) are refused`, async () => {
+    const names = (n: number, ref: string) => `<definedNames>${Array.from({ length: n }, (_, i) => `<definedName name="N${i}">S!${ref}</definedName>`).join("")}</definedNames>`;
+    const { r, mb, loaded } = await measured(xmlPackage({ workbook: names(10, "$A$1:$IV$5000") }));
+    expect([codes(r), why(r), loaded]).toEqual([["INGEST_TOO_LARGE"], expect.stringMatching(/defined names cover more than 500000 cells/), false]);
+    expect(mb).toBeLessThan(60);
+    expect(codes(await read(xmlPackage({ workbook: names(2, "$A$1:$Y$5000") })))).toEqual([]); // two print areas of 125,000 cells
+  });
+});
+
+describe("a formula cell is one whatever its <f> element looks like (P2a final review L4)", () => {
+  it("an empty <f/>, <f></f> or <f aca=\"1\"/> is a formula cell, on the sheet it is on, with its cached value as its text", async () => {
+    const plain = '<sheetData><row r="1"><c r="A1"><v>7</v></c></row></sheetData>';
+    const formulas = '<sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>rate</t></is></c></row>'
+      + '<row r="2"><c r="A2"><f t="dataTable" ref="A2:A3" dt2D="0" dtr="0" r1="B1"/><v>111</v></c></row>'
+      + '<row r="3"><c r="A3"><f></f><v>222</v></c></row>'
+      + '<row r="4"><c r="A4"><f t="shared" si="7"/><v>333</v></c></row>'
+      + '<row r="5"><c r="A5"><f t="array" ref="A5">1+1</f><v>444</v></c></row>'
+      + '<row r="6"><c r="A6"><f aca="1"/><v>555</v></c></row>'
+      + '<row r="7"><c\nr="A7"><f/></c><c r="B7"><v>8</v></c></row></sheetData>';
+    const g = grid(await readRateFile({ name: "formulas.xlsx", bytes: xmlPackage({ sheets: [plain, formulas] }) }));
+    const [s1, s2] = [sheet(g, "S1"), sheet(g, "S2")];
+    expect([cellAt(s1, 1, 1)!.type, cellAt(s2, 1, 1)!.type, cellAt(s2, 7, 2)!.type]).toEqual(["number", "string", "number"]);
+    expect([2, 3, 4, 5, 6, 7].map((r) => [cellAt(s2, r, 1)?.type, cellAt(s2, r, 1)?.text])).toEqual([
+      ["formula", "111"], ["formula", "222"], ["formula", "333"], ["formula", "444"], ["formula", "555"], ["formula", ""],
+    ]);
   });
 });

@@ -12,8 +12,11 @@ import { colNumber } from "./grid.js";
  * inflated parts are checked by content:
  *  - a VBA project or macro sheet is found by its content type or relationship type, not only its name
  *    (a macro workbook whatever its name: INGEST_FILE_TYPE);
- *  - ranges exceljs expands cell by cell — merged cells, column definitions, defined names — are bounded
- *    first (INGEST_TOO_LARGE), since a one-line range over the whole sheet would otherwise exhaust memory.
+ *  - what exceljs builds an object for is counted in the worksheet XML first, per workbook (INGEST_TOO_LARGE):
+ *    `<row>` and `<c>` elements, the cells merged ranges and defined names cover (a one-line range over the
+ *    whole sheet, or 50 sheets of merges, would otherwise exhaust memory), and column definitions;
+ *  - every cell holding an `<f>` element is noted, whatever the element looks like (`<f/>`, `<f aca="1"/>`:
+ *    exceljs reads those as plain values), so the reader marks it a formula cell.
  * exceljs then reads a stored (uncompressed) copy of exactly these parts (`packStored`), so it can inflate
  * nothing this code did not measure. Every limit is INVENTED (ASSUMPTIONS.md O12).
  */
@@ -24,7 +27,10 @@ export interface PackagePart {
   bytes: Uint8Array;
 }
 
-export type Opened = { parts: PackagePart[] } | { issues: Issue[] };
+/** The addresses ("A3") of the cells holding an `<f>` element, by the sheetId exceljs gives that worksheet. */
+export type FormulaCells = ReadonlyMap<number, ReadonlySet<string>>;
+
+export type Opened = { parts: PackagePart[]; formulaCells: FormulaCells } | { issues: Issue[] };
 
 /** Excel's own last column (XFD): no real column definition reaches past it. */
 export const EXCEL_MAX_COLS = 16_384;
@@ -154,37 +160,95 @@ function macroPart(parts: readonly PackagePart[]): string | null {
   return null;
 }
 
-/** Ranges exceljs would expand cell by cell, bounded: merges and column definitions per sheet, defined names. */
-function expansionTooLarge(parts: readonly PackagePart[]): string | null {
+/** Every attribute of every `<tag …>` element of an XML text, decoded. */
+function elements(xml: string, tag: string): Record<string, string>[] {
+  return [...xml.matchAll(new RegExp(`<${tag}\\b([^>]*)>`, "g"))].map((m) => Object.fromEntries(
+    [...m[1]!.matchAll(/([\w:.-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g)].map((a) => [a[1]!, decodeXml(a[2] ?? a[3] ?? "")]),
+  ));
+}
+
+/** Worksheet part → the sheetId exceljs gives it: workbook.xml's sheets through its relationships, as exceljs reconciles them. */
+function sheetIds(parts: readonly PackagePart[]): Map<string, number> {
+  const find = (name: string) => parts.find((p) => p.name === name);
+  const [workbook, rels] = [find("xl/workbook.xml"), find("xl/_rels/workbook.xml.rels")];
+  const targets = new Map((rels ? elements(text(rels), "Relationship") : []).map((r) => [r.Id ?? "", r.Target ?? ""]));
+  const out = new Map<string, number>();
+  for (const sheet of workbook ? elements(text(workbook), "sheet") : []) {
+    const target = targets.get(sheet["r:id"] ?? "");
+    if (target !== undefined) out.set(`xl/${target.replace(/^(\s|\/xl\/)+/, "")}`, parseInt(sheet.sheetId ?? "", 10));
+  }
+  return out;
+}
+
+/** One worksheet's XML counted: its rows and cells, and the cells holding an `<f>` element. */
+function countSheet(xml: string): { rows: number; cells: number; formulas: Set<string> } {
+  let rows = 0;
+  for (const _ of xml.matchAll(/<row[\s/>]/g)) rows++;
+  let cells = 0;
+  const formulas = new Set<string>();
+  let open: string | null = null; // the address of the cell whose children are being read
+  for (const m of xml.matchAll(/<(\/?)([cf])[\s/>]/g)) {
+    if (m[2] === "f") {
+      if (m[1] === "" && open !== null) formulas.add(open);
+      continue;
+    }
+    if (m[1] === "/") {
+      open = null;
+      continue;
+    }
+    cells++;
+    const head = xml.slice(m.index, xml.indexOf(">", m.index) + 1);
+    const r = /\sr\s*=\s*(?:"([^"]*)"|'([^']*)')/.exec(head);
+    const a = r ? /^\$?([A-Za-z]{1,3})\$?(\d{1,7})$/.exec(decodeXml(r[1] ?? r[2] ?? "").trim()) : null;
+    open = head.endsWith("/>") || !a ? null : `${a[1]!.toUpperCase()}${Number(a[2])}`; // "a07" is A7, as exceljs reads it
+  }
+  return { rows, cells, formulas };
+}
+
+/**
+ * What exceljs would build an object for, bounded per workbook before it runs — `<row>` and `<c>` elements,
+ * merged cells, defined-name cells — plus each merge within a sheet's bounds and each column definition within
+ * Excel's; and the formula cells by sheetId. A string says why the package is too large.
+ */
+function scanSheets(parts: readonly PackagePart[]): { formulaCells: FormulaCells } | string {
   const L = READ_LIMITS;
-  const sheetArea = L.maxRowsPerSheet * L.maxColsPerSheet;
+  const ids = sheetIds(parts);
+  const formulaCells = new Map<number, Set<string>>();
+  let [merged, rows, cells] = [0, 0, 0];
   // exceljs reads a part as a worksheet when its name contains xl/worksheets/sheetN.xml.
   for (const p of parts.filter((x) => /xl\/worksheets\/sheet\d+\.xml/.test(x.name))) {
     const xml = text(p);
-    let merged = 0;
     for (const ref of attrValues(xml, "mergeCell", "ref")) {
       const r = cornersOf(ref);
       if (!r || r.bottom > L.maxRowsPerSheet || r.right > L.maxColsPerSheet) {
         return `${p.name}: merged range '${ref.slice(0, 40)}' reaches past ${L.maxRowsPerSheet} rows × ${L.maxColsPerSheet} columns`;
       }
       merged += r.rows * r.cols;
-      if (merged > L.maxMergedCellsPerSheet) return `${p.name}: merged ranges cover more than ${L.maxMergedCellsPerSheet} cells`;
+      if (merged > L.maxMergedCells) return `merged ranges cover more than ${L.maxMergedCells} cells across the workbook (at ${p.name})`;
     }
     for (const col of [...attrValues(xml, "col", "min"), ...attrValues(xml, "col", "max")]) {
       const n = parseInt(col, 10); // as exceljs reads it
       if (n > EXCEL_MAX_COLS) return `${p.name}: a column definition reaches column ${n} (Excel's last is ${EXCEL_MAX_COLS})`;
     }
+    const counted = countSheet(xml);
+    [rows, cells] = [rows + counted.rows, cells + counted.cells];
+    const id = ids.get(p.name);
+    if (id !== undefined && counted.formulas.size > 0) formulaCells.set(id, new Set([...(formulaCells.get(id) ?? []), ...counted.formulas]));
   }
+  if (rows > L.maxRowElements) return `${rows} rows in the workbook's sheet XML (at most ${L.maxRowElements}, formatted empty rows included)`;
+  if (cells > L.maxCellElements) return `${cells} cells in the workbook's sheet XML (at most ${L.maxCellElements})`;
   const workbook = parts.find((p) => p.name === "xl/workbook.xml");
+  let named = 0;
   for (const m of workbook ? text(workbook).matchAll(/<definedName\b[^>]*>([\s\S]*?)<\/definedName>/g) : []) {
     for (const ref of decodeXml(m[1]!).matchAll(/\$?[A-Za-z]+\$?\d+\s*:\s*\$?[A-Za-z]+\$?\d+/g)) {
       const r = cornersOf(ref[0].replace(/\s+/g, ""));
-      if (!r || r.rows * r.cols > sheetArea) {
-        return `xl/workbook.xml: defined name range '${ref[0].slice(0, 40)}' covers more than ${sheetArea} cells`;
+      named += r ? r.rows * r.cols : Infinity;
+      if (named > L.maxDefinedNameCells) {
+        return `xl/workbook.xml: defined names cover more than ${L.maxDefinedNameCells} cells (at '${ref[0].slice(0, 40)}')`;
       }
     }
   }
-  return null;
+  return { formulaCells };
 }
 
 /** Open an .xlsx package (its ZIP magic already checked): its parts, inflated within the caps, or why not. */
@@ -218,9 +282,9 @@ export function openPackage(fileName: string, bytes: Uint8Array): Opened {
   if (!parts.some((p) => p.name === "[Content_Types].xml") || !parts.some((p) => p.name === "xl/workbook.xml")) {
     return refuse("INGEST_FILE_SIGNATURE", "a ZIP package but not an Excel workbook");
   }
-  const big = expansionTooLarge(parts);
-  if (big) return refuse("INGEST_TOO_LARGE", big);
-  return { parts };
+  const scanned = scanSheets(parts);
+  if (typeof scanned === "string") return refuse("INGEST_TOO_LARGE", scanned);
+  return { parts, formulaCells: scanned.formulaCells };
 }
 
 /** The parts as a stored (uncompressed) ZIP, with UTF-8 names and true CRCs: what exceljs is given to read. */

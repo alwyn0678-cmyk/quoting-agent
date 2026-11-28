@@ -41,7 +41,7 @@ export async function readRateFile(file: RateFile, options: ReadOptions = {}): P
   } else {
     const opened = openPackage(file.name, file.bytes);
     if ("issues" in opened) return { ok: false, issues: opened.issues };
-    read = await readXlsx(opened.parts);
+    read = await readXlsx(opened.parts, opened.formulaCells);
   }
   if ("issues" in read) return { ok: false, issues: read.issues };
   const sha256 = createHash("sha256").update(file.bytes).digest("hex");

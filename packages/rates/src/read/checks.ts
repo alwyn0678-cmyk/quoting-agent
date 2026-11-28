@@ -20,8 +20,16 @@ export const READ_LIMITS = {
   /** A sheet with more rows than one tariff may hold lines is beyond one import. */
   maxRowsPerSheet: MAX_LINES_PER_TARIFF,
   maxColsPerSheet: 256,
-  /** Cells a sheet's merged ranges cover in total: exceljs and the grid expand every merged cell. */
-  maxMergedCellsPerSheet: 50_000,
+  // Per workbook, counted in the inflated sheet XML before exceljs loads anything (it builds every row,
+  // cell, merged cell and defined-name cell as an object, so these bound its memory):
+  /** Cells all merged ranges cover: exceljs and the grid expand every merged cell. */
+  maxMergedCells: 50_000,
+  /** `<row>` elements of all worksheets — formatted empty rows too (the per-sheet cap above counts content). */
+  maxRowElements: 50_000,
+  /** `<c>` elements of all worksheets. */
+  maxCellElements: 250_000,
+  /** Cells all defined names' ranges cover (print areas and filters are defined names). */
+  maxDefinedNameCells: 500_000,
 } as const;
 
 export type FileKind = "xlsx" | "csv";

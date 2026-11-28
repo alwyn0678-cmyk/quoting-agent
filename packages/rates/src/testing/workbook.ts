@@ -129,6 +129,18 @@ export function deflateWithFill(prefix: string, fill: number, suffix: string): U
   return new Uint8Array(Buffer.concat(blocks));
 }
 
+/**
+ * Raw deflate of the concatenated chunks, one chunk at a time (each sync-flushed), so a test can make a part
+ * whose inflated XML is tens of MB — 494,331 numbered rows — without holding that text itself.
+ */
+export function deflateChunks(chunks: Iterable<string>): Uint8Array {
+  const sync = { finishFlush: zlib.constants.Z_SYNC_FLUSH };
+  const blocks: Buffer[] = [];
+  for (const c of chunks) blocks.push(zlib.deflateRawSync(Buffer.from(c), sync));
+  blocks.push(zlib.deflateRawSync(Buffer.alloc(0)));
+  return new Uint8Array(Buffer.concat(blocks));
+}
+
 const MAIN_NS = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
 const REL_NS = "http://schemas.openxmlformats.org/package/2006/relationships";
 const OFFICE_REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
@@ -137,6 +149,8 @@ const OFFICE_REL = "http://schemas.openxmlformats.org/officeDocument/2006/relati
 export interface XmlPackageSpec {
   /** The worksheet's inner XML (default: one cell). */
   sheet?: string;
+  /** Several worksheets' inner XML (sheets S1, S2, …), instead of `sheet`. */
+  sheets?: readonly string[];
   /** The worksheet part's entry, when it is not stored text (a deflated bomb). */
   sheetEntry?: Omit<ZipEntrySpec, "name">;
   /** XML after `<sheets>` in xl/workbook.xml (e.g. `<definedNames>`). */
@@ -156,6 +170,9 @@ export interface XmlPackageSpec {
 export function xmlPackage(spec: XmlPackageSpec = {}): Uint8Array {
   const sheet = spec.sheet
     ?? `<sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>POL</t></is></c><c r="B1"><v>3050</v></c></row></sheetData>`;
+  const n = spec.sheets?.length ?? 1;
+  const ids = Array.from({ length: n }, (_, i) => i + 1);
+  const name = (i: number) => (spec.sheets ? `S${i}` : "S");
   return zipBytes([
     {
       name: "[Content_Types].xml",
@@ -163,8 +180,8 @@ export function xmlPackage(spec: XmlPackageSpec = {}): Uint8Array {
         + `<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>`
         + `<Default Extension="xml" ContentType="application/xml"/>`
         + `<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>`
-        + `<Override PartName="/xl/worksheets/sheet1.xml" `
-        + `ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`
+        + ids.map((i) => `<Override PartName="/xl/worksheets/sheet${i}.xml" `
+          + `ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join("")
         + `${spec.contentTypes ?? ""}</Types>`,
     },
     {
@@ -174,15 +191,19 @@ export function xmlPackage(spec: XmlPackageSpec = {}): Uint8Array {
     },
     {
       name: "xl/workbook.xml",
-      data: `<workbook xmlns="${MAIN_NS}" xmlns:r="${OFFICE_REL}"><sheets><sheet name="S" sheetId="1" r:id="rId1"/></sheets>`
-        + `${spec.workbook ?? ""}</workbook>`,
+      data: `<workbook xmlns="${MAIN_NS}" xmlns:r="${OFFICE_REL}"><sheets>`
+        + ids.map((i) => `<sheet name="${name(i)}" sheetId="${i}" r:id="rId${i}"/>`).join("")
+        + `</sheets>${spec.workbook ?? ""}</workbook>`,
     },
     {
       name: "xl/_rels/workbook.xml.rels",
-      data: `<Relationships xmlns="${REL_NS}"><Relationship Id="rId1" Type="${OFFICE_REL}/worksheet" Target="worksheets/sheet1.xml"/>`
+      data: `<Relationships xmlns="${REL_NS}">`
+        + ids.map((i) => `<Relationship Id="rId${i}" Type="${OFFICE_REL}/worksheet" Target="worksheets/sheet${i}.xml"/>`).join("")
         + `${spec.rels ?? ""}</Relationships>`,
     },
-    { name: "xl/worksheets/sheet1.xml", ...(spec.sheetEntry ?? { data: `<worksheet xmlns="${MAIN_NS}">${sheet}</worksheet>` }) },
+    ...(spec.sheets
+      ? spec.sheets.map((x, i) => ({ name: `xl/worksheets/sheet${i + 1}.xml`, data: `<worksheet xmlns="${MAIN_NS}">${x}</worksheet>` }))
+      : [{ name: "xl/worksheets/sheet1.xml", ...(spec.sheetEntry ?? { data: `<worksheet xmlns="${MAIN_NS}">${sheet}</worksheet>` }) }]),
     ...(spec.parts ?? []),
   ]);
 }
