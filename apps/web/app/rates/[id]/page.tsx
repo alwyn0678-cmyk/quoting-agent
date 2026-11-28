@@ -18,7 +18,7 @@ export default async function RateImportPage({ params }: { params: Promise<{ id:
   if (!user) redirect("/login");
 
   const [view, counts] = await Promise.all([getRateImport(supabase, id), navCountsForTenant(supabase)]);
-  const rows = view ? await relatedSnapshots(supabase, view) : [];
+  const related = view ? await relatedSnapshots(supabase, view) : null;
 
   return (
     <AppShell
@@ -28,8 +28,8 @@ export default async function RateImportPage({ params }: { params: Promise<{ id:
       subtitle={view ? `${view.mapping_id} v${view.mapping_version} · ${view.chip.text}` : "Not found"}
       counts={counts}
     >
-      {view ? (
-        <ImportReport view={view} rows={rows} />
+      {view && related ? (
+        <ImportReport view={view} related={related} />
       ) : (
         <div className="ratewrap">
           <Link href="/rates" className="back">

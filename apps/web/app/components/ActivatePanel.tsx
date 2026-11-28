@@ -70,7 +70,7 @@ export function ActivatePanel({ facts, warnings }: { facts: ActivationFacts; war
         <SubmitButton className="btn primary" disabled={!state.allowed}>
           ✓ Activate import
         </SubmitButton>
-        {state.allowed ? <span className="hint">Activating supersedes the active snapshots listed above from each tariff&apos;s start date.</span> : null}
+        {state.allowed ? <span className="hint">Activating supersedes the active snapshots listed above: a same-id one from its tariff&apos;s start date, a retired one from this import&apos;s earliest start.</span> : null}
       </div>
       {state.reasons.length > 0 ? (
         <ul className="reasons" aria-live="polite">

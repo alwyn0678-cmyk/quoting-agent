@@ -1,5 +1,5 @@
 import Link from "next/link";
-import type { DiffRowView, ImportView, TariffRowView, SnapshotView } from "../../src/lib/rates";
+import type { DiffRowView, ImportView, SnapshotView, Supersession } from "../../src/lib/rates";
 import { diffSummary } from "../../src/lib/rates";
 import { issueLabel, utc, validity } from "../../src/lib/format";
 import { rejectImportAction } from "../actions";
@@ -43,41 +43,77 @@ function SnapshotCell({ s, verb }: { s: SnapshotView | null; verb: string }) {
   );
 }
 
-function Tariffs({ view, rows }: { view: ImportView; rows: TariffRowView[] }) {
+function Tariffs({ view, related }: { view: ImportView; related: Supersession }) {
   if (view.tariffs === null) {
     return <div className="escalation"><strong>Tariffs unreadable.</strong> The stored tariffs could not be read — re-run the import.</div>;
   }
+  const { rows, retired } = related;
   if (rows.length === 0) return <div className="muted">This import carries no tariffs.</div>;
   const pending = PENDING.has(view.status);
   return (
-    <div className="tablewrap">
-      <table className="rt">
-        <thead>
-          <tr>
-            <th>Tariff</th>
-            <th>Version</th>
-            <th>Modes</th>
-            <th>Valid</th>
-            <th className="num">Lines</th>
-            <th>{pending ? "Would supersede" : "Superseded"}</th>
-            {pending ? null : <th>Snapshot written</th>}
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((r) => (
-            <tr key={r.head.id}>
-              <td className="mono nowrap">{r.head.id}</td>
-              <td className="nowrap">{r.head.version}</td>
-              <td>{r.head.modes.join(", ")}</td>
-              <td className="nowrap">{validity(r.head.valid_from, r.head.valid_to)}</td>
-              <td className="num">{r.head.lines}</td>
-              <td>{r.replaces ? <SnapshotCell s={r.replaces} verb="" /> : <span className="muted">{pending ? "nothing — a new tariff" : "—"}</span>}</td>
-              {pending ? null : <td><SnapshotCell s={r.snapshot} verb="" /></td>}
+    <>
+      <div className="tablewrap">
+        <table className="rt">
+          <thead>
+            <tr>
+              <th>Tariff</th>
+              <th>Version</th>
+              <th>Modes</th>
+              <th>Valid</th>
+              <th className="num">Lines</th>
+              <th>{pending ? "Would supersede" : "Superseded"} — same tariff id</th>
+              {pending ? null : <th>Snapshot written</th>}
             </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+          </thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.head.id}>
+                <td className="mono nowrap">{r.head.id}</td>
+                <td className="nowrap">{r.head.version}</td>
+                <td>{r.head.modes.join(", ")}</td>
+                <td className="nowrap">{validity(r.head.valid_from, r.head.valid_to)}</td>
+                <td className="num">{r.head.lines}</td>
+                <td>{r.replaces ? <SnapshotCell s={r.replaces} verb="" /> : <span className="muted">{pending ? "nothing — a new tariff" : "—"}</span>}</td>
+                {pending ? null : <td><SnapshotCell s={r.snapshot} verb="" /></td>}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {retired.length > 0 ? (
+        <>
+          <div className="sectlabel">
+            {pending ? "Would also retire" : "Also retired"} — {retired.length} snapshot{retired.length === 1 ? "" : "s"} of mapping {view.mapping_id}{" "}
+            whose tariff this sheet no longer has{pending && related.retiredFrom ? `, from ${related.retiredFrom}` : ""}
+          </div>
+          <div className="tablewrap">
+            <table className="rt">
+              <thead>
+                <tr>
+                  <th>Tariff</th>
+                  <th>Modes</th>
+                  <th>{pending ? "Would retire" : "Retired"}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {retired.map((s) => (
+                  <tr key={s.id}>
+                    <td className="mono nowrap">{s.tariff_id}</td>
+                    <td>{s.modes.join(", ")}</td>
+                    <td><SnapshotCell s={s} verb="" /></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
+      ) : null}
+      {related.truncated ? (
+        <div className="escalation">
+          <strong>List incomplete.</strong> More snapshots are involved than this page reads; activation supersedes every one of them.
+        </div>
+      ) : null}
+    </>
   );
 }
 
@@ -283,7 +319,7 @@ function Reconciliation({ view }: { view: ImportView }) {
 }
 
 /** The reviewer's report of one rate import (P2a C3): what blocks it, what it changes, and the act. */
-export function ImportReport({ view, rows }: { view: ImportView; rows: TariffRowView[] }) {
+export function ImportReport({ view, related }: { view: ImportView; related: Supersession }) {
   const pending = PENDING.has(view.status);
   const otherBlocking = view.facts.blocking_codes.some((c) => c !== "INGEST_UFN");
   return (
@@ -376,7 +412,7 @@ export function ImportReport({ view, rows }: { view: ImportView; rows: TariffRow
       <Reconciliation view={view} />
 
       <div className="sectlabel">Tariffs in this import</div>
-      <Tariffs view={view} rows={rows} />
+      <Tariffs view={view} related={related} />
 
       <div className="sectlabel">
         {pending ? "Diff against the active snapshot" : "Diff as reviewed — against the snapshot active when the import was made"} — sorted by |Δ %|

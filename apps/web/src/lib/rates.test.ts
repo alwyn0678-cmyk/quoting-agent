@@ -13,6 +13,7 @@ import {
   rejectRateImport,
   rejectionReason,
   IMPORT_PAGE_SIZE,
+  MAPPING_IMPORT_LIMIT,
   SNAPSHOT_LIMIT,
   type RawImportRow,
   type ActivationFacts,
@@ -427,40 +428,79 @@ describe("P2a C3 — one import and the snapshots it touches", () => {
     expect(await getRateImport(fakeReader(() => ({ data: [] })).client, IMPORT_ID)).toBeNull();
   });
 
-  it("an import awaiting review lists the active snapshot each of its tariffs would supersede", async () => {
-    const { client, queries } = fakeReader(() => ({ data: [SNAP()] }));
-    const rows = await relatedSnapshots(client, buildImportView(raw({ import_tariff_heads: [...HEADS, { ...HEADS[0]!, id: "elbkai-lcl", modes: ["LCL"] }] })));
-    expect(queries[0]![0]).toEqual(["from", "tariff_snapshots"]);
-    expect(method(queries[0]!, "filter")).toEqual([["status", "eq", "active"], ["tariff_id", "in", '("elbkai-fcl","elbkai-lcl")']]);
-    expect(String(method(queries[0]!, "select")[0]![0])).not.toMatch(/\btariff\b(?!_id)/); // never the tariff jsonb
-    expect(rows.map((r) => [r.head.id, r.replaces?.version ?? null, r.snapshot])).toEqual([
-      ["elbkai-fcl", "2026-Q4", null],
-      ["elbkai-lcl", null, null], // a new tariff id: nothing to supersede
+  /** The fake answers by table: the mapping's activated imports, then the snapshots. */
+  const byTable = (imports: unknown[], snapshots: unknown[]) => (calls: Call[]) => ({ data: calls[0]![1] === "rate_imports" ? imports : snapshots });
+  const PREV_IMPORT = uuid(50);
+  const TWO_HEADS = [...HEADS, { ...HEADS[0]!, id: "elbkai-lcl", modes: ["LCL"], valid_from: "2026-12-15" }];
+
+  it("an import awaiting review previews every active snapshot activation supersedes (0038): same tariff id, and the rest of its mapping", async () => {
+    const sameId = SNAP(); // the mapping's previous sheet, the same tariff id
+    const fromOtherMapping = SNAP({ id: uuid(103), import_id: uuid(60), tariff_id: "elbkai-lcl", version: "2026-Q3", modes: ["LCL"] });
+    const dropped = SNAP({ id: uuid(102), tariff_id: "elbkai-reefer", version: "2026-Q4" }); // the previous sheet's, not in this one
+    const { client, queries } = fakeReader(byTable([{ id: PREV_IMPORT }], [sameId, dropped, fromOtherMapping]));
+    const s = await relatedSnapshots(client, buildImportView(raw({ import_tariff_heads: TWO_HEADS })));
+    // the mapping's imports with active snapshots, read under the reviewer's own RLS like the import itself
+    expect(queries[0]![0]).toEqual(["from", "rate_imports"]);
+    expect(method(queries[0]!, "select")).toEqual([["id"]]);
+    expect(method(queries[0]!, "filter")).toEqual([["mapping_id", "eq", "elbkai/meridian-fcl"], ["status", "eq", "activated"]]);
+    expect(queries[1]![0]).toEqual(["from", "tariff_snapshots"]);
+    expect(method(queries[1]!, "filter")).toEqual([["status", "eq", "active"]]);
+    expect(method(queries[1]!, "or")).toEqual([[`tariff_id.in.("elbkai-fcl","elbkai-lcl"),import_id.in.(${PREV_IMPORT})`]]);
+    expect(String(method(queries[1]!, "select")[0]![0])).not.toMatch(/\btariff\b(?!_id)/); // never the tariff jsonb
+    expect(s.rows.map((r) => [r.head.id, r.replaces?.version ?? null, r.snapshot])).toEqual([
+      ["elbkai-fcl", "2026-Q4", null], // replaced by the same tariff id, from its new valid_from
+      ["elbkai-lcl", "2026-Q3", null], // the same tariff id from another mapping is replaced too
     ]);
+    expect(s.retired.map((x) => [x.tariff_id, x.version, x.chip.text])).toEqual([["elbkai-reefer", "2026-Q4", "Active"]]);
+    expect(s.retiredFrom).toBe("2026-12-15"); // the import's earliest valid_from (activate_rate_import's v_import_from)
+    expect(s.truncated).toBe(false);
   });
 
-  it("an activated import shows the snapshot it wrote and the one it superseded, per tariff", async () => {
+  it("a mapping's first import supersedes only same-id snapshots: a new tariff id replaces nothing and nothing is retired", async () => {
+    const { client, queries } = fakeReader(byTable([], [SNAP()]));
+    const s = await relatedSnapshots(client, buildImportView(raw({ import_tariff_heads: TWO_HEADS })));
+    expect(method(queries[1]!, "or")).toEqual([['tariff_id.in.("elbkai-fcl","elbkai-lcl")']]);
+    expect(s.rows.map((r) => [r.head.id, r.replaces?.version ?? null])).toEqual([["elbkai-fcl", "2026-Q4"], ["elbkai-lcl", null]]);
+    expect(s.retired).toEqual([]);
+  });
+
+  it("more of the mapping's imports or snapshots than the page reads is said (truncated), never dropped silently", async () => {
+    const many = Array.from({ length: MAPPING_IMPORT_LIMIT + 1 }, (_, i) => ({ id: uuid(200 + i) }));
+    const a = await relatedSnapshots(fakeReader(byTable(many, [])).client, buildImportView(raw()));
+    expect(a.truncated).toBe(true);
+    const lots = Array.from({ length: SNAPSHOT_LIMIT + 1 }, (_, i) => SNAP({ id: uuid(1000 + i), tariff_id: `old-${i}` }));
+    const b = await relatedSnapshots(fakeReader(byTable([{ id: PREV_IMPORT }], lots)).client, buildImportView(raw()));
+    expect([b.truncated, b.retired.length]).toEqual([true, SNAPSHOT_LIMIT]);
+  });
+
+  it("an activated import shows the snapshot it wrote, the one it superseded per tariff, and those of its mapping it retired", async () => {
     const own = SNAP({ id: uuid(101), import_id: IMPORT_ID, version: "2027-Q1", valid_from: "2027-01-01", valid_to: "2027-03-31" });
     const old = SNAP({ status: "superseded", superseded_from: "2027-01-01", superseded_by_import: IMPORT_ID });
-    const { client, queries } = fakeReader(() => ({ data: [own, old] }));
-    const rows = await relatedSnapshots(client, buildImportView(raw({ status: "activated", activated_at: "2026-11-27T11:00:00+00:00" })));
+    const retired = SNAP({ id: uuid(102), tariff_id: "elbkai-reefer", status: "superseded", superseded_from: "2027-01-01", superseded_by_import: IMPORT_ID });
+    const { client, queries } = fakeReader(() => ({ data: [own, old, retired] }));
+    const s = await relatedSnapshots(client, buildImportView(raw({ status: "activated", activated_at: "2026-11-27T11:00:00+00:00" })));
+    expect(queries).toHaveLength(1);
     expect(method(queries[0]!, "or")).toEqual([[`import_id.eq.${IMPORT_ID},superseded_by_import.eq.${IMPORT_ID}`]]);
-    expect(rows).toHaveLength(1);
-    expect(rows[0]!.snapshot?.version).toBe("2027-Q1");
-    expect(rows[0]!.replaces).toMatchObject({ version: "2026-Q4", superseded_from: "2027-01-01", chip: { text: "Superseded" } });
+    expect(method(queries[0]!, "range")).toEqual([[0, SNAPSHOT_LIMIT]]);
+    expect(s.rows).toHaveLength(1);
+    expect(s.rows[0]!.snapshot?.version).toBe("2027-Q1");
+    expect(s.rows[0]!.replaces).toMatchObject({ version: "2026-Q4", superseded_from: "2027-01-01", chip: { text: "Superseded" } });
+    expect(s.retired.map((x) => [x.tariff_id, x.superseded_from])).toEqual([["elbkai-reefer", "2027-01-01"]]);
+    expect(s.retiredFrom).toBeNull();
   });
 
   it("a rejected import, or one whose tariffs are unreadable, reads no snapshots", async () => {
     const { client, queries } = fakeReader(() => ({ data: [] }));
-    expect(await relatedSnapshots(client, buildImportView(raw({ status: "rejected" })))).toEqual(HEADS.map((head) => ({ head, replaces: null, snapshot: null })));
-    expect(await relatedSnapshots(client, buildImportView(raw({ import_tariff_heads: null })))).toEqual([]);
+    const none = { retired: [], retiredFrom: null, truncated: false };
+    expect(await relatedSnapshots(client, buildImportView(raw({ status: "rejected" })))).toEqual({ rows: HEADS.map((head) => ({ head, replaces: null, snapshot: null })), ...none });
+    expect(await relatedSnapshots(client, buildImportView(raw({ import_tariff_heads: null })))).toEqual({ rows: [], ...none });
     expect(queries).toHaveLength(0);
   });
 
-  it("a tariff id outside the database's id pattern never reaches a query filter", async () => {
-    const { client, queries } = fakeReader(() => ({ data: [] }));
+  it("a tariff id outside the database's id pattern, or an import id that is not a uuid, never reaches a query filter", async () => {
+    const { client, queries } = fakeReader(byTable([{ id: 'x),tariff_id.neq.(0' }, { id: PREV_IMPORT }], []));
     await relatedSnapshots(client, buildImportView(raw({ import_tariff_heads: [{ ...HEADS[0]!, id: 'x"),status.eq.(superseded' }, HEADS[0]!] })));
-    expect(method(queries[0]!, "filter")[1]).toEqual(["tariff_id", "in", '("elbkai-fcl")']);
+    expect(method(queries[1]!, "or")).toEqual([[`tariff_id.in.("elbkai-fcl"),import_id.in.(${PREV_IMPORT})`]]);
   });
 });
 

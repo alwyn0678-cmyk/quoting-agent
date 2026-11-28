@@ -17,7 +17,7 @@
  */
 
 import { issueLabel } from "./format";
-import { cursorOf, parseCursor, type RequestsReader } from "./dashboard";
+import { cursorOf, parseCursor, type RequestsQuery, type RequestsReader } from "./dashboard";
 import type { RpcCaller } from "./approve";
 
 const isObj = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null && !Array.isArray(x);
@@ -639,32 +639,74 @@ export interface SnapshotView {
 type RawSnapshot = Omit<SnapshotView, "chip">;
 const buildSnapshot = (s: RawSnapshot): SnapshotView => ({ ...s, modes: Array.isArray(s.modes) ? s.modes : [], chip: snapshotChip(s.status) });
 
-/** One tariff of the import with the snapshot it touches: before activation, the active snapshot it
- *  would supersede; after, the one it superseded and the one it wrote. */
+/** One tariff of the import with the snapshot it touches: before activation, the active snapshot of the same
+ *  tariff id it would supersede; after, the one it superseded and the one it wrote. */
 export interface TariffRowView {
   head: TariffHead;
   replaces: SnapshotView | null;
   snapshot: SnapshotView | null;
 }
 
-const PENDING = new Set(["draft", "blocked", "ready"]);
+/**
+ * Everything an activation supersedes (activate_rate_import, migration 0038): every active snapshot of the
+ * tenant with one of the import's tariff ids — `rows[].replaces`, from that tariff's new valid_from — and every
+ * other active snapshot that came from an import of the same mapping id, any version: the supplier's previous
+ * sheet, whose tariffs this sheet no longer has — `retired`, from the import's earliest valid_from. After
+ * activation, the same split of the snapshots it did supersede.
+ */
+export interface Supersession {
+  rows: TariffRowView[];
+  retired: SnapshotView[];
+  /** Before activation: the date a retired snapshot would stop (the import's earliest valid_from). */
+  retiredFrom: string | null;
+  /** More than the page reads (MAPPING_IMPORT_LIMIT imports, SNAPSHOT_LIMIT snapshots): the lists are incomplete. */
+  truncated: boolean;
+}
 
-export async function relatedSnapshots(client: RequestsReader, view: ImportView): Promise<TariffRowView[]> {
+const PENDING = new Set(["draft", "blocked", "ready"]);
+/** The mapping's activated imports the preview reads — activation leaves one per mapping (0038); past this many
+ *  the preview says it is incomplete. */
+export const MAPPING_IMPORT_LIMIT = 50;
+
+export async function relatedSnapshots(client: RequestsReader, view: ImportView): Promise<Supersession> {
   const heads = view.tariffs ?? [];
-  const ids = [...new Set(heads.map((h) => h.id))].filter((id) => TARIFF_ID_RE.test(id));
-  const rows = (replaces: (h: TariffHead) => SnapshotView | null, own: (h: TariffHead) => SnapshotView | null): TariffRowView[] =>
-    heads.map((head) => ({ head, replaces: replaces(head), snapshot: own(head) }));
-  const none = () => null;
-  if (ids.length === 0 || !(PENDING.has(view.status) || view.activation)) return rows(none, none);
-  const q = client.from("tariff_snapshots").select(SNAPSHOT_COLUMNS);
-  const { data, error } = PENDING.has(view.status)
-    ? await q.filter("status", "eq", "active").filter("tariff_id", "in", `(${ids.map((id) => `"${id}"`).join(",")})`).range(0, ids.length)
-    : await q.or(`import_id.eq.${view.id},superseded_by_import.eq.${view.id}`).range(0, 2 * ids.length);
-  if (error) throw error;
-  const snaps = (data as unknown as RawSnapshot[]).map(buildSnapshot);
-  const pick = (pred: (s: SnapshotView) => boolean) => (h: TariffHead) => snaps.find((s) => s.tariff_id === h.id && pred(s)) ?? null;
-  if (PENDING.has(view.status)) return rows(pick((s) => s.status === "active"), none);
-  return rows(pick((s) => s.superseded_by_import === view.id), pick((s) => s.import_id === view.id));
+  const headIds = new Set(heads.map((h) => h.id));
+  const ids = [...headIds].filter((id) => TARIFF_ID_RE.test(id));
+  const pending = PENDING.has(view.status);
+  const build = (snaps: SnapshotView[], truncated: boolean): Supersession => {
+    // before activation an active snapshot would be superseded; after, the ones this import superseded
+    const superseded = (s: SnapshotView) => (pending ? s.status === "active" : s.superseded_by_import === view.id);
+    const find = (h: TariffHead, pred: (s: SnapshotView) => boolean) => snaps.find((s) => s.tariff_id === h.id && pred(s)) ?? null;
+    return {
+      rows: heads.map((head) => ({
+        head, replaces: find(head, superseded), snapshot: pending ? null : find(head, (s) => s.import_id === view.id),
+      })),
+      retired: snaps.filter((s) => superseded(s) && !headIds.has(s.tariff_id))
+        .sort((a, b) => (a.tariff_id < b.tariff_id ? -1 : a.tariff_id > b.tariff_id ? 1 : 0)),
+      retiredFrom: pending && heads.length > 0 ? heads.map((h) => h.valid_from).sort()[0]! : null,
+      truncated,
+    };
+  };
+  if (ids.length === 0 || !(pending || view.activation)) return build([], false);
+  const read = async (q: RequestsQuery): Promise<Supersession> => {
+    const { data, error } = await q.range(0, SNAPSHOT_LIMIT);
+    if (error) throw error;
+    const all = (data as unknown as RawSnapshot[]).map(buildSnapshot);
+    return build(all.slice(0, SNAPSHOT_LIMIT), all.length > SNAPSHOT_LIMIT);
+  };
+  const snapshots = () => client.from("tariff_snapshots").select(SNAPSHOT_COLUMNS);
+  if (!pending) return read(snapshots().or(`import_id.eq.${view.id},superseded_by_import.eq.${view.id}`));
+  // the mapping's imports that can hold an active snapshot: activation marks an import superseded once none of
+  // its snapshots is active, so only an 'activated' one can
+  const imports = await client.from("rate_imports").select("id")
+    .filter("mapping_id", "eq", view.mapping_id).filter("status", "eq", "activated").range(0, MAPPING_IMPORT_LIMIT);
+  if (imports.error) throw imports.error;
+  const rows = imports.data as { id: unknown }[];
+  const importIds = rows.slice(0, MAPPING_IMPORT_LIMIT).map((r) => r.id).filter((id): id is string => isStr(id) && UUID_RE.test(id));
+  const or = [`tariff_id.in.(${ids.map((id) => `"${id}"`).join(",")})`];
+  if (importIds.length > 0) or.push(`import_id.in.(${importIds.join(",")})`);
+  const r = await read(snapshots().filter("status", "eq", "active").or(or.join(",")));
+  return { ...r, truncated: r.truncated || rows.length > MAPPING_IMPORT_LIMIT };
 }
 
 /** The snapshots view reads at most this many (active first, then newest); it says when there are more. */
