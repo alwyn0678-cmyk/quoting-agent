@@ -670,10 +670,10 @@ select pg_temp.caught('history tenant', '1e440000-0000-4000-8000-0000000000b1', 
 select pg_temp.restore('public.customer_detail(text, int, int)');
 
 -- M13–M14 the search's company scope (customers; requests and quotes)
-select pg_temp.mutate('public.dashboard_search(text)', 'where s.tenant_id = v_tenant and s.sender_address is not null', 'where s.sender_address is not null');
+select pg_temp.mutate('public.dashboard_search(text)', 'where s.tenant_id = $1 and s.sender_address is not null and %s', 'where s.sender_address is not null and %s');
 select pg_temp.caught('search customers tenant', '1e440000-0000-4000-8000-0000000000b1', 'select pg_temp.scope_b()');
 select pg_temp.restore('public.dashboard_search(text)');
-select pg_temp.mutate('public.dashboard_search(text)', 'where s.tenant_id = v_tenant and s.search_text like v_like', 'where s.search_text like v_like');
+select pg_temp.mutate('public.dashboard_search(text)', 'where s.tenant_id = $1 and %s', 'where %s');
 select pg_temp.caught('search requests tenant', '1e440000-0000-4000-8000-0000000000b1', 'select pg_temp.scope_b()');
 select pg_temp.restore('public.dashboard_search(text)');
 
@@ -687,8 +687,8 @@ select pg_temp.mutate('public.dashboard_search(text)', 'where w ~ ''[[:alnum:]]{
 select pg_temp.caught('searchable', '1e440000-0000-4000-8000-0000000000a1', 'select pg_temp.search_a()');
 select pg_temp.restore('public.dashboard_search(text)');
 
--- M17 every word must match (one word would do: "rotterdam jane" would find Jane's other rows)
-select pg_temp.mutate('public.dashboard_search(text)', 'and (select bool_and(strpos(s.search_text, w) > 0) from unnest(v_words) w)', 'and true');
+-- M17 every word must match (the first would do: "jane hamburg" would find all of Jane's rows)
+select pg_temp.mutate('public.dashboard_search(text)', 'generate_series(1, cardinality(v_likes))', 'generate_series(1, 1)');
 select pg_temp.caught('every word', '1e440000-0000-4000-8000-0000000000a1', 'select pg_temp.search_a()');
 select pg_temp.restore('public.dashboard_search(text)');
 

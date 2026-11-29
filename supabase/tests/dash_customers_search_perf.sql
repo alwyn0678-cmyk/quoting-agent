@@ -38,7 +38,7 @@ with base as (
   select gen_random_uuid() as id, t.tenant_id, t.p, g,
          now() - make_interval(secs => (g::numeric * 365 * 86400 / t.n)::double precision) as created_at,
          case when g % 10 < 6 then 'awaiting_review' when g % 10 < 8 then 'escalated' when g % 10 = 8 then 'error' else 'received' end as status,
-         case when g % 5 = 0 then g % 10 else (g * 7919) % t.senders end as sid,
+         case when g % 5 = 0 then (g / 5) % 10 else (g * 7919) % t.senders end as sid,
          (array['FCL', 'LCL', 'AIR', 'FTL', 'LTL'])[1 + g % 5] as mode
     from (values ('0e440000-0000-4000-8000-0000000000f1'::uuid, 'p', 50000, 2500),
                  ('0e440000-0000-4000-8000-0000000000f2'::uuid, 'n', 20000, 1000)) t(tenant_id, p, n, senders),

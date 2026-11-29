@@ -67,7 +67,7 @@
 --     dashboard_search: p_query up to 120 characters (null or longer → 22023). Its words are the folded query split on
 --       whitespace, each at least 2 characters, the first 8 (duplicates dropped). Unless one word has a run of 3 letters or
 --       digits (what a trigram index can use) it finds nothing. A row matches when EVERY word is in it, literally (LIKE with
---       % _ \ escaped; the longest such word goes through the trigram index, the rest are checked by strpos). Returns
+--       % _ \ escaped; every word is its own condition on the trigram index, which intersects them). Returns
 --       results[], customers first, then requests, then quotes, each group newest first:
 --         customer  up to 5 senders whose header matches: id = key, title (the latest display name, else the address),
 --                   subtitle (the address), snippet (the latest matching header), field 'sender', at (last contact),
@@ -79,8 +79,8 @@
 --                   a tie — as a window of 120 characters around the first word found, "…" where it was cut), at (received),
 --                   status, archived, lane, mode, total_minor / currency (a quote's customer-facing total; null for a
 --                   request).
---       It is planned for each query's own words (plan_cache_mode force_custom_plan): a rare word goes through the trigram
---       index, a common one walks the company's newest rows and stops at the sixth.
+--       The three lookups are dynamic SQL planned for each query's own words: the SQL text holds only numbered placeholders
+--       ("s.search_text like $2[1] and …", built from the word count), the escaped words are bound parameters — never text.
 --   SECURITY DEFINER (they read request_search, which no API role can, and the drafts and quotes of many requests) with a
 --   pinned search_path; STABLE; authenticated only.
 --
@@ -101,7 +101,7 @@ parallel safe
 set search_path = public
 as $$
 begin
-  return regexp_replace(normalize(lower(coalesce(p, '')), NFD), '[̀-ͯ]', '', 'g');
+  return regexp_replace(normalize(lower(coalesce(p, '')), NFD), '[\u0300-\u036f]', '', 'g');
 end;
 $$;
 
@@ -625,15 +625,18 @@ language plpgsql
 stable
 security definer
 set search_path = public
-set plan_cache_mode = force_custom_plan
 as $$
 declare
   v_uid       uuid := auth.uid();
   v_tenant    uuid := public.auth_tenant_id();
   v_role      public.tenant_role := public.auth_role();
   v_words     text[];
-  v_main      text;
-  v_like      text;
+  v_likes     text[];
+  v_sender    text;   -- "s.sender_text like $2[1] and s.sender_text like $2[2] …": every word, each an index condition
+  v_text      text;   -- the same on s.search_text
+  v_g         jsonb;
+  v_ids       uuid[];
+  v_qids      uuid[];
   v_customers jsonb;
   v_requests  jsonb;
   v_quotes    jsonb;
@@ -652,24 +655,26 @@ begin
                                      where char_length(t.w) >= 2
                                      group by t.w) x
                     order by x.o limit 8);
-  -- the trigram index needs a run of three letters or digits: the longest such word goes through it
-  select w into v_main from unnest(v_words) w where w ~ '[[:alnum:]]{3}' order by char_length(w) desc, w limit 1;
-  if v_main is null then
+  -- the trigram index needs a run of three letters or digits in one word at least; else nothing is searched
+  if not exists (select 1 from unnest(v_words) w where w ~ '[[:alnum:]]{3}') then
     return jsonb_build_object('results', '[]'::jsonb);
   end if;
-  v_like := public.search_like(v_main);
+  -- Every word is one LIKE (% _ \ escaped) on the trigram-indexed column, so the index intersects them. The SQL text holds
+  -- only these numbered placeholders; the words themselves are bound parameters ($2), never part of the text.
+  v_likes := array(select public.search_like(w) from unnest(v_words) w);
+  v_sender := (select string_agg(format('s.sender_text like $2[%s]', i), ' and ') from generate_series(1, cardinality(v_likes)) i);
+  v_text := (select string_agg(format('s.search_text like $2[%s]', i), ' and ') from generate_series(1, cardinality(v_likes)) i);
 
   -- customers: senders whose header holds every word
-  with g as (
-    select s.sender_address as a, max(s.created_at) as last_at,
-           (array_agg(s.request_id order by s.created_at desc, s.request_id desc))[1] as latest
-      from public.request_search s
-     where s.tenant_id = v_tenant and s.sender_address is not null
-       and s.sender_text like v_like
-       and (select bool_and(strpos(s.sender_text, w) > 0) from unnest(v_words) w)
-     group by s.sender_address
-     order by 2 desc, 1 limit 5
-  )
+  execute format($q$
+    select coalesce(jsonb_agg(jsonb_build_object('a', g.a, 'last_at', g.last_at, 'latest', g.latest) order by g.last_at desc, g.a), '[]'::jsonb)
+      from (select s.sender_address as a, max(s.created_at) as last_at,
+                   (array_agg(s.request_id order by s.created_at desc, s.request_id desc))[1] as latest
+              from public.request_search s
+             where s.tenant_id = $1 and s.sender_address is not null and %s
+             group by s.sender_address
+             order by 2 desc, 1 limit 5) g$q$, v_sender)
+    into v_g using v_tenant, v_likes;
   select coalesce(jsonb_agg(jsonb_build_object(
            'type', 'customer', 'id', public.customer_key(g.a),
            'title', coalesce((select c.sender_name from public.request_search c
@@ -681,23 +686,28 @@ begin
            'count', (select count(*) from public.request_search c where c.tenant_id = v_tenant and c.sender_address = g.a))
          order by g.last_at desc, g.a), '[]'::jsonb)
     into v_customers
-    from g;
+    from jsonb_to_recordset(v_g) as g(a text, last_at timestamptz, latest uuid);
 
-  -- requests (no quote) and quotes (a request with one), each request once
+  -- requests (no quote) and quotes (a request with one), each request once, newest first
+  execute format($q$
+    select coalesce(array_agg(x.id order by x.created_at desc, x.id desc), '{}')
+      from (select s.request_id as id, s.created_at from public.request_search s
+             where s.tenant_id = $1 and %s
+               and not exists (select 1 from public.quotes k where k.request_id = s.request_id)
+             order by s.created_at desc, s.request_id desc limit 6) x$q$, v_text)
+    into v_ids using v_tenant, v_likes;
+  execute format($q$
+    select coalesce(array_agg(x.id order by x.created_at desc, x.id desc), '{}')
+      from (select s.request_id as id, s.created_at from public.request_search s
+             where s.tenant_id = $1 and %s
+               and exists (select 1 from public.quotes k where k.request_id = s.request_id)
+             order by s.created_at desc, s.request_id desc limit 6) x$q$, v_text)
+    into v_qids using v_tenant, v_likes;
+
   with hits as (
-    (select s.request_id as id, false as quoted
-       from public.request_search s
-      where s.tenant_id = v_tenant and s.search_text like v_like
-        and (select bool_and(strpos(s.search_text, w) > 0) from unnest(v_words) w)
-        and not exists (select 1 from public.quotes k where k.request_id = s.request_id)
-      order by s.created_at desc, s.request_id desc limit 6)
+    select h.id, false as quoted from unnest(v_ids) h(id)
     union all
-    (select s.request_id as id, true as quoted
-       from public.request_search s
-      where s.tenant_id = v_tenant and s.search_text like v_like
-        and (select bool_and(strpos(s.search_text, w) > 0) from unnest(v_words) w)
-        and exists (select 1 from public.quotes k where k.request_id = s.request_id)
-      order by s.created_at desc, s.request_id desc limit 6)
+    select h.id, true as quoted from unnest(v_qids) h(id)
   ), rows as (
     select h.quoted, q.created_at, q.id, jsonb_build_object(
              'type', case when h.quoted then 'quote' else 'request' end, 'id', q.id, 'title', left(q.subject, 160),
