@@ -8,6 +8,9 @@
 -- by owners and reviewers only and is append-only for every role (update, delete and truncate refused, the owner
 -- included); nobody but the RPC writes the settings (no API role has DML; a direct write by the owner must be a new,
 -- valid version and is recorded with no actor; a row is born at version 1 and is never deleted, the owner included).
+-- 0043: the company's time zone — an IANA name the database knows (UTC for a new company, Europe/Amsterdam for the seeded
+-- Linkport), refused when unknown on every path (the shape check, a direct write, the owner's save), saved by the owner
+-- like any setting.
 -- Failures are collected and raised together. Rolls back.
 begin;
 
@@ -387,6 +390,78 @@ begin
   end if;
   if (select updated_by from public.company_settings where tenant_id = '0e400000-0000-4000-8000-0000000000a1') is not null then
     insert into cs_failures values ('a direct change kept the previous actor');
+  end if;
+end $$;
+
+-- ── 5. the company's time zone (0043): an IANA name the database knows, UTC by default, Linkport's Amsterdam; the
+--    owner changes it like any setting (version + 1, audited, in the history); an unknown zone is refused on every path ──
+do $$
+declare
+  d jsonb := (select public.company_settings_doc(s) from public.company_settings s where tenant_id = '0e400000-0000-4000-8000-0000000000b1');
+  c record;
+  z text;
+  p text[];
+begin
+  if (select time_zone from public.company_settings where tenant_id = '0e400000-0000-4000-8000-0000000000b1') is distinct from 'UTC' then
+    insert into cs_failures values ('a new company''s time zone is not UTC');
+  end if;
+  if exists (select 1 from public.company_settings where tenant_id = '11111111-1111-4111-8111-111111111111')
+     and (select time_zone from public.company_settings where tenant_id = '11111111-1111-4111-8111-111111111111') is distinct from 'Europe/Amsterdam' then
+    insert into cs_failures values ('the seeded Linkport tenant is not in Europe/Amsterdam');
+  end if;
+  for c in select * from (values
+    ('zone missing',   d - 'time_zone',                                       'missing setting "time_zone"'),
+    ('zone unknown',   jsonb_set(d, '{time_zone}', '"Mars/Olympus"'),         'time_zone must be'),
+    ('zone posix',     jsonb_set(d, '{time_zone}', '"posix/Europe/Amsterdam"'), 'time_zone must be'),
+    ('zone lowercase', jsonb_set(d, '{time_zone}', '"europe/amsterdam"'),     'time_zone must be'),
+    ('zone abbrev',    jsonb_set(d, '{time_zone}', '"CET"'),                  'time_zone must be'),
+    ('zone a number',  jsonb_set(d, '{time_zone}', '1'),                      'time_zone must be'),
+    ('zone empty',     jsonb_set(d, '{time_zone}', '""'),                     'time_zone must be')
+  ) as t(label, doc, expected) loop
+    p := public.company_settings_problems(c.doc);
+    if not exists (select 1 from unnest(p) m where m like c.expected || '%') then
+      insert into cs_failures values (format('time zone check (%s): expected a problem starting %L, got %s', c.label, c.expected, p));
+    end if;
+  end loop;
+  foreach z in array array['UTC', 'Europe/Amsterdam', 'America/Argentina/Buenos_Aires', 'Asia/Kolkata', 'Etc/GMT+5', 'America/Port-au-Prince', 'Pacific/Chatham'] loop
+    if cardinality(public.company_settings_problems(jsonb_set(d, '{time_zone}', to_jsonb(z)))) <> 0 then
+      insert into cs_failures values (format('a valid time zone was refused: %s', z));
+    end if;
+  end loop;
+  begin
+    update public.company_settings set time_zone = 'Mars/Olympus', version = version + 1 where tenant_id = '0e400000-0000-4000-8000-0000000000b1';
+    insert into cs_failures values ('a direct write of an unknown time zone was stored');
+  exception when check_violation then null;
+  end;
+end $$;
+insert into cs_seen select 'b1_now', jsonb_build_object('doc', public.company_settings_doc(s), 'version', s.version)
+  from public.company_settings s where tenant_id = '0e400000-0000-4000-8000-0000000000b1';
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"1e400000-0000-4000-8000-0000000000b1"}', true);
+do $$
+declare b jsonb := (select v from cs_seen where k = 'b1_now');
+begin
+  begin
+    perform public.update_company_settings(jsonb_set(b -> 'doc', '{time_zone}', '"Mars/Olympus"'), (b ->> 'version')::int);
+    insert into cs_failures values ('the owner saved an unknown time zone');
+  exception when check_violation then
+    if sqlerrm not like '%time_zone must be%' then insert into cs_failures values (format('the unknown zone''s refusal reads %L', sqlerrm)); end if;
+  end;
+  insert into cs_seen values ('tz_save', public.update_company_settings(jsonb_set(b -> 'doc', '{time_zone}', '"Asia/Singapore"'), (b ->> 'version')::int));
+end $$;
+reset role;
+do $$
+declare b jsonb := (select v from cs_seen where k = 'b1_now'); r jsonb := (select v from cs_seen where k = 'tz_save');
+begin
+  if r -> 'changed' is distinct from '["time_zone"]'::jsonb or (r ->> 'version')::int <> (b ->> 'version')::int + 1
+     or (select time_zone from public.company_settings where tenant_id = '0e400000-0000-4000-8000-0000000000b1') is distinct from 'Asia/Singapore' then
+    insert into cs_failures values (format('the owner''s time zone save returned %s', r - 'settings'));
+  end if;
+  if not exists (select 1 from public.company_settings_history h where h.tenant_id = '0e400000-0000-4000-8000-0000000000b1'
+                  and h.version = (r ->> 'version')::int and h.settings ->> 'time_zone' = 'Asia/Singapore' and h.changed_by_email = 'owner-b@test.local')
+     or not exists (select 1 from public.audit_log l where l.tenant_id = '0e400000-0000-4000-8000-0000000000b1' and l.event = 'company_settings_updated'
+                     and l.detail -> 'changed' = '["time_zone"]'::jsonb and l.actor_email = 'owner-b@test.local') then
+    insert into cs_failures values ('the time zone change is not in the history and the audit log');
   end if;
 end $$;
 
