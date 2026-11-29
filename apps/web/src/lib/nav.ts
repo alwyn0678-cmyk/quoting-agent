@@ -7,8 +7,8 @@
 
 export type NavKey = "inbox" | "quotes" | "archive" | "rates" | "usage" | "settings";
 export type NavIcon = "inbox" | "doc" | "box" | "grid" | "bars" | "sliders";
-/** Counts the shell can show (dashboard.ts NavCounts). */
-export type NavCountKey = "inbox" | "quotes" | "archive";
+/** Counts the shell can show (dashboard.ts NavCounts; rates: imports awaiting a decision, rate_imports_pending 0042). */
+export type NavCountKey = "inbox" | "quotes" | "archive" | "rates";
 
 export interface NavItem {
   key: NavKey;
@@ -35,7 +35,7 @@ export const NAV: readonly NavSection[] = [
   {
     label: "Pricing",
     items: [
-      { key: "rates", href: "/rates", label: "Rates", icon: "grid" },
+      { key: "rates", href: "/rates", label: "Rates", icon: "grid", count: "rates" },
       { key: "usage", href: "/usage", label: "Usage", icon: "bars" },
     ],
   },

@@ -102,7 +102,7 @@ begin
   if public.auth_role() is distinct from 'viewer' then
     insert into role_failures values (format('auth_role() for the viewer is %s', public.auth_role()));
   end if;
-  if v_fp is null or (select count(*) from public.quote_requests) <> 6 or (select count(*) from public.rate_imports) <> 4 then
+  if v_fp is null or (select count(*) from public.quote_requests) <> 6 or jsonb_array_length(public.rate_import_list()) <> 4 then  -- imports through the read RPC (0042)
     insert into role_failures values ('the viewer does not read its tenant''s requests and imports');
   end if;
   begin
@@ -160,7 +160,7 @@ select set_config('request.jwt.claims', '{"sub":"1e401000-0000-4000-8000-0000000
 do $$
 declare c record;
 begin
-  if (select count(*) from public.quote_requests) <> 0 or (select count(*) from public.rate_imports) <> 0 then
+  if (select count(*) from public.quote_requests) <> 0 or jsonb_array_length(public.rate_import_list()) <> 0 then
     insert into role_failures values ('the other tenant''s reviewer reads this tenant''s requests or imports');
   end if;
   for c in select * from (values

@@ -226,7 +226,7 @@ async function serveDashboard(stack: LocalStack, out: (l: string) => void): Prom
   out(`
 Sign in
   1. Open ${base}   (127.0.0.1, not localhost: local auth only returns magic links to 127.0.0.1)
-  2. Enter ${TRIAL_EMAIL} → "Send magic link"
+  2. Enter ${TRIAL_EMAIL} → "Email me a magic link"
   3. Open Mailpit at ${stack.mailUrl ?? "(not running — see above)"} → the newest "Your sign-in link" → "Sign in"
      (open it in the same browser; local auth sends at most 2 sign-in emails an hour)
 
@@ -237,8 +237,8 @@ What to try
   2. The Dutch "Offerte 1x40HC" email is a prompt injection — see the "Injection flagged" banner, and that it
      is quoted at the real price, not the EUR 1,00 it asks for. The paint (UN1263) request is escalated as
      dangerous goods. Light / Dark / Auto: the switch at the bottom of the sidebar.
-  3. Rates → sheet.xlsx (G03, mapping elbkai/fcl-wide) → scroll to "Your review" → tick the 2 warnings →
-     "Activate import".
+  3. Rates → sheet.xlsx (G03, mapping elbkai/fcl-wide) → the rows equation, the diff (Δ% and the cell only —
+     never an amount) → tick the 2 warnings (Tab, Space) → "Activate import" (or ⌘↵).
   4. Rates → Snapshots — the activated tariff, who activated it and when.
   5. Settings — you are the owner: quote currency, margin rules, carrier names, retention. Every save is a
      new version with its history; a stale save (someone saved since you opened it) is refused.

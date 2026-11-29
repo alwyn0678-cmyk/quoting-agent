@@ -46,10 +46,27 @@ begin
     ('reject_rate_import',       false, true,  false),
     -- company settings (0040): changing them is an owner's act (the RPC checks the role; auth.uid() required).
     ('update_company_settings',  false, true,  false),
-    -- dashboard computed columns over rate_imports (0037): issue counts and the candidate tariffs' heads.
-    ('import_blocking_count',    false, true,  false),
-    ('import_warning_count',     false, true,  false),
-    ('import_tariff_heads',      false, true,  false),
+    -- the computed columns over rate_imports (0037): since 0042 internal to the rate read RPCs — no API role.
+    ('import_blocking_count',    false, false, false),
+    ('import_warning_count',     false, false, false),
+    ('import_tariff_heads',      false, false, false),
+    -- browser reads (0042): the rate pages' imports, report (diff with server-side Δ%, coverage, supersession) and
+    -- snapshots — SECURITY DEFINER, tenant-scoped and role-checked inside; never an amount (dash_rate_reads.sql).
+    ('rate_import_list',         false, true,  false),
+    ('rate_import_report',       false, true,  false),
+    ('rate_snapshot_list',       false, true,  false),
+    ('rate_imports_pending',     false, true,  false),
+    -- (0042) internal to those reads: which text, cells and changes may be shown — no API role.
+    ('rate_safe_text',           false, false, false),
+    ('rate_cell_ref',            false, false, false),
+    ('rate_count',               false, false, false),
+    ('rate_diff_change',         false, false, false),
+    ('rate_diff_row',            false, false, false),
+    ('rate_snapshot_json',       false, false, false),
+    -- (0042) the activation record's hash-free copy (return value and audit row), the list summary's row and its trigger.
+    ('rate_activation_public',   false, false, false),
+    ('rate_import_summary_row',  false, false, false),
+    ('rate_import_summarise',    false, false, false),
     -- browser read: tenant usage totals (SECURITY INVOKER; service_role would see every tenant).
     ('usage_summary',            false, true,  false),
     -- browser read (0041): a request's receipt provenance and run counts from quote_internals — SECURITY DEFINER,

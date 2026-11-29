@@ -30,6 +30,9 @@ describe("shell — the navigation model", () => {
     expect(navCount(inbox, { inbox: 0 })).toBeNull();
     expect(navCount(inbox, undefined)).toBeNull();
     expect(navCount(rates, { inbox: 6 })).toBeNull();
+    // Rates counts the imports awaiting a decision (rate_imports_pending, 0042)
+    expect(navCount(rates, { rates: 2 })).toBe(2);
+    expect(navCount(rates, { rates: 0 })).toBeNull();
   });
 
   it("avatar initials: a company's first two words (legal suffix dropped), an address's first letter", () => {

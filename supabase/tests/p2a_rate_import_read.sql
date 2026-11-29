@@ -1,10 +1,10 @@
--- P2a C3 (migration 0037): the dashboard's read path over rate_imports.
+-- P2a C3 (migration 0037): the computed columns over rate_imports — since 0042 definer-internal helpers of the
+-- read RPCs (rate_import_list / rate_import_report, proof dash_rate_reads.sql), no longer the browser's.
 -- Proves: import_blocking_count counts every issue whose severity is not exactly 'warn' and
 -- import_warning_count the 'warn' ones; import_tariff_heads returns, per candidate tariff in import order,
 -- its id, version, valid_from, valid_to (null under INGEST_UFN), distinct line modes (sorted) and line
--- count — without the rate lines; a reviewer reads them only on their own tenant's imports (RLS on
--- rate_imports — another tenant's import yields no row); anon cannot execute them. Failures are
--- collected and raised together. Rolls back.
+-- count — without the rate lines; a reviewer can neither read rate_imports directly nor execute them, and
+-- no API role executes them (0042). Failures are collected and raised together. Rolls back.
 begin;
 
 create temp table read_failures (msg text) on commit drop;
@@ -58,9 +58,7 @@ begin
 end $$;
 reset role;
 
--- ── 1. tenant A's reviewer reads the counts and heads of its own import ──
-set local role authenticated;
-select set_config('request.jwt.claims', '{"sub":"1e367000-0000-4000-8000-0000000000a1"}', true);
+-- ── 1. the counts and heads of an import (computed as the owner — the read RPCs run as their owner) ──
 do $$
 declare r record;
         expected jsonb := '[{"id":"air","version":"v1","valid_from":"2026-12-01","valid_to":null,"modes":["AIR"],"lines":1},
@@ -69,7 +67,7 @@ begin
   select public.import_blocking_count(i) as blocking, public.import_warning_count(i) as warnings, public.import_tariff_heads(i) as heads
     into r from public.rate_imports i where i.id = (select id from imp where k = 'a');
   if not found then
-    insert into read_failures values ('the reviewer cannot read their own import');
+    insert into read_failures values ('the import was not stored');
   else
     if r.blocking <> 1 or r.warnings <> 2 then
       insert into read_failures values (format('counts blocking %s / warnings %s (expected 1 / 2)', r.blocking, r.warnings));
@@ -78,22 +76,35 @@ begin
       insert into read_failures values (format('tariff heads %s', r.heads));
     end if;
   end if;
-  -- ── 2. another tenant's import is invisible, so nothing of it can be computed ──
-  if exists (select 1 from public.rate_imports i where i.id = (select id from imp where k = 'b')) then
-    insert into read_failures values ('a reviewer reads another tenant''s import');
-  end if;
+end $$;
+
+-- ── 2. a reviewer reads neither the table nor the computed columns directly (0042: through the read RPCs only) ──
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"1e367000-0000-4000-8000-0000000000a1"}', true);
+do $$
+begin
+  begin
+    perform 1 from public.rate_imports i where i.id = (select id from imp where k = 'a');
+    insert into read_failures values ('a reviewer reads rate_imports directly');
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    perform public.import_tariff_heads(null::public.rate_imports);
+    insert into read_failures values ('a reviewer executes import_tariff_heads');
+  exception when insufficient_privilege then null;
+  end;
 end $$;
 reset role;
 select set_config('request.jwt.claims', '', true);
 
--- ── 3. execute rights: authenticated only ──
+-- ── 3. execute rights: no API role (definer-internal since 0042) ──
 do $$
 declare f text;
 begin
   foreach f in array array['import_blocking_count(public.rate_imports)', 'import_warning_count(public.rate_imports)', 'import_tariff_heads(public.rate_imports)'] loop
     if has_function_privilege('anon', 'public.' || f, 'EXECUTE') or has_function_privilege('service_role', 'public.' || f, 'EXECUTE')
-       or not has_function_privilege('authenticated', 'public.' || f, 'EXECUTE') then
-      insert into read_failures values (format('%s: EXECUTE is not authenticated-only', f));
+       or has_function_privilege('authenticated', 'public.' || f, 'EXECUTE') then
+      insert into read_failures values (format('%s: an API role can EXECUTE it', f));
     end if;
   end loop;
 end $$;
@@ -109,4 +120,4 @@ end $$;
 
 rollback;
 
-select 'PASS: issue counts follow the database''s blocking rule; tariff heads carry id, version, validity, modes and line count; RLS scopes them; authenticated-only' as result;
+select 'PASS: issue counts follow the database''s blocking rule; tariff heads carry id, version, validity, modes and line count; no API role reads them directly' as result;

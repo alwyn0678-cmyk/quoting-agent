@@ -3,6 +3,7 @@ import { cookies } from "next/headers";
 import type { ReactNode } from "react";
 import { agentActivity, readLastRunAt, type AgentActivity } from "../../src/lib/agent";
 import { FLASH_COOKIE } from "../../src/lib/flash";
+import { countPendingImports } from "../../src/lib/rates";
 import { NAV, initials, navCount, type NavCountKey, type NavKey } from "../../src/lib/nav";
 import { ROLE_LABEL, ROLE_SUMMARY, readTenantName, type Role } from "../../src/lib/roles";
 import { createSupabaseServerClient } from "../../lib/supabase/server";
@@ -48,13 +49,16 @@ export async function AppShell({
 }) {
   const flash = (await cookies()).get(FLASH_COOKIE)?.value ?? null;
   const supabase = await createSupabaseServerClient();
-  const [tenant, activity] = await Promise.all([
+  const [tenant, activity, pendingImports] = await Promise.all([
     readTenantName(supabase).catch((e: unknown) => (console.error("shell: could not read the tenant name", e), null)),
     readLastRunAt(supabase).then(
       (at): AgentActivity => agentActivity(at, new Date()),
       (e: unknown): AgentActivity => (console.error("shell: could not read the agent's last run", e), { label: "Agent activity unavailable", tone: "none", title: "The agent's last run could not be read." }),
     ),
+    // rate imports awaiting a decision (rate_imports_pending, 0042) — no count when it cannot be read
+    countPendingImports(supabase),
   ]);
+  const allCounts: Partial<Record<NavCountKey, number>> = { ...counts, ...(pendingImports === null ? {} : { rates: pendingImports }) };
   const roleLine = role ? `${ROLE_LABEL[role]} · ${ROLE_SHORT[role]}` : "No company role";
 
   return (
@@ -90,7 +94,7 @@ export async function AppShell({
               <div className="nav-lbl">{section.label}</div>
               <ul>
                 {section.items.map((item) => {
-                  const n = navCount(item, counts);
+                  const n = navCount(item, allCounts);
                   const on = item.key === active;
                   return (
                     <li key={item.key}>
@@ -98,7 +102,7 @@ export async function AppShell({
                         <Icon name={item.icon} size={17} />
                         <span className="nav-t">{item.label}</span>
                         {n !== null ? (
-                          <span className="nav-ct num" aria-label={`${n} ${item.key === "quotes" ? "awaiting review" : "open"}`}>
+                          <span className="nav-ct num" aria-label={`${n} ${item.key === "quotes" ? "awaiting review" : item.key === "rates" ? "awaiting a decision" : "open"}`}>
                             {n}
                           </span>
                         ) : null}

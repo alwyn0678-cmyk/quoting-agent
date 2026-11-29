@@ -223,10 +223,13 @@ async function main(): Promise<void> {
   const { count: early } = await admin.from("tariff_snapshots").select("*", { count: "exact", head: true }).eq("tenant_id", T);
   check("no snapshot exists before the reviewer's activation", early === 0);
   const first = must(await reviewer.rpc("activate_rate_import", { p_import_id: importId, p_acknowledged_warning_codes: [warning.code] }), "activate");
-  const result = first.data as { snapshots: { tariff_id: string }[]; diff_hash: string };
+  const result = first.data as { snapshots: { tariff_id: string }[]; diff_hash?: string };
   check("the acknowledged activation writes one snapshot per tariff", result.snapshots.map((s) => s.tariff_id).sort().join(",") === "linkport-air,linkport-ltl", result);
-  check("the activation records the import's diff hash", result.diff_hash === imp.diff_hash);
-  const snapProv = must(await reviewer.from("tariff_snapshots").select("tariff_id, provenance, canonical_hash").eq("import_id", importId), "read snapshot provenance").data ?? [];
+  // since migration 0042 the caller gets the hash-free copy; the import row keeps the full record (read as the worker)
+  const stored = must(await admin.from("rate_imports").select("activation").eq("id", importId).single(), "read activation").data!.activation as { diff_hash?: string };
+  check("the activation records the import's diff hash on the import row, and returns none", stored.diff_hash === imp.diff_hash && result.diff_hash === undefined);
+  // read as the worker: since migration 0042 a browser session has no direct read of tariff_snapshots (its tariff holds buy rates)
+  const snapProv = must(await admin.from("tariff_snapshots").select("tariff_id, provenance, canonical_hash").eq("import_id", importId), "read snapshot provenance").data ?? [];
   check("each snapshot carries the provenance of its own lines (a receipt's line links to its sheet cells)",
     snapProv.length === 2 && snapProv.every((s) => isDeepStrictEqual(s.provenance, provenance(sheet.filter((t) => t.id === s.tariff_id)))), snapProv);
   const canonicalOf = new Map(snapProv.map((s) => [s.tariff_id as string, s.canonical_hash as string]));
@@ -298,7 +301,7 @@ async function main(): Promise<void> {
   check("loadTariff accepts the filled snapshot: the tariff and every line end on the reviewer's date",
     ufnTariff !== undefined && ufnTariff.valid_to === END && ufnTariff.lines.every((l) => l.valid_to === END),
     loaded instanceof Error ? loaded.message : loaded.map((t) => [t.id, t.valid_to]));
-  const ufnSnap = must(await other.from("tariff_snapshots").select("reviewer_valid_to, valid_to, provenance").eq("import_id", ufnImport).single(), "read UFN snapshot").data!;
+  const ufnSnap = must(await admin.from("tariff_snapshots").select("reviewer_valid_to, valid_to, provenance").eq("import_id", ufnImport).single(), "read UFN snapshot").data!;
   check("the end date is recorded as the reviewer's on the snapshot",
     ufnSnap.reviewer_valid_to === END && (ufnSnap.provenance as { reviewer?: { valid_to?: string; by_email?: string } }).reviewer?.valid_to === END
       && (ufnSnap.provenance as { reviewer?: { by_email?: string } }).reviewer?.by_email === EMAIL_W, ufnSnap);

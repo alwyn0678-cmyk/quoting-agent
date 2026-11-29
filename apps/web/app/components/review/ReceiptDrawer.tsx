@@ -118,7 +118,12 @@ export function ReceiptDrawer({ provenance, options, guardPassed }: { provenance
                   <span className="code">{line.tariff_version}</span>
                   {snap ? <> · valid {dayMonthYear(snap.valid_from)} – {dayMonthYear(snap.valid_to)}</> : null}
                   <span className="sub">
-                    {line.tariff_id} · <span className="code">{line.content_hash.slice(0, 12)}</span>
+                    {line.tariff_id}
+                    {snap?.id ? (
+                      <>
+                        {" "}· snapshot <span className="code">{snap.id.slice(0, 8)}</span>
+                      </>
+                    ) : null}
                   </span>
                 </div>
               </li>

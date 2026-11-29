@@ -1,8 +1,11 @@
--- P2a B1 (migration 0036): the browser reads its own tenant's rate data, and nothing else.
--- Proves: a reviewer sees exactly their tenant's mappings, imports and snapshots (RLS through
--- auth_tenant_id()), never another tenant's; a signed-in user with no tenant sees none; anon has no
--- access at all; service_role (the worker) reads every tenant's snapshots (it scopes by tenant in
--- code / get_tariff_snapshots). Failures are collected and raised together. Rolls back.
+-- P2a B1 (migration 0036), narrowed by 0042: the browser has no direct read of the rate tables any more — their
+-- jsonb holds buy amounts (a tariff's charges, a diff's sides, a mapping constant's rate). It reads rate data only
+-- through the read RPCs (rate_import_list / rate_import_report / rate_snapshot_list, proof dash_rate_reads.sql).
+-- Proves: a signed-in reviewer (of either tenant) and a user with no tenant cannot SELECT rate_mappings,
+-- rate_imports or tariff_snapshots; anon has no access at all; the RLS read policies stay in place (inert without
+-- the grant — they scope a reviewer to their tenant if a grant is ever re-added); service_role (the worker) reads
+-- every tenant's snapshots (it scopes by tenant in code / get_tariff_snapshots). Failures are collected and raised
+-- together. Rolls back.
 begin;
 
 create temp table rls_failures (msg text) on commit drop;
@@ -49,39 +52,34 @@ do $$ begin perform public.activate_rate_import((select id from imp where k = '0
 select set_config('request.jwt.claims', '{"sub":"1e366000-0000-4000-8000-0000000000b1"}', true);
 do $$ begin perform public.activate_rate_import((select id from imp where k = '0e366000-0000-4000-8000-0000000000b1'), null); end $$;
 
--- ── 1. each reviewer sees exactly their own tenant's rows ──
-create function pg_temp.visible() returns text language sql as $$
-  select format('mappings %s, imports %s, snapshots %s',
-    (select coalesce(string_agg(distinct tenant_id::text, ','), '-') from public.rate_mappings),
-    (select coalesce(string_agg(distinct tenant_id::text, ','), '-') from public.rate_imports),
-    (select coalesce(string_agg(distinct tenant_id::text, ','), '-') from public.tariff_snapshots))
-$$;
-do $$
-declare v text := pg_temp.visible();
+-- ── 1–2. no signed-in user reads the tables directly: tenant B's and A's reviewers, and a user with no tenant ──
+create function pg_temp.direct_reads(p_who text) returns void language plpgsql as $f$
+declare r text;
 begin
-  if v <> 'mappings 0e366000-0000-4000-8000-0000000000b1, imports 0e366000-0000-4000-8000-0000000000b1, snapshots 0e366000-0000-4000-8000-0000000000b1' then
-    insert into rls_failures values (format('tenant B''s reviewer sees %s', v));
-  end if;
-end $$;
+  foreach r in array array['rate_mappings', 'rate_imports', 'tariff_snapshots'] loop
+    begin
+      execute format('select count(*) from public.%I', r);
+      insert into rls_failures values (format('%s can SELECT %s directly', p_who, r));
+    exception when insufficient_privilege then null;
+    end;
+  end loop;
+end $f$;
+select pg_temp.direct_reads('tenant B''s reviewer');
 select set_config('request.jwt.claims', '{"sub":"1e366000-0000-4000-8000-0000000000a1"}', true);
-do $$
-declare v text := pg_temp.visible();
-begin
-  if v <> 'mappings 0e366000-0000-4000-8000-0000000000a1, imports 0e366000-0000-4000-8000-0000000000a1, snapshots 0e366000-0000-4000-8000-0000000000a1' then
-    insert into rls_failures values (format('tenant A''s reviewer sees %s', v));
-  end if;
-end $$;
--- ── 2. a signed-in user with no tenant sees nothing ──
+select pg_temp.direct_reads('tenant A''s reviewer');
 select set_config('request.jwt.claims', '{"sub":"1e366000-0000-4000-8000-0000000000c1"}', true);
-do $$
-declare v text := pg_temp.visible();
-begin
-  if v <> 'mappings -, imports -, snapshots -' then
-    insert into rls_failures values (format('a user without a tenant sees %s', v));
-  end if;
-end $$;
+select pg_temp.direct_reads('a user without a tenant');
 reset role;
 select set_config('request.jwt.claims', '', true);
+-- the tenant read policies are still in place (a defence if a grant is ever re-added)
+do $$
+begin
+  if (select count(*) from pg_policies where schemaname = 'public'
+        and policyname in ('rate_mappings_read', 'rate_imports_read', 'tariff_snapshots_read')
+        and qual like '%auth_tenant_id()%') <> 3 then
+    insert into rls_failures values ('a tenant read policy on the rate tables is missing');
+  end if;
+end $$;
 
 -- ── 3. anon has no access ──
 set local role anon;
@@ -120,4 +118,4 @@ end $$;
 
 rollback;
 
-select 'PASS: rate mappings, imports and snapshots are readable by their own tenant''s reviewers only; anon has no access' as result;
+select 'PASS: no browser role reads rate mappings, imports or snapshots directly (0042); the worker reads every snapshot' as result;

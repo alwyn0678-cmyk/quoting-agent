@@ -27,6 +27,9 @@ const PATHS = {
   signout: <><path d="M8 4H5.5A1.5 1.5 0 0 0 4 5.5v9A1.5 1.5 0 0 0 5.5 16H8" /><path d="M12 6.5 15.5 10 12 13.5M15.5 10H8" /></>,
   clock: <><circle cx="10" cy="10" r="6.5" /><path d="M10 6.5V10l2.5 1.5" /></>,
   alert: <><path d="M10 3.5 17 16H3z" /><path d="M10 8.5v3.2" /><circle cx="10" cy="13.9" r=".6" fill="currentColor" /></>,
+  sheet: <><path d="M6 3h6l3 3v11H6z" /><path d="M12 3v3h3M8 9.5h5M8 12.5h5M10.5 9.5v5" /></>,
+  eyeoff: <><path d="M3 3l14 14M8.2 5.3A7.6 7.6 0 0 1 10 5c4.2 0 6.8 4.2 7 5a9.4 9.4 0 0 1-2.2 2.8M5.4 6.9C3.9 8 3.1 9.4 3 10c.2.8 2.8 5 7 5 1 0 1.9-.2 2.7-.6" /></>,
+  layers: <><path d="m10 3 7 3.8-7 3.8-7-3.8z" /><path d="m3 10.2 7 3.8 7-3.8M3 13.6l7 3.8 7-3.8" /></>,
 } as const;
 
 export type IconName = keyof typeof PATHS;

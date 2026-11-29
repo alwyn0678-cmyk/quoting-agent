@@ -1,0 +1,104 @@
+/* ============================================================================
+   Stage 2: sign-in, usage, settings and the loading skeleton on the Adaptive tokens (app/theme.css).
+   ============================================================================ */
+
+/* ── Sign-in ────────────────────────────────────────────────────────────── */
+.lg { display: grid; grid-template-columns: minmax(360px, 0.95fr) minmax(0, 1.05fr); min-height: 100vh; background: var(--s-main); }
+.lg-brand {
+  position: relative; display: flex; flex-direction: column; gap: 28px; padding: 40px 48px; overflow: hidden;
+  background: var(--s-rail); border-right: 1px solid var(--b-1);
+}
+.lg-brand::after {
+  content: ""; position: absolute; inset: auto -120px -160px auto; width: 420px; height: 420px; border-radius: 50%;
+  background: radial-gradient(closest-side, var(--acc-tint), transparent); pointer-events: none;
+}
+.lg-mark { display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: 15px; letter-spacing: -0.01em; color: var(--t-1); }
+.lg-mark .logo { border-radius: 7px; }
+.lg-mark.sm { display: none; }
+.lg-pitch { margin-top: auto; margin-bottom: auto; max-width: 440px; position: relative; z-index: 1; }
+.lg-title { margin: 0 0 26px; font: 400 38px/1.08 var(--f-serif); letter-spacing: -0.028em; color: var(--t-1); text-wrap: balance; }
+.lg-pitch ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 16px; }
+.lg-pitch li { display: grid; grid-template-columns: 30px minmax(0, 1fr); gap: 12px; align-items: start; font-size: 13px; line-height: 1.55; color: var(--t-2); }
+.lg-pitch li svg.i { display: block; width: 30px; height: 30px; padding: 7px; border-radius: 9px; background: var(--s-raised); color: var(--acc); box-shadow: var(--shadow-sm); }
+.lg-pitch li b { display: block; color: var(--t-1); font-weight: 600; }
+.lg-foot { margin: 0; font-size: 12px; color: var(--t-3); position: relative; z-index: 1; }
+.lg-main { display: grid; place-items: center; padding: 40px 24px; }
+.lg-card { width: 100%; max-width: 380px; }
+.lg-card h1 { margin: 0; font: 400 34px/1.05 var(--f-serif); letter-spacing: -0.025em; color: var(--t-1); }
+.lg-lead { margin: 8px 0 24px; font-size: 13.5px; line-height: 1.55; color: var(--t-3); }
+.lg-card form { display: flex; flex-direction: column; gap: 8px; }
+.lg-card label { font-size: 12.5px; font-weight: 550; color: var(--t-2); }
+.lg-card input {
+  height: 44px; padding: 0 13px; border: 0; border-radius: 10px; background: var(--s-raised); box-shadow: inset 0 0 0 1px var(--b-3);
+  color: var(--t-1); font: inherit; font-size: 15px;
+}
+.lg-card input::placeholder { color: var(--t-3); }
+.lg-card input:focus { outline: none; box-shadow: inset 0 0 0 1.5px var(--acc), 0 0 0 4px var(--acc-tint); }
+.lg-card input[aria-invalid="true"] { box-shadow: inset 0 0 0 1.5px var(--dng), 0 0 0 4px var(--dng-tint); }
+.lg-go {
+  display: flex; align-items: center; justify-content: center; gap: 8px; height: 46px; margin-top: 8px; border: 0; border-radius: 10px;
+  background: var(--ink-btn); color: var(--ink-btn-fg); font: inherit; font-size: 14.5px; font-weight: 600; cursor: pointer; box-shadow: var(--shadow-btn);
+  transition: transform 0.15s var(--ease), filter 0.15s var(--ease);
+}
+.lg-go:hover:not(:disabled) { filter: brightness(1.08); }
+.lg-go:active:not(:disabled) { transform: scale(0.985); }
+.lg-go:disabled { opacity: 0.6; cursor: default; }
+.lg-note { margin: 16px 0 0; font-size: 12px; line-height: 1.5; color: var(--t-3); }
+.lg-err {
+  display: flex; gap: 7px; align-items: flex-start; margin: 4px 0 2px; padding: 9px 11px; border-radius: 9px; font-size: 12.5px; line-height: 1.45;
+  background: var(--dng-tint); box-shadow: inset 0 0 0 1px var(--dng-line); color: var(--dng-text);
+}
+.lg-err svg.i { margin-top: 2px; color: var(--dng); flex: none; }
+.lg-card > .lg-err { margin: -10px 0 18px; }
+.lg-sent { display: flex; flex-direction: column; align-items: flex-start; }
+.lg-ic { display: grid; place-items: center; width: 48px; height: 48px; margin-bottom: 18px; border-radius: 14px; background: var(--acc-tint); color: var(--acc-text); box-shadow: inset 0 0 0 1px var(--acc-line); }
+.lg-sent p { margin: 10px 0 0; font-size: 13.5px; line-height: 1.55; color: var(--t-2); }
+.lg-sent p b { color: var(--t-1); font-weight: 600; overflow-wrap: anywhere; }
+.lg-sent .lg-to { margin-top: 6px; font-size: 13px; color: var(--t-3); }
+.lg-sent .lg-hint { font-size: 12.5px; color: var(--t-3); }
+.lg-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 22px; }
+@media (max-width: 879px) {
+  .lg { grid-template-columns: minmax(0, 1fr); }
+  .lg-brand { display: none; }
+  .lg-main { place-items: start center; padding: 48px 20px 32px; background: var(--s-list); }
+  .lg-card { padding: 28px 22px; border-radius: 18px; background: var(--s-raised); box-shadow: var(--shadow-pop); }
+  .lg-mark.sm { display: flex; margin-bottom: 26px; }
+  .lg-card h1 { font-size: 30px; }
+}
+
+/* ── Usage ──────────────────────────────────────────────────────────────── */
+.kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; margin-bottom: 26px; }
+.kpi { display: flex; flex-direction: column; gap: 4px; padding: 14px 16px 13px; border-radius: 12px; background: var(--s-raised); box-shadow: var(--shadow-sm); min-width: 0; }
+.kpi-l { font-size: 12px; font-weight: 500; color: var(--t-3); }
+.kpi-total { font: 400 30px/1.05 var(--f-serif); letter-spacing: -0.02em; color: var(--t-1); white-space: nowrap; }
+.kpi.acc .kpi-total { color: var(--acc-text); }
+.kpi-s { font-size: 11.5px; color: var(--t-3); }
+.pg-sh { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; margin: 0 0 10px; }
+.pg-sh h2 { margin: 0; font-size: 14px; font-weight: 600; color: var(--t-1); }
+.steps { display: flex; flex-wrap: wrap; gap: 4px; }
+.step { display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 7px; border-radius: 6px; background: var(--s-inset); box-shadow: inset 0 0 0 1px var(--b-1); white-space: nowrap; }
+.step em { font-style: normal; font-size: 10.5px; font-weight: 600; color: var(--acc-text); text-transform: lowercase; }
+.step .mono { font-size: 11px; color: var(--t-2); }
+
+/* ── Settings: the same cards, one readable column ──────────────────────── */
+.settingswrap { max-width: 1120px; }
+.sgroup { padding: 18px 22px 20px; }
+.sgroup h2 { display: flex; align-items: center; gap: 8px; font-size: 14.5px; letter-spacing: -0.005em; }
+.sgroup > .hint { color: var(--t-3); }
+.sform .flabel { color: var(--t-2); }
+.savebar { border-radius: 14px; }
+.settingswrap > .readonlynote { display: flex; gap: 8px; align-items: center; }
+
+/* ── Loading skeleton ───────────────────────────────────────────────────── */
+.ld { display: grid; grid-template-columns: 224px minmax(0, 1fr); min-height: 100vh; background: var(--s-main); }
+.ld-side { display: flex; flex-direction: column; gap: 12px; padding: 18px 16px; background: var(--s-rail); border-right: 1px solid var(--b-1); }
+.ld-main { display: flex; flex-direction: column; gap: 12px; padding: 30px 32px; }
+.ld-card { display: flex; flex-direction: column; gap: 12px; margin-top: 12px; padding: 18px; border-radius: 12px; background: var(--s-raised); box-shadow: var(--shadow-sm); }
+.ld-b { display: block; height: 12px; border-radius: 6px; background: linear-gradient(90deg, var(--b-2), var(--b-1), var(--b-2)); background-size: 200% 100%; animation: ld 1.4s ease-in-out infinite; }
+.ld-b.tall { height: 36px; border-radius: 10px; }
+.ld-b.title { height: 30px; width: 220px; border-radius: 8px; }
+.w40 { width: 40%; } .w60 { width: 60%; } .w70 { width: 70%; } .w80 { width: 80%; } .w85 { width: 85%; } .w90 { width: 90%; }
+@keyframes ld { 0% { background-position: 100% 0; } 100% { background-position: -100% 0; } }
+@media (max-width: 1279px) { .ld { grid-template-columns: 64px minmax(0, 1fr); } .ld-side .ld-b { width: 32px; } }
+@media (max-width: 759px) { .ld { grid-template-columns: minmax(0, 1fr); } .ld-side { display: none; } .ld-main { padding: 20px 16px; } }
+@media (prefers-reduced-motion: reduce) { .ld-b { animation: none; } }

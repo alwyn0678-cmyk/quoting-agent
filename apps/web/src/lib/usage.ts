@@ -101,3 +101,15 @@ export async function listUsageForTenant(client: UsageReader): Promise<UsageView
   if (summaryRes.error) throw summaryRes.error;
   return buildUsageView(rowsRes.data as unknown as RawUsageRow[], summaryRes.data);
 }
+
+/** The recorded model column as its steps: "claude-x (extract), gpt-y (draft)" → [{ claude-x, extract }, { gpt-y, draft }]. */
+export function modelSteps(model: string | null): { model: string; step: string | null }[] {
+  if (!model) return [];
+  return model
+    .split(/,\s*/)
+    .filter((p) => p.trim().length > 0)
+    .map((p) => {
+      const m = /^(.*\S)\s+\(([a-z_]+)\)$/.exec(p.trim());
+      return m ? { model: m[1]!, step: m[2]! } : { model: p.trim(), step: null };
+    });
+}

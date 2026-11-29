@@ -132,9 +132,11 @@ begin
   if s.content_hash is distinct from encode(sha256(jsonb_send(s.tariff)), 'hex') or s.content_hash = s.canonical_hash then
     insert into ch_failures values ('content_hash is not the database''s own storage hash of the snapshot''s tariff');
   end if;
-  v_res := (select r -> 'snapshots' -> 0 from res where k = 'ready');
-  if v_res ->> 'canonical_hash' is distinct from pg_temp.h('t-ready') or v_res ->> 'content_hash' is distinct from s.content_hash then
-    insert into ch_failures values (format('the activation result does not name both hashes: %s', v_res));
+  -- 0042: the import row's full activation record names both hashes; the result returned to the caller names neither
+  v_res := (select i.activation -> 'snapshots' -> 0 from public.rate_imports i where i.id = s.import_id);
+  if v_res ->> 'canonical_hash' is distinct from pg_temp.h('t-ready') or v_res ->> 'content_hash' is distinct from s.content_hash
+     or (select r -> 'snapshots' -> 0 from res where k = 'ready') ?| array['content_hash', 'canonical_hash'] then
+    insert into ch_failures values (format('the activation record does not name both hashes (or its returned copy does): %s', v_res));
   end if;
   -- the UFN sheet: the closed tariff keeps its hash; the filled one has none (its end, and so its hash, is the reviewer's)
   if (select canonical_hash from public.tariff_snapshots where tariff_id = 't-closed') is distinct from pg_temp.h('t-closed') then

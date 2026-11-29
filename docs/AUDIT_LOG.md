@@ -4,6 +4,83 @@ Per-phase audit trail (self-review + codex second-opinion + reconciliation). New
 
 ---
 
+## 2026-11-29 — dashboard Stage 2: independent review, 10 findings fixed (no blockers; folded into 0042 before any live apply)
+
+Each fix was written test first and shown red against the code as it stood:
+- **⌘↵ only from the review:** a pure key decision (`rate-keys.ts`) — never from inside another form (the rejection
+  reason; red: it activated), never on a held key's repeat, never while an activation is submitting; Activate (card and
+  phone bar) disabled while pending, reported from inside the form (`useFormStatus`).
+- **No account enumeration on sign-in:** an unknown address, a per-address limit and the email rate limit all read
+  exactly like a sent link, with conditional copy ("If this address has an account, a sign-in link is on its way"); only
+  failures that do not depend on the address are errors. Browser check: the two sent states are textually identical.
+- **Hash oracles (0042):** the report has no `diff_hash`; `activate_rate_import` (restated from 0040) keeps the full record
+  on the import row and returns / audits the hash-free copy (`rate_activation_public`); `reject_rate_import`'s audit row
+  names the import only; `request_provenance` (restated from 0041) returns no `content_hash`, and each snapshot's id —
+  parser and receipt drawer updated, old payloads still parse. Proofs `dash_rate_reads.sql` 6b, `dash_request_provenance
+  .sql` (red: hashes present), `p2a_rate_import_activate.sql`, `p2a_rate_canonical_hash.sql`.
+- **List performance:** `rate_import_summaries` (written by a trigger on insert, backfilled) — `rate_import_list` over
+  60 imports × 5,000 lines went from ~755 ms (red) to under 1 ms (`dash_rate_list_perf.sql`, three timed runs < 300 ms).
+- **Diff paging through the server:** `rate_import_report(p_import_id, p_bucket, p_offset, p_limit, p_lanes)` with
+  per-bucket row counts; chips and filters show them; "Show all N" pages by the bucket's total; every REMOVED row is
+  reachable (proof and browser check); an unknown bucket is refused (22023). Lane coverage capped at 60 / 2,000 with its
+  total and "show all".
+- **Coverage accessibility:** rings are borders (survive forced colours), a dropped ring is slashed and a dropped lane
+  struck with a ×, sr-only text per lane and per dot; the token test now checks non-text marks at 3:1 in both themes
+  (red: the "not offered" ring was 2.76:1).
+- **Tenant guards:** tenant B now holds active snapshots colliding with A's tariff id and mapping id; they never appear in
+  A's supersede preview; new mutation runs remove the outer guard (caught on the tariff-id collision, the inner guard
+  still holding), both guards (caught on the mapping collision), the pending count's guard and the activation's
+  hash-free copy — 14 mutation runs, all caught. The after-activation branch is tenant-safe by its composite foreign keys
+  (asserted).
+- **Deploy order:** both orders documented with their windows; recommended — promote the dashboard, then apply 0042 at
+  once. ASSUMPTIONS Q9 corrected; Q10 (buy approximable from sell + margin rules, accepted), Q11 (legacy rate cards are
+  sell rates, readable, accepted), Q12 (page sizes).
+- **Gates (isolated stack, fresh reset):** 2,013 unit tests; three typechecks; web build; 45/45 SQL proofs; replay 85/85;
+  `eval:ingest` 22/22; `eval:ingest-e2e`, `eval:live-settings` (CI way) PASS; `npm run trial` end to end; browser checks on
+  the production build: keyboard activation 12/12 and 94/94 (one check first failed on a script race — it read the table
+  before a client navigation finished; the feature was right, the wait was fixed and the full suite re-run clean).
+
+---
+
+## 2026-11-29 — dashboard Stage 2: amount-free rate reads (0042), the rate-import review in direction C, the remaining pages
+
+- **0042 (not applied live — the owner applies it with the dashboard release, `docs/setup/dashboard-stage2-deploy.md`):**
+  four role-checked, tenant-scoped SECURITY DEFINER read RPCs — `rate_import_list`, `rate_import_report`,
+  `rate_snapshot_list`, `rate_imports_pending` — that return no amount: the diff carries the database's own Δ%
+  ((new − old) ÷ |old| × 100, one decimal, half away from zero; never the producer's stored `delta_pct`) and the
+  source cell; issue messages (which quote cell text: "GRI USD 300/TEU", "3150 → 4250") never come back; a cell whose
+  sheet name states an amount is withheld. `authenticated` lost SELECT on `rate_mappings`, `rate_imports`,
+  `tariff_snapshots` and EXECUTE on the 0037 computed columns; `service_role` (worker, CLI, ingest) and the definer
+  paths (activate / reject / request_provenance) are unchanged. Proof `dash_rate_reads.sql` was written first (red:
+  the functions did not exist), then green: no money key at any depth, an allowlist of keys, a value scan for every
+  fixture amount and message, rounding cases, tenant scope (QA404), viewer reads, no company (QA403), no session
+  (QA401), anon refused — and ten mutation runs, each rebuilding a function from its own definition without one guard
+  (session, role, three tenant predicates, the diff-row and issue allowlists, the cell filter, the rounding, the zero
+  base) and requiring its check to fail. Seven proofs that read the tables as `authenticated` were adjusted (RLS,
+  0037 read, supersede, P3a roles, request provenance, the two privilege matrices); `evals/live-rates.ts` reads
+  snapshot provenance as the worker. ASSUMPTIONS Q1 narrowed, Q6–Q9 added.
+- **Web:** every rate read goes through those RPCs and an allowlist parser (`FORBIDDEN_RATE_KEYS` never survive a leaky
+  payload — tested). The review follows the C mockup: header with its standing, the four-step spine (read · the rows
+  equation and a one-cell-per-row ribbon · diff counts, per-carrier lane × equipment cards, the Δ%-and-cell table ·
+  acknowledgements per warning code with every sheet!cell, or the blocking issues), and an inspector with the
+  selected issue's masked cell sketch and the activation summary; Activate unlocks only when every warning is
+  acknowledged (Tab/Space, J/K, ⌘↵; a sticky bar on phones); a viewer gets no control. A skipped row is numbered only
+  when exactly one contiguous block is pinned by row-level issues — the browser check found G03-Q2's trailing note
+  unnumbered under the first rule, fixed test first. Sign-in (magic link, check-your-email, invite-only error,
+  expired link), usage, settings, snapshots, not-found, error and loading pages in the Stage 1 system.
+- **Slip, fixed:** commit 73ae57a landed with `repo-hygiene.test.ts` failing — the new `login.test.ts` used `a@b.co`,
+  and the hygiene test reads only tracked files, so the pre-commit run passed while the file was untracked. Fixed
+  in the next commit (reserved `.example` addresses).
+- **Gates (isolated stack `quoting-agent-dash2`, ports +600, fresh reset):** 1,999 unit tests; three typechecks; web
+  `tsc` and production build (CI placeholders); 44/44 SQL proofs; replay 85/85; `eval:ingest` 22/22;
+  `eval:ingest-e2e` and `eval:live-settings` (CI way) PASS; `npm run trial` end to end; scripted browser checks on the
+  production build — keyboard activation 12/12 and 88/88 (viewer read-only in the UI and QA403 through PostgREST with
+  the viewer's own session, direct table reads refused for reviewer and viewer, the report payload over PostgREST
+  free of money keys and of every sheet amount, no horizontal page scroll on every route at 390 / 1024 / 1440 in
+  light and dark, sign-in states, no console errors).
+
+---
+
 ## 2026-11-29 — dashboard Stage 1: independent review, 14 findings fixed (no blockers)
 
 - **0041 (not applied live; folded in):** an index `audit_log_run_by_request` serves the run lookup in order (proof:

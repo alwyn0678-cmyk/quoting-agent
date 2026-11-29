@@ -1,29 +1,67 @@
 /**
- * Rates page data (P2a C3): the caller's rate imports, one import's report, and the tariff snapshots in
- * effect. Every read goes through the signed-in user's session, so RLS (migration 0036) scopes it to
- * their tenant — there is no tenant filter here and no service key in the web app. Activation and
- * rejection are the reviewer RPCs activate_rate_import / reject_rate_import; the database is the
- * authority on every rule, and the checks here only explain a refusal before it happens.
+ * Rates page data: the caller's rate imports, one import's report, and the tariff snapshots — read ONLY through the
+ * amount-free read RPCs of migration 0042 (rate_import_list, rate_import_report, rate_snapshot_list,
+ * rate_imports_pending): tenant-scoped and role-checked in the database, SECURITY DEFINER, and the browser role has no
+ * direct read of rate_imports / tariff_snapshots / rate_mappings any more (owner decision 2026-11-29: the diff shows
+ * Δ% and the source cell only — no buy amount, or any rate amount, reaches the browser). The database computes Δ%
+ * (one decimal, half away from zero); this module only words it. Proof: supabase/tests/dash_rate_reads.sql.
  *
- * The jsonb this reads is untrusted until parsed (same discipline as dashboard.ts' quote snapshots):
- *   issues          [{ code, severity: "block" | "warn", message?, cell? }] — packages/rates Issue
- *   diff            { rows, counts, coverage } — packages/rates DiffReport (diff.ts)
- *   reconciliation  { tables: TableReconciliation[] } (packages/rates interpret.ts) or the totals
- *                   { source_rows, mapped, skipped, rejected, lines? }
- * Hand-checked mirrors, because apps/web builds standalone with no cross-package runtime import; the
- * tests feed them packages/rates' real output. A diff or issue list that does not parse is shown as
- * unreadable and cannot be activated (fail closed). Untrusted strings (file names, cell text, issue
- * messages, a rejection reason) are rendered as React text only.
+ * Every payload is parsed as an ALLOWLIST: each value is picked by name and shape-checked, so a key the RPC might
+ * one day carry by mistake (an amount, a message, the tariff) never reaches a component or the browser
+ * (rates.test.ts feeds it leaky payloads). A part that does not parse is shown as unreadable and blocks activation
+ * (fail closed). Untrusted strings (file names, carriers, cells, a rejection reason) are rendered as React text only.
+ * Activation and rejection are the reviewer RPCs activate_rate_import / reject_rate_import; the database is the
+ * authority on every rule, and the checks here only explain a refusal before it happens.
  */
 
 import { issueLabel } from "./format";
-import { cursorOf, parseCursor, type RequestsQuery, type RequestsReader } from "./dashboard";
+import { cursorOf, parseCursor } from "./dashboard";
 import type { RpcCaller } from "./approve";
+import type { Role } from "./roles";
 
 const isObj = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null && !Array.isArray(x);
 const isStr = (x: unknown): x is string => typeof x === "string";
 const isCount = (x: unknown): x is number => typeof x === "number" && Number.isInteger(x) && x >= 0;
 const strOrNull = (x: unknown): string | null => (isStr(x) ? x : null);
+const countOrNull = (x: unknown): number | null => (isCount(x) ? x : null);
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const CODE_RE = /^[A-Z][A-Z0-9_]{1,63}$/;
+const dateOrNull = (x: unknown): string | null => (isStr(x) && DATE_RE.test(x) ? x : null);
+const strArray = (x: unknown): string[] | null => (Array.isArray(x) && x.every(isStr) ? [...x] : null);
+
+/** The narrow RPC slice of a Supabase client these reads need (structural: no supabase-js type dependency). */
+export interface RpcReader {
+  rpc(fn: string, args?: Record<string, unknown>): PromiseLike<{ data: unknown; error: unknown }>;
+}
+
+/**
+ * Keys that carry an amount or a raw stored document in packages/rates' shapes (DiffSide.amount, DiffChange
+ * old/new/delta, ChargeWire rate/min/max/breaks/bands/zone_rates, money minor units, an issue's message, the tariff
+ * and provenance jsonb, the hashes over them). None may appear anywhere in a parsed view (tested). (A stored diff or
+ * activation document is caught by its inner keys — amount, old/new, content_hash — so the view keeps its own
+ * amount-free `diff` and `activation`.)
+ */
+export const FORBIDDEN_RATE_KEYS = [
+  "amount", "rate", "rates", "min", "max", "delta", "old", "new", "buy", "sell", "price", "cost", "minor", "total", "totals",
+  "breaks", "bands", "zone_rates", "message", "tariff", "provenance", "spec", "content_hash", "canonical_hash", "diff_hash", "price_kind",
+] as const;
+
+/** The forbidden keys found anywhere in a value — for the tests, and a server log if a payload ever carried one. */
+export function forbiddenKeysIn(x: unknown): string[] {
+  const found = new Set<string>();
+  const walk = (v: unknown) => {
+    if (Array.isArray(v)) v.forEach(walk);
+    else if (isObj(v)) {
+      for (const [k, child] of Object.entries(v)) {
+        if ((FORBIDDEN_RATE_KEYS as readonly string[]).includes(k)) found.add(k);
+        walk(child);
+      }
+    }
+  };
+  walk(x);
+  return [...found].sort();
+}
 
 // ── status chips ────────────────────────────────────────────────────────────────────────────────
 export interface Chip {
@@ -49,9 +87,10 @@ export const snapshotChip = (status: string): Chip => chipOf(SNAPSHOT_STATUS, st
 
 // ── issues ──────────────────────────────────────────────────────────────────────────────────────
 export interface IssueItem {
-  message: string | null;
-  /** The source cell, "Sheet!B7", when the issue has one. */
+  /** The source cell, "Sheet!B7"; null when the issue has none — or when the database withheld it (`withheld`). */
   cell: string | null;
+  /** The issue names a cell whose sheet name may state an amount: not shown (0042 rate_cell_ref). */
+  withheld: boolean;
 }
 export interface IssueGroup {
   code: string;
@@ -59,67 +98,64 @@ export interface IssueGroup {
   items: IssueItem[];
 }
 
-/** Issues grouped by code in order of first appearance. Severity exactly "warn" is a warning; anything
- *  else blocks (the database's own rule — fail closed, ASSUMPTIONS N1). null when the list is unreadable. */
+/** Issues grouped by code in order of first appearance. Severity exactly "warn" is a warning; anything else blocks
+ *  (the database's own rule — fail closed, ASSUMPTIONS N1). null when the list is unreadable. Never a message: the
+ *  database does not return one (the interpreter quotes cell text into it — an amount, often). */
 function parseIssues(x: unknown): { blocking: IssueGroup[]; warnings: IssueGroup[] } | null {
   if (!Array.isArray(x)) return null;
   const groups = { blocking: new Map<string, IssueGroup>(), warnings: new Map<string, IssueGroup>() };
   for (const i of x) {
-    if (!isObj(i) || !isStr(i.code) || i.code.length === 0) return null;
+    if (!isObj(i) || !isStr(i.code) || !CODE_RE.test(i.code)) return null;
     const into = i.severity === "warn" ? groups.warnings : groups.blocking;
     const g = into.get(i.code) ?? { code: i.code, label: issueLabel(i.code), items: [] };
-    g.items.push({ message: strOrNull(i.message), cell: strOrNull(i.cell) });
+    g.items.push({ cell: strOrNull(i.cell), withheld: i.cell_withheld === true });
     into.set(i.code, g);
   }
   return { blocking: [...groups.blocking.values()], warnings: [...groups.warnings.values()] };
 }
+const codeList = (x: unknown): string[] | null => {
+  const a = strArray(x);
+  return a && a.every((c) => CODE_RE.test(c)) ? [...new Set(a)].sort() : null;
+};
 
-// ── exact decimal strings (Δ, Δ%) ───────────────────────────────────────────────────────────────
-const DEC_RE = /^-?\d+(\.\d+)?$/;
-const isDecOrNull = (x: unknown): x is string | null => x === null || (isStr(x) && DEC_RE.test(x));
-const absDec = (s: string): string => s.replace(/^-/, "");
-
-/** Compare two non-negative decimal strings exactly (no floats: amounts can exceed double precision). */
-function cmpDec(a: string, b: string): number {
-  const [ai = "", af = ""] = a.split(".");
-  const [bi = "", bf = ""] = b.split(".");
-  const ia = ai.replace(/^0+(?=\d)/, "");
-  const ib = bi.replace(/^0+(?=\d)/, "");
-  if (ia.length !== ib.length) return ia.length - ib.length;
-  if (ia !== ib) return ia < ib ? -1 : 1;
-  const n = Math.max(af.length, bf.length);
-  const [fa, fb] = [af.padEnd(n, "0"), bf.padEnd(n, "0")];
-  return fa === fb ? 0 : fa < fb ? -1 : 1;
-}
-
-// ── diff (packages/rates DiffReport) ────────────────────────────────────────────────────────────
+// ── diff (rate_import_report: rows with a server-side Δ%, never an amount) ───────────────────────
 export type DiffBucket = "ADDED" | "REMOVED" | "CHANGED" | "VALIDITY_ONLY";
 export type DiffCounts = Record<DiffBucket | "UNCHANGED", number>;
 const BUCKETS: readonly DiffBucket[] = ["ADDED", "REMOVED", "CHANGED", "VALIDITY_ONLY"];
-const BUCKET_ORDER: Record<DiffBucket, number> = { CHANGED: 0, ADDED: 1, REMOVED: 2, VALIDITY_ONLY: 3 };
 
-export interface DiffSideView {
-  amount: string;
-  valid_from: string;
-  /** null: open-ended — an INGEST_UFN tariff has no end until the reviewer gives one. */
-  valid_to: string | null;
-  /** The new side's sheet cell; the old side's line receipt. */
-  source: string;
-}
-export interface DiffChangeView {
-  field: string;
-  old: string | null;
-  new: string | null;
-  delta: string | null;
+export interface ChangeView {
+  /** rate | min | max | break … | band … | basis | currency | category | percent_of | fuel | zone_rates; null = other. */
+  field: string | null;
+  kind: "amount" | "term" | "structure" | "other";
+  /** The database's Δ%: (new − old) ÷ |old| × 100, one decimal, half away from zero; null when none (see `na`). */
   delta_pct: string | null;
+  direction: "up" | "down" | "same" | null;
+  /** Why an amount change has no Δ%. */
+  na: "added" | "removed" | "currency_changed" | "no_base" | "not_numeric" | null;
+  /** A term's codes (currency, basis, …) before / after; never an amount. */
+  was: string | null;
+  now: string | null;
+}
+export interface Validity {
+  from: string | null;
+  to: string | null;
 }
 export interface DiffRowView {
   bucket: DiffBucket;
-  key_text: string;
-  old: DiffSideView | null;
-  new: DiffSideView | null;
-  changes: DiffChangeView[];
-  /** The largest |Δ%| of the row's changes, recomputed here (the sort key); null when none. */
+  mode: string | null;
+  carrier: string | null;
+  origin: string | null;
+  destination: string | null;
+  equipment: string | null;
+  charge: string | null;
+  old_valid: Validity | null;
+  new_valid: Validity | null;
+  /** The new side's sheet cell (a removed row: the old line's); null when withheld or unknown. */
+  source_cell: string | null;
+  source_withheld: boolean;
+  /** The old line's cell in the previous sheet. */
+  prev_cell: string | null;
+  changes: ChangeView[];
   max_abs_delta_pct: string | null;
 }
 export interface CoverageView {
@@ -132,9 +168,16 @@ export interface CoverageView {
   status: "kept" | "added" | "dropped" | "changed";
 }
 export interface DiffView {
-  rows: DiffRowView[];
   counts: DiffCounts;
+  /** The rows each bucket holds, counted by the database (what paging can reach). */
+  row_counts: Record<DiffBucket, number> | null;
+  /** One page of the requested bucket, sorted by |Δ%| (the database's order). */
+  rows: DiffRowView[];
+  /** Every row of the requested bucket (the page is a slice of them). */
+  rows_total: number;
+  /** At most the report's lane cap. */
   coverage: CoverageView[];
+  coverage_total: number;
 }
 
 export function parseDiffCounts(x: unknown): DiffCounts | null {
@@ -144,74 +187,71 @@ export function parseDiffCounts(x: unknown): DiffCounts | null {
   return { ADDED, REMOVED, CHANGED, VALIDITY_ONLY, UNCHANGED } as DiffCounts;
 }
 
-function parseSide(x: unknown): DiffSideView | null | undefined {
-  if (x === null) return null;
-  if (!isObj(x)) return undefined;
-  const validTo = x.valid_to ?? null; // absent on an open-ended (UFN) tariff's side
-  if (!isStr(x.amount) || !isStr(x.valid_from) || !(validTo === null || isStr(validTo)) || !isStr(x.source)) return undefined;
-  return { amount: x.amount, valid_from: x.valid_from, valid_to: validTo, source: x.source };
-}
+const CHANGE_KINDS = new Set(["amount", "term", "structure", "other"]);
+const DIRECTIONS = new Set(["up", "down", "same"]);
+const NA = new Set(["added", "removed", "currency_changed", "no_base", "not_numeric"]);
+/** The server's Δ% form: an optional minus, digits, one decimal. */
+const PCT_RE = /^-?\d{1,9}\.\d$/;
 
-function parseChange(x: unknown): DiffChangeView | null {
-  if (!isObj(x) || !isStr(x.field)) return null;
-  const { old, delta, delta_pct } = x;
-  const next = x.new;
-  if (!(old === null || isStr(old)) || !(next === null || isStr(next)) || !isDecOrNull(delta) || !isDecOrNull(delta_pct)) return null;
-  return { field: x.field, old, new: next, delta, delta_pct };
+function parseChange(x: unknown): ChangeView | null {
+  if (!isObj(x) || !CHANGE_KINDS.has(x.kind as string)) return null;
+  const kind = x.kind as ChangeView["kind"];
+  const term = kind === "term";
+  return {
+    field: strOrNull(x.field),
+    kind,
+    delta_pct: kind === "amount" && isStr(x.delta_pct) && PCT_RE.test(x.delta_pct) ? x.delta_pct : null,
+    direction: kind === "amount" && DIRECTIONS.has(x.direction as string) ? (x.direction as ChangeView["direction"]) : null,
+    na: kind === "amount" && NA.has(x.na as string) ? (x.na as ChangeView["na"]) : null,
+    // codes only (a currency, a basis, a charge list) — and never on an amount change
+    was: term && isStr(x.was) && /^[A-Z0-9_,]{1,250}$/.test(x.was) ? x.was : null,
+    now: term && isStr(x.now) && /^[A-Z0-9_,]{1,250}$/.test(x.now) ? x.now : null,
+  };
 }
+const parseValidity = (x: unknown): Validity | null => (isObj(x) ? { from: dateOrNull(x.from), to: dateOrNull(x.to) } : null);
 
-function parseRow(x: unknown): DiffRowView | null {
-  if (!isObj(x) || !isStr(x.key_text) || !BUCKETS.includes(x.bucket as DiffBucket) || !Array.isArray(x.changes)) return null;
-  const [old, next] = [parseSide(x.old ?? null), parseSide(x.new ?? null)];
-  if (old === undefined || next === undefined) return null;
-  const changes: DiffChangeView[] = [];
+function parseDiffRow(x: unknown): DiffRowView | null {
+  if (!isObj(x) || !BUCKETS.includes(x.bucket as DiffBucket) || !Array.isArray(x.changes)) return null;
+  const changes: ChangeView[] = [];
   for (const c of x.changes) {
     const v = parseChange(c);
-    if (!v) return null;
-    changes.push(v);
+    if (v) changes.push(v);
   }
-  const pcts = changes.flatMap((c) => (c.delta_pct === null ? [] : [absDec(c.delta_pct)]));
-  const max_abs_delta_pct = pcts.length === 0 ? null : pcts.reduce((m, p) => (cmpDec(p, m) > 0 ? p : m));
-  return { bucket: x.bucket as DiffBucket, key_text: x.key_text, old, new: next, changes, max_abs_delta_pct };
+  return {
+    bucket: x.bucket as DiffBucket,
+    mode: strOrNull(x.mode), carrier: strOrNull(x.carrier), origin: strOrNull(x.origin), destination: strOrNull(x.destination),
+    equipment: strOrNull(x.equipment), charge: strOrNull(x.charge),
+    old_valid: parseValidity(x.old_valid), new_valid: parseValidity(x.new_valid),
+    source_cell: strOrNull(x.source_cell), source_withheld: x.source_withheld === true, prev_cell: strOrNull(x.prev_cell),
+    changes,
+    max_abs_delta_pct: isStr(x.max_abs_delta_pct) && /^\d{1,9}\.\d$/.test(x.max_abs_delta_pct) ? x.max_abs_delta_pct : null,
+  };
 }
 
 const COVERAGE_STATUS = new Set(["kept", "added", "dropped", "changed"]);
 function parseCoverage(x: unknown): CoverageView | null {
   if (!isObj(x)) return null;
-  const { mode, carrier, origin, destination, before, after, status } = x;
-  if (![mode, carrier, origin, destination].every(isStr) || !COVERAGE_STATUS.has(status as string)) return null;
-  if (!Array.isArray(before) || !before.every(isStr) || !Array.isArray(after) || !after.every(isStr)) return null;
+  const { mode, carrier, origin, destination, status } = x;
+  const [before, after] = [strArray(x.before), strArray(x.after)];
+  if (![mode, carrier, origin, destination].every(isStr) || !COVERAGE_STATUS.has(status as string) || !before || !after) return null;
   return { mode, carrier, origin, destination, before, after, status } as CoverageView;
 }
 
-/** Largest |Δ%| first (exact), rows without one last; then CHANGED, ADDED, REMOVED, VALIDITY_ONLY; then key. */
-function byMovement(a: DiffRowView, b: DiffRowView): number {
-  const [pa, pb] = [a.max_abs_delta_pct, b.max_abs_delta_pct];
-  if (pa !== null && pb !== null && cmpDec(pa, pb) !== 0) return cmpDec(pb, pa);
-  if ((pa === null) !== (pb === null)) return pa === null ? 1 : -1;
-  return BUCKET_ORDER[a.bucket] - BUCKET_ORDER[b.bucket] || (a.key_text < b.key_text ? -1 : a.key_text > b.key_text ? 1 : 0);
+/** A change's Δ% (or why there is none) in words. Only the database's one-decimal figure is ever shown. */
+export function formatDeltaPct(c: ChangeView): string {
+  if (c.kind === "term") return `${c.was ?? "?"} → ${c.now ?? "?"}`;
+  if (c.kind !== "amount") return "changed";
+  if (c.na === "added") return "new";
+  if (c.na === "removed") return "removed";
+  if (c.na === "currency_changed") return "currency changed";
+  if (c.na === "no_base") return "no base";
+  if (c.delta_pct === null || !PCT_RE.test(c.delta_pct)) return "—";
+  const abs = c.delta_pct.replace(/^-/, "");
+  if (/^0+\.0$/.test(abs)) return c.direction === "up" ? "+<0.1%" : c.direction === "down" ? "−<0.1%" : "0.0%";
+  return c.delta_pct.startsWith("-") ? `−${abs}%` : `+${abs}%`;
 }
 
-function parseDiff(x: unknown): DiffView | null {
-  if (!isObj(x) || !Array.isArray(x.rows) || !Array.isArray(x.coverage)) return null;
-  const counts = parseDiffCounts(x.counts);
-  if (!counts) return null;
-  const rows: DiffRowView[] = [];
-  for (const r of x.rows) {
-    const v = parseRow(r);
-    if (!v) return null;
-    rows.push(v);
-  }
-  const coverage: CoverageView[] = [];
-  for (const c of x.coverage) {
-    const v = parseCoverage(c);
-    if (!v) return null;
-    coverage.push(v);
-  }
-  return { rows: rows.sort(byMovement), counts, coverage };
-}
-
-// ── reconciliation ──────────────────────────────────────────────────────────────────────────────
+// ── reconciliation and the row ribbon ───────────────────────────────────────────────────────────
 export interface TableReconciliationView {
   sheet: string;
   table: number;
@@ -229,26 +269,22 @@ export interface ReconciliationView {
   mapped: number;
   skipped: number;
   rejected: number;
-  /** Rate lines produced; null when the stored totals do not say. */
+  /** Rate lines produced; null when the stored counts do not say. */
   lines: number | null;
   /** mapped + skipped + rejected = source rows (and, per table, the interpreter's own check). */
   balanced: boolean;
   tables: TableReconciliationView[];
 }
 
-function tally(x: unknown): [string, number][] | null {
-  if (x === undefined) return [];
-  if (!isObj(x)) return null;
-  const entries = Object.entries(x);
-  return entries.every(([, n]) => isCount(n)) ? (entries as [string, number][]) : null;
-}
+const pairs = (x: unknown): [string, number][] | null =>
+  Array.isArray(x) && x.every((p) => Array.isArray(p) && p.length === 2 && isStr(p[0]) && isCount(p[1])) ? (x as [string, number][]).map(([k, n]) => [k, n]) : null;
 
 function parseTable(x: unknown): TableReconciliationView | null {
   if (!isObj(x) || !isStr(x.sheet) || !isCount(x.table)) return null;
   const { data_rows, mapped, skipped, rejected, lines } = x;
   if (![data_rows, mapped, skipped, rejected, lines].every(isCount)) return null;
-  const [byReason, byCode] = [tally(x.skipped_by_reason), tally(x.rejected_by_code)];
-  if (!byReason || !byCode || (x.balanced !== undefined && typeof x.balanced !== "boolean")) return null;
+  const [byReason, byCode] = [pairs(x.skipped_by_reason), pairs(x.rejected_by_code)];
+  if (!byReason || !byCode) return null;
   const adds = (mapped as number) + (skipped as number) + (rejected as number) === data_rows;
   return {
     sheet: x.sheet, table: x.table, data_rows, mapped, skipped, rejected, lines,
@@ -257,28 +293,138 @@ function parseTable(x: unknown): TableReconciliationView | null {
 }
 
 function parseReconciliation(x: unknown): ReconciliationView | null {
-  if (!isObj(x)) return null;
-  if (Array.isArray(x.tables)) {
-    const tables: TableReconciliationView[] = [];
-    for (const t of x.tables) {
-      const v = parseTable(t);
-      if (!v) return null;
-      tables.push(v);
-    }
+  if (!isObj(x) || !Array.isArray(x.tables)) return null;
+  const tables: TableReconciliationView[] = [];
+  for (const t of x.tables) {
+    const v = parseTable(t);
+    if (!v) return null;
+    tables.push(v);
+  }
+  if (tables.length > 0) {
     const sum = (k: "data_rows" | "mapped" | "skipped" | "rejected" | "lines") => tables.reduce((n, t) => n + t[k], 0);
     return {
       source_rows: sum("data_rows"), mapped: sum("mapped"), skipped: sum("skipped"), rejected: sum("rejected"),
       lines: sum("lines"), balanced: tables.every((t) => t.balanced), tables,
     };
   }
-  const source_rows = x.source_rows ?? x.data_rows;
-  const { mapped, skipped, rejected } = x;
-  if (![source_rows, mapped, skipped, rejected].every(isCount) || !(x.lines === undefined || isCount(x.lines))) return null;
-  const [s, m, k, r] = [source_rows, mapped, skipped, rejected] as number[];
-  return { source_rows: s!, mapped: m!, skipped: k!, rejected: r!, lines: (x.lines as number | undefined) ?? null, balanced: m! + k! + r! === s!, tables: [] };
+  // an import stored before 0038: the flat totals only
+  const c = isObj(x.counts) ? x.counts : {};
+  const [m, k, r] = [c.mapped, c.skipped, c.rejected];
+  if (![m, k, r].every(isCount)) return null;
+  const s = isCount(c.source_rows) ? c.source_rows : (m as number) + (k as number) + (r as number);
+  return { source_rows: s, mapped: m as number, skipped: k as number, rejected: r as number, lines: countOrNull(c.lines), balanced: (m as number) + (k as number) + (r as number) === s, tables: [] };
 }
 
-// ── the import's tariffs (computed column import_tariff_heads, migration 0037) ──────────────────
+/** A mapped source row: the rate lines its row produced (from each line's own cell, 0042). */
+export interface SourceRow {
+  sheet: string;
+  table: number | null;
+  row: number;
+  lines: number;
+}
+function parseSourceRows(x: unknown): SourceRow[] {
+  if (!Array.isArray(x)) return [];
+  return x.flatMap((r) =>
+    isObj(r) && isStr(r.sheet) && isCount(r.row) && isCount(r.lines) ? [{ sheet: r.sheet, table: countOrNull(r.table), row: r.row, lines: r.lines }] : [],
+  );
+}
+
+export interface RibbonCell {
+  /** The source row; null when it cannot be stated exactly (never guessed). */
+  row: number | null;
+  kind: "mapped" | "skipped" | "rejected";
+  /** A mapped row's rate lines. */
+  lines?: number;
+  /** Why a row was skipped (the mapping's reason) or rejected (the issue code). */
+  label?: string;
+  /** The issue cell that locates a skipped or rejected row. */
+  via?: string;
+}
+export interface RibbonTable {
+  sheet: string;
+  table: number;
+  cells: RibbonCell[];
+  /** Every cell carries its row number. */
+  exact: boolean;
+  /** Too many rows for a ribbon: shown as a proportional bar of the counts. */
+  compact: boolean;
+}
+/** Above this many source rows a table is a proportional bar, not a cell per row. */
+export const RIBBON_MAX_CELLS = 120;
+
+const rowOf = (cell: string | null): { sheet: string; row: number } | null => {
+  const m = cell ? /^(.*)![A-Z]{1,3}(\d{1,7})$/.exec(cell) : null;
+  return m ? { sheet: m[1]!, row: Number(m[2]) } : null;
+};
+
+/** Issue codes that name a row (a note, a hidden or expired row) — a column-level code's cell is a header cell and never
+ *  locates a source row. A rejected row is located by its rejection code (the table's rejected_by_code). */
+const ROW_CODES = new Set(["INGEST_NOTE_WITH_AMOUNT", "INGEST_NOTE_IGNORED", "INGEST_HIDDEN_ROW_IGNORED", "INGEST_EXPIRED_ROWS"]);
+
+/**
+ * One cell per source row, per table. Mapped rows come from their lines' own cells (exact). A skipped or rejected row is
+ * numbered only when it can be stated: the table's rows are a contiguous block of `data_rows` rows holding every mapped
+ * row, and exactly one such block has each of its other rows named by a row-level issue (a skipped row by a note /
+ * hidden / expired-row issue, a rejected one by a blocking issue of a code the table rejected rows for), in the table's
+ * skipped and rejected counts. Otherwise those rows are cells without a number, after the rest — never guessed. Rows
+ * of a sheet with more than one table are matched by the table number the line id carries.
+ */
+export function buildRibbon(
+  tables: readonly TableReconciliationView[],
+  rows: readonly SourceRow[],
+  issues: readonly { code: string; severity: "warn" | "block"; cell: string | null }[],
+): RibbonTable[] {
+  return tables.map((t) => {
+    if (t.data_rows > RIBBON_MAX_CELLS) return { sheet: t.sheet, table: t.table, cells: [], exact: false, compact: true };
+    const oneTable = tables.filter((o) => o.sheet === t.sheet).length === 1;
+    const mine = rows.filter((r) => r.sheet === t.sheet && (r.table === t.table || (r.table === null && oneTable)));
+    const reasons = t.skipped_by_reason.filter(([, n]) => n > 0);
+    const skipLabel = reasons.length === 1 ? reasons[0]![0] : "skipped";
+    const unnumbered = (kind: RibbonCell["kind"], n: number, label?: string): RibbonCell[] =>
+      Array.from({ length: n }, () => (label ? { row: null, kind, label } : { row: null, kind }));
+    if (mine.length !== t.mapped || mine.length === 0) {
+      return {
+        sheet: t.sheet, table: t.table, exact: false, compact: false,
+        cells: [...unnumbered("mapped", t.mapped), ...unnumbered("skipped", t.skipped, skipLabel), ...unnumbered("rejected", t.rejected)],
+      };
+    }
+    const mapped: RibbonCell[] = [...mine].sort((a, b) => a.row - b.row).map((r) => ({ row: r.row, kind: "mapped", lines: r.lines }));
+    const taken = new Set(mine.map((r) => r.row));
+    const [lo, hi] = [Math.min(...taken), Math.max(...taken)];
+    const rejectCodes = new Set(t.rejected_by_code.map(([c]) => c));
+    // the rows each row-level issue names (the first issue on a row wins)
+    const pins = new Map<number, RibbonCell>();
+    for (const i of issues) {
+      const at = rowOf(i.cell);
+      if (!at || at.sheet !== t.sheet || taken.has(at.row) || pins.has(at.row)) continue;
+      if (i.severity === "block" && rejectCodes.has(i.code)) pins.set(at.row, { row: at.row, kind: "rejected", label: i.code, via: i.cell! });
+      else if (ROW_CODES.has(i.code)) pins.set(at.row, { row: at.row, kind: "skipped", label: skipLabel, via: i.cell! });
+    }
+    const fits: RibbonCell[][] = [];
+    for (let s = Math.max(1, hi - t.data_rows + 1); s <= lo; s++) {
+      const others: RibbonCell[] = [];
+      for (let r = s; r < s + t.data_rows; r++) {
+        if (taken.has(r)) continue;
+        const p = pins.get(r);
+        if (!p) break;
+        others.push(p);
+      }
+      if (others.length === t.data_rows - t.mapped
+          && others.filter((c) => c.kind === "skipped").length === t.skipped && others.filter((c) => c.kind === "rejected").length === t.rejected) {
+        fits.push(others);
+      }
+    }
+    if (fits.length === 1) {
+      return { sheet: t.sheet, table: t.table, exact: true, compact: false, cells: [...mapped, ...fits[0]!].sort((a, b) => a.row! - b.row!) };
+    }
+    return {
+      sheet: t.sheet, table: t.table, exact: false, compact: false,
+      cells: [...mapped, ...unnumbered("skipped", t.skipped, skipLabel), ...unnumbered("rejected", t.rejected)],
+    };
+  });
+}
+
+// ── tariffs, carriers, snapshots ────────────────────────────────────────────────────────────────
 export interface TariffHead {
   id: string;
   version: string;
@@ -287,50 +433,77 @@ export interface TariffHead {
   valid_to: string | null;
   modes: string[];
   lines: number;
+  charges: number;
 }
 function parseHeads(x: unknown): TariffHead[] | null {
   if (!Array.isArray(x)) return null;
   const out: TariffHead[] = [];
   for (const h of x) {
     if (!isObj(h) || !isStr(h.id) || !isStr(h.version) || !isStr(h.valid_from) || !(h.valid_to === null || isStr(h.valid_to))) return null;
-    if (!Array.isArray(h.modes) || !h.modes.every(isStr) || !isCount(h.lines)) return null;
-    out.push({ id: h.id, version: h.version, valid_from: h.valid_from, valid_to: h.valid_to, modes: h.modes, lines: h.lines });
+    const modes = strArray(h.modes);
+    if (!modes || !isCount(h.lines)) return null;
+    out.push({ id: h.id, version: h.version, valid_from: h.valid_from, valid_to: h.valid_to, modes, lines: h.lines, charges: countOrNull(h.charges) ?? 0 });
   }
   return out;
 }
 
-// ── the import view ─────────────────────────────────────────────────────────────────────────────
-/** A rate_imports row as the detail page selects it (jsonb untrusted until parsed). */
-export interface RawImportRow {
-  id: string;
-  status: string;
-  file_name: string;
-  file_sha256: string;
-  mapping_id: string;
-  mapping_version: number;
-  created_at: string;
-  created_by: string;
-  issues: unknown;
-  reconciliation: unknown;
-  diff: unknown;
-  diff_hash: string;
-  import_tariff_heads: unknown;
-  acknowledged_warning_codes: string[] | null;
-  reviewer_valid_to: string | null;
-  activated_by_email: string | null;
-  activated_at: string | null;
-  rejected_by_email: string | null;
-  rejected_at: string | null;
-  rejection_reason: string | null;
-  superseded_at: string | null;
+export interface CarrierView {
+  mode: string;
+  carrier: string;
+  /** Charge codes in order of first appearance. */
+  charges: string[];
+  /** Codes included in the freight ("incl."). */
+  included: string[];
+  first_row: number | null;
+  last_row: number | null;
+}
+function parseCarriers(x: unknown): CarrierView[] {
+  if (!Array.isArray(x)) return [];
+  return x.flatMap((c) => {
+    if (!isObj(c) || !isStr(c.mode) || !isStr(c.carrier)) return [];
+    return [{ mode: c.mode, carrier: c.carrier, charges: strArray(c.charges) ?? [], included: strArray(c.included) ?? [], first_row: countOrNull(c.first_row), last_row: countOrNull(c.last_row) }];
+  });
 }
 
-/** What the activation rule needs — computed on the server, handed to the browser's Activate panel,
- *  and recomputed from a fresh read by the server action. */
+export interface SnapshotView {
+  id: string;
+  import_id: string;
+  tariff_id: string;
+  version: string;
+  modes: string[];
+  valid_from: string;
+  valid_to: string;
+  status: string;
+  chip: Chip;
+  activated_by_email: string | null;
+  activated_at: string;
+  superseded_from: string | null;
+  superseded_by_import: string | null;
+  reviewer_valid_to: string | null;
+  lines: number;
+  file_name: string | null;
+  /** In a report: replaces | retires (before activation), written | replaced | retired (after). */
+  role: string | null;
+}
+function parseSnapshot(x: unknown): SnapshotView | null {
+  if (!isObj(x) || !isStr(x.id) || !isStr(x.import_id) || !isStr(x.tariff_id) || !isStr(x.version) || !isStr(x.status)) return null;
+  const modes = strArray(x.modes);
+  if (!modes || !isStr(x.valid_from) || !isStr(x.valid_to) || !isStr(x.activated_at)) return null;
+  return {
+    id: x.id, import_id: x.import_id, tariff_id: x.tariff_id, version: x.version, modes, valid_from: x.valid_from, valid_to: x.valid_to,
+    status: x.status, chip: snapshotChip(x.status), activated_by_email: strOrNull(x.activated_by_email), activated_at: x.activated_at,
+    superseded_from: dateOrNull(x.superseded_from), superseded_by_import: strOrNull(x.superseded_by_import),
+    reviewer_valid_to: dateOrNull(x.reviewer_valid_to), lines: countOrNull(x.lines) ?? 0, file_name: strOrNull(x.file_name), role: strOrNull(x.role),
+  };
+}
+
+// ── the import view ─────────────────────────────────────────────────────────────────────────────
+/** What the activation rule needs — from the report, handed to the browser's Activate panel, and recomputed from a
+ *  fresh read by the server action. */
 export interface ActivationFacts {
   import_id: string;
   status: string;
-  /** Distinct codes of the issues that block (severity not "warn"), sorted. */
+  /** Distinct codes of the issues that block (severity not "warn"), sorted — over every issue, not the page's. */
   blocking_codes: string[];
   /** Distinct warning codes, sorted — what activate_rate_import requires acknowledged. */
   warning_codes: string[];
@@ -353,58 +526,124 @@ export interface ImportView {
   created_by: string;
   blocking: IssueGroup[];
   warnings: IssueGroup[];
+  issue_total: number;
   reconciliation: ReconciliationView | null;
-  diff: DiffView | null;
-  diff_hash: string;
+  ribbon: RibbonTable[];
   tariffs: TariffHead[] | null;
+  carriers: CarrierView[];
+  diff: DiffView | null;
+  supersedes: { snapshots: SnapshotView[]; retired_from: string | null; truncated: boolean };
   activation: { by: string | null; at: string; acknowledged: string[]; reviewer_valid_to: string | null } | null;
   rejection: { by: string | null; at: string; reason: string | null } | null;
   superseded_at: string | null;
   facts: ActivationFacts;
 }
 
-const distinctSorted = (xs: string[]): string[] => [...new Set(xs)].sort();
-
-/** Pure: a rate_imports row → the report the reviewer reads before activating. */
-export function buildImportView(row: RawImportRow): ImportView {
-  const issues = parseIssues(row.issues);
-  const diff = parseDiff(row.diff);
-  const tariffs = parseHeads(row.import_tariff_heads);
-  const blocking = issues?.blocking ?? [];
-  const warnings = issues?.warnings ?? [];
+/** Pure: rate_import_report's output → the review's view, picking every value by name (an allowlist). null when the
+ *  payload is not a report. */
+export function parseImportReport(x: unknown): ImportView | null {
+  if (!isObj(x) || !isObj(x.import)) return null;
+  const i = x.import;
+  if (!isStr(i.id) || !UUID_RE.test(i.id) || !isStr(i.status) || !isStr(i.file_name) || !isStr(i.mapping_id) || !isCount(i.mapping_version) || !isStr(i.created_at)) {
+    return null;
+  }
+  const issues = parseIssues(x.issues);
+  const [blockingCodes, warningCodes] = [codeList(x.blocking_codes), codeList(x.warning_codes)];
+  const issuesReadable = issues !== null && blockingCodes !== null && warningCodes !== null;
+  const counts = parseDiffCounts(x.diff_counts);
+  const rc = isObj(x.row_counts) ? x.row_counts : null;
+  const diff: DiffView | null = counts && Array.isArray(x.diff_rows)
+    ? {
+        counts,
+        row_counts: rc && BUCKETS.every((b) => isCount(rc[b])) ? (Object.fromEntries(BUCKETS.map((b) => [b, rc[b]])) as Record<DiffBucket, number>) : null,
+        rows: x.diff_rows.flatMap((r) => parseDiffRow(r) ?? []),
+        rows_total: countOrNull(x.rows_total) ?? x.diff_rows.length,
+        coverage: Array.isArray(x.coverage) ? x.coverage.flatMap((c) => parseCoverage(c) ?? []) : [],
+        coverage_total: countOrNull(x.coverage_total) ?? (Array.isArray(x.coverage) ? x.coverage.length : 0),
+      }
+    : null;
+  const tariffs = parseHeads(x.tariffs);
+  const reconciliation = parseReconciliation(x.reconciliation);
+  const flatIssues = Array.isArray(x.issues)
+    ? x.issues.flatMap((it) => (isObj(it) && isStr(it.code) ? [{ code: it.code, severity: it.severity === "warn" ? ("warn" as const) : ("block" as const), cell: strOrNull(it.cell) }] : []))
+    : [];
+  const sup = isObj(x.supersedes) ? x.supersedes : {};
+  const acknowledged = codeList(i.acknowledged_warning_codes) ?? [];
   return {
-    id: row.id,
-    status: row.status,
-    chip: importChip(row.status),
-    file_name: row.file_name,
-    file_sha256: row.file_sha256,
-    mapping_id: row.mapping_id,
-    mapping_version: row.mapping_version,
-    created_at: row.created_at,
-    created_by: row.created_by,
-    blocking,
-    warnings,
-    reconciliation: parseReconciliation(row.reconciliation),
-    diff,
-    diff_hash: row.diff_hash,
+    id: i.id,
+    status: i.status,
+    chip: importChip(i.status),
+    file_name: i.file_name,
+    file_sha256: isStr(i.file_sha256) ? i.file_sha256 : "",
+    mapping_id: i.mapping_id,
+    mapping_version: i.mapping_version,
+    created_at: i.created_at,
+    created_by: isStr(i.created_by) ? i.created_by : "",
+    blocking: issues?.blocking ?? [],
+    warnings: issues?.warnings ?? [],
+    issue_total: countOrNull(x.issue_total) ?? 0,
+    reconciliation,
+    ribbon: reconciliation ? buildRibbon(reconciliation.tables, parseSourceRows(x.rows), flatIssues) : [],
     tariffs,
-    activation: row.activated_at
-      ? { by: row.activated_by_email, at: row.activated_at, acknowledged: row.acknowledged_warning_codes ?? [], reviewer_valid_to: row.reviewer_valid_to }
+    carriers: parseCarriers(x.carriers),
+    diff,
+    supersedes: {
+      snapshots: Array.isArray(sup.snapshots) ? sup.snapshots.flatMap((s) => parseSnapshot(s) ?? []) : [],
+      retired_from: dateOrNull(sup.retired_from),
+      truncated: sup.truncated === true,
+    },
+    activation: isStr(i.activated_at)
+      ? { by: strOrNull(i.activated_by_email), at: i.activated_at, acknowledged, reviewer_valid_to: dateOrNull(i.reviewer_valid_to) }
       : null,
-    rejection: row.rejected_at ? { by: row.rejected_by_email, at: row.rejected_at, reason: row.rejection_reason } : null,
-    superseded_at: row.superseded_at,
+    rejection: isStr(i.rejected_at) ? { by: strOrNull(i.rejected_by_email), at: i.rejected_at, reason: strOrNull(i.rejection_reason) } : null,
+    superseded_at: strOrNull(i.superseded_at),
     facts: {
-      import_id: row.id,
-      status: row.status,
-      blocking_codes: distinctSorted(blocking.map((g) => g.code)),
-      warning_codes: distinctSorted(warnings.map((g) => g.code)),
+      import_id: i.id,
+      status: i.status,
+      blocking_codes: blockingCodes ?? [],
+      warning_codes: warningCodes ?? [],
       valid_froms: (tariffs ?? []).map((t) => t.valid_from),
       tariff_count: tariffs?.length ?? 0,
-      issues_readable: issues !== null,
+      issues_readable: issuesReadable,
       diff_readable: diff !== null,
       tariffs_readable: tariffs !== null,
     },
   };
+}
+
+/** One tariff of the import with the snapshot it touches: before activation the active one of the same tariff id it
+ *  would replace; after, the one it replaced and the one it wrote. */
+export interface TariffRowView {
+  head: TariffHead;
+  replaces: SnapshotView | null;
+  written: SnapshotView | null;
+}
+export interface Supersession {
+  rows: TariffRowView[];
+  /** The mapping's other active snapshots an activation retires (0038) — or, after, those it retired. */
+  retired: SnapshotView[];
+  /** Before activation: the date a retired snapshot would stop (the import's earliest valid_from). */
+  retiredFrom: string | null;
+  truncated: boolean;
+}
+export function supersessionRows(view: ImportView): Supersession {
+  const snaps = view.supersedes.snapshots;
+  const pick = (h: TariffHead, roles: string[]) => snaps.find((s) => s.tariff_id === h.id && roles.includes(s.role ?? "")) ?? null;
+  return {
+    rows: (view.tariffs ?? []).map((head) => ({ head, replaces: pick(head, ["replaces", "replaced"]), written: pick(head, ["written"]) })),
+    retired: snaps.filter((s) => s.role === "retires" || s.role === "retired"),
+    retiredFrom: view.supersedes.retired_from,
+    truncated: view.supersedes.truncated,
+  };
+}
+
+const PENDING = new Set(["draft", "blocked", "ready"]);
+/** What the signed-in user's role may do with this import: act (activate / reject), read only, or nothing left to do.
+ *  The RPCs refuse a viewer anyway (QA403); this only decides which controls exist. */
+export function reviewMode(role: Role | null, status: string): "act" | "read-only" | "closed" {
+  if (!PENDING.has(status)) return "closed";
+  if (status === "draft") return "read-only";
+  return role === "reviewer" || role === "owner" ? "act" : "read-only";
 }
 
 // ── the reviewer's end date (INGEST_UFN) ────────────────────────────────────────────────────────
@@ -414,7 +653,7 @@ export const MAX_REVIEWER_SPAN_DAYS = 400;
 const DAY_MS = 86_400_000;
 
 function isIsoDate(s: string): boolean {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
+  if (!DATE_RE.test(s)) return false;
   const d = new Date(`${s}T00:00:00Z`);
   return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s;
 }
@@ -446,8 +685,8 @@ export function endDateNote(bounds: { min: string; max: string }): string {
   return `Between ${bounds.min} and ${bounds.max} — at most ${MAX_REVIEWER_SPAN_DAYS} days after the start. It is stored as yours and fills only the open-ended end dates — each tariff and each line that states none; an end the sheet states is kept.`;
 }
 
-/** The Activate panel's note beside the button: what an activation supersedes (migrations 0038–0039,
- *  ASSUMPTIONS N15) — the mapping's whole active set, which the preview above lists (relatedSnapshots). */
+/** The Activate panel's note: what an activation supersedes (migrations 0038–0039, ASSUMPTIONS N15) — the mapping's
+ *  whole active set, which the report lists under "Supersedes". */
 export function supersessionNote(mappingId: string): string {
   return `Activating retires every active snapshot listed above — the whole active set of mapping ${mappingId}, and any other with one of this import's tariff ids: one with the same tariff id from that tariff's start date, every other one from this import's earliest start.`;
 }
@@ -464,6 +703,8 @@ export interface ActivationState {
   allowed: boolean;
   /** What stands in the way, in plain English; [] when allowed. */
   reasons: string[];
+  /** Warning codes not yet acknowledged. */
+  left: number;
   needs_end_date: boolean;
   end_date_bounds: { min: string; max: string } | null;
   request: ActivationRequest | null;
@@ -477,9 +718,9 @@ const NOT_ACTIVATABLE: Record<string, string> = {
 };
 
 /**
- * Whether the reviewer may activate, given the import's facts, the warning codes they ticked and the end
- * date they typed. The browser uses it to enable the button; the server action re-runs it on a fresh
- * read before calling activate_rate_import, which enforces the same rules (migration 0036).
+ * Whether the reviewer may activate, given the import's facts, the warning codes they acknowledged and the end date
+ * they typed. The browser uses it to enable the button; the server action re-runs it on a fresh read before calling
+ * activate_rate_import, which enforces the same rules (migration 0036).
  */
 export function activationState(facts: ActivationFacts, acknowledged: readonly string[], validTo: string | null): ActivationState {
   const reasons: string[] = [];
@@ -491,7 +732,7 @@ export function activationState(facts: ActivationFacts, acknowledged: readonly s
   if (!facts.issues_readable) reasons.push("Its issues could not be read — re-run the import.");
   if (otherBlocking.length > 0) {
     const n = otherBlocking.length;
-    reasons.push(`Resolve the blocking issues above (${n} kind${n === 1 ? "" : "s"}) — fix the sheet or the mapping and re-run the import.`);
+    reasons.push(`Resolve the blocking issues below (${n} kind${n === 1 ? "" : "s"}) — fix the sheet or the mapping and re-run the import.`);
   }
   if (!facts.tariffs_readable) reasons.push("Its tariffs could not be read — re-run the import.");
   else if (facts.tariff_count === 0) reasons.push("It carries no tariffs, so there is nothing to activate.");
@@ -509,24 +750,16 @@ export function activationState(facts: ActivationFacts, acknowledged: readonly s
   return {
     allowed,
     reasons,
+    left,
     needs_end_date: ufn,
     end_date_bounds: ufn ? reviewerValidToBounds(facts.valid_froms) : null,
     request: allowed ? { importId: facts.import_id, codes: [...facts.warning_codes], validTo: endDate } : null,
   };
 }
 
-// ── reads (RLS-scoped through the caller's session) ─────────────────────────────────────────────
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-/** tariff_snapshots.tariff_id's own check (migration 0036): only such ids are put into a filter. */
-const TARIFF_ID_RE = /^[A-Za-z0-9._:-]{1,80}$/;
-
+// ── reads (the 0042 RPCs, through the caller's session) ─────────────────────────────────────────
 /** Imports per list page — keyset-paged like the request lists (review R2 #9). */
 export const IMPORT_PAGE_SIZE = 50;
-
-/** The list reads the database's issue counts (computed columns, migration 0037) and only the diff's
- *  counts — never the issues, tariffs or diff bodies, which can be large. */
-const LIST_COLUMNS =
-  "id, status, file_name, mapping_id, mapping_version, created_at, import_blocking_count, import_warning_count, diff_counts:diff->counts";
 
 export interface ImportListItem {
   id: string;
@@ -536,34 +769,26 @@ export interface ImportListItem {
   mapping_id: string;
   mapping_version: number;
   created_at: string;
+  activated_at: string | null;
   blocking: number | null;
   warnings: number | null;
   /** null when the stored diff has no readable counts. */
   diff: DiffCounts | null;
+  tariffs: number;
+  lines: number;
+  valid_from: string | null;
+  valid_to: string | null;
 }
-interface RawImportListRow {
-  id: string;
-  status: string;
-  file_name: string;
-  mapping_id: string;
-  mapping_version: number;
-  created_at: string;
-  import_blocking_count: number | null;
-  import_warning_count: number | null;
-  diff_counts: unknown;
+function parseListItem(r: unknown): ImportListItem | null {
+  if (!isObj(r) || !isStr(r.id) || !UUID_RE.test(r.id) || !isStr(r.status) || !isStr(r.file_name) || !isStr(r.mapping_id)
+      || !isCount(r.mapping_version) || !isStr(r.created_at)) return null;
+  return {
+    id: r.id, status: r.status, chip: importChip(r.status), file_name: r.file_name, mapping_id: r.mapping_id, mapping_version: r.mapping_version,
+    created_at: r.created_at, activated_at: strOrNull(r.activated_at), blocking: countOrNull(r.blocking), warnings: countOrNull(r.warnings),
+    diff: parseDiffCounts(r.diff_counts), tariffs: countOrNull(r.tariffs) ?? 0, lines: countOrNull(r.lines) ?? 0,
+    valid_from: dateOrNull(r.valid_from), valid_to: dateOrNull(r.valid_to),
+  };
 }
-const buildListItem = (r: RawImportListRow): ImportListItem => ({
-  id: r.id,
-  status: r.status,
-  chip: importChip(r.status),
-  file_name: r.file_name,
-  mapping_id: r.mapping_id,
-  mapping_version: r.mapping_version,
-  created_at: r.created_at,
-  blocking: isCount(r.import_blocking_count) ? r.import_blocking_count : null,
-  warnings: isCount(r.import_warning_count) ? r.import_warning_count : null,
-  diff: parseDiffCounts(r.diff_counts),
-});
 
 /** The diff counts in words, e.g. "2 changed · 1 added · 1 removed"; "—" when unreadable. */
 export function diffSummary(c: DiffCounts | null): string {
@@ -586,24 +811,21 @@ export interface ImportPage {
 
 /** One page of the caller's imports, newest first, by keyset on (created_at, id) — the same paging as
  *  dashboard.ts listRequestsForTenant: `after` reads older, `before` newer; one probe row says "more". */
-export async function listRateImports(
-  client: RequestsReader,
-  opts: { page?: number; after?: string; before?: string } = {},
-): Promise<ImportPage> {
+export async function listRateImports(client: RpcReader, opts: { page?: number; after?: string; before?: string } = {}): Promise<ImportPage> {
   let page = Math.max(0, Math.trunc(opts.page ?? 0));
   const after = parseCursor(opts.after);
   const before = after ? null : parseCursor(opts.before);
-  let q = client.from("rate_imports").select(LIST_COLUMNS);
-  if (after) q = q.or(`created_at.lt."${after.ts}",and(created_at.eq."${after.ts}",id.lt."${after.id}")`);
-  if (before) q = q.or(`created_at.gt."${before.ts}",and(created_at.eq."${before.ts}",id.gt."${before.id}")`);
-  const ascending = before !== null;
-  const { data, error } = await q.order("created_at", { ascending }).order("id", { ascending }).range(0, IMPORT_PAGE_SIZE);
+  const args: Record<string, unknown> = { p_limit: IMPORT_PAGE_SIZE };
+  if (after) Object.assign(args, { p_older_ts: after.ts, p_older_id: after.id });
+  if (before) Object.assign(args, { p_newer_ts: before.ts, p_newer_id: before.id });
+  const { data, error } = await client.rpc("rate_import_list", args);
   if (error) throw error;
-  const rows = data as unknown as RawImportListRow[];
+  const rows = Array.isArray(data) ? data : [];
   const more = rows.length > IMPORT_PAGE_SIZE;
   const pageRows = rows.slice(0, IMPORT_PAGE_SIZE);
+  const ascending = before !== null;
   if (ascending) pageRows.reverse();
-  const items = pageRows.map(buildListItem);
+  const items = pageRows.flatMap((r) => parseListItem(r) ?? []);
   const [first, last] = [items[0], items.at(-1)];
   if (before) {
     if (!more) page = 0;
@@ -612,113 +834,65 @@ export async function listRateImports(
   return { items, page, hasMore: more, older: more && last ? cursorOf(last) : null, newer: after && first ? cursorOf(first) : null };
 }
 
-const DETAIL_COLUMNS =
-  "id, status, file_name, file_sha256, mapping_id, mapping_version, created_at, created_by, issues, reconciliation, diff, diff_hash, " +
-  "import_tariff_heads, acknowledged_warning_codes, reviewer_valid_to, activated_by_email, activated_at, rejected_by_email, rejected_at, " +
-  "rejection_reason, superseded_at";
+const errorCode = (e: unknown): string | null => (isObj(e) && isStr(e.code) ? e.code : null);
 
-/** One import of the caller's tenant (RLS), or null when it is not visible; a non-uuid is never queried.
- *  Its tariffs come as the database's heads (import_tariff_heads, 0037), never the full tariff jsonb. */
-export async function getRateImport(client: RequestsReader, id: string): Promise<ImportView | null> {
+// ── the diff's paging (rate_import_report p_bucket / p_offset / p_limit / p_lanes) ─────────────────────────────────
+export type DiffBucketParam = "all" | "changed" | "added" | "removed" | "validity";
+const BUCKET_PARAMS: readonly DiffBucketParam[] = ["all", "changed", "added", "removed", "validity"];
+/** The bucket parameter each diff bucket is asked for by. */
+export const BUCKET_PARAM: Record<DiffBucket, DiffBucketParam> = { CHANGED: "changed", ADDED: "added", REMOVED: "removed", VALIDITY_ONLY: "validity" };
+/** Rows on the first view of a bucket (the largest movements); then pages of DIFF_PAGE_ROWS. */
+export const DIFF_FIRST_ROWS = 12;
+export const DIFF_PAGE_ROWS = 100;
+/** Lanes in the coverage cards on the first view; "show all" asks for up to LANES_ALL (the RPC's cap). */
+export const LANES_FIRST = 60;
+export const LANES_ALL = 2000;
+
+export interface DiffQuery {
+  bucket: DiffBucketParam;
+  offset: number;
+  limit: number;
+  lanes: number;
+}
+
+const first = (v: string | string[] | undefined): string | undefined => (Array.isArray(v) ? v[0] : v);
+
+/** The diff's page from the URL (untrusted): `b` a bucket, `o` an offset, `rows=all` pages of DIFF_PAGE_ROWS, `lanes=all`. */
+export function diffQuery(sp: Record<string, string | string[] | undefined>): DiffQuery {
+  const b = first(sp.b);
+  const o = first(sp.o);
+  const offset = o && /^\d{1,7}$/.test(o) ? Number(o) : 0;
+  const paging = first(sp.rows) === "all" || offset > 0;
+  return {
+    bucket: b && (BUCKET_PARAMS as readonly string[]).includes(b) ? (b as DiffBucketParam) : "all",
+    offset,
+    limit: paging ? DIFF_PAGE_ROWS : DIFF_FIRST_ROWS,
+    lanes: first(sp.lanes) === "all" ? LANES_ALL : LANES_FIRST,
+  };
+}
+
+/** The rows shown (1-based, inclusive) and the previous / next page's offsets, from the bucket's server total. */
+export function diffPager(total: number, offset: number, limit: number): { from: number; to: number; prev: number | null; next: number | null } {
+  if (total === 0 || offset >= total) return { from: 0, to: 0, prev: offset > 0 ? Math.max(0, offset - limit) : null, next: null };
+  const to = Math.min(total, offset + limit);
+  return { from: offset + 1, to, prev: offset === 0 ? null : Math.max(0, offset - limit), next: to < total ? to : null };
+}
+
+/** One import of the caller's tenant, or null when it does not exist there (QA404) — a non-uuid is never sent. */
+export async function getRateImport(
+  client: RpcReader,
+  id: string,
+  q: DiffQuery = { bucket: "all", offset: 0, limit: DIFF_FIRST_ROWS, lanes: LANES_FIRST },
+): Promise<ImportView | null> {
   if (!UUID_RE.test(id)) return null;
-  const { data, error } = await client.from("rate_imports").select(DETAIL_COLUMNS).filter("id", "eq", id).range(0, 0);
-  if (error) throw error;
-  const row = (data as unknown as RawImportRow[])[0];
-  return row ? buildImportView(row) : null;
-}
-
-// ── snapshots ───────────────────────────────────────────────────────────────────────────────────
-/** Never the tariff jsonb itself — only what the reviewer reads about a snapshot. */
-const SNAPSHOT_COLUMNS =
-  "id, import_id, tariff_id, version, modes, content_hash, valid_from, valid_to, status, activated_by_email, activated_at, superseded_from, superseded_by_import";
-
-export interface SnapshotView {
-  id: string;
-  import_id: string;
-  tariff_id: string;
-  version: string;
-  modes: string[];
-  content_hash: string;
-  valid_from: string;
-  valid_to: string;
-  status: string;
-  chip: Chip;
-  activated_by_email: string | null;
-  activated_at: string;
-  superseded_from: string | null;
-  superseded_by_import: string | null;
-}
-type RawSnapshot = Omit<SnapshotView, "chip">;
-const buildSnapshot = (s: RawSnapshot): SnapshotView => ({ ...s, modes: Array.isArray(s.modes) ? s.modes : [], chip: snapshotChip(s.status) });
-
-/** One tariff of the import with the snapshot it touches: before activation, the active snapshot of the same
- *  tariff id it would supersede; after, the one it superseded and the one it wrote. */
-export interface TariffRowView {
-  head: TariffHead;
-  replaces: SnapshotView | null;
-  snapshot: SnapshotView | null;
-}
-
-/**
- * Everything an activation supersedes (activate_rate_import, migration 0038): every active snapshot of the
- * tenant with one of the import's tariff ids — `rows[].replaces`, from that tariff's new valid_from — and every
- * other active snapshot that came from an import of the same mapping id, any version: the supplier's previous
- * sheet, whose tariffs this sheet no longer has — `retired`, from the import's earliest valid_from. After
- * activation, the same split of the snapshots it did supersede.
- */
-export interface Supersession {
-  rows: TariffRowView[];
-  retired: SnapshotView[];
-  /** Before activation: the date a retired snapshot would stop (the import's earliest valid_from). */
-  retiredFrom: string | null;
-  /** More than the page reads (MAPPING_IMPORT_LIMIT imports, SNAPSHOT_LIMIT snapshots): the lists are incomplete. */
-  truncated: boolean;
-}
-
-const PENDING = new Set(["draft", "blocked", "ready"]);
-/** The mapping's activated imports the preview reads — activation leaves one per mapping (0038); past this many
- *  the preview says it is incomplete. */
-export const MAPPING_IMPORT_LIMIT = 50;
-
-export async function relatedSnapshots(client: RequestsReader, view: ImportView): Promise<Supersession> {
-  const heads = view.tariffs ?? [];
-  const headIds = new Set(heads.map((h) => h.id));
-  const ids = [...headIds].filter((id) => TARIFF_ID_RE.test(id));
-  const pending = PENDING.has(view.status);
-  const build = (snaps: SnapshotView[], truncated: boolean): Supersession => {
-    // before activation an active snapshot would be superseded; after, the ones this import superseded
-    const superseded = (s: SnapshotView) => (pending ? s.status === "active" : s.superseded_by_import === view.id);
-    const find = (h: TariffHead, pred: (s: SnapshotView) => boolean) => snaps.find((s) => s.tariff_id === h.id && pred(s)) ?? null;
-    return {
-      rows: heads.map((head) => ({
-        head, replaces: find(head, superseded), snapshot: pending ? null : find(head, (s) => s.import_id === view.id),
-      })),
-      retired: snaps.filter((s) => superseded(s) && !headIds.has(s.tariff_id))
-        .sort((a, b) => (a.tariff_id < b.tariff_id ? -1 : a.tariff_id > b.tariff_id ? 1 : 0)),
-      retiredFrom: pending && heads.length > 0 ? heads.map((h) => h.valid_from).sort()[0]! : null,
-      truncated,
-    };
-  };
-  if (ids.length === 0 || !(pending || view.activation)) return build([], false);
-  const read = async (q: RequestsQuery): Promise<Supersession> => {
-    const { data, error } = await q.range(0, SNAPSHOT_LIMIT);
-    if (error) throw error;
-    const all = (data as unknown as RawSnapshot[]).map(buildSnapshot);
-    return build(all.slice(0, SNAPSHOT_LIMIT), all.length > SNAPSHOT_LIMIT);
-  };
-  const snapshots = () => client.from("tariff_snapshots").select(SNAPSHOT_COLUMNS);
-  if (!pending) return read(snapshots().or(`import_id.eq.${view.id},superseded_by_import.eq.${view.id}`));
-  // the mapping's imports that can hold an active snapshot: activation marks an import superseded once none of
-  // its snapshots is active, so only an 'activated' one can
-  const imports = await client.from("rate_imports").select("id")
-    .filter("mapping_id", "eq", view.mapping_id).filter("status", "eq", "activated").range(0, MAPPING_IMPORT_LIMIT);
-  if (imports.error) throw imports.error;
-  const rows = imports.data as { id: unknown }[];
-  const importIds = rows.slice(0, MAPPING_IMPORT_LIMIT).map((r) => r.id).filter((id): id is string => isStr(id) && UUID_RE.test(id));
-  const or = [`tariff_id.in.(${ids.map((id) => `"${id}"`).join(",")})`];
-  if (importIds.length > 0) or.push(`import_id.in.(${importIds.join(",")})`);
-  const r = await read(snapshots().filter("status", "eq", "active").or(or.join(",")));
-  return { ...r, truncated: r.truncated || rows.length > MAPPING_IMPORT_LIMIT };
+  const { data, error } = await client.rpc("rate_import_report", { p_import_id: id, p_bucket: q.bucket, p_offset: q.offset, p_limit: q.limit, p_lanes: q.lanes });
+  if (error) {
+    if (errorCode(error) === "QA404") return null;
+    throw error;
+  }
+  const leaked = forbiddenKeysIn(data);
+  if (leaked.length > 0) console.error(`rate_import_report returned keys outside its contract (dropped by the parser): ${leaked.join(", ")}`);
+  return parseImportReport(data);
 }
 
 /** The snapshots view reads at most this many (active first, then newest); it says when there are more. */
@@ -732,22 +906,28 @@ export interface SnapshotGroups {
 }
 
 /** Active and superseded snapshots per mode (a multi-mode tariff appears under each of its modes). */
-export async function listSnapshots(client: RequestsReader): Promise<SnapshotGroups> {
-  const { data, error } = await client
-    .from("tariff_snapshots")
-    .select(SNAPSHOT_COLUMNS)
-    .order("status", { ascending: true })
-    .order("activated_at", { ascending: false })
-    .order("tariff_id", { ascending: true })
-    .range(0, SNAPSHOT_LIMIT);
+export async function listSnapshots(client: RpcReader): Promise<SnapshotGroups> {
+  const { data, error } = await client.rpc("rate_snapshot_list", { p_limit: SNAPSHOT_LIMIT });
   if (error) throw error;
-  const all = (data as unknown as RawSnapshot[]).map(buildSnapshot);
-  const shown = all.slice(0, SNAPSHOT_LIMIT);
+  const body = isObj(data) ? data : {};
+  const shown = Array.isArray(body.snapshots) ? body.snapshots.flatMap((s) => parseSnapshot(s) ?? []) : [];
   const modes = [...new Set(shown.flatMap((s) => s.modes))].sort((a, b) => {
     const [ia, ib] = [MODE_ORDER.indexOf(a), MODE_ORDER.indexOf(b)];
     return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib) || (a < b ? -1 : a > b ? 1 : 0);
   });
-  return { groups: modes.map((mode) => ({ mode, snapshots: shown.filter((s) => s.modes.includes(mode)) })), truncated: all.length > SNAPSHOT_LIMIT };
+  return { groups: modes.map((mode) => ({ mode, snapshots: shown.filter((s) => s.modes.includes(mode)) })), truncated: body.truncated === true };
+}
+
+/** The caller's imports awaiting a decision (ready or blocked); null when it cannot be read — the shell then shows
+ *  no count rather than failing the page. */
+export async function countPendingImports(client: RpcReader): Promise<number | null> {
+  try {
+    const { data, error } = await client.rpc("rate_imports_pending");
+    if (error) return null;
+    return isCount(data) ? data : null;
+  } catch {
+    return null;
+  }
 }
 
 // ── the reviewer's act (SECURITY DEFINER RPCs, migration 0036 — the only write paths) ───────────
