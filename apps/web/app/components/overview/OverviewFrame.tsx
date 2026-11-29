@@ -31,7 +31,7 @@ export function OverviewFrame({ period, children }: { period: Period; children: 
         </nav>
         <span className="ov-meta">
           <Icon name="clock" size={13} />
-          Changes compare with the previous {period} days · UTC days
+          Changes compare with the previous {period} days
         </span>
       </div>
       <div className="ov-body" data-busy={pending ? "" : undefined} aria-busy={pending || undefined}>

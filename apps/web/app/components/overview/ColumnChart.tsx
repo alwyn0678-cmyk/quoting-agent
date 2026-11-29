@@ -61,10 +61,12 @@ export function ColumnChart({ columns, top, ticks, tickText, height, label, cap 
           {columns.map((c, i) => (
             <div key={c.key} className="cc-col" data-point="" data-align={align(i, n)} role="listitem" tabIndex={i === n - 1 ? 0 : -1} aria-label={c.aria}>
               <div className="cc-bar" style={{ height: `${top > 0 ? (c.total / top) * 100 : 0}%` }}>
+                {/* each segment grows by its SHARE of the column (the shares sum to 1, so they fill the bar whatever the
+                    scale — a flex-grow sum below 1 would leave the bar part-empty) */}
                 {c.parts
-                  .filter((p) => p.value > 0)
+                  .filter((p) => p.value > 0 && c.total > 0)
                   .map((p) => (
-                    <i key={p.name} className={`cc-seg ${p.mark}`} style={{ flexGrow: p.value }} />
+                    <i key={p.name} className={`cc-seg ${p.mark}`} style={{ flexGrow: p.value / c.total }} />
                   ))}
               </div>
               <div className="cc-tip" aria-hidden>

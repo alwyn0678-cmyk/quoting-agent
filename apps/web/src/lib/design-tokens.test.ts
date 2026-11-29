@@ -111,25 +111,38 @@ describe("dashboard design tokens", () => {
   const chartRules = [...overviewCss.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
     .map((m) => ({ sels: m[1]!.split(",").map((x) => x.trim()), body: m[2]! }))
     .filter((r) => r.sels.some((x) => CHART_MARK.test(x)));
+  // Every ground a mark is drawn on: the card and the page, the bar lists' track (--s-inset) and the meter's track
+  // (--acc-tint, translucent in dark, over the card).
+  const GROUNDS: { name: string; under: string }[] = [
+    { name: "s-raised", under: "s-main" }, { name: "s-main", under: "s-main" }, { name: "s-inset", under: "s-raised" }, { name: "acc-tint", under: "s-raised" },
+  ];
   function lowChartMarks(tokens: Record<string, string>): string[] {
     const low: string[] = [];
     for (const r of chartRules) {
       for (const [, name] of r.body.matchAll(/var\(--([a-z0-9-]+)\)/g)) {
-        for (const ground of ["s-raised", "s-main"]) {
-          const g = over(parseColor(tokens[ground]!), parseColor(tokens["s-main"]!));
+        for (const ground of GROUNDS) {
+          const g = over(parseColor(tokens[ground.name]!), over(parseColor(tokens[ground.under]!), parseColor(tokens["s-main"]!)));
           const c = contrast(over(parseColor(tokens[name!]!), g), g);
-          if (c < 3) low.push(`${r.sels.join(", ")}: --${name} on --${ground} ${c.toFixed(2)}`);
+          if (c < 3) low.push(`${r.sels.join(", ")}: --${name} on --${ground.name} ${c.toFixed(2)}`);
         }
       }
     }
     return low;
   }
 
-  it("the overview's chart marks reach 3:1 against their card (non-text contrast) in light and dark", () => {
+  it("the overview's chart marks reach 3:1 against every ground they sit on — card, page, bar track, meter track (non-text contrast) — in light and dark", () => {
     const marks = new Set(chartRules.flatMap((r) => r.sels.filter((x) => CHART_MARK.test(x))));
     for (const m of [".mk-q", ".mk-e", ".mk-x", ".mk-o", ".mk-s", ".mk-r", ".mk-m", ".mk-cap", ".mk-meter"]) expect(marks, m).toContain(m);
     expect(lowChartMarks(light)).toEqual([]);
     expect(lowChartMarks(dark)).toEqual([]);
+    // the check has teeth: a mark the colour of a track fails on it
+    expect(lowChartMarks({ ...light, "mark-q": light["s-inset"]! }).some((x) => x.includes("--mark-q on --s-inset"))).toBe(true);
+    expect(lowChartMarks({ ...dark, "mark-q": "#2a3a35" }).some((x) => x.includes("--mark-q on --acc-tint"))).toBe(true);
+  });
+
+  it("chart tooltips keep a visible edge in forced colours (their shadow is dropped there)", () => {
+    const block = overviewCss.slice(overviewCss.indexOf("@media (forced-colors: active)"));
+    expect(block).toMatch(/\.cc-tip[^{]*\{[^}]*border:\s*1px solid CanvasText/);
   });
 
   it("the coverage rings are borders, so they survive forced colours (box-shadows are dropped there)", () => {

@@ -1,12 +1,15 @@
 /**
  * The Overview home (dashboard Stage 3): its figures come from overview_kpis (migration 0043), a tenant-scoped,
- * role-checked SECURITY DEFINER RPC that returns aggregates only — counts, medians and the AI spend, per UTC day. Nothing
- * here aggregates rows: the page receives the database's figures, this parser keeps exactly the keys it knows (an
- * allowlist, so a key the payload should never carry stops here — overview.test.ts), and the helpers below only
- * format, scale and compare those figures. A comparison with the previous period is shown only when it is honest:
- * the previous period has data and was fully recorded (`delta`). Structural client type, like dashboard.ts.
+ * role-checked SECURITY DEFINER RPC that returns aggregates only — counts, medians and the AI spend, per day in the
+ * company's time zone. Nothing here aggregates rows: the page receives the database's figures, this parser keeps exactly
+ * the keys it knows (an allowlist, so a key the payload should never carry stops here — overview.test.ts), and the
+ * helpers below only format, scale and compare those figures. The parser fails closed on the payload's shape, but one
+ * bad list row is dropped and one bad figure clamped — never the whole page. A comparison with the previous period is
+ * shown only when it is honest: the previous period has data and was fully recorded (`delta`). Structural client type,
+ * like dashboard.ts.
  */
 import { reasonLabel } from "./format";
+import { TIME_ZONE_NAME } from "./time-zone";
 
 export const PERIODS = [7, 30, 90] as const;
 export type Period = (typeof PERIODS)[number];
@@ -33,11 +36,13 @@ export interface Outcomes {
   previous_quoted: number; previous_escalated: number;
 }
 export interface Overview {
+  /** tz: the company's IANA time zone, whose calendar days the figures use. */
   period: { days: Period; tz: string; from: string; to: string; as_of: string; previous_from: string; previous_to: string };
   coverage: { first_request_at: string | null; first_spend_at: string | null };
   requests: { total: number; previous: number; by_day: DayCount[] };
   outcomes: Outcomes;
-  awaiting: { now: number; items: AwaitingItem[] };
+  /** oldest_ready_at: the earliest draft-ready time of every waiting request (their receipt when none is recorded). */
+  awaiting: { now: number; oldest_ready_at: string | null; items: AwaitingItem[] };
   time_to_quote: Median;
   time_to_approval: Median;
   escalation_reasons: { reason: string | null; n: number }[];
@@ -49,6 +54,9 @@ export interface Overview {
   modes: { mode: string | null; n: number }[];
 }
 
+/** The longest subject the RPC sends, in characters (code points — Postgres left() counts them so). */
+export const SUBJECT_MAX = 160;
+
 class Untrusted extends Error {}
 const fail = (): never => {
   throw new Untrusted();
@@ -56,26 +64,44 @@ const fail = (): never => {
 const obj = (x: unknown): Record<string, unknown> => (typeof x === "object" && x !== null && !Array.isArray(x) ? (x as Record<string, unknown>) : fail());
 const arr = (x: unknown): unknown[] => (Array.isArray(x) ? x : fail());
 const count = (x: unknown): number => (typeof x === "number" && Number.isInteger(x) && x >= 0 ? x : fail());
-const usd = (x: unknown): number => (typeof x === "number" && Number.isFinite(x) && x >= 0 ? x : fail());
-const usdOrNull = (x: unknown): number | null => (x === null ? null : usd(x));
-const secondsOrNull = (x: unknown): number | null => (x === null ? null : typeof x === "number" && Number.isFinite(x) && x >= 0 ? x : fail());
+/** An amount: a number is required; a negative or non-finite one (bad data) reads 0 rather than failing the page. */
+const usd = (x: unknown): number => (typeof x === "number" ? (Number.isFinite(x) && x > 0 ? x : 0) : fail());
+/** A stored cap: a positive finite amount, else none. */
+const cap = (x: unknown): number | null => (typeof x === "number" && Number.isFinite(x) && x > 0 ? x : null);
+/** A duration: a negative or non-finite one reads none. */
+const secondsOrNull = (x: unknown): number | null => (x === null ? null : typeof x === "number" ? (Number.isFinite(x) && x >= 0 ? x : null) : fail());
 const day = (x: unknown): string => (typeof x === "string" && /^\d{4}-\d{2}-\d{2}$/.test(x) ? x : fail());
 const instant = (x: unknown): string => (typeof x === "string" && /^\d{4}-\d{2}-\d{2}T/.test(x) && !Number.isNaN(Date.parse(x)) ? x : fail());
-const instantOrNull = (x: unknown): string | null => (x === null ? null : instant(x));
+const instantOrNull = (x: unknown): string | null => (x === null || x === undefined ? null : instant(x));
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const uuid = (x: unknown): string => (typeof x === "string" && UUID.test(x) ? x : fail());
 const mode = (x: unknown): string | null => (x === null ? null : typeof x === "string" && /^[A-Z]{2,6}$/.test(x) ? x : fail());
 const reason = (x: unknown): string | null => (x === null ? null : typeof x === "string" && /^[a-z][a-z_]{0,59}$/.test(x) ? x : fail());
-const text = (x: unknown): string | null => (x === null ? null : typeof x === "string" && x.length <= 160 ? x : fail());
+/** A subject: clipped to SUBJECT_MAX characters (code points), as the database clips it. */
+const text = (x: unknown): string | null => (x === null ? null : typeof x === "string" ? [...x].slice(0, SUBJECT_MAX).join("") : fail());
 const bool = (x: unknown): boolean => (typeof x === "boolean" ? x : fail());
 const period = (x: unknown): Period => ((PERIODS as readonly unknown[]).includes(x) ? (x as Period) : fail());
+const zone = (x: unknown): string => (typeof x === "string" && TIME_ZONE_NAME.test(x) ? x : fail());
+
+/** A list's rows, each read on its own: a row that does not parse is dropped, the list and the page are kept. */
+function rows<T>(x: unknown, read: (r: Record<string, unknown>) => T): T[] {
+  const out: T[] = [];
+  for (const e of arr(x)) {
+    try {
+      out.push(read(obj(e)));
+    } catch (err) {
+      if (!(err instanceof Untrusted)) throw err;
+    }
+  }
+  return out;
+}
 
 function median(x: unknown): Median {
   const m = obj(x);
   return { median_seconds: secondsOrNull(m.median_seconds), n: count(m.n), previous_median_seconds: secondsOrNull(m.previous_median_seconds), previous_n: count(m.previous_n) };
 }
 
-/** The RPC's payload, keeping only the keys this page knows; null when anything is missing or malformed (fail closed). */
+/** The RPC's payload, keeping only the keys this page knows; null when its shape is wrong (fail closed). */
 export function parseOverview(x: unknown): Overview | null {
   try {
     const o = obj(x);
@@ -99,7 +125,7 @@ export function parseOverview(x: unknown): Overview | null {
     if (byDay.length !== days || spendByDay.length !== days) fail();
     const month = typeof sp.month === "string" && /^\d{4}-\d{2}$/.test(sp.month) ? sp.month : fail();
     return {
-      period: { days, tz: p.tz === "UTC" ? "UTC" : fail(), from: day(p.from), to: day(p.to), as_of: instant(p.as_of), previous_from: instant(p.previous_from), previous_to: instant(p.previous_to) },
+      period: { days, tz: zone(p.tz), from: day(p.from), to: day(p.to), as_of: instant(p.as_of), previous_from: instant(p.previous_from), previous_to: instant(p.previous_to) },
       coverage: { first_request_at: instantOrNull(cov.first_request_at), first_spend_at: instantOrNull(cov.first_spend_at) },
       requests: { total: count(req.total), previous: count(req.previous), by_day: byDay },
       outcomes: {
@@ -109,33 +135,26 @@ export function parseOverview(x: unknown): Overview | null {
       },
       awaiting: {
         now: count(wait.now),
-        items: arr(wait.items).map((i) => {
-          const r = obj(i);
-          return { id: uuid(r.id), subject: text(r.subject), received_at: instant(r.received_at), ready_at: instantOrNull(r.ready_at), mode: mode(r.mode), flagged: bool(r.flagged) };
-        }),
+        oldest_ready_at: instantOrNull(wait.oldest_ready_at),
+        items: rows(wait.items, (r) => ({ id: uuid(r.id), subject: text(r.subject), received_at: instant(r.received_at), ready_at: instantOrNull(r.ready_at), mode: mode(r.mode), flagged: bool(r.flagged) })),
       },
       time_to_quote: median(o.time_to_quote),
       time_to_approval: median(o.time_to_approval),
-      escalation_reasons: arr(o.escalation_reasons).map((e) => {
-        const r = obj(e);
-        return { reason: reason(r.reason), n: count(r.n) };
-      }),
+      escalation_reasons: rows(o.escalation_reasons, (r) => ({ reason: reason(r.reason), n: count(r.n) })),
       injections: { flagged: count(inj.flagged), previous: count(inj.previous) },
       spend: {
         total_usd: usd(sp.total_usd), runs: count(sp.runs), previous_usd: usd(sp.previous_usd), previous_runs: count(sp.previous_runs),
         month, month_to_date_usd: usd(sp.month_to_date_usd), by_day: spendByDay,
-        caps: { daily_usd: usdOrNull(caps.daily_usd), monthly_usd: usdOrNull(caps.monthly_usd) },
+        caps: { daily_usd: cap(caps.daily_usd), monthly_usd: cap(caps.monthly_usd) },
       },
-      modes: arr(o.modes).map((m) => {
-        const r = obj(m);
-        return { mode: mode(r.mode), n: count(r.n) };
-      }),
+      modes: rows(o.modes, (r) => ({ mode: mode(r.mode), n: count(r.n) })),
     };
   } catch (e) {
     if (e instanceof Untrusted) return null;
     throw e;
   }
 }
+
 
 export interface OverviewReader {
   rpc(fn: string, args: Record<string, unknown>): PromiseLike<{ data: unknown; error: unknown }>;
@@ -265,10 +284,17 @@ export function formatUsd(n: number, opts: { signed?: boolean } = {}): string {
   return `${sign}$${body}`;
 }
 
-/** A dollar tick or a set amount (a cap): the decimals its step needs, at least cents below a dollar step; "$0" at zero. */
+/** The decimal places of a tidy number (2.5 → 1, 0.025 → 3, 500 → 0). */
+const decimalsOf = (n: number): number => {
+  const s = tidy(n).toFixed(12).replace(/0+$/, "");
+  return s.length - s.indexOf(".") - 1;
+};
+
+/** A dollar tick or a set amount (a cap): as many decimals as its step has — so every label equals its tick — and at
+ *  least cents when the step is below a dollar; "$0" at zero. */
 export function formatUsdTick(n: number, step: number): string {
   if (n === 0) return "$0";
-  const decimals = step >= 1 ? 0 : Math.max(2, Math.ceil(-Math.log10(step) - 1e-9));
+  const decimals = Math.max(decimalsOf(step), step < 1 ? 2 : 0);
   return `$${n.toLocaleString("en-US", { minimumFractionDigits: decimals, maximumFractionDigits: decimals })}`;
 }
 
@@ -282,6 +308,18 @@ export function dayLabel(iso: string, style: "short" | "long" | "weekday" = "sho
   if (style === "weekday") return wd;
   const short = `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}`;
   return style === "long" ? `${wd} ${short} ${d.getUTCFullYear()}` : short;
+}
+
+/** An instant as the company's clock shows it: "29 Nov 2026, 15:00 (Europe/Amsterdam)". */
+export function stampIn(iso: string, zone: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat("en-GB", { timeZone: zone, day: "numeric", month: "numeric", year: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" })
+      .formatToParts(d)
+      .map((p) => [p.type, p.value]),
+  );
+  return `${Number(parts.day)} ${MONTHS[Number(parts.month) - 1]} ${parts.year}, ${parts.hour}:${parts.minute} (${zone})`;
 }
 
 /** How long since `fromIso`, at the server's as-of: "just now", "12 min", "3 h", "10 d". */
@@ -360,9 +398,13 @@ export function kpiTiles(o: Overview): KpiTile[] {
   const today = o.requests.by_day.at(-1)?.received ?? 0;
   const decided = o.outcomes.quoted + o.outcomes.escalated;
   const prevDecided = o.outcomes.previous_quoted + o.outcomes.previous_escalated;
-  const rate = decided > 0 ? Math.round((o.outcomes.quoted / decided) * 100) : null;
-  const prevRate = prevDecided > 0 ? Math.round((o.outcomes.previous_quoted / prevDecided) * 100) : null;
-  const oldest = o.awaiting.items[0];
+  const pct = decided > 0 ? (o.outcomes.quoted / decided) * 100 : null;
+  const prevPct = prevDecided > 0 ? (o.outcomes.previous_quoted / prevDecided) * 100 : null;
+  // the change agrees with the shown rates: whole points between whole shown rates; the exact difference when either is
+  // shown as "<1%" or ">99%" (formatShare), so 0.4% against 0% is "+<1 pt", never "±0"
+  const inBand = (p: number | null) => p !== null && ((p > 0 && p < 1) || (p > 99 && p < 100));
+  const [rate, prevRate] = inBand(pct) || inBand(prevPct) ? [pct, prevPct] : [pct === null ? null : Math.round(pct), prevPct === null ? null : Math.round(prevPct)];
+  const points = (n: number) => (n > 0 && n < 1 ? "<1 pt" : Math.round(n) === 1 ? "1 pt" : `${Math.round(n)} pts`);
   const q = o.time_to_quote;
   const a = o.time_to_approval;
 
@@ -371,12 +413,12 @@ export function kpiTiles(o: Overview): KpiTile[] {
       delta({ current: o.requests.total, previous: o.requests.previous, previousSamples: o.requests.previous, recordedSince: since, previousFrom: from, better: "neither" }), formatCount),
     tile({
       key: "awaiting", label: "Awaiting review", value: formatCount(o.awaiting.now), href: "/inbox?f=awaiting",
-      context: !oldest ? "nothing waiting" : oldest.ready_at ? `oldest ready ${ageText(oldest.ready_at, o.period.as_of)}` : `oldest received ${ageText(oldest.received_at, o.period.as_of)}`,
+      context: o.awaiting.now === 0 || !o.awaiting.oldest_ready_at ? "nothing waiting" : `oldest ready ${ageText(o.awaiting.oldest_ready_at, o.period.as_of)}`,
     }, null, formatCount),
     tile({
-      key: "quoted", label: "Quoted vs escalated", value: rate === null ? "—" : `${formatShare(o.outcomes.quoted, decided)}`,
-      context: decided === 0 ? "nothing quoted or escalated yet" : `${formatCount(o.outcomes.quoted)} quoted · ${formatCount(o.outcomes.escalated)} escalated`,
-    }, delta({ current: rate, previous: prevRate, previousSamples: prevDecided, recordedSince: since, previousFrom: from, better: "up" }), (n) => `${Math.round(n)} pts`),
+      key: "quoted", label: "Quote rate", value: pct === null ? "—" : `${formatShare(o.outcomes.quoted, decided)}`,
+      context: decided === 0 ? "nothing quoted or escalated yet" : `of decided requests · ${formatCount(o.outcomes.quoted)} quoted, ${formatCount(o.outcomes.escalated)} escalated`,
+    }, delta({ current: rate, previous: prevRate, previousSamples: prevDecided, recordedSince: since, previousFrom: from, better: "up" }), points),
     tile({ key: "to_quote", label: "Median time to quote", value: formatDuration(q.median_seconds), context: q.n === 0 ? "no draft ready in this period" : `median of ${plural(q.n, "draft")}` },
       delta({ current: q.median_seconds, previous: q.previous_median_seconds, previousSamples: q.previous_n, recordedSince: since, previousFrom: from, better: "down" }), formatDuration),
     tile({ key: "to_approval", label: "Median time to approval", value: formatDuration(a.median_seconds), context: a.n === 0 ? "no approval in this period" : `median of ${plural(a.n, "approval")}` },

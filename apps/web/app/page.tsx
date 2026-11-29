@@ -34,7 +34,7 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
   const [counts, role] = await Promise.all([navCountsForTenant(supabase), readRole(supabase)]);
 
   return (
-    <AppShell active="overview" userEmail={user.email ?? ""} role={role} title="Overview" subtitle={`Your quote desk over the last ${period} days`} counts={counts}>
+    <AppShell active="overview" userEmail={user.email ?? ""} role={role} title="Overview" subtitle={`Your quote desk over the last ${period} days`} counts={counts} live="calm">
       <OverviewFrame period={period}>
         <Suspense fallback={<OverviewSkeleton />}>
           <OverviewBody period={period} reviewer={canReview(role)} />

@@ -107,6 +107,8 @@ a.kt:hover .kt-l svg.i, a.kt:focus-visible .kt-l svg.i { opacity: 1; }
 .cc-col[data-align="start"] .cc-tip { left: 0; transform: none; }
 .cc-col[data-align="end"] .cc-tip { left: auto; right: 0; transform: none; }
 .cc-col[data-active] .cc-tip, .cc-col:focus-visible .cc-tip { display: block; }
+/* Escape dismisses the tooltip without moving focus or the pointer (WCAG 1.4.13); the next move shows it again */
+.cc-cols[data-tips="off"] .cc-tip { display: none !important; }
 @media (hover: hover) { .cc-col:hover .cc-tip { display: block; } }
 .cc-tip > b { display: block; margin-bottom: 6px; font-size: 11.5px; font-weight: 550; color: var(--t-2); white-space: nowrap; }
 .tip-r { display: grid; grid-template-columns: 12px auto minmax(0, 1fr); align-items: center; gap: 0 7px; font-size: 12px; line-height: 1.6; white-space: nowrap; }
@@ -226,4 +228,5 @@ a.kt:hover .kt-l svg.i, a.kt:focus-visible .kt-l svg.i { opacity: 1; }
   .mk-q, .mk-e, .mk-x, .mk-s, .mk-r, .mk-m, .mk-meter, .sw, .cc-seg, .sb-p, .fl, .meter i { forced-color-adjust: none; }
   .cc-col:focus-visible::before { outline: 2px solid Highlight; }
   .kt, .ovc { border: 1px solid CanvasText; }
+  .cc-tip { border: 1px solid CanvasText; }
 }

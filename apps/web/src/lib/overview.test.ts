@@ -4,41 +4,11 @@ import { join } from "node:path";
 import { TariffModeSchema } from "../../../../packages/core/src/tariff/model.js";
 import {
   DEFAULT_PERIOD, PERIODS, ageText, axisLabelSets, axisLabels, capScale, dayLabel, delta, deltaText, emptyCopy, formatCount, formatDuration, formatShare, formatUsd,
-  formatUsdTick, kpiTiles, modeLabel, niceTicks, parseOverview, parsePeriod, periodHref, readOverview, type Overview,
+  formatUsdTick, kpiTiles, modeLabel, niceTicks, parseOverview, parsePeriod, periodHref, readOverview, stampIn, type Overview,
 } from "./overview.js";
+import { overviewSample } from "./overview.fixture.js";
 
-/** The SQL proof's fixture (dash_overview_kpis.sql) as the RPC returns it for the 7-day period, today = 2026-11-29. */
-function sample(): Record<string, unknown> {
-  const day = (o: number) => `2026-11-${String(29 - o).padStart(2, "0")}`;
-  const at = (o: number, t: string) => `${day(o)}T${t}+00:00`;
-  return {
-    period: { days: 7, tz: "UTC", from: day(6), to: day(0), as_of: "2026-11-29T14:00:00+00:00", previous_from: "2026-11-16T00:00:00+00:00", previous_to: "2026-11-22T14:00:00+00:00" },
-    coverage: { first_request_at: at(20, "12:00:00"), first_spend_at: at(20, "12:05:00") },
-    requests: {
-      total: 10,
-      previous: 3,
-      by_day: [[6, 0, 0, 0, 0], [5, 1, 1, 0, 0], [4, 2, 2, 0, 0], [3, 2, 0, 2, 0], [2, 2, 1, 1, 0], [1, 2, 1, 0, 1], [0, 1, 0, 0, 1]].map(([o, r, q, e, x]) => ({ day: day(o!), received: r, quoted: q, escalated: e, other: x })),
-    },
-    outcomes: { quoted: 5, awaiting_review: 3, sending: 1, sent: 1, escalated: 3, error: 1, in_progress: 1, previous_quoted: 2, previous_escalated: 1 },
-    awaiting: {
-      now: 3,
-      items: [
-        { id: "0c430000-0000-4000-8000-0000000000b2", subject: "P2 oldest waiting", received_at: at(10, "12:00:00"), ready_at: at(10, "12:15:00"), mode: "LCL", flagged: false },
-        { id: "0c430000-0000-4000-8000-0000000000a3", subject: "R3 groupage Venlo", received_at: at(4, "13:00:00"), ready_at: at(4, "13:30:00"), mode: "LTL", flagged: true },
-      ],
-    },
-    time_to_quote: { median_seconds: 1800, n: 5, previous_median_seconds: 600, previous_n: 2 },
-    time_to_approval: { median_seconds: 2700, n: 2, previous_median_seconds: 600, previous_n: 1 },
-    escalation_reasons: [{ reason: "out_of_scope_cargo", n: 2 }, { reason: "low_confidence", n: 1 }],
-    injections: { flagged: 2, previous: 1 },
-    spend: {
-      total_usd: 0.176, runs: 9, previous_usd: 0.6, previous_runs: 3, month: "2026-11", month_to_date_usd: 1.176,
-      by_day: [[6, 0, 0], [5, 0.01, 1], [4, 0.05, 2], [3, 0.013, 2], [2, 0.048, 2], [1, 0.055, 2], [0, 0, 0]].map(([o, u, n]) => ({ day: day(o!), usd: u, runs: n })),
-      caps: { daily_usd: 2.5, monthly_usd: 40 },
-    },
-    modes: [{ mode: "FCL", n: 3 }, { mode: "AIR", n: 1 }, { mode: "LTL", n: 1 }],
-  };
-}
+const sample = overviewSample;
 const parsed = (x: Record<string, unknown> = sample()): Overview => {
   const o = parseOverview(x);
   if (!o) throw new Error("the sample did not parse");
@@ -88,20 +58,17 @@ describe("overview — the RPC payload (an allowlist parser: fail closed)", () =
     expect(new Set(keysOf(parsed()))).toEqual(allowed);
   });
 
-  it("refuses a payload it cannot trust: a missing part, a negative or fractional count, a day series of the wrong length, a bad id or date", () => {
+  it("refuses a payload it cannot trust as a whole: a missing part, a negative or fractional count, a day series of the wrong length, a bad date, a wrong type, an unknown zone", () => {
     const broken: ((x: Record<string, unknown>) => void)[] = [
       (x) => delete x.requests,
       (x) => ((x.requests as Record<string, unknown>).total = -1),
       (x) => ((x.requests as Record<string, unknown>).total = 1.5),
       (x) => ((x.requests as { by_day: unknown[] }).by_day.pop()),
       (x) => ((x.period as Record<string, unknown>).days = 14),
-      (x) => ((x.awaiting as { items: Record<string, unknown>[] }).items[0]!.id = "not-a-uuid"),
+      (x) => ((x.period as Record<string, unknown>).tz = "<script>"),
       (x) => ((x.spend as { by_day: Record<string, unknown>[] }).by_day[0]!.day = "29/11/2026"),
       (x) => ((x.spend as Record<string, unknown>).total_usd = "0.17"),
-      (x) => ((x.spend as Record<string, unknown>).total_usd = Number.NaN),
-      (x) => ((x.time_to_quote as Record<string, unknown>).median_seconds = -3),
-      (x) => (x.modes = [{ mode: "<b>FCL</b>", n: 1 }]),
-      (x) => (x.escalation_reasons = [{ reason: "Not a code", n: 1 }]),
+      (x) => ((x.awaiting as Record<string, unknown>).items = "none"),
     ];
     for (const [i, breakIt] of broken.entries()) {
       const x = sample();
@@ -110,6 +77,44 @@ describe("overview — the RPC payload (an allowlist parser: fail closed)", () =
     }
     expect(parseOverview(null)).toBeNull();
     expect(parseOverview([])).toBeNull();
+  });
+
+  it("never fails the page on one bad item: a malformed list row is dropped, the rest of the page is kept", () => {
+    const x = sample();
+    (x.awaiting as { items: Record<string, unknown>[] }).items[0]!.id = "not-a-uuid";
+    x.modes = [{ mode: "<b>FCL</b>", n: 1 }, { mode: "AIR", n: 2 }];
+    x.escalation_reasons = [{ reason: "Not a code", n: 1 }, { reason: "low_confidence", n: 1 }];
+    const o = parsed(x);
+    expect(o.awaiting.items.map((i) => i.subject)).toEqual(["R3 groupage Venlo"]);
+    expect(o.modes).toEqual([{ mode: "AIR", n: 2 }]);
+    expect(o.escalation_reasons).toEqual([{ reason: "low_confidence", n: 1 }]);
+    expect(o.requests.total).toBe(10);
+  });
+
+  it("a subject is counted in characters (code points), as the database clips it: 160 with an emoji is whole, a longer one is clipped", () => {
+    const x = sample();
+    const items = (x.awaiting as { items: Record<string, unknown>[] }).items;
+    const s160 = `📦 ${"a".repeat(158)}`;
+    expect([...s160]).toHaveLength(160);
+    expect(s160.length).toBe(161); // UTF-16 units: the emoji is two
+    items[0]!.subject = s160;
+    items[1]!.subject = "b".repeat(170);
+    const o = parsed(x);
+    expect(o.awaiting.items[0]!.subject).toBe(s160);
+    expect([...o.awaiting.items[1]!.subject!]).toHaveLength(160);
+  });
+
+  it("bad figures are clamped or dropped, never thrown at the page: a negative or infinite amount reads 0, a cap that is not a positive finite amount reads none, a negative time reads none", () => {
+    const x = sample();
+    (x.spend as Record<string, unknown>).total_usd = -0.5;
+    (x.spend as { by_day: Record<string, unknown>[] }).by_day[1]!.usd = -1;
+    (x.spend as Record<string, unknown>).caps = { daily_usd: 1e400, monthly_usd: -3 };
+    (x.time_to_quote as Record<string, unknown>).median_seconds = -3;
+    const o = parsed(x);
+    expect(o.spend.total_usd).toBe(0);
+    expect(o.spend.by_day[1]!.usd).toBe(0);
+    expect(o.spend.caps).toEqual({ daily_usd: null, monthly_usd: null });
+    expect(o.time_to_quote.median_seconds).toBeNull();
   });
 
   it("reads it through overview_kpis with the period's day count, and throws on an error or an untrusted payload", async () => {
@@ -219,12 +224,19 @@ describe("overview — formatting", () => {
     expect(formatUsd(-0.42, { signed: true })).toBe("−$0.4200");
     expect(formatUsd(1.5, { signed: true })).toBe("+$1.50");
   });
-  it("dollar axis ticks and set amounts carry the decimals their step needs, never fewer than cents", () => {
+  it("dollar axis ticks carry the decimals their step has (2.5 → one, 0.025 → three), never fewer than cents below a dollar", () => {
+    expect([0, 2.5, 5, 7.5, 10].map((n) => formatUsdTick(n, 2.5))).toEqual(["$0", "$2.5", "$5.0", "$7.5", "$10.0"]);
+    expect([0.025, 0.05].map((n) => formatUsdTick(n, 0.025))).toEqual(["$0.025", "$0.050"]);
     expect([0, 0.1, 0.2, 0.3].map((n) => formatUsdTick(n, 0.1))).toEqual(["$0", "$0.10", "$0.20", "$0.30"]);
-    expect([0.02, 0.06].map((n) => formatUsdTick(n, 0.02))).toEqual(["$0.02", "$0.06"]);
-    expect(formatUsdTick(0.015, 0.005)).toBe("$0.015");
     expect(formatUsdTick(2000, 500)).toBe("$2,000");
     expect(formatUsdTick(0.25, 0.01)).toBe("$0.25");
+  });
+  it("every tick label equals its tick value, whatever the scale ($9, $0.09 and $0.009 highest days)", () => {
+    for (const max of [9, 0.09, 0.009, 0.18, 250, 37.5]) {
+      const { ticks } = niceTicks(max);
+      const step = ticks[1]! - ticks[0]!;
+      for (const t of ticks) expect(Number(formatUsdTick(t, step).replace(/[$,]/g, "")), `${max}: ${t}`).toBe(t);
+    }
   });
   it("days in UTC, as the RPC buckets them", () => {
     expect(dayLabel("2026-11-24")).toBe("24 Nov");
@@ -270,7 +282,9 @@ describe("overview — the KPI row", () => {
     ]);
     // the change alone, for the chip beside the value (the basis is stated once, above the row)
     expect(tiles.map((t) => t.change)).toEqual(["+7", null, "−4 pts", "+20 min", "+35 min", "+1"]);
-    expect(tiles.find((t) => t.key === "quoted")!.context).toBe("5 quoted · 3 escalated");
+    // the quote rate is of DECIDED requests (quoted ÷ quoted + escalated); the outcome card's shares are of all received
+    expect(tiles.find((t) => t.key === "quoted")!.label).toBe("Quote rate");
+    expect(tiles.find((t) => t.key === "quoted")!.context).toBe("of decided requests · 5 quoted, 3 escalated");
     expect(tiles.find((t) => t.key === "awaiting")!.context).toBe("oldest ready 10 d");
     expect(tiles.find((t) => t.key === "to_quote")!.context).toBe("median of 5 drafts");
     expect(tiles.find((t) => t.key === "to_quote")!.tone).toBe("bad");
@@ -297,5 +311,40 @@ describe("overview — the KPI row", () => {
     expect(tiles.find((t) => t.key === "quoted")!.context).toBe("nothing quoted or escalated yet");
     expect(tiles.find((t) => t.key === "awaiting")!.context).toBe("nothing waiting");
     expect(tiles.find((t) => t.key === "to_quote")!.context).toBe("no draft ready in this period");
+  });
+
+  it("'oldest ready' is the oldest draft-ready time of the whole queue (the server's), not the first item's", () => {
+    const x = sample();
+    (x.awaiting as Record<string, unknown>).oldest_ready_at = "2026-11-17T14:00:00+00:00";
+    expect(kpiTiles(parsed(x)).find((t) => t.key === "awaiting")!.context).toBe("oldest ready 12 d");
+  });
+
+  it("a sub-second change reads +<1 s, never +0 s", () => {
+    const x = sample();
+    x.time_to_quote = { median_seconds: 0.4, n: 5, previous_median_seconds: 0.1, previous_n: 2 };
+    const t = kpiTiles(parsed(x)).find((k) => k.key === "to_quote")!;
+    expect([t.value, t.change, t.delta]).toEqual(["<1 s", "+<1 s", "+<1 s vs previous 7 days"]);
+  });
+
+  it("the quote rate's change agrees with the shown rates: <1% vs 0% is +<1 pt, >99% vs 100% is −<1 pt, two rates that both show 63% are ±0", () => {
+    const rate = (q: number, e: number, pq: number, pe: number) => {
+      const x = sample();
+      x.outcomes = { ...(x.outcomes as object), quoted: q, escalated: e, previous_quoted: pq, previous_escalated: pe };
+      const t = kpiTiles(parsed(x)).find((k) => k.key === "quoted")!;
+      return [t.value, t.change];
+    };
+    expect(rate(1, 249, 0, 4)).toEqual(["<1%", "+<1 pt"]);
+    expect(rate(499, 1, 4, 0)).toEqual([">99%", "−<1 pt"]);
+    expect(rate(5, 3, 634, 366)).toEqual(["63%", "±0"]);
+    expect(rate(5, 3, 2, 1)).toEqual(["63%", "−4 pts"]);
+    expect(rate(64, 36, 63, 37)).toEqual(["64%", "+1 pt"]);
+  });
+});
+
+describe("overview — the company's time zone", () => {
+  it("states the as-of in the company's zone", () => {
+    expect(stampIn("2026-11-29T14:00:00+00:00", "Europe/Amsterdam")).toBe("29 Nov 2026, 15:00 (Europe/Amsterdam)");
+    expect(stampIn("2026-07-01T14:00:00+00:00", "Europe/Amsterdam")).toBe("1 Jul 2026, 16:00 (Europe/Amsterdam)");
+    expect(stampIn("2026-11-29T14:00:00+00:00", "UTC")).toBe("29 Nov 2026, 14:00 (UTC)");
   });
 });

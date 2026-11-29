@@ -3,19 +3,36 @@
 import { useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { createSupabaseBrowserClient } from "../../lib/supabase/client";
+import { LIVE, refreshDelay } from "../../src/lib/live";
 
 /**
  * Keeps the dashboard live without a manual browser refresh. Supabase Realtime (RLS-scoped to the
- * signed-in tenant via the session token) soft-refreshes the server components the instant a
+ * signed-in tenant via the session token) soft-refreshes the server components when a
  * `quote_requests` / `drafts` row changes — so inbound mail and the sent-status flip appear on their
- * own. A 10s interval is a safety net so the view is never stale even if the Realtime socket drops.
- * Renders nothing.
+ * own — with an interval as a safety net in case the Realtime socket drops. "instant" (the review pages)
+ * refreshes on every change, every 10 s at the latest; "calm" (the Overview, whose figures are an
+ * aggregate) at most every 30 s and only while the tab is visible (src/lib/live.ts). Renders nothing.
  */
-export function LiveRefresh() {
+export function LiveRefresh({ mode = "instant" }: { mode?: keyof typeof LIVE }) {
   const router = useRouter();
   useEffect(() => {
+    const m = LIVE[mode];
     const supabase = createSupabaseBrowserClient();
-    const refresh = () => router.refresh();
+    let last = Date.now();
+    let pending: ReturnType<typeof setTimeout> | undefined;
+    const refresh = () => {
+      const wait = refreshDelay({ now: Date.now(), last, visible: document.visibilityState === "visible", mode: m });
+      if (wait === null || pending !== undefined) return;
+      pending = setTimeout(() => {
+        pending = undefined;
+        last = Date.now();
+        router.refresh();
+      }, wait);
+    };
+    // A hidden "calm" page catches up when it is shown again.
+    const onVisible = () => {
+      if (document.visibilityState === "visible" && Date.now() - last >= m.safetyMs) refresh();
+    };
     let channel: ReturnType<typeof supabase.channel> | undefined;
     let cancelled = false;
 
@@ -35,13 +52,16 @@ export function LiveRefresh() {
         .subscribe();
     })();
 
-    const id = setInterval(refresh, 10_000);
+    const id = setInterval(refresh, m.safetyMs);
+    document.addEventListener("visibilitychange", onVisible);
     return () => {
       cancelled = true;
       clearInterval(id);
+      if (pending !== undefined) clearTimeout(pending);
+      document.removeEventListener("visibilitychange", onVisible);
       if (channel) void supabase.removeChannel(channel);
     };
-  }, [router]);
+  }, [router, mode]);
 
   return null;
 }
