@@ -33,14 +33,14 @@ function ResultRow({ r, query }: { r: SearchResult; query: string }) {
   if (r.type === "customer") {
     return (
       <>
-        <span className="cp-ic" aria-hidden>
+        <span className="pal-ic" aria-hidden>
           <Icon name="users" size={16} />
         </span>
-        <span className="cp-tx">
-          <span className="cp-t">
+        <span className="pal-tx">
+          <span className="pal-t">
             <Marked text={r.title ?? r.subtitle} query={query} />
           </span>
-          <span className="cp-s">
+          <span className="pal-s">
             {r.title !== null && r.title !== r.subtitle ? (
               <>
                 <Marked text={r.subtitle} query={query} />
@@ -59,20 +59,20 @@ function ResultRow({ r, query }: { r: SearchResult; query: string }) {
   const total = r.type === "quote" && r.total_minor !== null && r.currency !== null ? minorMoney(r.total_minor, r.currency) : null;
   return (
     <>
-      <span className="cp-ic" aria-hidden>
+      <span className="pal-ic" aria-hidden>
         <Icon name={r.type === "quote" ? "doc" : "inbox"} size={16} />
       </span>
-      <span className="cp-tx">
-        <span className="cp-t">{r.title === null ? <span className="muted">(no subject)</span> : <Marked text={r.title} query={query} />}</span>
-        <span className="cp-s">
+      <span className="pal-tx">
+        <span className="pal-t">{r.title === null ? <span className="muted">(no subject)</span> : <Marked text={r.title} query={query} />}</span>
+        <span className="pal-s">
           <Marked text={second} query={query} />
         </span>
       </span>
-      <span className="cp-m">
-        {total ? <b className="num">{total}</b> : r.mode ? <span className="cp-mode">{MODE_SHORT[r.mode] ?? r.mode}</span> : null}
-        <span className="cp-mr">
+      <span className="pal-m">
+        {total ? <b className="num">{total}</b> : r.mode ? <span className="pal-mode">{MODE_SHORT[r.mode] ?? r.mode}</span> : null}
+        <span className="pal-mr">
           {r.archived ? <span className="tg pl">Archived</span> : <StatusBadge status={r.status} />}
-          <span className="cp-at">{sinceLabel(r.at, now)}</span>
+          <span className="pal-at">{sinceLabel(r.at, now)}</span>
         </span>
       </span>
     </>
@@ -194,7 +194,7 @@ export function CommandPalette() {
       if (e.key === "Tab") {
         // the dialog holds focus: the input and its close button
         e.preventDefault();
-        (e.currentTarget.parentElement?.querySelector<HTMLElement>(".cp-x") ?? e.currentTarget).focus();
+        (e.currentTarget.parentElement?.querySelector<HTMLElement>(".pal-x") ?? e.currentTarget).focus();
       }
       return;
     }
@@ -227,12 +227,12 @@ export function CommandPalette() {
         <kbd>⌘K</kbd>
       </button>
       {open ? (
-        <div className="cp-back" onMouseDown={(e) => e.target === e.currentTarget && close()}>
-          <div className="cp" role="dialog" aria-modal="true" aria-labelledby={ids.title}>
+        <div className="pal-back" onMouseDown={(e) => e.target === e.currentTarget && close()}>
+          <div className="pal" role="dialog" aria-modal="true" aria-labelledby={ids.title}>
             <h2 id={ids.title} className="sr-only">
               Search and go to
             </h2>
-            <div className="cp-in">
+            <div className="pal-in">
               <Icon name="search" size={17} />
               <input
                 ref={input}
@@ -254,10 +254,10 @@ export function CommandPalette() {
                 spellCheck={false}
                 enterKeyHint="go"
               />
-              {state.kind === "busy" ? <span className="cp-spin" aria-hidden /> : null}
+              {state.kind === "busy" ? <span className="pal-spin" aria-hidden /> : null}
               <button
                 type="button"
-                className="cp-x icon-btn"
+                className="pal-x icon-btn"
                 aria-label="Close search"
                 onClick={() => close()}
                 onKeyDown={(e) => {
@@ -270,17 +270,17 @@ export function CommandPalette() {
                   }
                 }}
               >
-                <kbd className="cp-esc">Esc</kbd>
+                <kbd className="pal-esc">Esc</kbd>
                 <Icon name="x" size={16} />
               </button>
             </div>
-            <p className="cp-status" id={ids.status} role="status">
+            <p className="pal-status" id={ids.status} role="status">
               {status}
             </p>
-            <div className="cp-list" id={ids.list} role="listbox" aria-label="Results" ref={list}>
+            <div className="pal-list" id={ids.list} role="listbox" aria-label="Results" ref={list}>
               {groups.map((g) => (
-                <div role="group" aria-labelledby={`${ids.list}-${g.label}`} key={g.label} className="cp-g">
-                  <div className="cp-gh" id={`${ids.list}-${g.label}`} role="presentation">
+                <div role="group" aria-labelledby={`${ids.list}-${g.label}`} key={g.label} className="pal-g">
+                  <div className="pal-gh" id={`${ids.list}-${g.label}`} role="presentation">
                     {g.label}
                   </div>
                   {g.items.map((item) => {
@@ -292,17 +292,17 @@ export function CommandPalette() {
                         id={ids.opt(i)}
                         role="option"
                         aria-selected={i === active}
-                        className={`cp-o${i === active ? " on" : ""}${item.kind === "command" ? " cmd" : ""}`}
+                        className={`pal-o${i === active ? " on" : ""}${item.kind === "command" ? " cmd" : ""}`}
                         onMouseMove={() => i !== active && setActive(i)}
                         onClick={() => choose(item)}
                       >
                         {item.kind === "command" ? (
                           <>
-                            <span className="cp-ic" aria-hidden>
+                            <span className="pal-ic" aria-hidden>
                               <Icon name={item.command.icon} size={16} />
                             </span>
-                            <span className="cp-tx">
-                              <span className="cp-t">
+                            <span className="pal-tx">
+                              <span className="pal-t">
                                 <Marked text={item.command.label} query={query} />
                               </span>
                             </span>
@@ -310,7 +310,7 @@ export function CommandPalette() {
                         ) : (
                           <ResultRow r={item.result} query={query} />
                         )}
-                        <span className="cp-go" aria-hidden>
+                        <span className="pal-go" aria-hidden>
                           <Icon name="enter" size={14} />
                         </span>
                       </div>
@@ -319,7 +319,7 @@ export function CommandPalette() {
                 </div>
               ))}
             </div>
-            <div className="cp-foot" aria-hidden>
+            <div className="pal-foot" aria-hidden>
               <span>
                 <kbd>↑</kbd>
                 <kbd>↓</kbd> move
@@ -330,7 +330,7 @@ export function CommandPalette() {
               <span>
                 <kbd>Esc</kbd> close
               </span>
-              <span className="cp-scope">Your company&apos;s records only</span>
+              <span className="pal-scope">Your company&apos;s records only</span>
             </div>
           </div>
         </div>

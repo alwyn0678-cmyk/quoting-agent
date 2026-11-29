@@ -240,7 +240,13 @@ export function CustomerOverview({ page, now }: { page: CustomerPage; now: Date 
             </div>
             <div>
               <dt>Address as written</dt>
-              <dd className="mono">{c.spellings.join(" · ")}</dd>
+              <dd>
+                <ul className="cu-spell">
+                  {c.spellings.map((s) => (
+                    <li key={s}>{s}</li>
+                  ))}
+                </ul>
+              </dd>
             </div>
             {page.related.length > 0 ? (
               <div>
@@ -251,8 +257,10 @@ export function CustomerOverview({ page, now }: { page: CustomerPage; now: Date 
                       <li key={r.key}>
                         <Link href={customerHref(r.key)} className="mono">
                           {r.address}
-                        </Link>{" "}
-                        <span className="muted">· {plural(r.requests, "request")} · kept separate</span>
+                        </Link>
+                        <small>
+                          {plural(r.requests, "request")} · kept as its own customer
+                        </small>
                       </li>
                     ))}
                   </ul>

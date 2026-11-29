@@ -4,74 +4,76 @@
    accent rule the review list uses for its selection. Matches are the highlighter (--hl) with the primary ink.
    ============================================================================ */
 
-.cp-back {
+.pal-back {
   position: fixed; inset: 0; z-index: 80; display: flex; justify-content: center; align-items: flex-start;
   padding: 12vh 16px 16px; background: rgba(15, 14, 13, 0.32);
 }
-:root[data-theme="dark"] .cp-back { background: rgba(0, 0, 0, 0.5); }
-@media (prefers-color-scheme: dark) { :root:not([data-theme]) .cp-back { background: rgba(0, 0, 0, 0.5); } }
-.cp {
+:root[data-theme="dark"] .pal-back { background: rgba(0, 0, 0, 0.5); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme]) .pal-back { background: rgba(0, 0, 0, 0.5); } }
+.pal {
   display: flex; flex-direction: column; width: min(660px, 100%); max-height: min(600px, 76vh);
   border-radius: 16px; background: var(--s-raised); box-shadow: var(--shadow-pop); overflow: hidden;
 }
-.cp-in { display: flex; align-items: center; gap: 10px; height: 56px; padding: 0 10px 0 18px; border-bottom: 1px solid var(--b-2); color: var(--t-3); }
-.cp-in input {
+.pal-in { display: flex; align-items: center; gap: 10px; height: 56px; padding: 0 10px 0 18px; border-bottom: 1px solid var(--b-2); color: var(--t-3); }
+.pal-in input {
   flex: 1; min-width: 0; height: 100%; border: 0; background: transparent; color: var(--t-1);
   font: inherit; font-size: 15.5px; letter-spacing: -0.005em; outline: none;
 }
-.cp-in input::placeholder { color: var(--t-3); }
-.cp-x { width: auto; height: 32px; gap: 6px; padding: 0 6px; }
-.cp-x svg.i { display: none; }
-.cp-spin { flex: none; width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--b-3); border-top-color: var(--acc); animation: cp-spin 0.8s linear infinite; }
-@keyframes cp-spin { to { transform: rotate(360deg); } }
-.cp-status { margin: 0; padding: 9px 18px 2px; font-size: 11.5px; line-height: 1.45; color: var(--t-3); }
-.cp-list { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 2px 8px 10px; scroll-padding: 8px; }
-.cp-gh { padding: 12px 10px 5px; font-size: 11px; font-weight: 600; letter-spacing: 0.02em; color: var(--t-3); }
-.cp-o {
+.pal-in input::placeholder { color: var(--t-3); }
+.pal-x { width: auto; height: 32px; gap: 6px; padding: 0 6px; }
+.pal-x svg.i { display: none; }
+.pal-spin { flex: none; width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--b-3); border-top-color: var(--acc); animation: pal-spin 0.8s linear infinite; }
+@keyframes pal-spin { to { transform: rotate(360deg); } }
+.pal-status { margin: 0; padding: 9px 18px 2px; font-size: 11.5px; line-height: 1.45; color: var(--t-3); }
+.pal-list { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 2px 8px 10px; scroll-padding: 8px; }
+.pal-gh { padding: 12px 10px 5px; font-size: 11px; font-weight: 600; letter-spacing: 0.02em; color: var(--t-3); }
+.pal-o {
   position: relative; display: grid; grid-template-columns: 30px minmax(0, 1fr) auto 18px; align-items: center; gap: 2px 12px;
   min-height: 44px; padding: 7px 10px; border-radius: 10px; color: var(--t-1); cursor: pointer;
 }
-.cp-o.cmd { grid-template-columns: 30px minmax(0, 1fr) 18px; min-height: 40px; }
-.cp-o.on { background: var(--s-hover); box-shadow: inset 0 0 0 1px var(--b-1); }
-.cp-o.on::before { content: ""; position: absolute; left: 0; top: 10px; bottom: 10px; width: 2px; border-radius: 2px; background: var(--acc); }
-.cp-ic {
+.pal-o.cmd { grid-template-columns: 30px minmax(0, 1fr) 18px; min-height: 40px; }
+.pal-o.on { background: var(--s-hover); box-shadow: inset 0 0 0 1px var(--b-1); }
+.pal-o.on::before { content: ""; position: absolute; left: 0; top: 10px; bottom: 10px; width: 2px; border-radius: 2px; background: var(--acc); }
+.pal-ic {
   display: grid; place-items: center; width: 30px; height: 30px; border-radius: 8px;
   background: var(--s-inset); color: var(--t-2); box-shadow: inset 0 0 0 1px var(--b-1);
 }
-.cp-o.on .cp-ic { color: var(--acc-text); background: var(--acc-tint); box-shadow: inset 0 0 0 1px var(--acc-line); }
-.cp-tx { display: flex; flex-direction: column; min-width: 0; }
-.cp-t { font-size: 13.5px; font-weight: 550; line-height: 1.35; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.cp-s { margin-top: 1px; font-size: 12px; line-height: 1.4; color: var(--t-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.cp-m { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; font-size: 12.5px; }
-.cp-m b { font-weight: 600; color: var(--t-1); white-space: nowrap; }
-.cp-mode { font-size: 11.5px; color: var(--t-3); }
-.cp-mr { display: flex; align-items: center; gap: 6px; }
-.cp-at { font-size: 11px; color: var(--t-3); white-space: nowrap; }
-.cp-go { display: grid; place-items: center; color: var(--t-3); opacity: 0; }
-.cp-o.on .cp-go { opacity: 1; color: var(--acc-text); }
-.cp mark { padding: 0 1px; border-radius: 3px; background: var(--hl); color: var(--t-1); box-shadow: inset 0 -1.5px 0 var(--hl-line); }
-.cp-foot {
+.pal-o.on .pal-ic { color: var(--acc-text); background: var(--acc-tint); box-shadow: inset 0 0 0 1px var(--acc-line); }
+.pal-tx { display: flex; flex-direction: column; min-width: 0; }
+.pal-t { font-size: 13.5px; font-weight: 550; line-height: 1.35; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pal-s { margin-top: 1px; font-size: 12px; line-height: 1.4; color: var(--t-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pal-m { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; font-size: 12.5px; }
+.pal-m b { font-weight: 600; color: var(--t-1); white-space: nowrap; }
+.pal-mode { font-size: 11.5px; color: var(--t-3); }
+.pal-mr { display: flex; align-items: center; gap: 6px; }
+.pal-at { font-size: 11px; color: var(--t-3); white-space: nowrap; }
+.pal-go { display: grid; place-items: center; color: var(--t-3); opacity: 0; }
+.pal-o.on .pal-go { opacity: 1; color: var(--acc-text); }
+.pal mark { padding: 0 1px; border-radius: 3px; background: var(--hl); color: var(--t-1); box-shadow: inset 0 -1.5px 0 var(--hl-line); }
+.pal-foot {
   display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 9px 18px; border-top: 1px solid var(--b-2);
   background: var(--s-inset); font-size: 11.5px; color: var(--t-3);
 }
-.cp-foot > span { display: inline-flex; align-items: center; gap: 4px; }
-.cp-scope { margin-left: auto; }
+.pal-foot > span { display: inline-flex; align-items: center; gap: 4px; }
+.pal-scope { margin-left: auto; }
 
 @media (max-width: 759px) {
-  .cp-back { padding: 8px; }
-  .cp { max-height: calc(100dvh - 16px); border-radius: 14px; }
-  .cp-in { height: 52px; padding-left: 14px; }
-  .cp-in input { font-size: 16px; } /* 16 px: no zoom on focus */
-  .cp-x { width: 40px; height: 40px; justify-content: center; padding: 0; }
-  .cp-x svg.i { display: block; }
-  .cp-esc { display: none; }
-  .cp-o { grid-template-columns: 30px minmax(0, 1fr) auto; gap: 2px 10px; padding: 8px; min-height: 48px; }
-  .cp-o.cmd { grid-template-columns: 30px minmax(0, 1fr); }
-  .cp-go, .cp-at, .cp-foot { display: none; }
+  .pal-back { padding: 8px; }
+  .pal { max-height: calc(100dvh - 16px); border-radius: 14px; }
+  .pal-in { height: 52px; padding-left: 14px; }
+  .pal-in input { font-size: 16px; } /* 16 px: no zoom on focus */
+  .pal-x { width: 40px; height: 40px; justify-content: center; padding: 0; }
+  .pal-x svg.i { display: block; }
+  .pal-esc { display: none; }
+  .pal-o { grid-template-columns: 30px minmax(0, 1fr) auto; gap: 2px 10px; padding: 8px; min-height: 48px; }
+  .pal-o.cmd { grid-template-columns: 30px minmax(0, 1fr); }
+  /* two lines for the title on a phone, so the match is not the part cut off */
+  .pal-t { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow-wrap: anywhere; }
+  .pal-go, .pal-at, .pal-foot { display: none; }
 }
-@media (prefers-reduced-motion: reduce) { .cp-spin { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .pal-spin { animation: none; } }
 @media (forced-colors: active) {
-  .cp { border: 1px solid CanvasText; }
-  .cp-o.on { outline: 2px solid Highlight; }
-  .cp mark { forced-color-adjust: none; background: Mark; color: MarkText; }
+  .pal { border: 1px solid CanvasText; }
+  .pal-o.on { outline: 2px solid Highlight; }
+  .pal mark { forced-color-adjust: none; background: Mark; color: MarkText; }
 }
