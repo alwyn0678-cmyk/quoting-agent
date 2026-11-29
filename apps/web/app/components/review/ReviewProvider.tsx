@@ -42,7 +42,7 @@ const display = (order: string[], rows: RowView[]) => order.map((id) => rows.fin
 /**
  * The review screen's shared state and keyboard: J/K move through the visible list, A submits the approve form
  * (the very form the button submits — same server action, same fingerprint), R opens or closes the receipt, Esc
- * closes it. / and ⌘K are the shell's (GlobalKeys); the list's search box answers them.
+ * closes it. / and ⌘K are the shell's (the command palette).
  */
 export function ReviewProvider({
   rows,
