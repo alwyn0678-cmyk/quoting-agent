@@ -1515,6 +1515,14 @@ h2 em {
     gap: 56px;
   }
 
+  .story-body {
+    max-width: 68ch;
+  }
+
+  .story-facts {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
   .ledger {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -1803,9 +1811,10 @@ a.docs-source {
 
 .prose h1 {
   color: var(--ink);
-  font-size: clamp(2.5rem, 1.7rem + 2.6vw, 3.75rem);
+  font-size: clamp(2rem, 1.3rem + 2.8vw, 3.75rem);
   line-height: 1.04;
   letter-spacing: -0.03em;
+  overflow-wrap: break-word;
 }
 
 .prose h2 {
@@ -4306,7 +4315,6 @@ pre.yaml:focus-visible {
   padding-right: 2px;
   color: var(--ink-3);
   text-align: right;
-  opacity: 0.75;
   user-select: none;
 }
 
@@ -5058,6 +5066,10 @@ pre.yaml:focus-visible {
 .chain-quote {
   background: var(--accent-soft);
   box-shadow: none;
+}
+
+.chain-quote .chain-k {
+  color: var(--ink-2);
 }
 
 .chain-k {

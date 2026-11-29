@@ -497,13 +497,13 @@ const ratio = (a: Rgba, b: Rgba) => {
 const PAIRS: { text: string; on: string; under?: string }[] = [
   ...["ink", "ink-2", "ink-3", "accent", "model", "untrusted", "guard", "escalate", "human"].flatMap((text) => ["bg", "bg-2", "surface", "surface-2"].map((on) => ({ text, on }))),
   // Text on the translucent tint and the bezel, over every ground.
-  ...["ink", "ink-2", "ink-3"].flatMap((text) => ["bg", "surface", "surface-2"].map((under) => ({ text, on: "tint", under }))),
+  ...["ink", "ink-2", "ink-3"].flatMap((text) => ["bg", "bg-2", "surface", "surface-2"].map((under) => ({ text, on: "tint", under }))),
   // Actor chips and state pills: the hue on its own soft fill.
   ...[["accent", "accent-soft"], ["model", "model-soft"], ["untrusted", "untrusted-soft"], ["guard", "guard-soft"], ["escalate", "escalate-soft"], ["human", "human-soft"]].flatMap(([text, on]) =>
-    ["surface", "bg", "surface-2"].map((under) => ({ text: text!, on: on!, under })),
+    ["surface", "bg", "bg-2", "surface-2"].map((under) => ({ text: text!, on: on!, under })),
   ),
   // Marks in an email or a reply: the highlighter (brushing), the injected passage, an engine figure.
-  ...["surface", "surface-2", "bg"].flatMap((under) => [
+  ...["surface", "surface-2", "bg", "bg-2"].flatMap((under) => [
     { text: "ink", on: "highlight", under },
     { text: "ink", on: "untrusted-mark", under },
     { text: "ink", on: "accent-soft", under },

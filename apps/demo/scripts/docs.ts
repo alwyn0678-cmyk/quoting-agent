@@ -58,7 +58,9 @@ export function renderDoc(root: string, slug: DocSlug, base: string, isPublic: b
   });
   const article = (marked.parse(md) as string)
     .replace(/<table>/g, '<div class="table-scroll" tabindex="0" role="region" aria-label="Table, scrolls sideways"><table>')
-    .replace(/<\/table>/g, "</table></div>");
+    .replace(/<\/table>/g, "</table></div>")
+    // A code block scrolls sideways on a phone: reachable from the keyboard, like the tables.
+    .replace(/<pre>/g, '<pre tabindex="0">');
   const first = /<p>([\s\S]*?)<\/p>/.exec(article)?.[1] ?? doc.blurb;
   const description = plain(first).replace(/\s+/g, " ").trim().slice(0, 220);
   const pages = pagesFor(base);
