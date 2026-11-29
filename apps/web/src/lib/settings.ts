@@ -9,8 +9,10 @@
  *
  * Declared locally (no cross-package import: apps/web builds standalone): the currency, language, mode and
  * category lists and the margin-rule ranges mirror packages/core; settings.test.ts keeps them in step and checks
- * every accepted rule against the core loader itself.
+ * every accepted rule against the core loader itself. The company's time zone (0043) follows the one rule in
+ * time-zone.ts, which is the database's pattern.
  */
+import { isTimeZone } from "./time-zone";
 
 export const CURRENCIES = ["EUR", "USD", "GBP", "CNY", "SGD", "ZAR", "BRL", "HKD", "INR", "JPY"] as const;
 export type Currency = (typeof CURRENCIES)[number];
@@ -89,15 +91,17 @@ export interface CompanySettingsDoc {
     commercial_years: number;
     auto_purge: boolean;
   };
+  /** The company's IANA time zone (0043): the Overview counts its days in it (src/lib/time-zone.ts: one rule with the database). */
+  time_zone: string;
 }
 export const SETTINGS_KEYS = [
   "quote_currency", "reply_languages", "terms_ref", "show_carriers", "carrier_labels", "quote_validity_days", "margin_rules",
-  "fx_source", "fuel_sources", "llm_caps", "llm_enabled", "retention",
+  "fx_source", "fuel_sources", "llm_caps", "llm_enabled", "retention", "time_zone",
 ] as const satisfies readonly (keyof CompanySettingsDoc)[];
 export const SETTING_LABEL: Record<(typeof SETTINGS_KEYS)[number], string> = {
   quote_currency: "Quote currency", reply_languages: "Reply languages", terms_ref: "Terms reference", show_carriers: "Carriers named", carrier_labels: "Carrier names",
   quote_validity_days: "Quote validity", margin_rules: "Margin rules", fx_source: "FX source", fuel_sources: "Fuel index sources",
-  llm_caps: "LLM spend caps", llm_enabled: "LLM switch", retention: "Retention policy",
+  llm_caps: "LLM spend caps", llm_enabled: "LLM switch", retention: "Retention policy", time_zone: "Time zone",
 };
 
 // ── the draft (what the inputs hold) ─────────────────────────────────────────────────────────────────────
@@ -144,6 +148,7 @@ export interface SettingsDraft {
     archive_of_record: boolean;
     auto_purge: boolean;
   };
+  time_zone: string;
 }
 
 /** A field's message, keyed by its path in the draft: "quote_currency", "margin_rules.2.value", "fuel_sources.0.series". */
@@ -256,6 +261,7 @@ export function draftFromDoc(doc: CompanySettingsDoc): SettingsDraft {
       archive_of_record: doc.retention.archive_of_record,
       auto_purge: doc.retention.auto_purge,
     },
+    time_zone: doc.time_zone,
   };
 }
 
@@ -367,6 +373,9 @@ export function docFromDraft(d: SettingsDraft): { ok: true; doc: CompanySettings
   if ([...terms].length > TERMS_MAX) errors.terms_ref = `At most ${TERMS_MAX} characters (replies print it on one line).`;
   else if (CONTROL_CHARS.test(terms)) errors.terms_ref = "One line of text, without tabs or line breaks or other control characters.";
 
+  const time_zone = d.time_zone.trim();
+  if (!isTimeZone(time_zone)) errors.time_zone = "Choose a time zone from the list: an IANA name such as Europe/Amsterdam.";
+
   const validity = wholeNumber(d.quote_validity_days, 1, 90);
   if (validity === null) errors.quote_validity_days = "A whole number of days from 1 to 90.";
 
@@ -451,6 +460,7 @@ export function docFromDraft(d: SettingsDraft): { ok: true; doc: CompanySettings
       llm_caps: { per_call_usd: per_call!, daily_usd: daily!, monthly_usd: monthly! },
       llm_enabled: d.llm_enabled === true,
       retention: retention as CompanySettingsDoc["retention"],
+      time_zone,
     },
   };
 }
@@ -476,7 +486,7 @@ export function draftFromJson(text: string): SettingsDraft | null {
     return null;
   }
   if (!obj(x)) return null;
-  if (!fields(x, ["quote_currency", "default_language", "terms_ref", "quote_validity_days", "fx_source"], str)) return null;
+  if (!fields(x, ["quote_currency", "default_language", "terms_ref", "quote_validity_days", "fx_source", "time_zone"], str)) return null;
   if (!strs(x.languages) || !bool(x.llm_enabled)) return null;
   const sc = x.show_carriers;
   if (!obj(sc) || !fields(sc, ["sea", "air", "road"], bool)) return null;
@@ -507,6 +517,7 @@ export function draftFromJson(text: string): SettingsDraft | null {
     llm_caps: pick(caps, ["per_call_usd", "daily_usd", "monthly_usd"]),
     llm_enabled: x.llm_enabled as boolean,
     retention: pick(ret, ["raw_mail_days", "non_quote_mail_days", "pseudonymise_after_days", "receipts_years", "commercial_years", "archive_of_record", "auto_purge"]),
+    time_zone: x.time_zone as string,
   };
 }
 
@@ -553,7 +564,7 @@ export function docFromRow(row: Record<string, unknown>): CompanySettingsDoc | n
   const doc = Object.fromEntries(SETTINGS_KEYS.map((k) => [k, row[k]])) as unknown as CompanySettingsDoc;
   const ok = typeof doc.quote_currency === "string" && Array.isArray(doc.reply_languages) && (doc.terms_ref === null || typeof doc.terms_ref === "string")
     && obj(doc.show_carriers) && Array.isArray(doc.carrier_labels) && typeof doc.quote_validity_days === "number" && Array.isArray(doc.margin_rules) && typeof doc.fx_source === "string"
-    && obj(doc.fuel_sources) && obj(doc.llm_caps) && typeof doc.llm_enabled === "boolean" && obj(doc.retention);
+    && obj(doc.fuel_sources) && obj(doc.llm_caps) && typeof doc.llm_enabled === "boolean" && obj(doc.retention) && typeof doc.time_zone === "string";
   return ok ? doc : null;
 }
 

@@ -4,6 +4,7 @@ import { navCountsForTenant } from "../../src/lib/dashboard";
 import { readSettingsView } from "../../src/lib/settings";
 import { canEditSettings, readRole, ROLE_LABEL, ROLE_SUMMARY } from "../../src/lib/roles";
 import { utc } from "../../src/lib/format";
+import { timeZoneOptions } from "../../src/lib/time-zone";
 import { AppShell } from "../components/AppShell";
 import { SettingsForm } from "../components/SettingsForm";
 
@@ -44,7 +45,7 @@ export default async function SettingsPage() {
                 {role ? ` (${ROLE_SUMMARY[role].toLowerCase()}).` : "."}
               </div>
             ) : null}
-            <SettingsForm doc={view.doc} version={view.version} editable={editable} />
+            <SettingsForm doc={view.doc} version={view.version} editable={editable} zones={timeZoneOptions()} />
 
             <section className="sgroup history">
               <h2>History</h2>
