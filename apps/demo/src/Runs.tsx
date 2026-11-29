@@ -52,7 +52,7 @@ function RunsPage({ index }: { index: DemoIndex }) {
           <div className="page-head" data-enter>
             <p className="kicker">Recorded runs</p>
             <h1 id="examples-title">
-              Pick an email. <span className="h1-dim">Follow it through the pipeline.</span>
+              Pick an email. <em>Follow it through the pipeline.</em>
             </h1>
             <p className="lede">
               {index.source.examples} requests from the golden set, replayed through the real pipeline on recorded model responses: the checks, pricing, guard and reply all run for
