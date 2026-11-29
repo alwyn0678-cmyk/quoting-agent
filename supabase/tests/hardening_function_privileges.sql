@@ -82,6 +82,33 @@ begin
     -- (0043) the company time zone: the one rule, and 0040's check for the other twelve settings — internal, no API role.
     ('company_time_zone_ok',     false, false, false),
     ('company_settings_problems_0040', false, false, false),
+    -- browser reads (0044): the customers list, a customer's page and the ⌘K search, for the caller's own company — SECURITY
+    -- DEFINER, role-checked inside; allowlisted keys, no buy amount, margin or cost (dash_customers_search.sql).
+    ('customer_list',            false, true,  false),
+    ('customer_detail',          false, true,  false),
+    ('dashboard_search',         false, true,  false),
+    -- (0044) the rules behind request_search and the reads (pure: they read nothing), the row they derive and the
+    -- trigger that keeps request_search (it runs as its owner, so the worker needs no grant) — no API role.
+    ('search_fold',              false, false, false),
+    ('sender_spelling',          false, false, false),
+    ('customer_address',         false, false, false),
+    ('customer_key',             false, false, false),
+    ('customer_mailbox',         false, false, false),
+    ('lane_end',                 false, false, false),
+    ('request_lane',             false, false, false),
+    ('request_mode',             false, false, false),
+    ('request_route_text',       false, false, false),
+    ('request_company',          false, false, false),
+    ('request_search_text',      false, false, false),
+    ('request_search_row',       false, false, false),
+    ('request_search_sync',      false, false, false),
+    -- (0044) internal to the three reads: no API role.
+    ('customer_name',            false, false, false),
+    ('customer_summary',         false, false, false),
+    ('draft_language',           false, false, false),
+    ('search_like',              false, false, false),
+    ('search_snippet',           false, false, false),
+    ('search_hit',               false, false, false),
     -- trusted worker RPCs (service_role only).
     ('persist_run_outcome',      false, false, true),
     ('advance_poll_cursor',      false, false, true),

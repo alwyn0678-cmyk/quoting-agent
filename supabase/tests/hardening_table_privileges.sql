@@ -41,6 +41,10 @@ insert into expected_tbl values
   -- 0042: each import's stored list summary (counts, validity span — no amount), written by a trigger when the import is
   -- inserted and read only by rate_import_list (SECURITY DEFINER): no API role reads or writes it.
   ('rate_import_summaries', '', '', ''),
+  -- 0044: each request's search and grouping row (its sender's address and key, folded text, lane, mode), written by the
+  -- trigger request_search_sync (as its owner) and read only by customer_list / customer_detail / dashboard_search
+  -- (SECURITY DEFINER): no API role reads or writes it.
+  ('request_search',        '', '', ''),
   -- company settings (0040): every tenant role reads its settings and the worker reads them to price; only
   -- update_company_settings (an owner) writes them. The history is read by owners and reviewers (RLS) and
   -- written only by the settings trigger; its own trigger refuses update/delete/truncate for every role.
