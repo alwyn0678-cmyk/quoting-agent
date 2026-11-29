@@ -57,8 +57,11 @@ titles and money totals only, tabular numerals, one teal accent, hairline border
 ## Stage 5 — Team, alerts & activity
 10. Team (owner): list members and roles; change a role through an owner-only, audited RPC (viewer/reviewer/owner;
     an owner cannot demote the last owner); invitations recorded in the database and fulfilled without a service key
-    in the browser or the web server (design to be decided: an owner CLI step, or a minimal server path — owner
-    decision before building).
+    in the browser or the web server. **Owner decision (2026-11-29): a Supabase Edge Function** — the dashboard
+    calls it with the owner's own session JWT; the function verifies the caller is an owner of that tenant
+    (through a role-checked RPC, never a client-supplied tenant), records the invitation, and calls the Auth admin
+    invite with the platform-provided service role that exists only inside the function. Idempotent per
+    (tenant, email); rate-limited; audited; revocable; the invite email lands the new member with the chosen role.
 11. Live updates: new and changed requests appear without reload (Supabase Realtime under RLS) with an in-app
     notification; optional browser notification after the user opts in.
 12. Alerts: rate snapshots expiring within N days (setting), stale FX/fuel (when P3a-2/3 land), escalations waiting
