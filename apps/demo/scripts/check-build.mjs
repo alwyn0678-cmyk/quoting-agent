@@ -10,7 +10,8 @@ import { offBaseRefs, privacyLeaks, remoteLoads, repoMentions } from "./build-ch
 const HERE = dirname(fileURLToPath(import.meta.url));
 const DIST = resolve(HERE, "../dist");
 const KB = 1024;
-/** Fonts: Geist and Geist Mono (variable, one file each), Latin subset (Control tower, 2026-11-28). */
+/** Fonts: Geist (variable) and Newsreader's 72 pt display cut (regular and italic, scripts/fonts.ts), Latin
+ *  subset (Product-real, 2026-11-29). */
 export const FONT_BUDGET = 90 * KB;
 /** JavaScript, gzip level 9, every chunk: 94,540 bytes before the Instrument redesign. Ceiling 94,540 + 20,480 =
  *  115,020 bytes: owner-delegated decision 2026-11-28: control-tower interactivity. Still a hard fail above it. */

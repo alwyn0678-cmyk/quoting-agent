@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "QuoteAgent public demo \u2014 a static, keyless page built from recorded pipeline runs (public/data, written by npm run demo:data at the repo root). Self-contained package (folders, not workspaces).",
+  "description": "QuoteAgent public demo — a static, keyless page built from recorded pipeline runs (public/data, written by npm run demo:data at the repo root). Self-contained package (folders, not workspaces).",
   "scripts": {
     "dev": "vite",
     "build": "vite build && node scripts/check-build.mjs",
@@ -18,7 +18,7 @@
   },
   "devDependencies": {
     "@fontsource-variable/geist": "5.3.0",
-    "@fontsource-variable/geist-mono": "5.3.0",
+    "@fontsource-variable/newsreader": "5.3.0",
     "@fontsource/geist": "5.3.0",
     "@fontsource/geist-mono": "5.3.0",
     "@happy-dom/global-registrator": "21.0.4",
@@ -28,6 +28,7 @@
     "@types/react-dom": "^19.2.3",
     "happy-dom": "21.0.4",
     "marked": "18.2.1",
+    "subset-font": "2.9.0",
     "typescript": "^5.9.3",
     "vite": "^8.3.3"
   }

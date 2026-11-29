@@ -548,18 +548,27 @@ const PAIRS: { text: string; on: string; under?: string }[] = [
     { text: "ink", on: "untrusted-soft", under },
     { text: "ink", on: "escalate-soft", under },
   ]),
-  // Inverted: the primary button and the shipping tag.
+  // Inverted: text on the accent, and the primary button (white on ink).
   { text: "on-accent", on: "accent" },
-  { text: "on-orange", on: "orange" },
+  { text: "surface", on: "ink" },
 ];
 
-describe("demo site — design tokens (Control tower)", () => {
+describe("demo site — design tokens (Product-real, light)", () => {
   const css = readFileSync(join(DEMO, "src/styles.css"), "utf8");
   const tokens = tokenBlock(css, ":root");
 
-  it("one theme, dark by intent: no second token set to drift from", () => {
-    expect(tokens["bg"]).toBe("#03070c");
+  it("one theme, light by intent: a warm-white ground and no second token set to drift from", () => {
+    expect(tokens["bg"]).toBe("#faf8f4");
+    expect(css).toMatch(/:root \{\s*color-scheme: light;/);
     expect(css).not.toMatch(/:root\[data-theme|prefers-color-scheme/);
+  });
+
+  it("the serif is Newsreader at its display size, and the text face Geist: the only faces the site loads", () => {
+    const faces = [...css.matchAll(/@font-face\s*\{[^}]*\}/g)].map((m) => m[0]);
+    const families = [...new Set(faces.filter((f) => /src:\s*url\(/.test(f)).map((f) => /font-family:\s*"([^"]+)"/.exec(f)![1]))];
+    expect(families).toEqual(["Geist", "Newsreader Display"]);
+    expect(tokens["font-display"]).toMatch(/^"Newsreader Display"/);
+    expect(tokens["font-sans"]).toMatch(/^"Geist"/);
   });
 
   it("every text token pair is at least 4.5:1 (WCAG AA)", () => {
@@ -581,7 +590,7 @@ describe("demo site — design tokens (Control tower)", () => {
     for (const under of ["surface", "surface-2"]) expect(ratio(parseColor(tokens.ink!), over(parseColor(tokens.highlight!), parseColor(tokens[under]!)))).toBeGreaterThan(7);
   });
 
-  it("reduced motion stops every animation and transition, the lane flow and the glows included", () => {
+  it("reduced motion stops every animation and transition, the reveals included", () => {
     const block = css.slice(css.lastIndexOf("@media (prefers-reduced-motion: reduce)"));
     expect(block).toMatch(/animation-duration:\s*0\.01ms !important/);
     expect(block).toMatch(/animation-iteration-count:\s*1 !important/);

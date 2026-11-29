@@ -14,7 +14,7 @@ const NAV: { label: string; href: (home: string) => string; page?: Page }[] = [
   { label: "How it works", href: (home) => `${home}#how` },
   { label: "Recorded runs", href: () => PAGES.runs, page: "runs" },
   { label: "Rate import", href: () => PAGES.rateImport, page: "rate-import" },
-  { label: "Evals", href: (home) => `${home}#proof` },
+  { label: "Evals", href: (home) => `${home}#evals` },
   { label: "Docs", href: () => PAGES.doc("case-study"), page: "docs" },
 ];
 
@@ -30,17 +30,18 @@ export function RepoLink({ path, children, className }: { path: string; children
   );
 }
 
+/** The mark: the favicon's, inline. */
 export function Logo() {
   return (
-    <span className="logo-mark" aria-hidden="true">
-      <svg width="15" height="15" viewBox="0 0 14 14" fill="none" stroke="#02110e" strokeWidth="1.6" strokeLinecap="round">
-        <path d="M2 4h10M2 7h6M2 10h8" />
-      </svg>
-    </span>
+    <svg className="brand-mark" viewBox="0 0 32 32" aria-hidden="true" focusable="false">
+      <rect width="32" height="32" rx="7" fill="#0e6f5c" />
+      <path d="M8 11.5h16M8 16h10M8 20.5h6" stroke="#fff" strokeWidth="2.4" strokeLinecap="round" />
+      <circle cx="22.5" cy="20.5" r="2.6" fill="#fff" />
+    </svg>
   );
 }
 
-/** The floating nav island. Phones open the links from a disclosure that works without script. */
+/** The top bar. Below 1100 px the links open from a disclosure that works without script. */
 export function TopBar({ page }: { page: Page }) {
   const home = page === "home" ? "" : HOME;
   const repo = repoHref();
@@ -54,52 +55,40 @@ export function TopBar({ page }: { page: Page }) {
       <a className="skip" href="#main">
         Skip to the content
       </a>
-      <header className="nav-wrap">
-        <div className="wrap">
-          <nav className="nav" aria-label="Site">
-            <a className="logo" href={HOME} aria-label="QuoteAgent demo home">
-              <Logo />
-              QuoteAgent
-            </a>
-            <div className="nav-links">
-              {links.map((l) => (
-                <a key={l.label} href={l.url} aria-current={l.current ? "page" : undefined}>
-                  {l.label}
-                </a>
-              ))}
-            </div>
-            <div className="nav-end">
-              {repo ? (
-                <a className="nav-cta" href={repo}>
-                  <Icon name="github" size={16} />
-                  Source
-                </a>
-              ) : (
-                <a className="nav-cta" href={PAGES.doc("case-study")}>
-                  Case study
-                </a>
-              )}
-              <details className="menu" ref={menu}>
-                <summary aria-label="Menu">
-                  <span className="menu-lines" aria-hidden="true" />
-                </summary>
-                <div className="menu-panel" onClick={close}>
-                  {links.map((l) => (
-                    <a key={l.label} href={l.url} aria-current={l.current ? "page" : undefined}>
-                      {l.label}
-                      <Icon name="arrow" size={15} />
-                    </a>
-                  ))}
-                  {repo ? (
-                    <a href={repo}>
-                      Source on GitHub
-                      <Icon name="github" size={15} />
-                    </a>
-                  ) : null}
-                </div>
-              </details>
-            </div>
+      <header className="topbar">
+        <div className="wrap topbar-in">
+          <a className="brand" href={HOME} aria-label="QuoteAgent demo home">
+            <Logo />
+            QuoteAgent
+          </a>
+          <nav className="links" aria-label="Site">
+            {links.map((l) => (
+              <a key={l.label} href={l.url} aria-current={l.current ? "page" : undefined}>
+                {l.label}
+              </a>
+            ))}
           </nav>
+          <div className="topbar-end">
+            {repo ? (
+              <a className="gh" href={repo}>
+                <Icon name="github" size={17} />
+                Star on GitHub
+              </a>
+            ) : null}
+            <details className="menu" ref={menu}>
+              <summary aria-label="Menu">
+                <span className="menu-lines" aria-hidden="true" />
+              </summary>
+              <nav className="menu-panel" aria-label="Site" onClick={close}>
+                {links.map((l) => (
+                  <a key={l.label} href={l.url} aria-current={l.current ? "page" : undefined}>
+                    {l.label}
+                    <Icon name="arrow" size={15} />
+                  </a>
+                ))}
+              </nav>
+            </details>
+          </div>
         </div>
       </header>
     </>
@@ -108,31 +97,34 @@ export function TopBar({ page }: { page: Page }) {
 
 export function Footer() {
   const repo = repoHref();
+  const audit = repoHref(AUDIT_LOG);
   return (
     <footer className="footer">
       <div className="wrap">
         <div className="foot">
-          <div>
-            <a className="logo" href={HOME}>
-              <Logo />
-              QuoteAgent
-            </a>
-            <p>{BYLINE}</p>
-          </div>
+          <a className="brand" href={HOME}>
+            <Logo />
+            QuoteAgent
+          </a>
           <nav aria-label="Footer">
-            {repo ? <a href={repo}>Source</a> : null}
+            <a href={PAGES.runs}>Recorded runs</a>
+            <a href={PAGES.rateImport}>Rate import</a>
             {DOCS.map((d) => (
               <a key={d.slug} href={PAGES.doc(d.slug)}>
                 {d.title}
               </a>
             ))}
-            {repoHref(AUDIT_LOG) ? <a href={repoHref(AUDIT_LOG)!}>Audit log</a> : <span className="foot-plain">Audit log</span>}
+            {audit ? <a href={audit}>Audit log</a> : <span className="foot-plain">Audit log</span>}
+            {repo ? <a href={repo}>Source</a> : null}
           </nav>
         </div>
-        <small>
-          Linkport Forwarders is a fictional demo tenant: every email, rate and customer on this site is generated. The site is static: it replays recorded runs, makes no
-          model calls and collects nothing. QuoteAgent is open source (MIT).
-        </small>
+        <div className="foot-small">
+          <p className="byline">{BYLINE}</p>
+          <p>
+            Linkport Forwarders is a fictional demo tenant: every email, rate and customer here is generated. The site is static: it replays recorded runs, makes no model calls
+            and collects nothing. MIT licensed.
+          </p>
+        </div>
       </div>
     </footer>
   );
@@ -142,7 +134,6 @@ export function Footer() {
 export function Shell({ page, children }: { page: Page; children: ReactNode }) {
   return (
     <>
-      <div className={page === "home" ? "sky" : "sky sky-short"} aria-hidden="true" />
       <TopBar page={page} />
       <main id="main">{children}</main>
       <Footer />
