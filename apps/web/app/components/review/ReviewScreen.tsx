@@ -28,7 +28,7 @@ import type { OptionView, ReceiptLineView, RowView } from "./types";
 export type ReviewTab = "inbox" | "quotes" | "archive";
 
 const TABS: Record<ReviewTab, { base: string; title: string; opts: ListOptions; noun: string; empty: string }> = {
-  inbox: { base: "/", title: "Inbox", opts: {}, noun: "active", empty: "No requests yet. New quote requests appear here as they arrive." },
+  inbox: { base: "/inbox", title: "Inbox", opts: {}, noun: "active", empty: "No requests yet. New quote requests appear here as they arrive." },
   quotes: { base: "/quotes", title: "Quotations", opts: { quotedOnly: true }, noun: "quoted", empty: "No quotations yet. A request appears here once the agent has priced it." },
   archive: { base: "/archive", title: "Archive", opts: { archived: true }, noun: "archived", empty: "Nothing archived. Sent and escalated requests can be archived from their detail." },
 };

@@ -1,5 +1,6 @@
 /** One stroke icon set (1.5 px, 20-unit grid), inline SVG — no icon font, no request. Decorative unless labelled. */
 const PATHS = {
+  home: <><path d="M3.5 9.2 10 4l6.5 5.2" /><path d="M5.2 8v7.6a.9.9 0 0 0 .9.9h7.8a.9.9 0 0 0 .9-.9V8" /><path d="M8.3 16.5v-4.1h3.4v4.1" /></>,
   inbox: <><path d="M3 12.5h4l1.2 2h3.6l1.2-2h4" /><path d="M3 12.5 5 5.5h10l2 7V15a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 3 15z" /></>,
   doc: <><path d="M6 3h6l3 3v11H6z" /><path d="M12 3v3h3M8.5 10h4M8.5 13h4" /></>,
   box: <><rect x="3" y="4" width="14" height="4" rx="1" /><path d="M4.5 8v7.5a1 1 0 0 0 1 1h9a1 1 0 0 0 1-1V8M8.5 11h3" /></>,

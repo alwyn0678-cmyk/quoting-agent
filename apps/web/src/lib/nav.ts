@@ -1,12 +1,12 @@
 /**
  * The sidebar's navigation model: sections of items, each with its route, label, icon and (optionally) the exact
  * count it shows. One list drives the labelled sidebar, the collapsed icon rail and the phone bar, so a later stage
- * adds a page by adding an entry here (Overview as the first item and landing page, Customers, Activity, Team) —
- * no shell markup changes.
+ * adds a page by adding an entry here (Customers, Activity, Team) — no shell markup changes. Overview (Stage 3) is the
+ * first item and the landing page after sign-in ("/"); the inbox is one click away at /inbox.
  */
 
-export type NavKey = "inbox" | "quotes" | "archive" | "rates" | "usage" | "settings";
-export type NavIcon = "inbox" | "doc" | "box" | "grid" | "bars" | "sliders";
+export type NavKey = "overview" | "inbox" | "quotes" | "archive" | "rates" | "usage" | "settings";
+export type NavIcon = "home" | "inbox" | "doc" | "box" | "grid" | "bars" | "sliders";
 /** Counts the shell can show (dashboard.ts NavCounts; rates: imports awaiting a decision, rate_imports_pending 0042). */
 export type NavCountKey = "inbox" | "quotes" | "archive" | "rates";
 
@@ -27,7 +27,8 @@ export const NAV: readonly NavSection[] = [
   {
     label: "Quote desk",
     items: [
-      { key: "inbox", href: "/", label: "Inbox", icon: "inbox", count: "inbox" },
+      { key: "overview", href: "/", label: "Overview", icon: "home" },
+      { key: "inbox", href: "/inbox", label: "Inbox", icon: "inbox", count: "inbox" },
       { key: "quotes", href: "/quotes", label: "Quotations", icon: "doc", count: "quotes" },
       { key: "archive", href: "/archive", label: "Archive", icon: "box" },
     ],
@@ -49,6 +50,21 @@ export const NAV: readonly NavSection[] = [
 export function navCount(item: NavItem, counts: Partial<Record<NavCountKey, number>> | undefined): number | null {
   const n = item.count ? counts?.[item.count] : undefined;
   return typeof n === "number" && n > 0 ? n : null;
+}
+
+/** The review list's query keys: an inbox link from before the overview took "/" ("/?sel=…") still opens the inbox. */
+const INBOX_KEYS = ["sel", "f", "page", "after", "before"] as const;
+
+/** "/inbox?…" for a "/" request that carries the inbox's query (its known keys only, first value of each); else null. */
+export function legacyInboxHref(params: Record<string, string | string[] | undefined>): string | null {
+  const q = new URLSearchParams();
+  for (const k of INBOX_KEYS) {
+    const v = params[k];
+    const s = Array.isArray(v) ? v[0] : v;
+    if (typeof s === "string") q.set(k, s);
+  }
+  const qs = q.toString();
+  return qs ? `/inbox?${qs}` : null;
 }
 
 /** Up to two initials for an avatar: "Linkport Forwarders BV" → "LF", "reviewer@quoteagent.local" → "R". */

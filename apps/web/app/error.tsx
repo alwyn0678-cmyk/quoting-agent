@@ -19,7 +19,7 @@ export default function Error({ error, reset }: { error: Error & { digest?: stri
             <Icon name="refresh" size={14} />
             Try again
           </button>
-          <Link href="/" className="btn">
+          <Link href="/inbox" className="btn">
             Go to the inbox
           </Link>
         </div>

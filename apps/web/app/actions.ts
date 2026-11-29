@@ -13,6 +13,7 @@ import { describeSettingsError, docFromDraft, draftFromJson, updateCompanySettin
 /** Re-render every view a mutation can affect. */
 function revalidateAll(): void {
   revalidatePath("/");
+  revalidatePath("/inbox");
   revalidatePath("/quotes");
   revalidatePath("/archive");
 }

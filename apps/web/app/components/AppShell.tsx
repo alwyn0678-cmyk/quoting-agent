@@ -70,7 +70,7 @@ export async function AppShell({
       </a>
       <aside className="side" aria-label="Sidebar">
         <div className="side-head">
-          <Link href="/" className="brand" aria-label="QuoteAgent — Inbox">
+          <Link href="/" className="brand" aria-label="QuoteAgent — Overview">
             <Logo size={26} />
             <span className="brand-word">QuoteAgent</span>
           </Link>

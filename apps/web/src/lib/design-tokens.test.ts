@@ -103,6 +103,35 @@ describe("dashboard design tokens", () => {
     expect(lowMarks(dark)).toEqual([]);
   });
 
+  // The Overview's chart marks (Stage 3): every series fill and the cap line reach 3:1 against the card and the page, in
+  // both themes — quoted (teal), escalated (amber), run error (danger), other / in progress (the muted mark), the spend
+  // columns, the reason and mode bars, the meter fill and the cap's rule.
+  const overviewCss = readFileSync(join(APP, "overview.css"), "utf8");
+  const CHART_MARK = /^\.mk-[a-z]+$/;
+  const chartRules = [...overviewCss.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+    .map((m) => ({ sels: m[1]!.split(",").map((x) => x.trim()), body: m[2]! }))
+    .filter((r) => r.sels.some((x) => CHART_MARK.test(x)));
+  function lowChartMarks(tokens: Record<string, string>): string[] {
+    const low: string[] = [];
+    for (const r of chartRules) {
+      for (const [, name] of r.body.matchAll(/var\(--([a-z0-9-]+)\)/g)) {
+        for (const ground of ["s-raised", "s-main"]) {
+          const g = over(parseColor(tokens[ground]!), parseColor(tokens["s-main"]!));
+          const c = contrast(over(parseColor(tokens[name!]!), g), g);
+          if (c < 3) low.push(`${r.sels.join(", ")}: --${name} on --${ground} ${c.toFixed(2)}`);
+        }
+      }
+    }
+    return low;
+  }
+
+  it("the overview's chart marks reach 3:1 against their card (non-text contrast) in light and dark", () => {
+    const marks = new Set(chartRules.flatMap((r) => r.sels.filter((x) => CHART_MARK.test(x))));
+    for (const m of [".mk-q", ".mk-e", ".mk-x", ".mk-o", ".mk-s", ".mk-r", ".mk-m", ".mk-cap", ".mk-meter"]) expect(marks, m).toContain(m);
+    expect(lowChartMarks(light)).toEqual([]);
+    expect(lowChartMarks(dark)).toEqual([]);
+  });
+
   it("the coverage rings are borders, so they survive forced colours (box-shadows are dropped there)", () => {
     for (const r of markRules.filter((x) => x.sels.some((y) => /\.(off|dropped)$/.test(y)))) {
       expect(r.body, r.sels.join(", ")).toMatch(/border(-color)?:/);
@@ -112,6 +141,10 @@ describe("dashboard design tokens", () => {
 
   it("the decorative step is never a text colour", () => {
     expect(allCss).not.toMatch(/(?:^|[;{\s])color:\s*var\(--t-dec\)/m);
+  });
+
+  it("chart marks are never a text colour (values and labels wear the text inks)", () => {
+    expect(allCss).not.toMatch(/(?:^|[;{\s])color:\s*var\(--mark-[a-z]+\)/m);
   });
 
   it("hairlines, no glass: nothing in the stylesheets blurs what is behind it", () => {
