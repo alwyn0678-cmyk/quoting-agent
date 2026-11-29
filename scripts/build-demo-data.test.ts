@@ -8,7 +8,7 @@ import { readFileSync as readText } from "node:fs";
 import { join as joinPath } from "node:path";
 import { importRateFile, parseMappingYaml } from "../packages/rates/src/index.js";
 import type { DemoTrace } from "../apps/demo/src/data/types.js";
-import { heroFacts } from "../apps/demo/src/beats.js";
+import { heroFacts } from "../apps/demo/src/hero.js";
 import { brushes } from "../apps/demo/src/brush.js";
 import { parseCell, rowExcerpt } from "../apps/demo/src/excerpt.js";
 import { shareCard, shareSvg, shareAlt } from "../apps/demo/src/share.js";

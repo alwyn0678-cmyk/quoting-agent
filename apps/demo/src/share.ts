@@ -1,5 +1,5 @@
 import type { DemoTrace } from "./data/types.js";
-import { heroFacts } from "./beats.js";
+import { heroFacts } from "./hero.js";
 import { num } from "./format.js";
 import { REPO_PUBLIC, repoHrefFor } from "./site.js";
 
