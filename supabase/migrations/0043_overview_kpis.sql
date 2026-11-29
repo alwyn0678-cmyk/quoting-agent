@@ -50,7 +50,7 @@
 --                                    user's transition into sending
 --     audit_log_overview_spend       (tenant_id, created_at) include (est_cost_usd) where a cost is recorded
 -- Proof: supabase/tests/dash_overview_kpis.sql (with a mutation run per guard), dash_overview_perf.sql (50,000 requests,
--- each period well under 300 ms); matrix: hardening_function_privileges.sql. ASSUMPTIONS Q13–Q16.
+-- each period well under 300 ms); matrix: hardening_function_privileges.sql. ASSUMPTIONS Q13–Q17.
 
 create index if not exists quote_requests_tenant_created on public.quote_requests (tenant_id, created_at);
 create index if not exists quote_requests_awaiting on public.quote_requests (tenant_id, created_at)

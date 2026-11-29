@@ -78,7 +78,11 @@ Each step prints ✓ or ✗. A ✗ comes with a hint and stops the run.
 
 ## What to try
 
-1. **Inbox.** Open a request (or press **J**): its run timeline, the email beside the fields read from it,
+0. **Overview.** Signing in lands here: the last 30 days of the quote desk (switch to 7 or 90 days above the
+   figures). The six requests arrived today, so the charts have one day of data and no tile compares with an earlier
+   period ("Nothing in the previous 30 days to compare"). Five quotes wait under *Awaiting you*; each opens in the
+   inbox. Every chart has "Show as a table".
+1. **Inbox** (one click, in the sidebar). Open a request (or press **J**): its run timeline, the email beside the fields read from it,
    the quotation and, on the right, exactly what will be sent. Press **R** (or a charge under an option)
    for a quote line's receipt. Then click **Approve and send** (or press **A**). The request moves to
    *sending* and stays there: no mail worker runs in the trial, so nothing is ever sent.

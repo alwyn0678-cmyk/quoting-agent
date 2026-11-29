@@ -4,6 +4,45 @@ Per-phase audit trail (self-review + codex second-opinion + reconciliation). New
 
 ---
 
+## 2026-11-29 — dashboard Stage 3: the Overview home (migration 0043, not yet applied anywhere but a local stack)
+
+Built on a fresh branch in an isolated worktree, supervised; not pushed. Each step written test first and shown red:
+- **0043 `overview_kpis(p_days)`** — one role-checked (any role, the caller's own company: `QA401` / `QA403`), SECURITY
+  DEFINER, STABLE read of aggregates for 7 / 30 / 90 days (`22023` otherwise), UTC days (no company time zone is
+  stored), a like-for-like previous period. Only facts already stored: received = `created_at`, draft ready = the first
+  `quote` usage row, approved = the first user transition into `sending`, spend = `audit_log.est_cost_usd`; requests
+  as a received cohort with their current status. Proof `dash_overview_kpis.sql` — red first (the function absent),
+  then green with only the indexes missing: allowlisted keys, a canary scan (no address, body or quote total), a
+  hand-built fixture's counts, medians (1,800 s / 2,700 s) and spend sums, the 30 / 90-day series, a viewer reads the
+  same, another company reads only its own, refusals (no company, no session, anon, seven invalid periods), and 10
+  mutation runs (session, role, period, the requests' / spend's / awaiting list's company scope, a system move counted
+  as an approval, an address added to the output, archived requests counted, the previous period's end) — all caught.
+  Function matrix updated; no table grant changes.
+- **Performance** (`dash_overview_perf.sql`, 50,000 requests over 180 days plus a 20,000-request neighbour): without
+  0043's indexes 74 / 106 / 212 ms for 7 / 30 / 90 days; with them, and the cohort and spend each folded into one pass,
+  ~21 / ~46 / ~135 ms (the 90-day call reads both 90-day windows: the whole table).
+- **The Overview** is the landing page (`/`, the nav's first item); the inbox moved to `/inbox` (old `/?sel=…` links
+  forwarded — test first: `nav.test.ts`). KPI row with a change chip only where the comparison is honest (`delta`:
+  previous data and full coverage; red first on one ordering bug — no current figure must say nothing), requests per
+  day, awaiting you, the outcome split, escalation reasons, quotes by mode, AI spend with the stored daily cap as a
+  reference rule and the month against the monthly cap, how the figures are counted. Hand-built HTML charts (no
+  dependency, 0 bytes added): one tab stop per chart, arrows / Home / End, the hover tooltip on focus, a table twin for
+  each, a skeleton of the page's shape, an error state that never shows zeros. The parser keeps exactly the SQL proof's
+  allowlist (a test reads it).
+- **Colour:** the product's state tokens fail the dataviz validator as a set (amber↔danger ΔE 1.8, deuteranopia), so the
+  marks are new validated steps of the same hues (`--mark-*`); "other" is a hollow outline. The token test now holds
+  every chart mark at 3:1 on its card in both themes (red first: no stylesheet) and never as a text colour.
+- **Gates (isolated stack `quoting-agent-dash3`, ports +800, fresh reset):** 2,043 unit tests; three typechecks; web
+  typecheck and production build (CI placeholders); 47/47 SQL proofs; `eval:replay` 85/85; `eval:ingest` 22/22;
+  `eval:ingest-e2e`, `eval:live-settings` (CI way) PASS; `npm run trial` end to end. Browser checks on the production
+  build (own headless Chromium, magic link via Mailpit, 690 local-only fixture requests over 75 days + an empty
+  company): 20/20 (keyboard period switch and URL, Back, chart points and tooltip, table twin, awaiting item into the
+  review, legacy redirect, viewer wording, empty state), no horizontal scroll and no console error at 390 / 1024 / 1440
+  in light and dark. ASSUMPTIONS Q13–Q17; deploy note `docs/setup/dashboard-stage3-deploy.md` (0043 first: no window).
+- **Not reviewed yet by a second agent** — owner: request the review before merging; apply 0043 to the hosted project.
+
+---
+
 ## 2026-11-29 — dashboard Stage 2: independent review, 10 findings fixed (no blockers; folded into 0042 before any live apply)
 
 Each fix was written test first and shown red against the code as it stood:
