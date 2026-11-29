@@ -52,6 +52,11 @@ begin
     ('import_tariff_heads',      false, true,  false),
     -- browser read: tenant usage totals (SECURITY INVOKER; service_role would see every tenant).
     ('usage_summary',            false, true,  false),
+    -- browser read (0041): a request's receipt provenance and run counts from quote_internals — SECURITY DEFINER,
+    -- tenant-scoped and role-checked inside; provenance only, never an amount (dash_request_provenance.sql).
+    ('request_provenance',       false, true,  false),
+    -- (0041) internal to request_provenance: which source references may be shown — no API role.
+    ('provenance_source_ref',    false, false, false),
     -- trusted worker RPCs (service_role only).
     ('persist_run_outcome',      false, false, true),
     ('advance_poll_cursor',      false, false, true),

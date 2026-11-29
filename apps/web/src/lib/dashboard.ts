@@ -8,6 +8,7 @@
  */
 
 import { eur, minorMoney } from "./format";
+import type { ListFilter } from "./review";
 
 /**
  * The fields the dashboard renders from a v1 quote's immutable `breakdown_snapshot` (the priced
@@ -55,6 +56,11 @@ export interface QuoteOptionView {
   /** Names of the charges an option includes (always present; the only detail when not itemised). */
   included: string[];
   total: string;
+  /** The same total exactly, in minor units with its currency — compared (never as floats) for Lowest/Fastest. */
+  total_minor: string;
+  currency: string;
+  /** Whether the customer email lists per-line amounts for this option (false: total only — absent on older rows). */
+  itemized: boolean;
   fx_notes: { from: string; to: string; source: string; as_of: string }[];
 }
 /** `cargo`: the email's cargo summary; null on rows stored before it was part of the snapshot. */
@@ -88,6 +94,9 @@ export interface RequestView {
   // sent_at = a REAL Graph send happened (D-27); simulated_sent_at = the legacy simulated stamp.
   // send_body = exactly what claim_for_send hands the worker: coalesce(edited_body, body).
   draft: { subject: string; body: string; send_body: string; simulated_sent_at: string | null; sent_at: string | null } | null;
+  /** The run's stored extraction (quote_requests.extraction — untrusted model output, read as data): selected only
+   *  for the one request on screen ({ detail: true }); null in lists and when none is stored. */
+  extraction: unknown;
 }
 
 /** A joined row as returned by the embedded select below (PostgREST embeds 1:1 relations as arrays). */
@@ -114,6 +123,7 @@ export interface RawRequestRow {
   approval_fingerprint?: string | null;
   quotes: RawQuote[] | RawQuote | null;
   drafts: RawDraft[] | RawDraft | null;
+  extraction?: unknown;
 }
 
 /** quote_version is absent on pre-0021 fixtures/rows; the snapshot is untrusted jsonb until parsed. */
@@ -172,6 +182,7 @@ function parseOptionV2(o: unknown): QuoteOptionView | null {
     lineViews.push({ code: l.code, label: l.label, quantity: l.quantity, sell });
   }
   if (!fx_notes.every((n) => isObj(n) && isStr(n.from) && isStr(n.to) && isStr(n.source) && isStr(n.as_of))) return null;
+  const wire = o.total as { minor: string; currency: string }; // checked by wireMoney above
   return {
     option_id,
     carrier_label,
@@ -183,6 +194,9 @@ function parseOptionV2(o: unknown): QuoteOptionView | null {
     lines: lineViews,
     included: included as string[],
     total,
+    total_minor: wire.minor,
+    currency: wire.currency,
+    itemized: typeof o.itemized === "boolean" ? o.itemized : lineViews.length > 0,
     fx_notes: (fx_notes as QuoteOptionView["fx_notes"]).map(({ from, to, source, as_of }) => ({ from, to, source, as_of })),
   };
 }
@@ -287,12 +301,14 @@ export function buildRequestView(row: RawRequestRow): RequestView {
           sent_at: draft.sent_at ?? null,
         }
       : null,
+    extraction: row.extraction ?? null,
   };
 }
 
-/** drafts.edited_body is selected because it is what gets sent (claim_for_send: coalesce(edited_body, body)). */
-const selectWith = (quotes: "quotes" | "quotes!inner") =>
-  `id, status, from_email, subject, body, created_at, archived_at, escalation_reason, outcome_detail, injection_flag, send_to, approval_fingerprint, ${quotes}(quote_version, breakdown_snapshot), drafts(subject, body, edited_body, simulated_sent_at, sent_at)`;
+/** drafts.edited_body is selected because it is what gets sent (claim_for_send: coalesce(edited_body, body)).
+ *  The stored extraction is read only for the request on screen (`detail`), never for a whole list page. */
+const selectWith = (quotes: "quotes" | "quotes!inner", detail = false) =>
+  `id, status, from_email, subject, body, created_at, archived_at, escalation_reason, outcome_detail, injection_flag, send_to, approval_fingerprint, ${quotes}(quote_version, breakdown_snapshot), drafts(subject, body, edited_body, simulated_sent_at, sent_at)${detail ? ", extraction" : ""}`;
 
 /**
  * The narrow slice of a Supabase client this lib actually uses: `from(table).select(...)` plus the
@@ -333,6 +349,10 @@ export interface ListOptions {
   archived?: boolean;
   /** true → only requests that produced a quote (the Quotations tab), filtered in the query. */
   quotedOnly?: boolean;
+  /** The review list's filter (All · Awaiting · Escalated · Flagged), applied in the query so paging stays exact. */
+  filter?: ListFilter;
+  /** true → also select the stored extraction (the one request on screen). */
+  detail?: boolean;
 }
 
 export interface RequestPage {
@@ -363,10 +383,36 @@ export function parseCursor(raw: string | undefined): { ts: string; id: string }
   return i > 0 && TS_RE.test(ts) && UUID_RE.test(id) && !Number.isNaN(Date.parse(ts)) ? { ts, id } : null;
 }
 
-/** The tab's base query: RLS scopes it to the caller's tenant; archived and quoted are filtered here. */
+/** A review-list filter as query predicates (escalated includes a run that errored: both need a person). */
+function withFilter(q: RequestsQuery, filter: ListFilter | undefined): RequestsQuery {
+  switch (filter) {
+    case "awaiting":
+      return q.filter("status", "eq", "awaiting_review");
+    case "escalated":
+      return q.filter("status", "in", "(escalated,error)");
+    case "flagged":
+      return q.filter("injection_flag", "eq", "true");
+    default:
+      return q;
+  }
+}
+
+/** The tab's base query: RLS scopes it to the caller's tenant; archived, quoted and the filter are applied here. */
 function tabQuery(client: RequestsReader, opts: ListOptions): RequestsQuery {
-  const q = client.from("quote_requests").select(selectWith(opts.quotedOnly ? "quotes!inner" : "quotes"));
-  return q.filter("archived_at", opts.archived ? "not.is" : "is", null);
+  const q = client.from("quote_requests").select(selectWith(opts.quotedOnly ? "quotes!inner" : "quotes", opts.detail));
+  return withFilter(q.filter("archived_at", opts.archived ? "not.is" : "is", null), opts.filter);
+}
+
+/** Exact head counts of every review-list filter within a tab (RLS-scoped), never derived from one page. */
+export async function tabCountsForTenant(client: RequestsReader, tab: Pick<ListOptions, "archived" | "quotedOnly">): Promise<Record<ListFilter, number>> {
+  const count = async (filter: ListFilter): Promise<number> => {
+    const base = client.from("quote_requests").select(tab.quotedOnly ? "id, quotes!inner(id)" : "id", { count: "exact", head: true });
+    const { count: n, error } = await withFilter(base.filter("archived_at", tab.archived ? "not.is" : "is", null), filter);
+    if (error) throw error;
+    return n ?? 0;
+  };
+  const [all, awaiting, escalated, flagged] = await Promise.all((["all", "awaiting", "escalated", "flagged"] as const).map(count));
+  return { all: all!, awaiting: awaiting!, escalated: escalated!, flagged: flagged! };
 }
 
 /**

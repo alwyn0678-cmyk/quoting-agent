@@ -8,6 +8,7 @@ import {
   listRequestsForTenant,
   getRequestForTenant,
   navCountsForTenant,
+  tabCountsForTenant,
   pageIndex,
   pageSummary,
   PAGE_SIZE,
@@ -195,6 +196,7 @@ describe("P-1C.3 — dashboard render model", () => {
       body: "b",
       send_to: null,
       approval_fingerprint: null,
+      extraction: null,
     };
     const quoted: RequestView = {
       id: "q1",
@@ -734,5 +736,61 @@ describe("C4 / L3 — sidebar counts are exact head counts, not derived from one
     const boom = new Error("nope");
     const { client } = fakeReader(() => ({ error: boom }));
     await expect(navCountsForTenant(client)).rejects.toBe(boom);
+  });
+});
+
+describe("review screen — list filters, their exact counts, and the detail read", () => {
+  it("a filter narrows the tab's query itself (so paging stays exact): awaiting, escalated (incl. error), flagged", async () => {
+    const { client, queries } = fakeReader(() => ({ data: [] }));
+    await listRequestsForTenant(client, { filter: "awaiting" });
+    await listRequestsForTenant(client, { filter: "escalated" });
+    await listRequestsForTenant(client, { filter: "flagged", quotedOnly: true });
+    await listRequestsForTenant(client, { filter: "all" });
+    expect(queries.map((q) => method(q, "filter"))).toEqual([
+      [["archived_at", "is", null], ["status", "eq", "awaiting_review"]],
+      [["archived_at", "is", null], ["status", "in", "(escalated,error)"]],
+      [["archived_at", "is", null], ["injection_flag", "eq", "true"]],
+      [["archived_at", "is", null]],
+    ]);
+  });
+
+  it("counts every filter of a tab with exact head counts under the tab's own filters", async () => {
+    const { client, queries } = fakeReader((calls) => {
+      const f = JSON.stringify(method(calls, "filter"));
+      return { count: f.includes("awaiting_review") ? 5 : f.includes("(escalated,error)") ? 1 : f.includes("injection_flag") ? 1 : 6 };
+    });
+    expect(await tabCountsForTenant(client, {})).toEqual({ all: 6, awaiting: 5, escalated: 1, flagged: 1 });
+    expect(queries).toHaveLength(4);
+    for (const calls of queries) {
+      expect(method(calls, "select")[0]![1]).toEqual({ count: "exact", head: true });
+      expect(method(calls, "filter")[0]).toEqual(["archived_at", "is", null]);
+    }
+    const quoted = fakeReader(() => ({ count: 0 }));
+    await tabCountsForTenant(quoted.client, { quotedOnly: true });
+    expect(quoted.queries.every((q) => String(method(q, "select")[0]![0]).includes("quotes!inner("))).toBe(true);
+    const archived = fakeReader(() => ({ count: 0 }));
+    await tabCountsForTenant(archived.client, { archived: true });
+    expect(archived.queries.every((q) => JSON.stringify(method(q, "filter")[0]) === JSON.stringify(["archived_at", "not.is", null]))).toBe(true);
+  });
+
+  it("the detail read selects the stored extraction (the list never does — it is per request)", async () => {
+    const id = "0e240000-0000-4000-8000-0000000000a1";
+    const extraction = { overall_confidence: 0.8, origin: { raw: "Shanghai" } };
+    const { client, queries } = fakeReader(() => ({ data: [rawRow(id, { extraction })] }));
+    const v = await getRequestForTenant(client, id, { detail: true });
+    expect(String(method(queries[0]!, "select")[0]![0])).toMatch(/\bextraction\b/);
+    expect(v?.extraction).toEqual(extraction);
+    await listRequestsForTenant(client, {});
+    expect(String(method(queries[1]!, "select")[0]![0])).not.toMatch(/\bextraction\b/);
+    expect(buildRequestView(rawRow(id)).extraction).toBeNull();
+  });
+
+  it("a v2 option keeps its exact total in minor units and currency (for Lowest / Fastest), beside the display total", () => {
+    const view: QuoteViewV2 = {
+      quote_version: 2, quote_currency: "EUR", cargo: "1 × 40' high cube", assumptions: [],
+      options: [{ option_id: "o1", carrier_label: "Aurora Shipping", mode: "FCL", route: "Shanghai (CNSHA) → Rotterdam (NLRTM)", transit_days: 36, valid_until: "2026-11-04", notes: [], itemized: false, lines: [], included: ["Ocean freight"], total: { minor: "363853", currency: "EUR" }, fx_notes: [] }],
+    };
+    const q = v2(buildRequestView(rawRow("x", { quotes: [{ quote_version: 2, breakdown_snapshot: view }] })));
+    expect(q.options[0]).toMatchObject({ total: "EUR 3,638.53", total_minor: "363853", currency: "EUR", itemized: false });
   });
 });

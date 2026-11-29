@@ -27,7 +27,8 @@ insert into expected_tbl values
   -- worker-only tables (0015 §1); quote_internals is cost-confidential and append-only (0021/0022/0024).
   ('poll_state',       '', '',  'rawdD'),
   ('knowledge_chunks', '', '',  'rawdD'),
-  ('quote_internals',  '', '',  'ra'),      -- no insert for a sending/sent request, by trigger (0033)
+  ('quote_internals',  '', '',  'ra'),      -- no insert for a sending/sent request, by trigger (0033); the browser
+                                            -- reads provenance only, through request_provenance (0041), never the table
   -- rate ingestion (0036): the browser reads its tenant's imports and snapshots; every write goes through
   -- create_rate_import (service_role) / activate_rate_import / reject_rate_import (reviewer), and the
   -- freeze triggers refuse non-owner writes whatever grants exist later. 0038's provenance columns (on

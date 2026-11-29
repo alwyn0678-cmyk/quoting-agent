@@ -1,0 +1,153 @@
+/* ============================================================================
+   The shell: a labelled sidebar (the A mockup's), collapsible to the C mockup's icon rail — remembered per browser
+   (<html data-rail>, set before paint) on wide screens; the rail is the layout from 760 to 1279 px; on phones the
+   sidebar becomes a top bar. One nav model (src/lib/nav.ts) drives all three.
+   ============================================================================ */
+
+.app { display: grid; grid-template-columns: 224px minmax(0, 1fr); height: 100vh; overflow: hidden; background: var(--s-main); }
+.app-main { min-width: 0; min-height: 0; height: 100vh; overflow: auto; position: relative; }
+.app-review .app-main { overflow: hidden; }
+
+/* ── Sidebar (labelled) ──────────────────────────────────────────────────── */
+.side {
+  display: flex; flex-direction: column; min-height: 0; padding: 14px 12px 12px; gap: 2px;
+  background: var(--s-rail); border-right: 1px solid var(--b-1); overflow-y: auto; overflow-x: hidden;
+}
+.side-head { display: flex; align-items: center; gap: 6px; padding: 2px 4px 12px 6px; }
+.brand { display: flex; align-items: center; gap: 9px; min-width: 0; color: var(--t-1); font-weight: 600; font-size: 14.5px; letter-spacing: -0.01em; }
+.brand:hover { text-decoration: none; }
+.brand .logo { flex: none; border-radius: 6px; }
+.rail-toggle { margin-left: auto; }
+
+.tenant {
+  display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 10px;
+  background: var(--s-raised); box-shadow: var(--shadow-sm); min-width: 0;
+}
+.tenant-av, .me-av {
+  flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 7px;
+  background: var(--acc-tint); color: var(--acc-text); font-size: 11.5px; font-weight: 650; letter-spacing: 0.02em;
+}
+.me-av { border-radius: 50%; background: var(--t-1); color: var(--s-main); }
+.tenant-txt, .me-t { display: flex; flex-direction: column; min-width: 0; }
+.tenant-txt b, .me-email { font-weight: 550; font-size: 12.5px; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tenant-txt small, .me-role { font-size: 11.5px; color: var(--t-3); line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.side-search {
+  display: flex; align-items: center; gap: 8px; margin: 10px 0 2px; min-height: 32px; padding: 0 10px; border: 0; border-radius: 8px;
+  background: transparent; color: var(--t-3); font-size: 13px; cursor: pointer; text-align: left;
+}
+.side-search:hover { background: var(--s-hover); color: var(--t-1); }
+.side-search kbd { margin-left: auto; }
+
+.nav { display: flex; flex-direction: column; }
+.nav ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 1px; }
+.nav-lbl { padding: 14px 10px 6px; font-size: 11.5px; font-weight: 500; color: var(--t-3); }
+.nav-a {
+  position: relative; display: flex; align-items: center; gap: 10px; min-height: 32px; padding: 0 10px; border-radius: 8px;
+  color: var(--t-2); font-weight: 450; transition: background-color 0.15s var(--ease), color 0.15s var(--ease);
+}
+.nav-a:hover { background: var(--s-hover); color: var(--t-1); text-decoration: none; }
+.nav-a.on { background: var(--s-raised); color: var(--t-1); font-weight: 550; box-shadow: var(--shadow-sm); }
+.nav-a.on svg.i { color: var(--acc); }
+.nav-ct { margin-left: auto; font-size: 12px; color: var(--t-3); }
+.nav-a.on .nav-ct { color: var(--acc-text); font-weight: 600; }
+
+.side-foot { margin-top: auto; padding-top: 14px; display: flex; flex-direction: column; gap: 10px; }
+.agent { display: flex; align-items: center; gap: 8px; padding: 9px 11px; border-radius: 10px; box-shadow: inset 0 0 0 1px var(--b-1); font-weight: 550; font-size: 12.5px; }
+.live-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; }
+.live-dot.recent { background: var(--live); box-shadow: 0 0 0 3px var(--acc-tint); }
+.live-dot.idle { background: var(--t-3); }
+.live-dot.none { box-shadow: inset 0 0 0 1.5px var(--t-3); }
+.agent { font-weight: 500; }
+
+.theme-seg { display: flex; padding: 2px; border-radius: 8px; background: var(--s-inset); box-shadow: inset 0 0 0 1px var(--b-1); }
+.theme-opt {
+  flex: 1; display: flex; align-items: center; justify-content: center; gap: 5px; min-height: 26px; padding: 0 6px; border: 0;
+  border-radius: 6px; background: transparent; color: var(--t-3); font-size: 11.5px; font-weight: 500; cursor: pointer;
+}
+.theme-opt:hover { color: var(--t-1); }
+/* The chosen option reads from <html data-theme-pref> (set before paint), so it never flashes. */
+:root[data-theme-pref="light"] .theme-opt[data-v="light"],
+:root[data-theme-pref="dark"] .theme-opt[data-v="dark"],
+:root[data-theme-pref="auto"] .theme-opt[data-v="auto"],
+:root:not([data-theme-pref]) .theme-opt[data-v="auto"] {
+  background: var(--s-raised); color: var(--t-1); box-shadow: var(--shadow-sm);
+}
+.theme-cycle { display: none; }
+
+.me { display: flex; align-items: center; gap: 9px; padding: 2px 2px 0 4px; min-width: 0; }
+.me-t { flex: 1; }
+.signout { margin: 0; flex: none; }
+
+/* ── Icon rail: collapsed by choice on wide screens, always between 760 and 1279 px ── */
+@media (min-width: 1280px) {
+  :root[data-rail="collapsed"] .app { grid-template-columns: 64px minmax(0, 1fr); }
+}
+@media (min-width: 760px) and (max-width: 1279px) {
+  .app { grid-template-columns: 64px minmax(0, 1fr); }
+  .rail-toggle { display: none; }
+}
+@media (min-width: 760px) and (max-width: 1279px) {
+  .side { align-items: center; padding: 12px 0; }
+  .side-head { flex-direction: column; padding: 0 0 10px; gap: 8px; }
+  .brand-word, .tenant-txt, .side-search-t, .side-search kbd, .nav-t, .nav-lbl, .me-t, .theme-seg { display: none; }
+  .agent-t { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; }
+  .tenant { padding: 0; background: none; box-shadow: none; }
+  .side-search { width: 40px; height: 40px; justify-content: center; padding: 0; margin: 6px 0; }
+  .nav-sec + .nav-sec { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--b-1); }
+  .nav-a { width: 40px; height: 40px; justify-content: center; padding: 0; border-radius: 10px; }
+  .nav-ct { position: absolute; top: 3px; right: 2px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--acc); color: var(--on-acc); font-size: 10px; font-weight: 650; line-height: 16px; text-align: center; }
+  .nav-a.on .nav-ct { color: var(--on-acc); }
+  .side-foot { align-items: center; }
+  .agent { padding: 8px; box-shadow: none; }
+  .theme-cycle { display: grid; width: 36px; height: 36px; }
+  .me { flex-direction: column; padding: 0; gap: 6px; }
+}
+@media (min-width: 1280px) {
+  :root[data-rail="collapsed"] .side { align-items: center; padding: 12px 0; }
+  :root[data-rail="collapsed"] .side-head { flex-direction: column; padding: 0 0 10px; gap: 8px; }
+  :root[data-rail="collapsed"] :is(.brand-word, .tenant-txt, .side-search-t, .side-search kbd, .nav-t, .nav-lbl, .me-t, .theme-seg) { display: none; }
+  :root[data-rail="collapsed"] .agent-t { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; }
+  :root[data-rail="collapsed"] .rail-toggle { margin: 0; }
+  :root[data-rail="collapsed"] .tenant { padding: 0; background: none; box-shadow: none; }
+  :root[data-rail="collapsed"] .side-search { width: 40px; height: 40px; justify-content: center; padding: 0; margin: 6px 0; }
+  :root[data-rail="collapsed"] .nav-sec + .nav-sec { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--b-1); }
+  :root[data-rail="collapsed"] .nav-a { width: 40px; height: 40px; justify-content: center; padding: 0; border-radius: 10px; }
+  :root[data-rail="collapsed"] .nav-ct { position: absolute; top: 3px; right: 2px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--acc); color: var(--on-acc); font-size: 10px; font-weight: 650; line-height: 16px; text-align: center; }
+  :root[data-rail="collapsed"] .side-foot { align-items: center; }
+  :root[data-rail="collapsed"] .agent { padding: 8px; box-shadow: none; }
+  :root[data-rail="collapsed"] .theme-cycle { display: grid; width: 36px; height: 36px; }
+  :root[data-rail="collapsed"] .me { flex-direction: column; padding: 0; gap: 6px; }
+}
+
+/* ── Pages other than the review screen ─────────────────────────────────── */
+.page-head { padding: 26px 32px 14px; }
+.page-title { margin: 0; font: 400 30px/1.08 var(--f-serif); letter-spacing: -0.025em; color: var(--t-1); }
+.page-sub { margin: 6px 0 0; font-size: 13px; color: var(--t-3); }
+.pane { display: flex; min-height: 0; }
+
+/* ── Phones: the sidebar is a top bar; the review detail hides it entirely ── */
+@media (max-width: 759px) {
+  .app { display: block; height: auto; min-height: 100vh; overflow: visible; }
+  .app-main, .app-review .app-main { height: auto; overflow: visible; }
+  .side {
+    position: sticky; top: 0; z-index: 20; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 6px 8px;
+    padding: 10px 12px 8px; border-right: 0; border-bottom: 1px solid var(--b-1); overflow: visible;
+  }
+  .side-head { padding: 0; }
+  .rail-toggle, .tenant, .side-search-t, .side-search kbd, .me-t, .theme-seg, .nav-lbl { display: none; }
+  .agent-t { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; }
+  .side-search { order: 2; margin: 0 0 0 auto; width: 40px; height: 40px; justify-content: center; padding: 0; }
+  .side-foot { order: 3; margin: 0; padding: 0; flex-direction: row; align-items: center; gap: 4px; }
+  .agent { padding: 0 6px; box-shadow: none; }
+  .theme-cycle { display: grid; width: 40px; height: 40px; }
+  .me { padding: 0; gap: 4px; }
+  .me .icon-btn { width: 40px; height: 40px; }
+  .nav { order: 4; width: 100%; flex-direction: row; overflow-x: auto; scrollbar-width: none; gap: 2px; }
+  .nav ul { flex-direction: row; gap: 2px; }
+  .nav-sec { display: contents; }
+  .nav-a { white-space: nowrap; min-height: 40px; padding: 0 10px; }
+  .app[data-detail] .side { display: none; }
+  .page-head { padding: 18px 16px 10px; }
+  .page-title { font-size: 26px; }
+}
