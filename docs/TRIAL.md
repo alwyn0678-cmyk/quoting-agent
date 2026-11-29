@@ -81,7 +81,7 @@ Each step prints ✓ or ✗. A ✗ comes with a hint and stops the run.
 0. **Overview.** Signing in lands here: the last 30 days of the quote desk (switch to 7 or 90 days above the
    figures). The six requests arrived today, so the charts have one day of data and no tile compares with an earlier
    period ("Nothing in the previous 30 days to compare"). Five quotes wait under *Awaiting you*; each opens in the
-   inbox. Every chart has "Show as a table".
+   inbox. Every chart has "Show as a table". Days are Linkport's: Europe/Amsterdam (Settings → Company → Time zone).
 1. **Inbox** (one click, in the sidebar). Open a request (or press **J**): its run timeline, the email beside the fields read from it,
    the quotation and, on the right, exactly what will be sent. Press **R** (or a charge under an option)
    for a quote line's receipt. Then click **Approve and send** (or press **A**). The request moves to
@@ -94,8 +94,8 @@ Each step prints ✓ or ✗. A ✗ comes with a hint and stops the run.
    two warnings, each with its sheet cell. Tick both (Tab and Space work), and **Activate import** unlocks on the
    right (or press ⌘↵). The diff never shows an amount: a changed rate reads as its Δ% and the cell it came from.
 4. **Rates → Snapshots** shows the activated tariff, who activated it and when.
-5. **Settings.** Your role is shown under your address. As the owner you can change the quote currency,
-   reply languages, carrier names, margin rules and the rest; every save is a new version with a history
+5. **Settings.** Your role is shown under your address. As the owner you can change the company's time zone,
+   the quote currency, reply languages, carrier names, margin rules and the rest; every save is a new version with a history
    entry, and the next quote run uses it. A `viewer` (set by SQL) sees the same pages read-only.
 
 The static demo site needs no database. It shows recorded runs: `cd apps/demo && npm i && npm run dev`.

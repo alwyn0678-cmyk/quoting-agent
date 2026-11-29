@@ -4,6 +4,48 @@ Per-phase audit trail (self-review + codex second-opinion + reconciliation). New
 
 ---
 
+## 2026-11-29 — dashboard Stage 3: independent review (1 blocker, 3 important, 8 more) and the company time zone — folded into 0043 before any live apply
+
+Each fix was written test first and shown red against the code as it stood:
+- **Blocker — spend columns drawn at value²:** a column's segments grew by their raw values, so a day below $1 filled
+  only that fraction of its bar. They now grow by their share. `ColumnChart.test.tsx` renders the chart at a cent and a
+  count scale (red: grows summed 0.18 / 0.04 / 6); the browser checks every column of both charts against its axis
+  (30/30 each).
+- **Ticks:** decimals from the step (2.5 → one, 0.025 → three); every label equals its tick ($9, $0.09, $0.009 maxima).
+- **Subjects:** counted in code points like Postgres `left()`, clipped; one bad list row is dropped and one bad figure
+  clamped — never the whole page (red: an emoji subject of 160 characters failed the overview).
+- **Previous-period maturity (0043):** the previous cohort counts a draft, an approval or an escalation only if it
+  happened by that period's end (red: the twin request ready after it was timed; the re-run quoted after it counted as
+  quoted); mutation M13.
+- **Oldest ready (0043):** the six that have waited longest since their draft was ready, and the queue's oldest ready
+  time — an exact early-stopping walk (red: a re-run received earlier but ready later was listed first).
+- **Labels:** "Quote rate — of decided requests" vs the card's "of all received"; the outcome bar runs error · quoted ·
+  escalated · in progress (danger never beside amber); the points change agrees with "<1%" / ">99%"; "+<1 s".
+- **Proof:** tenant B's coverage asserted; M11 / M12 remove each coverage tenant filter — caught; a negative and a NaN cost
+  row and a negative duration left out (0043 clamps spend to 0–1,000,000 and medians to ≥ 0).
+- **Accessibility:** Escape dismisses a tooltip from the keyboard or while hovering; the tooltip keeps a forced-colours
+  border; every chart mark is held at 3:1 on the card, page, bar track and meter track in both themes (red: the hollow
+  outline was 2.93 on the meter tint — its light and dark steps adjusted).
+- **Wording and load:** "no sender address field" (a subject may contain anything a sender wrote, already readable via
+  RLS); the Overview refreshes at most every 30 s and not while hidden (`src/lib/live.ts`).
+- **Company time zone (owner decision):** `company_settings.time_zone` in 0043 — UTC for a new company, Europe/Amsterdam for
+  the seeded Linkport (a new version by the migration; the seed sets it on a fresh stack); one rule with the dashboard
+  (`company_time_zone_ok` = `TIME_ZONE_PATTERN`, compared by a test) plus `pg_timezone_names`; the thirteenth settings key
+  (0040's check kept as `company_settings_problems_0040`; `company_settings_doc` and `update_company_settings` restated);
+  a searchable field with the zone's clock on Settings. `overview_kpis` is now the guards plus `overview_kpis_at(tenant,
+  days, now)` (no API role), bucketing by the zone — proved at a fixed now: 23:30 UTC is the next day in Amsterdam in
+  winter, the 2026 spring-forward and fall-back days, the period's first local midnight, the local month (mutation M14).
+  `p3a_company_settings.sql`: defaults, seven refused shapes, seven valid zones, refusal on a direct write and the owner's
+  save, the owner's change audited. Deploy note: a short Settings-save window either way (recommended: 0043, then the
+  dashboard at once).
+- **Gates (isolated stack, fresh reset):** 2,069 unit tests; three typechecks; web typecheck and production build (CI
+  placeholders); 47/47 SQL proofs (14 mutation runs in the Overview's); perf 7 / 30 / 90 days ≈ 34 / 68 / 165 ms over
+  50,000 requests (90 days was ≈ 135 ms before the maturity facts); `eval:replay` 85/85; `eval:ingest` 22/22;
+  `eval:ingest-e2e`, `eval:live-settings` (CI way) PASS; `npm run trial` end to end; browser checks 31/31, no horizontal
+  scroll and no console error at 390 / 1024 / 1440 in light and dark.
+
+---
+
 ## 2026-11-29 — dashboard Stage 3: the Overview home (migration 0043, not yet applied anywhere but a local stack)
 
 Built on a fresh branch in an isolated worktree, supervised; not pushed. Each step written test first and shown red:
