@@ -53,7 +53,8 @@ create function pg_temp.effective(p_tenant uuid, p_mode text, p_as_of date) retu
   select coalesce(string_agg(s.tariff_id || '@' || s.version, ',' order by s.tariff_id), '')
     from public.get_tariff_snapshots(p_tenant, p_mode, p_as_of) s
 $$;
-create function pg_temp.snap(p_tariff text, p_version text) returns public.tariff_snapshots language sql as $$
+-- SECURITY DEFINER: the proof reads the snapshots as their owner (the browser has no direct read since 0042)
+create function pg_temp.snap(p_tariff text, p_version text) returns public.tariff_snapshots language sql security definer as $$
   select * from public.tariff_snapshots
    where tenant_id = '0e364000-0000-4000-8000-0000000000a1' and tariff_id = p_tariff and version = p_version
 $$;

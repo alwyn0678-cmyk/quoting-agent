@@ -226,7 +226,8 @@ async function main(): Promise<void> {
   const result = first.data as { snapshots: { tariff_id: string }[]; diff_hash: string };
   check("the acknowledged activation writes one snapshot per tariff", result.snapshots.map((s) => s.tariff_id).sort().join(",") === "linkport-air,linkport-ltl", result);
   check("the activation records the import's diff hash", result.diff_hash === imp.diff_hash);
-  const snapProv = must(await reviewer.from("tariff_snapshots").select("tariff_id, provenance, canonical_hash").eq("import_id", importId), "read snapshot provenance").data ?? [];
+  // read as the worker: since migration 0042 a browser session has no direct read of tariff_snapshots (its tariff holds buy rates)
+  const snapProv = must(await admin.from("tariff_snapshots").select("tariff_id, provenance, canonical_hash").eq("import_id", importId), "read snapshot provenance").data ?? [];
   check("each snapshot carries the provenance of its own lines (a receipt's line links to its sheet cells)",
     snapProv.length === 2 && snapProv.every((s) => isDeepStrictEqual(s.provenance, provenance(sheet.filter((t) => t.id === s.tariff_id)))), snapProv);
   const canonicalOf = new Map(snapProv.map((s) => [s.tariff_id as string, s.canonical_hash as string]));
@@ -298,7 +299,7 @@ async function main(): Promise<void> {
   check("loadTariff accepts the filled snapshot: the tariff and every line end on the reviewer's date",
     ufnTariff !== undefined && ufnTariff.valid_to === END && ufnTariff.lines.every((l) => l.valid_to === END),
     loaded instanceof Error ? loaded.message : loaded.map((t) => [t.id, t.valid_to]));
-  const ufnSnap = must(await other.from("tariff_snapshots").select("reviewer_valid_to, valid_to, provenance").eq("import_id", ufnImport).single(), "read UFN snapshot").data!;
+  const ufnSnap = must(await admin.from("tariff_snapshots").select("reviewer_valid_to, valid_to, provenance").eq("import_id", ufnImport).single(), "read UFN snapshot").data!;
   check("the end date is recorded as the reviewer's on the snapshot",
     ufnSnap.reviewer_valid_to === END && (ufnSnap.provenance as { reviewer?: { valid_to?: string; by_email?: string } }).reviewer?.valid_to === END
       && (ufnSnap.provenance as { reviewer?: { by_email?: string } }).reviewer?.by_email === EMAIL_W, ufnSnap);

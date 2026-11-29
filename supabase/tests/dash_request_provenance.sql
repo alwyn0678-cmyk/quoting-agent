@@ -122,9 +122,12 @@ select public.create_rate_import('0e410000-0000-4000-8000-0000000000a1', repeat(
         'category', 'FREIGHT', 'basis', 'PER_CONTAINER', 'rate', '2935', 'currency', 'USD')))))),
   '{"added":[]}'::jsonb, 'proof');
 reset role;
+-- the import's id, read as the owner (the browser has no direct read of rate_imports since 0042)
+create temp table prov_imp on commit drop as select id from public.rate_imports where file_name = 'prov.xlsx';
+grant select on prov_imp to authenticated;
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"1e410000-0000-4000-8000-0000000000a1"}', true);
-select public.activate_rate_import((select id from public.rate_imports where file_name = 'prov.xlsx'), null);
+select public.activate_rate_import((select id from prov_imp), null);
 
 -- ── 1. the reviewer reads its tenant's provenance ──
 insert into prov_out values ('reviewer', public.request_provenance('0c410000-0000-4000-8000-0000000000a1'));

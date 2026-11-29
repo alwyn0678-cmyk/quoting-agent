@@ -29,14 +29,15 @@ insert into expected_tbl values
   ('knowledge_chunks', '', '',  'rawdD'),
   ('quote_internals',  '', '',  'ra'),      -- no insert for a sending/sent request, by trigger (0033); the browser
                                             -- reads provenance only, through request_provenance (0041), never the table
-  -- rate ingestion (0036): the browser reads its tenant's imports and snapshots; every write goes through
-  -- create_rate_import (service_role) / activate_rate_import / reject_rate_import (reviewer), and the
-  -- freeze triggers refuse non-owner writes whatever grants exist later. 0038's provenance columns (on
-  -- rate_imports and tariff_snapshots) and 0039's rate_imports.diff_base / tariff_snapshots.canonical_hash
-  -- are read and frozen with the rest of the row: no new grant.
-  ('rate_mappings',    '', 'r', 'r'),
-  ('rate_imports',     '', 'r', 'r'),
-  ('tariff_snapshots', '', 'r', 'r'),
+  -- rate ingestion (0036): every write goes through create_rate_import (service_role) / activate_rate_import /
+  -- reject_rate_import (reviewer), and the freeze triggers refuse non-owner writes whatever grants exist later.
+  -- 0038's provenance columns and 0039's diff_base / canonical_hash are read and frozen with the rest of the row.
+  -- 0042: the browser no longer reads these tables (their jsonb holds buy amounts) — only through the amount-free
+  -- read RPCs rate_import_list / rate_import_report / rate_snapshot_list (dash_rate_reads.sql); the worker and
+  -- the CLI (service_role) keep their reads.
+  ('rate_mappings',    '', '', 'r'),
+  ('rate_imports',     '', '', 'r'),
+  ('tariff_snapshots', '', '', 'r'),
   -- company settings (0040): every tenant role reads its settings and the worker reads them to price; only
   -- update_company_settings (an owner) writes them. The history is read by owners and reviewers (RLS) and
   -- written only by the settings trigger; its own trigger refuses update/delete/truncate for every role.
