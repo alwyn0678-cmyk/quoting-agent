@@ -1,4 +1,6 @@
--- Dashboard Stage 1 (migration 0041): request_provenance — the receipt drawer's and the run timeline's read path.
+-- Dashboard Stage 1 (migration 0041; redefined by 0042): request_provenance — the receipt drawer's and the run timeline's
+-- read path. Since 0042 it returns no tariff hash (content_hash): a line names its tariff id and version, and the
+-- snapshot it priced from carries its id — no hash over an amount-bearing document reaches a member.
 -- Proves: it never returns an amount, rate, margin or cost — no forbidden key anywhere in its output, none of the
 -- stored money values or unit rates as a value, and every key from its allowlist; it returns provenance for the
 -- caller's tenant (a reviewer, and a viewer — reading is every role's right): the presented options in order, rate-
@@ -203,13 +205,14 @@ declare
   v_keys text[];
   v_vals text[];
   v_forbidden text[] := array['buy', 'sell', 'rate', 'qty', 'amount', 'minor', 'total', 'totals', 'margin', 'margin_rule_id', 'margin_rule_ids',
-                              'input_minor', 'output_minor', 'sell_base', 'cost', 'price_kind', 'offer_key', 'trace', 'excluded', 'road', 'air', 'clamped', 'kind_fx'];
+                              'input_minor', 'output_minor', 'sell_base', 'cost', 'price_kind', 'offer_key', 'trace', 'excluded', 'road', 'air', 'clamped', 'kind_fx',
+                              'content_hash', 'canonical_hash', 'diff_hash'];
   v_allowed text[] := array['run', 'model_calls', 'options', 'snapshots',
                             'kind', 'as_of', 'pricing_date', 'candidates', 'presented', 'lines_checked', 'fx_checked',
                             'option_id', 'n', 'carrier', 'lines', 'fx',
-                            'code', 'description', 'category', 'equipment', 'mode', 'origin', 'destination', 'rate_line_id', 'charge_id', 'source_ref', 'tariff_id', 'tariff_version', 'content_hash',
+                            'code', 'description', 'category', 'equipment', 'mode', 'origin', 'destination', 'rate_line_id', 'charge_id', 'source_ref', 'tariff_id', 'tariff_version',
                             'source_withheld', 'from', 'to', 'base', 'rate_from', 'rate_to', 'source',
-                            'version', 'valid_from', 'valid_to', 'status', 'activated_by_email', 'activated_at', 'file_name'];
+                            'id', 'version', 'valid_from', 'valid_to', 'status', 'activated_by_email', 'activated_at', 'file_name'];
 begin
   -- every key at any depth, and every scalar value
   select array_agg(distinct k) into v_keys
@@ -260,7 +263,7 @@ begin
     insert into prov_failures values (format('option a''s lines read %s (margin lines, in a leg or not, must be left out)', v -> 'options' -> 1 -> 'lines'));
   end if;
   if v -> 'options' -> 1 -> 'lines' -> 0 is distinct from
-     '{"code":"OF","description":"Ocean freight","category":"FREIGHT","equipment":"45G1","mode":"FCL","origin":"CNSHA","destination":"NLRTM","rate_line_id":"prov-ocean:CNSHA-NLRTM:45G1","charge_id":"OF","source_ref":"prov.xlsx!CNSHA-NLRTM!Aurora Shipping!45G1","source_withheld":false,"tariff_id":"prov-ocean","tariff_version":"v1","content_hash":"hash-ocean"}'::jsonb then
+     '{"code":"OF","description":"Ocean freight","category":"FREIGHT","equipment":"45G1","mode":"FCL","origin":"CNSHA","destination":"NLRTM","rate_line_id":"prov-ocean:CNSHA-NLRTM:45G1","charge_id":"OF","source_ref":"prov.xlsx!CNSHA-NLRTM!Aurora Shipping!45G1","source_withheld":false,"tariff_id":"prov-ocean","tariff_version":"v1"}'::jsonb then
     insert into prov_failures values (format('a line reads %s', v -> 'options' -> 1 -> 'lines' -> 0));
   end if;
   if v -> 'options' -> 1 -> 'fx' is distinct from '[{"from":"USD","to":"EUR","base":"EUR","rate_from":"1.1234","rate_to":"1","source":"ECB reference","as_of":"2026-10-21"}]'::jsonb then
@@ -274,7 +277,8 @@ begin
      or v -> 'snapshots' -> 0 ->> 'tariff_id' <> 'prov-ocean' or v -> 'snapshots' -> 0 ->> 'version' <> 'v1'
      or v -> 'snapshots' -> 0 ->> 'activated_by_email' <> 'prov-reviewer@test.local'
      or v -> 'snapshots' -> 0 ->> 'file_name' <> 'prov.xlsx'
-     or v -> 'snapshots' -> 0 ->> 'valid_to' <> '2026-12-31' then
+     or v -> 'snapshots' -> 0 ->> 'valid_to' <> '2026-12-31'
+     or (v -> 'snapshots' -> 0 ->> 'id')::uuid is distinct from (select s.id from public.tariff_snapshots s where s.tariff_id = 'prov-ocean' and s.version = 'v1') then
     insert into prov_failures values (format('snapshots read %s', v -> 'snapshots'));
   end if;
 

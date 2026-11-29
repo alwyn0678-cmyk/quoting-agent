@@ -17,7 +17,14 @@
 --   * the direct reads are closed: authenticated cannot SELECT rate_mappings, rate_imports or tariff_snapshots, nor
 --     execute the 0037 computed columns; the worker role still reads every snapshot;
 --   * every guard has teeth: each is mutated away in turn (the function rebuilt from its own definition without it)
---     and the check above it must then fail.
+--     and the check above it must then fail — including each tenant guard of what an activation supersedes, against
+--     another tenant whose active snapshots collide on a tariff id and on the mapping id;
+--   * no hash over an amount-bearing document reaches a member (Stage 2 review): the report has no diff_hash; an
+--     activation's return value — first call and idempotent re-call — and the activation / rejection audit rows carry
+--     no diff, content or canonical hash (they name the import); the full record stays on the import row;
+--   * the diff pages through the server: a bucket (all | changed | added | removed | validity) with offset and limit,
+--     the per-bucket row counts and the bucket's total — every REMOVED row is reachable; lane coverage is capped
+--     (p_lanes) with its total; an unknown bucket is refused.
 -- Failures are collected and raised together. Rolls back.
 begin;
 
@@ -183,19 +190,27 @@ begin
       || jsonb_build_object('totals', jsonb_build_object('mapped', 0, 'skipped', 0, 'rejected', 1, 'lines', 0)),
     '[]'::jsonb, '{}'::jsonb, 'rates-cli', '{}'::jsonb));
 
-  -- the other tenant's import
+  -- the other tenant's import, of the SAME mapping id, with one tariff id that collides with tenant A's (proof-fcl-spot):
+  -- once activated, tenant B holds an active snapshot of A's mapping id (other-fcl) and of A's tariff id (proof-fcl-spot)
   insert into rr_imp values ('other', public.create_rate_import(b, repeat('f', 64), 'other.xlsx', 'proof/fcl', 1, v_spec, 'fp-fcl',
-    '[]'::jsonb, pg_temp.recon(1, 1, 0, 1, '{}'::jsonb),
-    jsonb_build_array(pg_temp.tariff(b, 'other-fcl', 'o1', '2027-01-01', '2027-03-31',
-      jsonb_build_array(pg_temp.line('other-fcl:1', 'CNSHA', '22G1', jsonb_build_array(pg_temp.charge('OF', '1900', 'USD')))))),
-    '{"rows":[],"counts":{"ADDED":1,"REMOVED":0,"CHANGED":0,"VALIDITY_ONLY":0,"UNCHANGED":0},"coverage":[]}'::jsonb, 'rates-cli', '{}'::jsonb));
+    '[]'::jsonb, pg_temp.recon(2, 2, 0, 2, '{}'::jsonb),
+    jsonb_build_array(
+      pg_temp.tariff(b, 'other-fcl', 'o1', '2027-01-01', '2027-03-31',
+        jsonb_build_array(pg_temp.line('other-fcl:1', 'CNSHA', '22G1', jsonb_build_array(pg_temp.charge('OF', '1900', 'USD'))))),
+      pg_temp.tariff(b, 'proof-fcl-spot', 'b1', '2027-01-01', '2027-03-31',
+        jsonb_build_array(pg_temp.line('proof-fcl-spot:b1', 'SGSIN', '22G1', jsonb_build_array(pg_temp.charge('OF', '1650', 'USD')))))),
+    '{"rows":[],"counts":{"ADDED":2,"REMOVED":0,"CHANGED":0,"VALIDITY_ONLY":0,"UNCHANGED":0},"coverage":[]}'::jsonb, 'rates-cli', '{}'::jsonb));
 end $$;
 reset role;
 
--- the reviewer activates the previous sheet (the real path) — two snapshots become active
+-- the reviewer activates the previous sheet (the real path) — two snapshots become active; the call's return value, and
+-- an idempotent second call's, are kept for the hash checks. Tenant B's reviewer activates B's colliding import.
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"1e420000-0000-4000-8000-0000000000a1"}', true);
-select public.activate_rate_import((select id from rr_imp where k = 'prev'), null);
+insert into rr_out values ('act_prev', public.activate_rate_import((select id from rr_imp where k = 'prev'), null));
+insert into rr_out values ('act_again', public.activate_rate_import((select id from rr_imp where k = 'prev'), null));
+select set_config('request.jwt.claims', '{"sub":"1e420000-0000-4000-8000-0000000000b1"}', true);
+select public.activate_rate_import((select id from rr_imp where k = 'other'), null);
 reset role;
 
 -- ── the checks, as functions (the mutation section re-runs them against each mutant) ──────────────────────────────
@@ -217,13 +232,13 @@ declare
   v_bad text[];
   v_forbidden text[] := array['amount', 'rate', 'rates', 'min', 'max', 'buy', 'sell', 'price', 'cost', 'delta', 'minor', 'total', 'totals',
                               'breaks', 'bands', 'zone_rates_values', 'charges_raw', 'tariff', 'provenance', 'message', 'messages', 'old', 'new',
-                              'key_text', 'price_kind', 'content_hash', 'canonical_hash', 'activation', 'diff', 'issues_raw', 'spec'];
+                              'key_text', 'price_kind', 'content_hash', 'canonical_hash', 'diff_hash', 'activation', 'diff', 'issues_raw', 'spec'];
   v_allowed text[] := array[
     -- envelopes
     'import', 'issues', 'issue_total', 'blocking_codes', 'warning_codes', 'reconciliation', 'rows', 'tariffs', 'carriers', 'diff_rows', 'diff_counts',
-    'rows_total', 'coverage', 'supersedes', 'snapshots', 'truncated', 'retired_from', 'items',
+    'rows_total', 'row_counts', 'coverage', 'coverage_total', 'supersedes', 'snapshots', 'truncated', 'retired_from', 'items',
     -- import
-    'id', 'status', 'file_name', 'file_sha256', 'mapping_id', 'mapping_version', 'created_at', 'created_by', 'diff_hash',
+    'id', 'status', 'file_name', 'file_sha256', 'mapping_id', 'mapping_version', 'created_at', 'created_by',
     'acknowledged_warning_codes', 'reviewer_valid_to', 'activated_by_email', 'activated_at', 'rejected_by_email', 'rejected_at',
     'rejection_reason', 'superseded_at', 'blocking', 'warnings', 'lines', 'charges', 'valid_from', 'valid_to',
     -- issues
@@ -282,7 +297,12 @@ grant execute on function pg_temp.refused(text, text), pg_temp.amount_free(text,
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"1e420000-0000-4000-8000-0000000000a1"}', true);
 insert into rr_out values ('next', public.rate_import_report((select id from rr_imp where k = 'next')));
-insert into rr_out values ('next2', public.rate_import_report((select id from rr_imp where k = 'next'), 2));
+insert into rr_out values ('next2', public.rate_import_report((select id from rr_imp where k = 'next'), p_limit => 2));
+insert into rr_out values ('next_removed', public.rate_import_report((select id from rr_imp where k = 'next'), p_bucket => 'removed'));
+insert into rr_out values ('next_changed_p2', public.rate_import_report((select id from rr_imp where k = 'next'), p_bucket => 'changed', p_offset => 2, p_limit => 2));
+insert into rr_out values ('next_lanes', public.rate_import_report((select id from rr_imp where k = 'next'), p_lanes => 2));
+insert into rr_failures select pg_temp.refused(format('select public.rate_import_report(%L, p_bucket => %L)', (select id from rr_imp where k = 'next'), 'sideways'), '22023')
+  where pg_temp.refused(format('select public.rate_import_report(%L, p_bucket => %L)', (select id from rr_imp where k = 'next'), 'sideways'), '22023') is not null;
 insert into rr_out values ('prev', public.rate_import_report((select id from rr_imp where k = 'prev')));
 insert into rr_out values ('blocked', public.rate_import_report((select id from rr_imp where k = 'blocked')));
 insert into rr_out values ('list', public.rate_import_list());
@@ -351,7 +371,7 @@ reset role;
 do $$
 declare f regprocedure;
 begin
-  foreach f in array array['public.rate_import_report(uuid, integer)', 'public.rate_import_list(timestamptz, uuid, timestamptz, uuid, integer)',
+  foreach f in array array['public.rate_import_report(uuid, text, integer, integer, integer)', 'public.rate_import_list(timestamptz, uuid, timestamptz, uuid, integer)',
                            'public.rate_snapshot_list(integer)', 'public.rate_imports_pending()']::regprocedure[] loop
     if has_function_privilege('anon', f, 'EXECUTE') or has_function_privilege('service_role', f, 'EXECUTE')
        or not has_function_privilege('authenticated', f, 'EXECUTE') then
@@ -374,7 +394,8 @@ end $$;
 reset role;
 
 -- ── 6. what comes back ───────────────────────────────────────────────────────────────────────────────────────────────
-insert into rr_failures select pg_temp.amount_free(k, v) from rr_out where pg_temp.amount_free(k, v) is not null;
+-- (the browser reads; an activation's return value is checked for hashes in 6b)
+insert into rr_failures select pg_temp.amount_free(k, v) from rr_out where k not like 'act\_%' and pg_temp.amount_free(k, v) is not null;
 insert into rr_failures select pg_temp.rounding(v) from rr_out where k = 'next' and pg_temp.rounding(v) is not null;
 do $$
 declare
@@ -389,7 +410,7 @@ begin
   end if;
   -- the import, its codes over every issue, each issue's cell (an amount in the sheet name withholds it), no message
   if nx -> 'import' ->> 'status' <> 'ready' or nx -> 'import' ->> 'file_name' <> 'next.xlsx' or nx -> 'import' ->> 'mapping_id' <> 'proof/fcl'
-     or (nx -> 'import' ->> 'mapping_version')::int <> 1 or nx -> 'import' ->> 'diff_hash' !~ '^[0-9a-f]{64}$' then
+     or (nx -> 'import' ->> 'mapping_version')::int <> 1 or nx -> 'import' ? 'diff_hash' then
     insert into rr_failures values (format('the import reads %s', nx -> 'import'));
   end if;
   if nx -> 'warning_codes' is distinct from '["INGEST_HIDDEN_COLUMN_IGNORED","INGEST_NOTE_WITH_AMOUNT","INGEST_RATE_JUMP"]'::jsonb
@@ -436,7 +457,25 @@ begin
     insert into rr_failures values (format('the diff rows are not sorted by |Δ%%|: %s', nx -> 'diff_rows'));
   end if;
   if jsonb_array_length((select o.v from rr_out o where o.k = 'next2') -> 'diff_rows') <> 2 or ((select o.v from rr_out o where o.k = 'next2') ->> 'rows_total')::int <> 8 then
-    insert into rr_failures values ('the diff rows are not bounded by p_row_limit (with the total kept)');
+    insert into rr_failures values ('the diff rows are not bounded by p_limit (with the total kept)');
+  end if;
+  -- paging through the server: per-bucket row counts; a bucket's rows with its own total; every REMOVED row reachable
+  if nx -> 'row_counts' is distinct from '{"ADDED":1,"REMOVED":1,"CHANGED":5,"VALIDITY_ONLY":1}'::jsonb then
+    insert into rr_failures values (format('the per-bucket row counts read %s', nx -> 'row_counts'));
+  end if;
+  if (select jsonb_agg(dr ->> 'bucket') from jsonb_array_elements((select o.v from rr_out o where o.k = 'next_removed') -> 'diff_rows') dr) is distinct from '["REMOVED"]'::jsonb
+     or ((select o.v from rr_out o where o.k = 'next_removed') ->> 'rows_total')::int <> 1 then
+    insert into rr_failures values (format('the removed bucket reads %s', (select o.v from rr_out o where o.k = 'next_removed') -> 'diff_rows'));
+  end if;
+  if (select jsonb_agg(dr ->> 'charge' order by ord) from jsonb_array_elements((select o.v from rr_out o where o.k = 'next_changed_p2') -> 'diff_rows') with ordinality x(dr, ord))
+       is distinct from '["BAF","ETS"]'::jsonb
+     or ((select o.v from rr_out o where o.k = 'next_changed_p2') ->> 'rows_total')::int <> 5 then
+    insert into rr_failures values (format('the changed bucket''s second page reads %s', (select o.v from rr_out o where o.k = 'next_changed_p2') -> 'diff_rows'));
+  end if;
+  -- lane coverage is capped, with its total
+  if jsonb_array_length((select o.v from rr_out o where o.k = 'next_lanes') -> 'coverage') <> 2 or ((select o.v from rr_out o where o.k = 'next_lanes') ->> 'coverage_total')::int <> 3
+     or (nx ->> 'coverage_total')::int <> 3 then
+    insert into rr_failures values ('lane coverage is not capped by p_lanes with its total');
   end if;
   r := nx -> 'diff_rows' -> 0;
   if r is distinct from '{"bucket":"CHANGED","mode":"FCL","carrier":"Northwind Lines","origin":"DEHAM","destination":"CNSHA","equipment":"45G1","charge":"OF",
@@ -507,8 +546,8 @@ begin
     insert into rr_failures values ('the viewer''s list differs from the reviewer''s');
   end if;
   if (select jsonb_agg(i ->> 'file_name') from jsonb_array_elements((select o.v from rr_out o where o.k = 'other_list')) i) is distinct from '["other.xlsx"]'::jsonb
-     or jsonb_array_length((select o.v from rr_out o where o.k = 'other_snaps') -> 'snapshots') <> 0
-     or (select o.v from rr_out o where o.k = 'other_pending') <> '1'::jsonb then
+     or (select jsonb_agg(distinct s ->> 'file_name') from jsonb_array_elements((select o.v from rr_out o where o.k = 'other_snaps') -> 'snapshots') s) is distinct from '["other.xlsx"]'::jsonb
+     or (select o.v from rr_out o where o.k = 'other_pending') <> '0'::jsonb then
     insert into rr_failures values ('another tenant''s member reads rows that are not its own');
   end if;
   -- the snapshots: this tenant's, active first, never the tariff, its provenance or its hashes
@@ -520,6 +559,62 @@ begin
   end if;
   if (select o.v from rr_out o where o.k = 'pending') <> '2'::jsonb then
     insert into rr_failures values (format('pending reads %s (expected 2: one ready, one blocked)', (select o.v from rr_out o where o.k = 'pending')));
+  end if;
+end $$;
+
+-- ── 6b. no hash over an amount-bearing document reaches a member ──────────────────────────────────────────────────
+-- a rejection (of the blocked import), so its audit row exists
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"1e420000-0000-4000-8000-0000000000a1"}', true);
+select public.reject_rate_import((select id from rr_imp where k = 'blocked'), 'proof: wrong sheet');
+reset role;
+create function pg_temp.hash_keys(v jsonb) returns text[] language sql immutable as $$
+  select coalesce(array_agg(distinct k), '{}')
+    from jsonb_path_query(v, 'strict $.**') j, lateral jsonb_object_keys(case when jsonb_typeof(j) = 'object' then j else '{}'::jsonb end) k
+   where k in ('diff_hash', 'content_hash', 'canonical_hash')
+$$;
+do $$
+declare v_act jsonb := (select o.v from rr_out o where o.k = 'act_prev');
+begin
+  if cardinality(pg_temp.hash_keys(v_act)) > 0 or cardinality(pg_temp.hash_keys((select o.v from rr_out o where o.k = 'act_again'))) > 0 then
+    insert into rr_failures values (format('activate_rate_import returns hashes: %s', pg_temp.hash_keys(v_act)));
+  end if;
+  if (select o.v from rr_out o where o.k = 'act_again') is distinct from v_act or v_act ->> 'import_id' is distinct from (select id::text from rr_imp where k = 'prev')
+     or jsonb_array_length(v_act -> 'snapshots') <> 2 then
+    insert into rr_failures values (format('the activation''s return value reads %s', v_act));
+  end if;
+  if exists (select 1 from public.audit_log a
+              where a.tenant_id in ('0e420000-0000-4000-8000-0000000000a1', '0e420000-0000-4000-8000-0000000000b1')
+                and a.event in ('rate_import_activated', 'rate_import_rejected') and cardinality(pg_temp.hash_keys(a.detail)) > 0) then
+    insert into rr_failures values ('an activation or rejection audit row carries a diff, content or canonical hash');
+  end if;
+  if (select count(*) from public.audit_log a where a.tenant_id = '0e420000-0000-4000-8000-0000000000a1'
+        and a.event in ('rate_import_activated', 'rate_import_rejected')
+        and a.detail ->> 'import_id' in (select id::text from rr_imp where k in ('prev', 'blocked'))) <> 2 then
+    insert into rr_failures values ('the activation and rejection audit rows do not name their imports');
+  end if;
+  -- integrity stays on the import row (which members can no longer read): the full record, with its hashes
+  if (select i.activation ->> 'diff_hash' = i.diff_hash and jsonb_path_exists(i.activation, '$.snapshots[*].content_hash')
+        from public.rate_imports i where i.id = (select id from rr_imp where k = 'prev')) is not true then
+    insert into rr_failures values ('the import row no longer keeps its full activation record');
+  end if;
+end $$;
+
+-- ── 6c. another tenant's colliding active snapshots never appear in what this tenant's activation supersedes ─────────
+-- (tenant B holds active snapshots of A's mapping id — other-fcl — and of A's tariff id — proof-fcl-spot b1)
+create function pg_temp.sup_has(v jsonb, p_tariff text, p_version text) returns boolean language sql immutable as $$
+  select exists (select 1 from jsonb_array_elements(v -> 'supersedes' -> 'snapshots') s where s ->> 'tariff_id' = p_tariff and s ->> 'version' = p_version)
+$$;
+do $$
+begin
+  if pg_temp.sup_has((select o.v from rr_out o where o.k = 'next'), 'proof-fcl-spot', 'b1') or pg_temp.sup_has((select o.v from rr_out o where o.k = 'next'), 'other-fcl', 'o1') then
+    insert into rr_failures values ('another tenant''s active snapshot appears in what this tenant''s activation supersedes');
+  end if;
+  -- the after-activation branch is tenant-safe by construction: a snapshot names its import and its superseding import
+  -- through composite foreign keys with its own tenant_id (so its tenant guard cannot be shown load-bearing by a mutant)
+  if (select count(*) from pg_constraint c where c.conrelid = 'public.tariff_snapshots'::regclass and c.contype = 'f'
+        and c.confrelid = 'public.rate_imports'::regclass and array_length(c.conkey, 1) = 2) <> 2 then
+    insert into rr_failures values ('tariff_snapshots lost a (tenant_id, import) foreign key');
   end if;
 end $$;
 
@@ -540,12 +635,12 @@ create temp table mut_runs (guard text primary key, caught boolean) on commit dr
 grant insert, select on mut_runs to authenticated;
 
 -- M1 the session guard (QA401)
-select pg_temp.mutate('public.rate_import_report(uuid, integer)', 'if v_uid is null then', 'if false then');
+select pg_temp.mutate('public.rate_import_report(uuid, text, integer, integer, integer)', 'if v_uid is null then', 'if false then');
 set local role authenticated;
 select set_config('request.jwt.claims', '', true);
 insert into mut_runs select 'session', pg_temp.refused(format('select public.rate_import_report(%L)', (select id from rr_imp where k = 'next')), 'QA401') is not null;
 reset role;
-select pg_temp.restore('public.rate_import_report(uuid, integer)');
+select pg_temp.restore('public.rate_import_report(uuid, text, integer, integer, integer)');
 
 -- M2 the company-role guard (QA403)
 select pg_temp.mutate('public.rate_import_list(timestamptz, uuid, timestamptz, uuid, integer)', 'if v_tenant is null or v_role is null then', 'if false then');
@@ -556,12 +651,12 @@ reset role;
 select pg_temp.restore('public.rate_import_list(timestamptz, uuid, timestamptz, uuid, integer)');
 
 -- M3 the report's tenant scope (QA404 for another tenant's member)
-select pg_temp.mutate('public.rate_import_report(uuid, integer)', 'i.tenant_id = v_tenant', 'true');
+select pg_temp.mutate('public.rate_import_report(uuid, text, integer, integer, integer)', 'i.tenant_id = v_tenant', 'true');
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"1e420000-0000-4000-8000-0000000000b1"}', true);
 insert into mut_runs select 'report tenant', pg_temp.refused(format('select public.rate_import_report(%L)', (select id from rr_imp where k = 'next')), 'QA404') is not null;
 reset role;
-select pg_temp.restore('public.rate_import_report(uuid, integer)');
+select pg_temp.restore('public.rate_import_report(uuid, text, integer, integer, integer)');
 
 -- M4 the list's tenant scope
 select pg_temp.mutate('public.rate_import_list(timestamptz, uuid, timestamptz, uuid, integer)', 'i.tenant_id = v_tenant', 'true');
@@ -588,12 +683,12 @@ reset role;
 select pg_temp.restore('public.rate_diff_row(jsonb)');
 
 -- M7 the issues' allowlist (an issue that also carried its message)
-select pg_temp.mutate('public.rate_import_report(uuid, integer)', '''severity'', case', '''message'', i ->> ''message'', ''severity'', case');
+select pg_temp.mutate('public.rate_import_report(uuid, text, integer, integer, integer)', '''severity'', case', '''message'', i ->> ''message'', ''severity'', case');
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"1e420000-0000-4000-8000-0000000000a1"}', true);
 insert into mut_runs select 'issue allowlist', pg_temp.amount_free('mutant', public.rate_import_report((select id from rr_imp where k = 'next'))) is not null;
 reset role;
-select pg_temp.restore('public.rate_import_report(uuid, integer)');
+select pg_temp.restore('public.rate_import_report(uuid, text, integer, integer, integer)');
 
 -- M8 the cell filter (a sheet name that states an amount)
 select pg_temp.mutate('public.rate_cell_ref(text)', 'public.rate_safe_text(', 'coalesce(');
@@ -622,11 +717,43 @@ insert into mut_runs
 reset role;
 select pg_temp.restore('public.rate_diff_change(jsonb, boolean)');
 
+-- M11 the supersede preview's tenant guard (pending branch): B's snapshot of A's tariff id would be listed
+select pg_temp.mutate('public.rate_import_report(uuid, text, integer, integer, integer)', 's.tenant_id = v_tenant and s.status = ''active''', 's.status = ''active''');
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"1e420000-0000-4000-8000-0000000000a1"}', true);
+insert into rr_out values ('m11', public.rate_import_report((select id from rr_imp where k = 'next')));
+insert into mut_runs select 'supersede tenant (tariff id)', pg_temp.sup_has((select o.v from rr_out o where o.k = 'm11'), 'proof-fcl-spot', 'b1');
+-- … while the inner guard of the mapping path still keeps B's snapshot of A's mapping id out
+insert into rr_failures select 'with the outer tenant guard removed, the mapping path''s own tenant guard let B''s snapshot of A''s mapping in'
+  where pg_temp.sup_has((select o.v from rr_out o where o.k = 'm11'), 'other-fcl', 'o1');
+reset role;
+-- M12 … and with the mapping path's tenant guard removed too, B's snapshot of A's mapping id is listed
+select pg_temp.mutate('public.rate_import_report(uuid, text, integer, integer, integer)', 'mp.tenant_id = v_tenant', 'true');
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"1e420000-0000-4000-8000-0000000000a1"}', true);
+insert into mut_runs select 'supersede tenant (mapping id)', pg_temp.sup_has(public.rate_import_report((select id from rr_imp where k = 'next')), 'other-fcl', 'o1');
+reset role;
+select pg_temp.restore('public.rate_import_report(uuid, text, integer, integer, integer)');
+
+-- M13 the pending count's tenant guard (B has nothing pending; A has)
+select pg_temp.mutate('public.rate_imports_pending()', 'i.tenant_id = v_tenant', 'true');
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"1e420000-0000-4000-8000-0000000000b1"}', true);
+insert into mut_runs select 'pending tenant', public.rate_imports_pending() <> 0;
+reset role;
+select pg_temp.restore('public.rate_imports_pending()');
+
+-- M14 the activation's public copy (its return value would carry the hashes again)
+select pg_temp.mutate('public.rate_activation_public(jsonb)', '(a - ''diff_hash'')', 'a');
+insert into mut_runs select 'activation without hashes',
+  cardinality(pg_temp.hash_keys(public.rate_activation_public((select i.activation from public.rate_imports i where i.id = (select id from rr_imp where k = 'prev'))))) > 0;
+select pg_temp.restore('public.rate_activation_public(jsonb)');
+
 do $$
 begin
   insert into rr_failures select format('mutation "%s" survived: its check did not catch the guard''s removal', guard) from mut_runs where not caught;
-  if (select count(*) from mut_runs) <> 10 then
-    insert into rr_failures values (format('expected 10 mutation runs, got %s', (select count(*) from mut_runs)));
+  if (select count(*) from mut_runs) <> 14 then
+    insert into rr_failures values (format('expected 14 mutation runs, got %s', (select count(*) from mut_runs)));
   end if;
   if exists (select 1 from mut_orig) then
     insert into rr_failures values ('a mutated function was not restored');

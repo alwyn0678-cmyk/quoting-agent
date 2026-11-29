@@ -223,9 +223,11 @@ async function main(): Promise<void> {
   const { count: early } = await admin.from("tariff_snapshots").select("*", { count: "exact", head: true }).eq("tenant_id", T);
   check("no snapshot exists before the reviewer's activation", early === 0);
   const first = must(await reviewer.rpc("activate_rate_import", { p_import_id: importId, p_acknowledged_warning_codes: [warning.code] }), "activate");
-  const result = first.data as { snapshots: { tariff_id: string }[]; diff_hash: string };
+  const result = first.data as { snapshots: { tariff_id: string }[]; diff_hash?: string };
   check("the acknowledged activation writes one snapshot per tariff", result.snapshots.map((s) => s.tariff_id).sort().join(",") === "linkport-air,linkport-ltl", result);
-  check("the activation records the import's diff hash", result.diff_hash === imp.diff_hash);
+  // since migration 0042 the caller gets the hash-free copy; the import row keeps the full record (read as the worker)
+  const stored = must(await admin.from("rate_imports").select("activation").eq("id", importId).single(), "read activation").data!.activation as { diff_hash?: string };
+  check("the activation records the import's diff hash on the import row, and returns none", stored.diff_hash === imp.diff_hash && result.diff_hash === undefined);
   // read as the worker: since migration 0042 a browser session has no direct read of tariff_snapshots (its tariff holds buy rates)
   const snapProv = must(await admin.from("tariff_snapshots").select("tariff_id, provenance, canonical_hash").eq("import_id", importId), "read snapshot provenance").data ?? [];
   check("each snapshot carries the provenance of its own lines (a receipt's line links to its sheet cells)",

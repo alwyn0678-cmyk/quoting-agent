@@ -4,8 +4,10 @@
 -- reviewer_valid_to is refused unless the import's blocker is INGEST_UFN; a refused call writes nothing.
 -- The accepted activation writes one active snapshot per tariff (content_hash = the DB's sha256 of the
 -- stored tariff), records the reviewer on the import and confirms its mapping, and writes ONE audit row
--- (actor snapshot, import id, diff_hash, the acknowledged codes). A second call returns the same result
--- and writes nothing. INGEST_UFN: the reviewer's end date (valid_from ≤ it ≤ valid_from + 400 days) is
+-- (actor snapshot, import id, the acknowledged codes). A second call returns the same result and writes
+-- nothing. 0042: the import row keeps the full record (its diff_hash and each snapshot's hashes); the return
+-- value and the audit row are its hash-free copy (rate_activation_public) — no hash over an amount-bearing
+-- document reaches a member. INGEST_UFN: the reviewer's end date (valid_from ≤ it ≤ valid_from + 400 days) is
 -- stored as theirs on the snapshot and the import. 0038: it fills valid_to on each open-ended tariff and
 -- on each of its lines that has none — a tariff that states its end keeps it — so every snapshot keeps
 -- loadTariff's validity rules (a date a line would outlast, or that ends a line before it starts, is
@@ -211,13 +213,15 @@ begin
   if v_imp.acknowledged_warning_codes is distinct from array['INGEST_HIDDEN_COLUMN_IGNORED','INGEST_NOTE_WITH_AMOUNT'] then
     insert into act_failures values (format('acknowledged codes recorded as %s (expected the two warnings, sorted)', v_imp.acknowledged_warning_codes));
   end if;
-  if v_imp.activation is distinct from v_first then
-    insert into act_failures values ('the import does not hold the activation result it returned');
+  if public.rate_activation_public(v_imp.activation) is distinct from v_first
+     or v_imp.activation ->> 'diff_hash' is distinct from v_imp.diff_hash
+     or not jsonb_path_exists(v_imp.activation, '$.snapshots[*].content_hash') then
+    insert into act_failures values ('the import does not hold the full activation record whose hash-free copy it returned');
   end if;
   if (select r from res where k = 'second') is distinct from v_first then
     insert into act_failures values ('a second activation returned a different result');
   end if;
-  if jsonb_array_length(v_first -> 'snapshots') <> 2 or v_first ->> 'diff_hash' is distinct from v_imp.diff_hash
+  if jsonb_array_length(v_first -> 'snapshots') <> 2 or v_first ? 'diff_hash' or jsonb_path_exists(v_first, '$.snapshots[*].content_hash')
      or (v_first ->> 'import_id')::uuid is distinct from v_imp.id then
     insert into act_failures values (format('activation result %s', v_first));
   end if;
@@ -251,7 +255,7 @@ begin
   select * into v_audit from public.audit_log where tenant_id = a and event = 'rate_import_activated' and detail ->> 'import_id' = v_imp.id::text;
   if v_audit.actor_type <> 'user' or v_audit.actor_uid is distinct from '1e362000-0000-4000-8000-0000000000a1'
      or v_audit.actor_email is distinct from 'act36a@test.local'
-     or v_audit.detail ->> 'diff_hash' is distinct from v_imp.diff_hash
+     or v_audit.detail ? 'diff_hash' or jsonb_path_exists(v_audit.detail, '$.snapshots[*].content_hash')
      or v_audit.detail -> 'acknowledged_warning_codes' is distinct from '["INGEST_HIDDEN_COLUMN_IGNORED","INGEST_NOTE_WITH_AMOUNT"]'::jsonb
      or v_audit.detail ->> 'file_sha256' is distinct from v_imp.file_sha256
      or jsonb_array_length(v_audit.detail -> 'snapshots') <> 2 then

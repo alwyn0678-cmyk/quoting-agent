@@ -63,6 +63,10 @@ begin
     ('rate_diff_change',         false, false, false),
     ('rate_diff_row',            false, false, false),
     ('rate_snapshot_json',       false, false, false),
+    -- (0042) the activation record's hash-free copy (return value and audit row), the list summary's row and its trigger.
+    ('rate_activation_public',   false, false, false),
+    ('rate_import_summary_row',  false, false, false),
+    ('rate_import_summarise',    false, false, false),
     -- browser read: tenant usage totals (SECURITY INVOKER; service_role would see every tenant).
     ('usage_summary',            false, true,  false),
     -- browser read (0041): a request's receipt provenance and run counts from quote_internals — SECURITY DEFINER,
