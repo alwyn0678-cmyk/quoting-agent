@@ -31,6 +31,14 @@ export async function readRole(client: RoleReader): Promise<Role | null> {
   return typeof role === "string" && (ROLES as readonly string[]).includes(role) ? (role as Role) : null;
 }
 
+/** The caller's company name (RLS: a user reads only their own tenant row); null when there is none. */
+export async function readTenantName(client: RoleReader): Promise<string | null> {
+  const { data, error } = await client.from("tenants").select("name").maybeSingle();
+  if (error) throw error;
+  const name = (data as { name?: unknown } | null)?.name;
+  return typeof name === "string" && name.trim() ? name : null;
+}
+
 /** Approve a reply, activate or reject a rate import. */
 export function canReview(role: Role | null): boolean {
   return role === "reviewer" || role === "owner";

@@ -1,21 +1,26 @@
 import Link from "next/link";
 import { cookies } from "next/headers";
-import { FLASH_COOKIE } from "../../src/lib/flash";
-import { ROLE_LABEL, ROLE_SUMMARY, type Role } from "../../src/lib/roles";
-import { FlashNote } from "./FlashNote";
 import type { ReactNode } from "react";
+import { FLASH_COOKIE } from "../../src/lib/flash";
+import { NAV, initials, navCount, type NavCountKey, type NavKey } from "../../src/lib/nav";
+import { ROLE_LABEL, ROLE_SUMMARY, readTenantName, type Role } from "../../src/lib/roles";
+import { createSupabaseServerClient } from "../../lib/supabase/server";
+import { FlashNote } from "./FlashNote";
+import { Icon, Logo } from "./Icon";
 import { LiveRefresh } from "./LiveRefresh";
+import { GlobalKeys, RailToggle, SearchButton, ThemeSwitch } from "./ShellControls";
 
-export type Tab = "inbox" | "quotes" | "archive" | "rates" | "usage" | "settings";
-const NAV: { tab: Tab; href: string; label: string }[] = [
-  { tab: "inbox", href: "/", label: "Inbox" },
-  { tab: "quotes", href: "/quotes", label: "Quotations" },
-  { tab: "archive", href: "/archive", label: "Archive" },
-  { tab: "rates", href: "/rates", label: "Rates" },
-  { tab: "usage", href: "/usage", label: "Usage" },
-  { tab: "settings", href: "/settings", label: "Settings" },
-];
+export type Tab = NavKey;
 
+/** What the role may do, in the few words under the user's address (the tooltip has the full sentence). */
+const ROLE_SHORT: Record<Role, string> = { owner: "can approve and edit settings", reviewer: "can approve", viewer: "read-only" };
+
+/**
+ * The app shell: a labelled sidebar (collapsible to an icon rail, remembered per browser), the tenant, the
+ * search entry point, the navigation with counts (src/lib/nav.ts — one model for sidebar, rail and phone bar), the
+ * agent status, the theme switch and the signed-in user with their role. `variant="review"` hands the whole content
+ * area to the review screen (it renders its own list header); "page" gives a page title and a padded pane.
+ */
 export async function AppShell({
   active,
   userEmail,
@@ -23,66 +28,118 @@ export async function AppShell({
   title,
   subtitle,
   counts,
+  variant = "page",
+  detail = false,
   children,
 }: {
   active: Tab;
   userEmail: string;
-  /** The signed-in user's role (migration 0040), shown under their address; null = no company role. */
+  /** The signed-in user's role (migration 0040); null = no company role. */
   role: Role | null;
   title: string;
   subtitle?: string;
-  counts?: Partial<Record<Tab, number>>;
+  counts?: Partial<Record<NavCountKey, number>>;
+  variant?: "page" | "review";
+  /** The review screen has a request open (phones show the detail, not the list). */
+  detail?: boolean;
   children: ReactNode;
 }) {
   const flash = (await cookies()).get(FLASH_COOKIE)?.value ?? null;
+  let tenant: string | null = null;
+  try {
+    tenant = await readTenantName(await createSupabaseServerClient());
+  } catch (e) {
+    console.error("shell: could not read the tenant name", e);
+  }
+  const roleLine = role ? `${ROLE_LABEL[role]} · ${ROLE_SHORT[role]}` : "No company role";
+
   return (
-    <div className="shell">
+    <div className={`app app-${variant}`} data-detail={detail ? "" : undefined}>
       <LiveRefresh />
-      <aside className="sidebar">
-        <div className="brand">
-          <div className="anchor" aria-hidden>
-            ⚓
-          </div>
-          <div className="word">
-            Linkport<span>Forwarders</span>
-          </div>
+      <GlobalKeys />
+      <a className="skip" href="#content">
+        Skip to content
+      </a>
+      <aside className="side" aria-label="Sidebar">
+        <div className="side-head">
+          <Link href="/" className="brand" aria-label="QuoteAgent — Inbox">
+            <Logo size={26} />
+            <span className="brand-word">QuoteAgent</span>
+          </Link>
+          <RailToggle />
         </div>
-        <nav className="nav">
-          <div className="lbl">Quote desk</div>
-          {NAV.map((n) => {
-            const c = counts?.[n.tab];
-            return (
-              <Link key={n.tab} href={n.href} className={n.tab === active ? "on" : ""}>
-                <span>{n.label}</span>
-                {c ? <span className="pip">{c}</span> : null}
-              </Link>
-            );
-          })}
-        </nav>
-        <div className="who">
-          <div className="live">
-            <span className="dot" aria-hidden /> Agent online
+        {tenant ? (
+          <div className="tenant" title={tenant}>
+            <span className="tenant-av" aria-hidden>
+              {initials(tenant)}
+            </span>
+            <span className="tenant-txt">
+              <b>{tenant}</b>
+              <small>Your company</small>
+            </span>
           </div>
-          <span className="email">{userEmail}</span>
-          <span className={`rolechip ${role ?? "none"}`} title={role ? ROLE_SUMMARY[role] : "No role in this company"}>
-            {role ? ROLE_LABEL[role] : "No role"}
-          </span>
-          <form action="/auth/signout" method="post">
-            <button type="submit">Sign out</button>
-          </form>
+        ) : null}
+        <SearchButton />
+        <nav className="nav" aria-label="Main">
+          {NAV.map((section) => (
+            <div className="nav-sec" key={section.label}>
+              <div className="nav-lbl">{section.label}</div>
+              <ul>
+                {section.items.map((item) => {
+                  const n = navCount(item, counts);
+                  const on = item.key === active;
+                  return (
+                    <li key={item.key}>
+                      <Link href={item.href} className={`nav-a${on ? " on" : ""}`} aria-current={on ? "page" : undefined} title={item.label}>
+                        <Icon name={item.icon} size={17} />
+                        <span className="nav-t">{item.label}</span>
+                        {n !== null ? (
+                          <span className="nav-ct num" aria-label={`${n} ${item.key === "quotes" ? "awaiting review" : "open"}`}>
+                            {n}
+                          </span>
+                        ) : null}
+                      </Link>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          ))}
+        </nav>
+        <div className="side-foot">
+          <div className="agent" title="Agent online">
+            <span className="live-dot" aria-hidden />
+            <span className="agent-t">Agent online</span>
+          </div>
+          <ThemeSwitch />
+          <div className="me">
+            <span className="me-av" aria-hidden title={`${userEmail} · ${roleLine}`}>
+              {initials(userEmail)}
+            </span>
+            <span className="me-t">
+              <b className="me-email">{userEmail}</b>
+              <small className={`me-role ${role ?? "none"}`} title={role ? ROLE_SUMMARY[role] : "No role in this company"}>
+                {roleLine}
+              </small>
+            </span>
+            <form action="/auth/signout" method="post" className="signout">
+              <button type="submit" className="icon-btn" aria-label="Sign out" title="Sign out">
+                <Icon name="signout" size={16} />
+              </button>
+            </form>
+          </div>
         </div>
       </aside>
-      <main className="main">
-        <header className="top">
-          <div>
-            <h1>{title}</h1>
-            {subtitle ? <p>{subtitle}</p> : null}
-          </div>
-        </header>
-        {/* its own row above the pane: inside the flex-row pane it became a column beside the content */}
+      <div className="app-main" id="content">
+        {variant === "page" ? (
+          <header className="page-head">
+            <h1 className="page-title">{title}</h1>
+            {subtitle ? <p className="page-sub">{subtitle}</p> : null}
+          </header>
+        ) : null}
         {flash ? <FlashNote message={flash} /> : null}
-        <div className="pane">{children}</div>
-      </main>
+        {variant === "page" ? <div className="pane">{children}</div> : children}
+      </div>
     </div>
   );
 }

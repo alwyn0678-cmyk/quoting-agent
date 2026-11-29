@@ -1,0 +1,133 @@
+/* ============================================================================
+   QuoteAgent dashboard — design tokens ("Adaptive", spec 2026-11-29).
+   ONE semantic set, two values: light = the demo's warm paper, dark = warm graphite (not blue-black), so the brand
+   survives the switch. Components read only these: --s-* surfaces, --t-* text, --b-* hairlines, and the role
+   colours (one teal accent, danger, warning, the highlighter). --t-dec is decoration only (dots, rules) — never a
+   text colour. Every text pair is held at 4.5:1 in both themes by src/lib/design-tokens.test.ts.
+   <html data-theme> is set before paint by the inline script in app/layout.tsx (src/lib/theme.ts); without
+   scripts the system setting applies through the media query at the end.
+   ============================================================================ */
+
+:root {
+  --s-rail: #f1efea;
+  --s-list: #f8f7f3;
+  --s-main: #ffffff;
+  --s-inset: #f6f4ef;
+  --s-raised: #ffffff;
+  --s-hover: rgba(23, 22, 20, 0.045);
+  --t-1: #171614;
+  --t-2: #47433d;
+  --t-3: #69645b;
+  --t-dec: #a19b90;
+  --b-1: #e7e3da;
+  --b-2: #f0ede6;
+  --b-3: #d9d3c7;
+  --acc: #0e6f5c;
+  --acc-text: #0b5a4a;
+  --acc-tint: #e6f0ec;
+  --acc-line: #c9dfd6;
+  --on-acc: #ffffff;
+  --dng: #a8321f;
+  --dng-text: #7e2416;
+  --dng-body: #6a3a30;
+  --dng-tint: #fbede9;
+  --dng-line: #efcfc7;
+  --wrn: #7d5505;
+  --wrn-tint: #f8efda;
+  --wrn-line: #e8d7aa;
+  --hl: #faeab4;
+  --hl-line: #c99a1c;
+  --hl-row: #fff7de;
+  --live: #1a9874;
+  --ink-btn: #171614;
+  --ink-btn-fg: #ffffff;
+  --shadow-pop: 0 0 0 1px rgba(23, 22, 20, 0.07), 0 1px 2px rgba(40, 32, 20, 0.04), 0 18px 36px -20px rgba(40, 32, 20, 0.28);
+  --shadow-sm: 0 0 0 1px rgba(23, 22, 20, 0.06), 0 1px 2px rgba(40, 32, 20, 0.05);
+  --shadow-btn: 0 1px 1px rgba(0, 0, 0, 0.08), 0 8px 18px -10px rgba(23, 22, 20, 0.6);
+  --f-sans: var(--font-geist), ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --f-serif: var(--font-display), "Iowan Old Style", Georgia, serif;
+  --f-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
+  --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  --s-rail: #0f0e0d;
+  --s-list: #141311;
+  --s-main: #181715;
+  --s-inset: #1f1d1b;
+  --s-raised: #211f1d;
+  --s-hover: rgba(238, 235, 229, 0.045);
+  --t-1: #eeebe5;
+  --t-2: #bfbab0;
+  --t-3: #a39d93;
+  --t-dec: #615c55;
+  --b-1: rgba(238, 235, 229, 0.09);
+  --b-2: rgba(238, 235, 229, 0.06);
+  --b-3: rgba(238, 235, 229, 0.15);
+  --acc: #52c8a8;
+  --acc-text: #76d9be;
+  --acc-tint: rgba(82, 200, 168, 0.11);
+  --acc-line: rgba(82, 200, 168, 0.3);
+  --on-acc: #062019;
+  --dng: #f08a79;
+  --dng-text: #f6b4a8;
+  --dng-body: #d8b1a9;
+  --dng-tint: rgba(240, 138, 121, 0.085);
+  --dng-line: rgba(240, 138, 121, 0.28);
+  --wrn: #e3b45e;
+  --wrn-tint: rgba(227, 180, 94, 0.1);
+  --wrn-line: rgba(227, 180, 94, 0.3);
+  --hl: rgba(232, 192, 86, 0.2);
+  --hl-line: #d7ae4a;
+  --hl-row: rgba(232, 192, 86, 0.1);
+  --live: #3fbf94;
+  --ink-btn: #52c8a8;
+  --ink-btn-fg: #062019;
+  --shadow-pop: 0 0 0 1px rgba(238, 235, 229, 0.1), 0 18px 40px -18px rgba(0, 0, 0, 0.7);
+  --shadow-sm: 0 0 0 1px rgba(238, 235, 229, 0.08), 0 1px 2px rgba(0, 0, 0, 0.3);
+  --shadow-btn: 0 1px 1px rgba(0, 0, 0, 0.2), 0 8px 18px -10px rgba(0, 0, 0, 0.7);
+  color-scheme: dark;
+}
+
+/* No scripts: the system setting decides (the same dark values, token for token — tested). */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) {
+  --s-rail: #0f0e0d;
+  --s-list: #141311;
+  --s-main: #181715;
+  --s-inset: #1f1d1b;
+  --s-raised: #211f1d;
+  --s-hover: rgba(238, 235, 229, 0.045);
+  --t-1: #eeebe5;
+  --t-2: #bfbab0;
+  --t-3: #a39d93;
+  --t-dec: #615c55;
+  --b-1: rgba(238, 235, 229, 0.09);
+  --b-2: rgba(238, 235, 229, 0.06);
+  --b-3: rgba(238, 235, 229, 0.15);
+  --acc: #52c8a8;
+  --acc-text: #76d9be;
+  --acc-tint: rgba(82, 200, 168, 0.11);
+  --acc-line: rgba(82, 200, 168, 0.3);
+  --on-acc: #062019;
+  --dng: #f08a79;
+  --dng-text: #f6b4a8;
+  --dng-body: #d8b1a9;
+  --dng-tint: rgba(240, 138, 121, 0.085);
+  --dng-line: rgba(240, 138, 121, 0.28);
+  --wrn: #e3b45e;
+  --wrn-tint: rgba(227, 180, 94, 0.1);
+  --wrn-line: rgba(227, 180, 94, 0.3);
+  --hl: rgba(232, 192, 86, 0.2);
+  --hl-line: #d7ae4a;
+  --hl-row: rgba(232, 192, 86, 0.1);
+  --live: #3fbf94;
+  --ink-btn: #52c8a8;
+  --ink-btn-fg: #062019;
+  --shadow-pop: 0 0 0 1px rgba(238, 235, 229, 0.1), 0 18px 40px -18px rgba(0, 0, 0, 0.7);
+  --shadow-sm: 0 0 0 1px rgba(238, 235, 229, 0.08), 0 1px 2px rgba(0, 0, 0, 0.3);
+  --shadow-btn: 0 1px 1px rgba(0, 0, 0, 0.2), 0 8px 18px -10px rgba(0, 0, 0, 0.7);
+  color-scheme: dark;
+  }
+}

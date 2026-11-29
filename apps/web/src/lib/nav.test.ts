@@ -1,0 +1,49 @@
+import { describe, it, expect } from "vitest";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { NAV, initials, navCount } from "./nav.js";
+import { readTenantName } from "./roles.js";
+
+const APP = join(__dirname, "../../app");
+
+describe("shell — the navigation model", () => {
+  const items = NAV.flatMap((s) => s.items);
+
+  it("Inbox · Quotations · Archive · Rates · Usage · Settings, each key and route once, every section non-empty", () => {
+    expect(items.map((i) => i.label)).toEqual(["Inbox", "Quotations", "Archive", "Rates", "Usage", "Settings"]);
+    expect(new Set(items.map((i) => i.key)).size).toBe(items.length);
+    expect(new Set(items.map((i) => i.href)).size).toBe(items.length);
+    expect(NAV.every((s) => s.items.length > 0)).toBe(true);
+  });
+
+  it("every route is a real page (no placeholders)", () => {
+    for (const i of items) {
+      const page = join(APP, i.href === "/" ? "" : i.href.slice(1), "page.tsx");
+      expect(existsSync(page), i.href).toBe(true);
+    }
+  });
+
+  it("shows a count only where one is kept, and only when there is something to count", () => {
+    const inbox = items.find((i) => i.key === "inbox")!;
+    const rates = items.find((i) => i.key === "rates")!;
+    expect(navCount(inbox, { inbox: 6 })).toBe(6);
+    expect(navCount(inbox, { inbox: 0 })).toBeNull();
+    expect(navCount(inbox, undefined)).toBeNull();
+    expect(navCount(rates, { inbox: 6 })).toBeNull();
+  });
+
+  it("avatar initials: a company's first two words (legal suffix dropped), an address's first letter", () => {
+    expect(initials("Linkport Forwarders BV")).toBe("LF");
+    expect(initials("Acme")).toBe("A");
+    expect(initials("reviewer@quoteagent.local")).toBe("R");
+    expect(initials("")).toBe("?");
+  });
+
+  it("reads the tenant's name through RLS (the caller's own tenant row); none is null", async () => {
+    const reader = (data: unknown, error: unknown = null) => ({ from: () => ({ select: () => ({ maybeSingle: async () => ({ data, error }) }) }) });
+    expect(await readTenantName(reader({ name: "Linkport Forwarders BV" }))).toBe("Linkport Forwarders BV");
+    expect(await readTenantName(reader(null))).toBeNull();
+    expect(await readTenantName(reader({ name: 7 }))).toBeNull();
+    await expect(readTenantName(reader(null, new Error("x")))).rejects.toThrow("x");
+  });
+});
