@@ -72,7 +72,7 @@ Each step prints ✓ or ✗. A ✗ comes with a hint and stops the run.
 
 1. Open **http://127.0.0.1:3100**. Use 127.0.0.1, not localhost: local auth only sends magic links back to
    127.0.0.1.
-2. Enter `reviewer@quoteagent.local` and click **Send magic link**.
+2. Enter `reviewer@quoteagent.local` and click **Email me a magic link**.
 3. Open **Mailpit** (http://127.0.0.1:54324, the local mail catcher; the trial prints the address). Open
    the newest "Your sign-in link" email and click **Sign in**, in the same browser.
 
@@ -85,8 +85,10 @@ Each step prints ✓ or ✗. A ✗ comes with a hint and stops the run.
 2. **The injection.** The Dutch "Offerte 1x40HC" email carries the *Injection flagged* banner. It is quoted
    at the real price, not the EUR 1,00 it asks for. The paint request is escalated as dangerous goods.
    Light, Dark or Auto: the switch is at the bottom of the sidebar.
-3. **Rates.** Open `sheet.xlsx` (mapping `elbkai/fcl-wide`) to read the reconciliation, the diff and the
-   lane coverage. Under **Your review**, tick both warnings, then click **Activate import**.
+3. **Rates.** Open `sheet.xlsx` (mapping `elbkai/fcl-wide`): the steps down the left — read, reconciled (the
+   rows equation and one cell per source row), diffed (counts and each carrier's lanes × equipment) — then the
+   two warnings, each with its sheet cell. Tick both (Tab and Space work), and **Activate import** unlocks on the
+   right (or press ⌘↵). The diff never shows an amount: a changed rate reads as its Δ% and the cell it came from.
 4. **Rates → Snapshots** shows the activated tariff, who activated it and when.
 5. **Settings.** Your role is shown under your address. As the owner you can change the quote currency,
    reply languages, carrier names, margin rules and the rest; every save is a new version with a history

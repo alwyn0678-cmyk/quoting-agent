@@ -18,7 +18,7 @@ describe("Stage 2 — the sign-in page's words", () => {
 
   it("checks an address's shape before sending (the server decides whether it exists)", () => {
     expect(isPlausibleEmail("reviewer@quoteagent.local")).toBe(true);
-    expect(isPlausibleEmail(" a@b.co ")).toBe(true);
-    for (const bad of ["", "a", "a@", "@b.co", "a b@c.co", "a@b"]) expect(isPlausibleEmail(bad)).toBe(false);
+    expect(isPlausibleEmail(" a@b.example ")).toBe(true);
+    for (const bad of ["", "a", "a@", "@b.co", "a b@c.example", "a@b"]) expect(isPlausibleEmail(bad)).toBe(false);
   });
 });
