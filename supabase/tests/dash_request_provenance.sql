@@ -3,7 +3,10 @@
 -- stored money values or unit rates as a value, and every key from its allowlist; it returns provenance for the
 -- caller's tenant (a reviewer, and a viewer — reading is every role's right): the presented options in order, rate-
 -- backed lines only (margin lines left out), the FX rates, the run's counts (every candidate's lines + adjustments),
--- the model steps of the latest run, and the activation record of a tariff that came through a rate import; a member
+-- the model steps of the CURRENT run only (a usage row from before the run's claim — an earlier run, a requeue — is not
+-- counted), and the activation record of a tariff that came through a rate import; a source reference is returned only
+-- in a recognised structured format with no amount in it (else withheld); an unpriceable result's detail and the trace's
+-- exclusions (which can state limits and amounts) never come back; the run lookup is served by its partial index; a member
 -- of another tenant is refused (QA404 — indistinguishable from no such request), a user with no company (QA403) and
 -- no session (QA401) are refused, and anon cannot execute it at all. A request without a pricing result reads as
 -- no run and no options. Failures are collected and raised together. Rolls back.
@@ -11,6 +14,11 @@ begin;
 
 create temp table prov_failures (msg text) on commit drop;
 create temp table prov_out (k text primary key, v jsonb) on commit drop;
+create function pg_temp.plan_of(q text) returns setof text language plpgsql as $f$
+declare r record;
+begin
+  for r in execute 'explain ' || q loop return next r."QUERY PLAN"; end loop;
+end $f$;
 grant insert, select on prov_failures, prov_out to authenticated, anon, service_role;
 
 insert into public.tenants (id, name) values
@@ -28,9 +36,23 @@ insert into public.profiles (user_id, tenant_id, role) values
 
 -- a1: a quote awaiting review, with its full pricing result (buy, sell, rates, margins, FX amounts — all of it
 -- cost-confidential) and its usage row; a2: escalated before pricing (no pricing result).
-insert into public.quote_requests (id, tenant_id, source, from_email, subject, status) values
-  ('0c410000-0000-4000-8000-0000000000a1', '0e410000-0000-4000-8000-0000000000a1', 'sample', 'buyer@example.com', 'Quote', 'awaiting_review'),
-  ('0c410000-0000-4000-8000-0000000000a2', '0e410000-0000-4000-8000-0000000000a1', 'sample', 'buyer@example.com', 'DG', 'escalated');
+-- a3: unpriceable, its detail stating a limit and amounts; a4: re-queued (claimed_at cleared) with an earlier run's usage
+-- row; a5: a newer run in progress (claimed after the last usage row).
+insert into public.quote_requests (id, tenant_id, source, from_email, subject, status, claimed_at) values
+  ('0c410000-0000-4000-8000-0000000000a1', '0e410000-0000-4000-8000-0000000000a1', 'sample', 'buyer@example.com', 'Quote', 'awaiting_review', now() - interval '1 hour'),
+  ('0c410000-0000-4000-8000-0000000000a2', '0e410000-0000-4000-8000-0000000000a1', 'sample', 'buyer@example.com', 'DG', 'escalated', now() - interval '1 hour'),
+  ('0c410000-0000-4000-8000-0000000000a3', '0e410000-0000-4000-8000-0000000000a1', 'sample', 'buyer@example.com', 'Heavy', 'escalated', now() - interval '1 hour'),
+  ('0c410000-0000-4000-8000-0000000000a4', '0e410000-0000-4000-8000-0000000000a1', 'sample', 'buyer@example.com', 'Again', 'received', null),
+  ('0c410000-0000-4000-8000-0000000000a5', '0e410000-0000-4000-8000-0000000000a1', 'sample', 'buyer@example.com', 'Running', 'processing', now());
+insert into public.quote_internals (request_id, tenant_id, pricing_result) values ('0c410000-0000-4000-8000-0000000000a3', '0e410000-0000-4000-8000-0000000000a1', $json${
+  "kind": "unpriceable", "reason": "pricing_capacity_exceeded",
+  "detail": "weight 24000 kg exceeds the 22000 kg truck limit; buy EUR 1.234,56 at rate 1900 USD",
+  "missing_fields": ["weight"],
+  "trace": { "as_of": "2026-10-21", "pricing_date": "2026-10-21", "considered": 2, "excluded": [{ "key": "offer-z", "reason": "capacity 22000 kg < 24000 kg" }], "fx_age_days": 0, "margin_rule_ids": ["prov-margin-rule"], "pricing_date_source": "as_of" }
+}$json$::jsonb);
+insert into public.audit_log (tenant_id, request_id, event, model, created_at) values
+  ('0e410000-0000-4000-8000-0000000000a1', '0c410000-0000-4000-8000-0000000000a4', 'quote', 'm-x (extract), m-y (draft)', now() - interval '2 hours'),
+  ('0e410000-0000-4000-8000-0000000000a1', '0c410000-0000-4000-8000-0000000000a5', 'escalate', 'm-x (extract)', now() - interval '2 hours');
 insert into public.quote_internals (request_id, tenant_id, pricing_result) values ('0c410000-0000-4000-8000-0000000000a1', '0e410000-0000-4000-8000-0000000000a1', $json${
   "kind": "priced", "quote_currency": "EUR", "presented": ["opt-b", "opt-a"],
   "trace": { "as_of": "2026-10-21", "pricing_date": "2026-10-21", "considered": 3, "excluded": [{ "key": "x", "reason": "secret-exclusion" }], "fx_age_days": 0, "margin_rule_ids": ["prov-margin-rule"], "pricing_date_source": "as_of" },
@@ -60,7 +82,16 @@ insert into public.quote_internals (request_id, tenant_id, pricing_result) value
       "legs": [{ "mode": "FCL", "origin": "CNSHA", "destination": "NLRTM", "quantities": {}, "lines": [
         { "id": "l-b", "code": "OF", "description": "Ocean freight", "category": "FREIGHT", "basis": "PER_CONTAINER", "equipment": "45G1", "qty": "1", "rate": "777018",
           "buy": null, "sell": { "currency": "EUR", "minor": "777019" }, "clamped": null,
-          "receipt": { "tariff_id": "prov-other", "tariff_version": "2026-Q4", "content_hash": "hash-other", "rate_line_id": "prov-other:1", "charge_id": "OF", "source_ref": "other.xlsx!A!Northwind Lines!45G1", "margin_rule_id": null, "rounding": "HALF_AWAY_FROM_ZERO" } } ] }],
+          "receipt": { "tariff_id": "prov-other", "tariff_version": "2026-Q4", "content_hash": "hash-other", "rate_line_id": "prov-other:1", "charge_id": "OF", "source_ref": "other.xlsx!A!Northwind Lines rate 1900 USD!45G1", "margin_rule_id": null, "rounding": "HALF_AWAY_FROM_ZERO" } },
+        { "id": "l-b2", "code": "BAF", "description": "Bunker", "category": "SURCHARGE", "basis": "PER_CONTAINER", "equipment": "45G1", "qty": "1", "rate": "777028",
+          "buy": null, "sell": { "currency": "EUR", "minor": "777029" }, "clamped": null,
+          "receipt": { "tariff_id": "prov-other", "tariff_version": "2026-Q4", "content_hash": "hash-other", "rate_line_id": "prov-other:1", "charge_id": "BAF", "source_ref": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa · Tarif EUR 1.234,56!B7 · linkport/x@3", "margin_rule_id": null, "rounding": "HALF_AWAY_FROM_ZERO" } },
+        { "id": "l-b3", "code": "THC", "description": "Terminal handling", "category": "LOCAL", "basis": "PER_CONTAINER", "equipment": "45G1", "qty": "1", "rate": "777030",
+          "buy": null, "sell": { "currency": "EUR", "minor": "777031" }, "clamped": null,
+          "receipt": { "tariff_id": "prov-other", "tariff_version": "2026-Q4", "content_hash": "hash-other", "rate_line_id": "prov-other:1", "charge_id": "THC", "source_ref": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb · FCL Q1!B7 · elbkai/fcl-wide@2", "margin_rule_id": null, "rounding": "HALF_AWAY_FROM_ZERO" } },
+        { "id": "l-b4", "code": "ISPS", "description": "Port security", "category": "LOCAL", "basis": "PER_CONTAINER", "equipment": "45G1", "qty": "1", "rate": "777032",
+          "buy": null, "sell": { "currency": "EUR", "minor": "777033" }, "clamped": null,
+          "receipt": { "tariff_id": "prov-other", "tariff_version": "2026-Q4", "content_hash": "hash-other", "rate_line_id": "prov-other:1", "charge_id": "ISPS", "source_ref": "ask Bob: we pay them 85 a box", "margin_rule_id": null, "rounding": "HALF_AWAY_FROM_ZERO" } } ] }],
       "adjustments": [], "fx_conversions": [] },
     { "id": "opt-c", "offer_key": "offer-c", "carrier": "Unpresented Carrier", "tariff_id": "prov-hidden", "price_kind": "BUY", "transit_days": 40, "valid_until": "2026-11-04",
       "totals": { "by_currency": [], "quote": { "currency": "EUR", "minor": "777020" } },
@@ -98,6 +129,9 @@ select public.activate_rate_import((select id from public.rate_imports where fil
 -- ── 1. the reviewer reads its tenant's provenance ──
 insert into prov_out values ('reviewer', public.request_provenance('0c410000-0000-4000-8000-0000000000a1'));
 insert into prov_out values ('escalated', public.request_provenance('0c410000-0000-4000-8000-0000000000a2'));
+insert into prov_out values ('unpriceable', public.request_provenance('0c410000-0000-4000-8000-0000000000a3'));
+insert into prov_out values ('requeued', public.request_provenance('0c410000-0000-4000-8000-0000000000a4'));
+insert into prov_out values ('running', public.request_provenance('0c410000-0000-4000-8000-0000000000a5'));
 
 -- ── 2. a viewer may read its own tenant (reading is every role's right) ──
 select set_config('request.jwt.claims', '{"sub":"1e410000-0000-4000-8000-0000000000a2"}', true);
@@ -171,7 +205,7 @@ declare
                             'kind', 'as_of', 'pricing_date', 'candidates', 'presented', 'lines_checked', 'fx_checked',
                             'option_id', 'n', 'carrier', 'lines', 'fx',
                             'code', 'description', 'category', 'equipment', 'mode', 'origin', 'destination', 'rate_line_id', 'charge_id', 'source_ref', 'tariff_id', 'tariff_version', 'content_hash',
-                            'from', 'to', 'base', 'rate_from', 'rate_to', 'source',
+                            'source_withheld', 'from', 'to', 'base', 'rate_from', 'rate_to', 'source',
                             'version', 'valid_from', 'valid_to', 'status', 'activated_by_email', 'activated_at', 'file_name'];
 begin
   -- every key at any depth, and every scalar value
@@ -185,13 +219,30 @@ begin
   if not (v_keys <@ v_allowed) then
     insert into prov_failures values (format('the output has keys outside its allowlist: %s', array(select unnest(v_keys) except select unnest(v_allowed))));
   end if;
-  if exists (select 1 from unnest(v_vals) x where x like '7770%' or x in ('2935', 'prov-margin-rule', 'secret-exclusion', 'offer-a', 'BUY', 'SELL')) then
+  if exists (select 1 from unnest(v_vals) x where x like '7770%' or x in ('2935', 'prov-margin-rule', 'secret-exclusion', 'offer-a', 'BUY', 'SELL')
+             or x ~ '1900|1\.234,56|85 a box') then
     insert into prov_failures values (format('the output carries a stored amount, rate, margin rule or offer value: %s',
-      array(select x from unnest(v_vals) x where x like '7770%' or x in ('2935', 'prov-margin-rule', 'secret-exclusion', 'offer-a', 'BUY', 'SELL'))));
+      array(select x from unnest(v_vals) x where x like '7770%' or x in ('2935', 'prov-margin-rule', 'secret-exclusion', 'offer-a', 'BUY', 'SELL') or x ~ '1900|1\.234,56|85 a box')));
+  end if;
+  -- source references: a structured one with no amount comes back; one with an amount, or free text, is withheld
+  if (select jsonb_agg(jsonb_build_array(l ->> 'code', l ->> 'source_ref', l -> 'source_withheld') order by ord)
+        from jsonb_array_elements(v -> 'options' -> 0 -> 'lines') with ordinality x(l, ord))
+     is distinct from '[["OF", null, true], ["BAF", null, true], ["THC", "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb · FCL Q1!B7 · elbkai/fcl-wide@2", false], ["ISPS", null, true]]'::jsonb then
+    insert into prov_failures values (format('option b''s source references read %s', v -> 'options' -> 0 -> 'lines'));
+  end if;
+  -- an unpriceable result: its kind and counts, never its detail or the trace's exclusions
+  if (select o.v from prov_out o where o.k = 'unpriceable') is distinct from
+     '{"run":{"kind":"unpriceable","as_of":"2026-10-21","pricing_date":"2026-10-21","candidates":0,"presented":0,"lines_checked":0,"fx_checked":0},"model_calls":null,"options":[],"snapshots":[]}'::jsonb then
+    insert into prov_failures values (format('an unpriceable result reads %s', (select o.v from prov_out o where o.k = 'unpriceable')));
+  end if;
+  -- model steps: the current run's only (claimed_at is the run's start; a requeue clears it)
+  if (select o.v ->> 'model_calls' from prov_out o where o.k = 'requeued') is not null
+     or (select o.v ->> 'model_calls' from prov_out o where o.k = 'running') is not null then
+    insert into prov_failures values ('an earlier run''s usage row was counted as the current run''s model steps');
   end if;
 
-  -- the run's counts: every candidate's lines + adjustments (3+1 + 1 + 1), every conversion (2 + 0 + 1)
-  if v -> 'run' is distinct from '{"kind":"priced","as_of":"2026-10-21","pricing_date":"2026-10-21","candidates":3,"presented":2,"lines_checked":6,"fx_checked":3}'::jsonb then
+  -- the run's counts: every candidate's lines + adjustments (3+1 + 4 + 1), every conversion (2 + 0 + 1)
+  if v -> 'run' is distinct from '{"kind":"priced","as_of":"2026-10-21","pricing_date":"2026-10-21","candidates":3,"presented":2,"lines_checked":9,"fx_checked":3}'::jsonb then
     insert into prov_failures values (format('the run counts read %s', v -> 'run'));
   end if;
   if (v ->> 'model_calls')::int is distinct from 2 then
@@ -206,7 +257,7 @@ begin
     insert into prov_failures values (format('option a''s lines read %s (margin lines, in a leg or not, must be left out)', v -> 'options' -> 1 -> 'lines'));
   end if;
   if v -> 'options' -> 1 -> 'lines' -> 0 is distinct from
-     '{"code":"OF","description":"Ocean freight","category":"FREIGHT","equipment":"45G1","mode":"FCL","origin":"CNSHA","destination":"NLRTM","rate_line_id":"prov-ocean:CNSHA-NLRTM:45G1","charge_id":"OF","source_ref":"prov.xlsx!CNSHA-NLRTM!Aurora Shipping!45G1","tariff_id":"prov-ocean","tariff_version":"v1","content_hash":"hash-ocean"}'::jsonb then
+     '{"code":"OF","description":"Ocean freight","category":"FREIGHT","equipment":"45G1","mode":"FCL","origin":"CNSHA","destination":"NLRTM","rate_line_id":"prov-ocean:CNSHA-NLRTM:45G1","charge_id":"OF","source_ref":"prov.xlsx!CNSHA-NLRTM!Aurora Shipping!45G1","source_withheld":false,"tariff_id":"prov-ocean","tariff_version":"v1","content_hash":"hash-ocean"}'::jsonb then
     insert into prov_failures values (format('a line reads %s', v -> 'options' -> 1 -> 'lines' -> 0));
   end if;
   if v -> 'options' -> 1 -> 'fx' is distinct from '[{"from":"USD","to":"EUR","base":"EUR","rate_from":"1.1234","rate_to":"1","source":"ECB reference","as_of":"2026-10-21"}]'::jsonb then
@@ -229,6 +280,57 @@ begin
   end if;
   if (select o.v from prov_out o where o.k = 'escalated') is distinct from '{"run":null,"model_calls":null,"options":[],"snapshots":[]}'::jsonb then
     insert into prov_failures values (format('a request with no pricing result reads %s', (select o.v from prov_out o where o.k = 'escalated')));
+  end if;
+end $$;
+
+-- ── 6b. the source-reference rule, one case per clause (apps/web src/lib/provenance.test.ts runs the same table) ──
+do $$
+declare c record;
+begin
+  for c in select * from (values
+    ('linkport-fcl-q4.xlsx!CNSHA-NLRTM!Aurora Shipping!45G1', true),
+    ('linkport-road-q4.xlsx!FTL!NL-5928-DE-60311!Rhein Cargo', true),
+    ('linkport-air-q4.xlsx!AMS-JFK!Skyline Air', true),
+    ('sha256:' || repeat('c', 64) || ' · FCL Q1!AB12 · elbkai/fcl-wide@2', true),
+    ('rates.xlsx!A!EUR120!45G1', false),
+    ('rates.xlsx!A!120 usd!45G1', false),
+    ('rates.xlsx!A!€120!45G1', false),
+    ('rates.xlsx!A!Q1 1,234.56!45G1', false),
+    ('rates.xlsx!A!price: 99!45G1', false),
+    ('free text', false),
+    ('rates.txt!A!B', false),
+    ('sha256:short · FCL Q1!B7 · m@1', false),
+    ('sha256:' || repeat('c', 64) || ' · FCL Q1 · m@1', false)
+  ) as t(ref, shown) loop
+    if (public.provenance_source_ref(c.ref) is not null) is distinct from c.shown
+       or (c.shown and public.provenance_source_ref(c.ref) is distinct from c.ref) then
+      insert into prov_failures values (format('source reference %L: shown %s (expected %s)', c.ref, public.provenance_source_ref(c.ref) is not null, c.shown));
+    end if;
+  end loop;
+  if public.provenance_source_ref(null) is not null then
+    insert into prov_failures values ('a missing source reference came back as something');
+  end if;
+end $$;
+
+-- ── 7. the run lookup is served by its partial index (forced off the sequential scan so the plan is deterministic) ──
+do $$
+declare v_plan text;
+begin
+  if not exists (select 1 from pg_indexes where schemaname = 'public' and tablename = 'audit_log' and indexname = 'audit_log_run_by_request'
+                  and indexdef ~ '\(request_id, created_at DESC, seq DESC\) WHERE \(event = ANY') then
+    insert into prov_failures values ('index audit_log_run_by_request (request_id, created_at desc, seq desc) where event in (quote, escalate) is missing');
+  end if;
+  set local enable_seqscan = off;
+  set local enable_bitmapscan = off;
+  select string_agg(line, E'\n') into v_plan from (
+    select x as line from pg_temp.plan_of($q$select a.model from public.audit_log a
+       where a.request_id = '0c410000-0000-4000-8000-0000000000a1' and a.tenant_id = '0e410000-0000-4000-8000-0000000000a1'
+         and a.event in ('quote', 'escalate') and a.created_at >= now() - interval '1 hour'
+       order by a.created_at desc, a.seq desc limit 1$q$) x) p;
+  reset enable_seqscan;
+  reset enable_bitmapscan;
+  if v_plan !~ 'Index Scan using audit_log_run_by_request' or v_plan ~ 'Sort' then
+    insert into prov_failures values (format('the provenance run lookup does not use its index in order: %s', v_plan));
   end if;
 end $$;
 
