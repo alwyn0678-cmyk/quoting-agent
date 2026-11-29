@@ -1782,13 +1782,15 @@ h2 .dim,
 
 .docs-nav a:hover {
   color: var(--ink);
-  background: rgba(255, 255, 255, 0.04);
+  background: var(--tint);
 }
 
 .docs-nav a[aria-current="page"] {
   color: var(--ink);
-  background: rgba(52, 229, 198, 0.08);
-  border-color: rgba(52, 229, 198, 0.25);
+  font-weight: 500;
+  background: var(--surface);
+  border-color: var(--line);
+  box-shadow: 0 1px 2px rgba(40, 32, 20, 0.04);
 }
 
 .docs-toc summary {
@@ -1820,8 +1822,7 @@ h2 .dim,
 
 .docs-source {
   color: var(--ink-3);
-  font-family: var(--font-mono);
-  font-size: 0.71875rem;
+  font-size: 0.8125rem;
   overflow-wrap: anywhere;
 }
 
@@ -1835,9 +1836,9 @@ a.docs-source {
 
 .prose {
   min-width: 0;
-  max-width: 780px;
+  max-width: 740px;
   color: var(--ink-2);
-  font-size: 1rem;
+  font-size: 1.0625rem;
   line-height: 1.7;
 }
 
@@ -1847,8 +1848,9 @@ a.docs-source {
 
 .prose h1 {
   color: var(--ink);
-  font-size: clamp(2rem, 1.5rem + 2vw, 2.75rem);
-  line-height: 1.08;
+  font-size: clamp(2.5rem, 1.7rem + 2.6vw, 3.75rem);
+  line-height: 1.04;
+  letter-spacing: -0.03em;
 }
 
 .prose h2 {
@@ -1876,7 +1878,7 @@ a.docs-source {
 
 .prose a {
   color: var(--accent);
-  text-decoration-color: rgba(52, 229, 198, 0.4);
+  text-decoration-color: rgba(14, 111, 92, 0.35);
 }
 
 .prose ul,
@@ -1895,7 +1897,7 @@ a.docs-source {
 .prose code {
   padding: 1px 5px;
   border-radius: 5px;
-  background: rgba(150, 215, 225, 0.08);
+  background: var(--bg-2);
   color: var(--ink);
   font-size: 0.86em;
 }
@@ -1905,7 +1907,8 @@ a.docs-source {
   padding: 16px 18px;
   border-radius: 14px;
   border: 1px solid var(--line);
-  background: #050c12;
+  background: var(--surface);
+  color: var(--ink);
   font-size: 0.8125rem;
   line-height: 1.6;
 }
@@ -1931,6 +1934,7 @@ a.docs-source {
   overflow-x: auto;
   border-radius: 14px;
   border: 1px solid var(--line);
+  background: var(--surface);
   scrollbar-width: thin;
 }
 
@@ -1950,7 +1954,7 @@ a.docs-source {
 }
 
 .prose th {
-  background: rgba(150, 215, 225, 0.05);
+  background: var(--bg-2);
   color: var(--ink);
   font-weight: 600;
   white-space: nowrap;
@@ -1958,6 +1962,16 @@ a.docs-source {
 
 .prose tr:last-child td {
   border-bottom: 0;
+}
+
+/* A document's table sits in its own box: its outer cells keep their padding (the run explorer's tables are
+   flush to their card instead). */
+.prose :is(th, td):first-child {
+  padding-left: 14px;
+}
+
+.prose :is(th, td):last-child {
+  padding-right: 14px;
 }
 
 .unlinked {
