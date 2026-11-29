@@ -97,6 +97,12 @@ Each step prints ✓ or ✗. A ✗ comes with a hint and stops the run.
 5. **Settings.** Your role is shown under your address. As the owner you can change the company's time zone,
    the quote currency, reply languages, carrier names, margin rules and the rest; every save is a new version with a history
    entry, and the next quote run uses it. A `viewer` (set by SQL) sees the same pages read-only.
+6. **⌘K or /** on any page opens the command palette: type three letters of a sender, a place or a code (try
+   `rotterdam`, `cnsha` or part of an address) and use ↑ ↓ and Enter, or jump to any page from *Go to*. Edit a field in
+   Settings first, and leaving through the palette or the sidebar asks before your edit is lost.
+7. **Customers** lists every sender by email address: last contact, requests, what was quoted or escalated, the lanes
+   they asked for and the language their replies were drafted in. A customer's page shows their history; each request
+   opens on the review screen. The request detail links back to its sender's page.
 
 The static demo site needs no database. It shows recorded runs: `cd apps/demo && npm i && npm run dev`.
 
