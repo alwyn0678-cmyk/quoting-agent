@@ -48,7 +48,7 @@ export interface KeyInput {
   shiftKey: boolean;
   /** Focus is in an input, textarea, select or contenteditable. */
   inEditable: boolean;
-  /** Focus is in the page's search box itself (⌘K there is the box's; in any other field it is that field's). */
+  /** Focus is in the command palette's own input (⌘K there is the palette's; in any other field it is that field's). */
   inSearch?: boolean;
   /** The key is held down (auto-repeat): never an approval, never a receipt toggle. */
   repeat?: boolean;
