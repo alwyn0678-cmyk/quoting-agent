@@ -74,6 +74,9 @@ begin
     ('request_provenance',       false, true,  false),
     -- (0041) internal to request_provenance: which source references may be shown — no API role.
     ('provenance_source_ref',    false, false, false),
+    -- browser read (0043): the Overview's aggregates (counts, medians, AI spend) for the caller's own tenant — SECURITY
+    -- DEFINER, role-checked inside; no address, body or quote amount (dash_overview_kpis.sql).
+    ('overview_kpis',            false, true,  false),
     -- trusted worker RPCs (service_role only).
     ('persist_run_outcome',      false, false, true),
     ('advance_poll_cursor',      false, false, true),
