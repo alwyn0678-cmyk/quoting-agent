@@ -25,7 +25,6 @@ export interface ProvenanceLine {
   source_withheld: boolean;
   tariff_id: string;
   tariff_version: string;
-  content_hash: string;
 }
 
 export interface ProvenanceFx {
@@ -48,6 +47,8 @@ export interface ProvenanceOption {
 }
 
 export interface ProvenanceSnapshot {
+  /** The snapshot's id (0042) — what a receipt names; no hash of the tariff reaches the browser. */
+  id: string | null;
   tariff_id: string;
   version: string;
   valid_from: string;
@@ -66,7 +67,9 @@ export interface Provenance {
 }
 
 /** Keys that name money or margin; none may appear anywhere in a parsed Provenance (tested). */
-export const FORBIDDEN_KEYS = ["buy", "sell", "rate", "amount", "minor", "total", "totals", "margin", "margin_rule_id", "margin_rule_ids", "input_minor", "output_minor", "sell_base", "cost", "price_kind", "qty"];
+export const FORBIDDEN_KEYS = ["buy", "sell", "rate", "amount", "minor", "total", "totals", "margin", "margin_rule_id", "margin_rule_ids", "input_minor", "output_minor", "sell_base", "cost", "price_kind", "qty",
+  // 0042: no hash over an amount-bearing document (a tariff, a diff) — one could test a guessed rate against it
+  "content_hash", "canonical_hash", "diff_hash"];
 
 const isObj = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null && !Array.isArray(x);
 const isStr = (x: unknown): x is string => typeof x === "string";
@@ -78,14 +81,14 @@ function pick<T>(x: unknown, keys: readonly string[], check: (o: Record<string, 
   return Object.fromEntries(keys.map((k) => [k, x[k] ?? null])) as T;
 }
 
-const LINE_KEYS = ["code", "description", "category", "equipment", "mode", "origin", "destination", "rate_line_id", "charge_id", "source_ref", "source_withheld", "tariff_id", "tariff_version", "content_hash"] as const;
+const LINE_KEYS = ["code", "description", "category", "equipment", "mode", "origin", "destination", "rate_line_id", "charge_id", "source_ref", "source_withheld", "tariff_id", "tariff_version"] as const;
 const FX_KEYS = ["from", "to", "base", "rate_from", "rate_to", "source", "as_of"] as const;
-const SNAP_KEYS = ["tariff_id", "version", "valid_from", "valid_to", "status", "activated_by_email", "activated_at", "file_name"] as const;
+const SNAP_KEYS = ["id", "tariff_id", "version", "valid_from", "valid_to", "status", "activated_by_email", "activated_at", "file_name"] as const;
 const RUN_KEYS = ["kind", "candidates", "presented", "lines_checked", "fx_checked", "pricing_date", "as_of"] as const;
 
 const line = (x: unknown) =>
   pick<ProvenanceLine>(x, LINE_KEYS, (o) =>
-    ["code", "description", "category", "mode", "origin", "destination", "charge_id", "tariff_id", "tariff_version", "content_hash"].every((k) => isStr(o[k])) &&
+    ["code", "description", "category", "mode", "origin", "destination", "charge_id", "tariff_id", "tariff_version"].every((k) => isStr(o[k])) &&
     strOrNull(o.equipment ?? null) && strOrNull(o.rate_line_id ?? null) && strOrNull(o.source_ref ?? null) && (o.source_withheld === undefined || typeof o.source_withheld === "boolean"));
 const lineOf = (x: unknown): ProvenanceLine | null => {
   const l = line(x);
@@ -96,7 +99,7 @@ const lineOf = (x: unknown): ProvenanceLine | null => {
 const fx = (x: unknown) => pick<ProvenanceFx>(x, FX_KEYS, (o) => FX_KEYS.every((k) => isStr(o[k])));
 const snap = (x: unknown) =>
   pick<ProvenanceSnapshot>(x, SNAP_KEYS, (o) =>
-    ["tariff_id", "version", "valid_from", "valid_to", "status", "activated_at"].every((k) => isStr(o[k])) && strOrNull(o.activated_by_email ?? null) && strOrNull(o.file_name ?? null));
+    ["tariff_id", "version", "valid_from", "valid_to", "status", "activated_at"].every((k) => isStr(o[k])) && strOrNull(o.id ?? null) && strOrNull(o.activated_by_email ?? null) && strOrNull(o.file_name ?? null));
 const run = (x: unknown) =>
   pick<RunFacts>(x, RUN_KEYS, (o) =>
     (o.kind === "priced" || o.kind === "unpriceable") && ["candidates", "presented", "lines_checked", "fx_checked"].every((k) => count(o[k])) &&

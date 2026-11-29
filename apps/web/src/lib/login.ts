@@ -1,19 +1,26 @@
 /**
- * The sign-in page's words (magic link, invite-only: shouldCreateUser false). The auth server's error text is never
- * shown as is — it is mapped to what the person can do next.
+ * The sign-in page's outcome (magic link, invite-only: shouldCreateUser false). It never tells whether an address has
+ * an account: the auth server answers an unknown address with "signups not allowed", and only an existing account can
+ * hit the per-address or email rate limit — so all of those read exactly like a sent link, with copy that is true in
+ * every one of them. A failure that does not depend on the address (network, server) is an honest error. The server's
+ * own text is never shown.
  */
 
-/** A shape check before sending; whether the address has an account is the server's answer. */
+/** A shape check before sending; whether the address has an account is never revealed. */
 export function isPlausibleEmail(raw: string): boolean {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(raw.trim());
 }
 
-export function describeSignInError(message: string): string {
-  if (/signups? not allowed/i.test(message)) {
-    return "That address has no account here. Sign-in is by invitation — ask your company's owner to add you.";
-  }
-  const wait = /after (\d{1,4}) seconds?/i.exec(message);
-  if (wait) return `Too many requests — wait ${wait[1]} seconds, then send the link again.`;
-  if (/rate limit/i.test(message)) return "Too many sign-in emails were sent recently. Wait a few minutes, then try again.";
-  return "The sign-in link could not be sent. Try again in a moment.";
+/** The sent state's words — conditional, so they hold for an unknown address and a rate-limited one alike. */
+export const SENT_COPY = {
+  lead: "If this address has an account, a sign-in link is on its way.",
+  hint: "Links are sent at most once a minute. Nothing after a few minutes? Look in spam, or try again in a few minutes.",
+} as const;
+
+const SAME_AS_SENT = [/signups? not allowed/i, /only request this after/i, /rate limit/i, /too many/i];
+
+export function signInOutcome(errorMessage: string | null): "sent" | { error: string } {
+  if (errorMessage === null) return "sent";
+  if (SAME_AS_SENT.some((re) => re.test(errorMessage))) return "sent";
+  return { error: "The sign-in link could not be sent. Try again in a moment." };
 }

@@ -2,13 +2,14 @@
 
 import { use, useRef, useState, type FormEvent } from "react";
 import { createSupabaseBrowserClient } from "../../lib/supabase/client";
-import { describeSignInError, isPlausibleEmail } from "../../src/lib/login";
+import { isPlausibleEmail, SENT_COPY, signInOutcome } from "../../src/lib/login";
 import { Icon, Logo } from "../components/Icon";
 
 /**
- * Sign-in by magic link (invite-only: an unknown address gets an answer, never an account). Three states: the form,
- * "check your email" with the address it went to, and the error — including the expired / used link the auth callback
- * sends back here (?error=…). Every claim on the brand panel is how the product works, not a figure.
+ * Sign-in by magic link (invite-only: never creates an account). Three states: the form, "check your email" — the same
+ * for every address, so the page never tells whether one has an account (src/lib/login.ts) — and an error that does
+ * not depend on the address, including the expired / used link the auth callback sends back here (?error=…). Every
+ * claim on the brand panel is how the product works, not a figure.
  */
 export default function LoginPage({ searchParams }: { searchParams: Promise<{ error?: string | string[] }> }) {
   const params = use(searchParams);
@@ -28,11 +29,12 @@ export default function LoginPage({ searchParams }: { searchParams: Promise<{ er
       // admin; an unknown address gets an error instead of a dangling account.
       options: { emailRedirectTo: `${window.location.origin}/auth/callback`, shouldCreateUser: false },
     });
-    if (e) {
-      setStatus("idle");
-      setError(describeSignInError(e.message));
-    } else {
+    const outcome = signInOutcome(e ? e.message : null);
+    if (outcome === "sent") {
       setStatus("sent");
+    } else {
+      setStatus("idle");
+      setError(outcome.error);
     }
   }
 
@@ -91,10 +93,11 @@ export default function LoginPage({ searchParams }: { searchParams: Promise<{ er
                 <Icon name="mail" size={22} />
               </span>
               <h1>Check your email</h1>
-              <p>
-                We sent a sign-in link to <b>{email.trim()}</b>. Open it on this device — it works once.
+              <p>{SENT_COPY.lead}</p>
+              <p className="lg-to">
+                <b>{email.trim()}</b> · open the link on this device; it works once.
               </p>
-              <p className="lg-hint">Nothing there? Look in spam, or send it again.</p>
+              <p className="lg-hint">{SENT_COPY.hint}</p>
               {error ? (
                 <p className="lg-err" role="alert">
                   <Icon name="alert" size={14} />

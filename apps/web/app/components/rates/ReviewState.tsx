@@ -2,12 +2,15 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { activationState, type ActivationFacts, type ActivationState } from "../../../src/lib/rates";
+import { activateOnKey, focusPlace } from "../../../src/lib/rate-keys";
 
 /**
  * The rate-import review's browser state: which warning codes the reviewer acknowledged, which issue the inspector shows,
  * and the end date for an open-ended validity. The activation rule (src/lib/rates.ts activationState) is computed from it
  * here — the same rule the server action re-runs on a fresh read, and activate_rate_import enforces again. Keys: J/K or
- * ↑/↓ move between issues, Space (on a warning's checkbox) acknowledges, Enter opens its cell, ⌘↵ / Ctrl+↵ activates.
+ * ↑/↓ move between issues, Space (on a warning's checkbox) acknowledges, Enter opens its cell, ⌘↵ / Ctrl+↵ activates —
+ * only from the review itself, never from another form (the rejection reason), never on a held key, never twice
+ * (src/lib/rate-keys.ts, tested). `pending` is reported from inside the activate form while it submits.
  */
 
 export const ACTIVATE_FORM_ID = "activate-form";
@@ -22,6 +25,9 @@ interface ReviewStateValue {
   validTo: string;
   setValidTo(v: string): void;
   state: ActivationState;
+  /** An activation is being submitted: Activate is disabled everywhere and ⌘↵ does nothing. */
+  pending: boolean;
+  setPending(p: boolean): void;
   /** Issue codes in display order (warnings, then blocking): what J/K move through. */
   order: string[];
 }
@@ -38,6 +44,7 @@ export function ReviewStateProvider({ facts, canAct, order, children }: { facts:
   const [acked, setAcked] = useState<string[]>([]);
   const [sel, setSel] = useState<string | null>(order[0] ?? null);
   const [validTo, setValidTo] = useState("");
+  const [pending, setPending] = useState(false);
   const toggle = useCallback((code: string, on?: boolean) => {
     setAcked((prev) => {
       const has = prev.includes(code);
@@ -51,8 +58,12 @@ export function ReviewStateProvider({ facts, canAct, order, children }: { facts:
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null;
       const typing = !!t && (t.isContentEditable || /^(TEXTAREA|SELECT)$/.test(t.tagName) || (t.tagName === "INPUT" && !/^(checkbox|radio)$/.test((t as HTMLInputElement).type)));
-      if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !e.altKey) {
-        if (!canAct || !state.allowed) return;
+      if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+        const go = activateOnKey(
+          { key: e.key, metaKey: e.metaKey, ctrlKey: e.ctrlKey, altKey: e.altKey, repeat: e.repeat },
+          { canAct, allowed: state.allowed, pending, focus: focusPlace(t, ACTIVATE_FORM_ID) },
+        );
+        if (!go) return;
         e.preventDefault();
         (document.getElementById(ACTIVATE_FORM_ID) as HTMLFormElement | null)?.requestSubmit();
         return;
@@ -70,11 +81,11 @@ export function ReviewStateProvider({ facts, canAct, order, children }: { facts:
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [canAct, state.allowed, order, sel]);
+  }, [canAct, state.allowed, pending, order, sel]);
 
   const value = useMemo<ReviewStateValue>(
-    () => ({ facts, canAct, acked, toggle, sel, select: setSel, validTo, setValidTo, state, order }),
-    [facts, canAct, acked, toggle, sel, validTo, state, order],
+    () => ({ facts, canAct, acked, toggle, sel, select: setSel, validTo, setValidTo, state, pending, setPending, order }),
+    [facts, canAct, acked, toggle, sel, validTo, state, pending, order],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

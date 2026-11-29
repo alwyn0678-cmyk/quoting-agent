@@ -19,6 +19,12 @@ import {
   supersessionRows,
   reviewMode,
   forbiddenKeysIn,
+  diffQuery,
+  diffPager,
+  DIFF_FIRST_ROWS,
+  DIFF_PAGE_ROWS,
+  LANES_FIRST,
+  LANES_ALL,
   FORBIDDEN_RATE_KEYS,
   IMPORT_PAGE_SIZE,
   SNAPSHOT_LIMIT,
@@ -39,7 +45,7 @@ function report(over: Record<string, unknown> = {}): Record<string, unknown> {
     import: {
       id: IMPORT_ID, status: "ready", file_name: "elbkai-fcl-q1.xlsx", file_sha256: "b27da82060d5" + "0".repeat(52),
       mapping_id: "elbkai/fcl-wide", mapping_version: 2, created_at: "2026-11-28T06:36:00+00:00", created_by: "rates-cli",
-      diff_hash: "d".repeat(64), acknowledged_warning_codes: null, reviewer_valid_to: null, activated_by_email: null, activated_at: null,
+      acknowledged_warning_codes: null, reviewer_valid_to: null, activated_by_email: null, activated_at: null,
       rejected_by_email: null, rejected_at: null, rejection_reason: null, superseded_at: null,
     },
     issues: [
@@ -62,7 +68,9 @@ function report(over: Record<string, unknown> = {}): Record<string, unknown> {
       { mode: "FCL", carrier: "Hanse Ocean Carriers", charges: ["OF", "ETS"], included: ["BAF"], first_row: 9, last_row: 11 },
     ],
     diff_counts: { ADDED: 1, REMOVED: 1, CHANGED: 3, VALIDITY_ONLY: 0, UNCHANGED: 4 },
+    row_counts: { ADDED: 1, REMOVED: 1, CHANGED: 3, VALIDITY_ONLY: 0 },
     rows_total: 5,
+    coverage_total: 7,
     diff_rows: [
       { bucket: "CHANGED", mode: "FCL", carrier: "Northwind Lines", origin: "DEHAM", destination: "CNSHA", equipment: "22G1", charge: "OF",
         old_valid: { from: "2026-10-01", to: "2026-12-31" }, new_valid: { from: "2027-01-01", to: "2027-03-31" },
@@ -166,6 +174,9 @@ describe("Stage 2 — the report payload is an allowlist (no amount reaches a co
     expect(v.carriers[1]).toEqual({ mode: "FCL", carrier: "Hanse Ocean Carriers", charges: ["OF", "ETS"], included: ["BAF"], first_row: 9, last_row: 11 });
     expect(v.diff!.counts).toEqual({ ADDED: 1, REMOVED: 1, CHANGED: 3, VALIDITY_ONLY: 0, UNCHANGED: 4 });
     expect(v.diff!.rows_total).toBe(5);
+    expect(v.diff!.row_counts).toEqual({ ADDED: 1, REMOVED: 1, CHANGED: 3, VALIDITY_ONLY: 0 });
+    expect(v.diff!.coverage_total).toBe(7);
+    expect("diff_hash" in v).toBe(false);
     expect(v.diff!.rows[0]).toMatchObject({ bucket: "CHANGED", charge: "OF", source_cell: "FCL Q1!G6", prev_cell: "FCL Q4!G6", max_abs_delta_pct: "5.3" });
     expect(v.diff!.rows[1]).toMatchObject({ source_cell: null, source_withheld: true });
     expect(v.diff!.rows[2]!.new_valid).toEqual({ from: "2027-01-01", to: null });
@@ -178,7 +189,7 @@ describe("Stage 2 — the report payload is an allowlist (no amount reaches a co
     const leaky = report({
       amount: "2950 USD",
       tariff: { lines: [{ charges: [{ rate: "2950" }] }] },
-      import: { ...(report().import as object), rate: "2950", activation: { snapshots: [{ content_hash: "x" }] } },
+      import: { ...(report().import as object), rate: "2950", diff_hash: "d".repeat(64), activation: { snapshots: [{ content_hash: "x" }] } },
       issues: [{ code: "INGEST_RATE_JUMP", severity: "warn", cell: "FCL Q1!G6", cell_withheld: false, message: "rate 1900 → 2950" }],
       diff_rows: [{ ...(report().diff_rows as object[])[0], amount: "2950 USD", old: { amount: "1900 USD" }, new: { amount: "2950 USD" },
         changes: [{ field: "rate", kind: "amount", delta_pct: "5.3", direction: "up", na: null, was: "1900", now: "2950", old: "1900", new: "2950", delta: "1050" }] }],
@@ -196,7 +207,7 @@ describe("Stage 2 — the report payload is an allowlist (no amount reaches a co
   });
 
   it("FORBIDDEN_RATE_KEYS names the money keys of the stored shapes (packages/rates DiffSide / DiffChange / ChargeWire)", () => {
-    for (const k of ["amount", "rate", "min", "max", "delta", "old", "new", "buy", "sell", "minor", "message", "tariff", "provenance", "breaks", "bands", "zone_rates"]) {
+    for (const k of ["amount", "rate", "min", "max", "delta", "old", "new", "buy", "sell", "minor", "message", "tariff", "provenance", "breaks", "bands", "zone_rates", "diff_hash"]) {
       expect(FORBIDDEN_RATE_KEYS).toContain(k);
     }
   });
@@ -297,6 +308,38 @@ describe("Stage 2 — the row ribbon: one cell per source row", () => {
     const [t] = buildRibbon([recon({ data_rows: RIBBON_MAX_CELLS + 1, mapped: RIBBON_MAX_CELLS, skipped: 1 })], [], []);
     expect(t!.compact).toBe(true);
     expect(t!.cells).toEqual([]);
+  });
+});
+
+describe("Stage 2 review fix — the diff pages through the server", () => {
+  it("reads the bucket, offset and lane cap from the URL — untrusted, so anything else is the first page of all rows", () => {
+    expect(diffQuery({})).toEqual({ bucket: "all", offset: 0, limit: DIFF_FIRST_ROWS, lanes: LANES_FIRST });
+    expect(diffQuery({ b: "removed" })).toEqual({ bucket: "removed", offset: 0, limit: DIFF_FIRST_ROWS, lanes: LANES_FIRST });
+    expect(diffQuery({ b: "changed", rows: "all", o: "200" })).toEqual({ bucket: "changed", offset: 200, limit: DIFF_PAGE_ROWS, lanes: LANES_FIRST });
+    expect(diffQuery({ lanes: "all" }).lanes).toBe(LANES_ALL);
+    for (const bad of [{ b: "SIDEWAYS" }, { o: "-5" }, { o: "1e9" }, { o: "abc" }, { b: ["removed", "added"] }]) {
+      const q = diffQuery(bad as Record<string, string | string[] | undefined>);
+      expect(q.offset).toBe(0);
+      expect(["all", "removed"]).toContain(q.bucket);
+    }
+    expect(diffQuery({ b: ["removed", "added"] }).bucket).toBe("removed");
+  });
+
+  it("pages a bucket's rows: the range shown and the previous / next offsets, from the server's total", () => {
+    expect(diffPager(67, 0, DIFF_FIRST_ROWS)).toEqual({ from: 1, to: 12, prev: null, next: 12 });
+    expect(diffPager(67, 12, 50)).toEqual({ from: 13, to: 62, prev: 0, next: 62 });
+    expect(diffPager(67, 62, 50)).toEqual({ from: 63, to: 67, prev: 12, next: null });
+    expect(diffPager(0, 0, 12)).toEqual({ from: 0, to: 0, prev: null, next: null });
+  });
+
+  it("every REMOVED row is reachable: the removed bucket's pages cover its server count", () => {
+    const total = 15;
+    const seen: number[] = [];
+    for (let o: number | null = 0; o !== null; o = diffPager(total, o, 4).next) {
+      const pg = diffPager(total, o, 4);
+      for (let i = pg.from; i <= pg.to; i++) seen.push(i);
+    }
+    expect(seen).toEqual(Array.from({ length: 15 }, (_, i) => i + 1));
   });
 });
 
@@ -506,7 +549,11 @@ describe("Stage 2 — one import's report and the snapshots (rate_import_report 
   it("reads one import through the RPC; a non-uuid never reaches it; another tenant's (QA404) reads as not found", async () => {
     const f = fakeRpcReader(() => ({ data: report() }));
     expect((await getRateImport(f.client, IMPORT_ID))!.id).toBe(IMPORT_ID);
-    expect(f.calls).toEqual([{ fn: "rate_import_report", args: { p_import_id: IMPORT_ID } }]);
+    await getRateImport(f.client, IMPORT_ID, { bucket: "removed", offset: 100, limit: DIFF_PAGE_ROWS, lanes: LANES_ALL });
+    expect(f.calls).toEqual([
+      { fn: "rate_import_report", args: { p_import_id: IMPORT_ID, p_bucket: "all", p_offset: 0, p_limit: DIFF_FIRST_ROWS, p_lanes: LANES_FIRST } },
+      { fn: "rate_import_report", args: { p_import_id: IMPORT_ID, p_bucket: "removed", p_offset: 100, p_limit: DIFF_PAGE_ROWS, p_lanes: LANES_ALL } },
+    ]);
     const none = fakeRpcReader(() => ({ data: report() }));
     expect(await getRateImport(none.client, "../etc")).toBeNull();
     expect(none.calls).toEqual([]);

@@ -76,6 +76,40 @@ describe("dashboard design tokens", () => {
     expect(lowPairs(dark)).toEqual([]);
   });
 
+  // Non-text marks that carry meaning (WCAG 1.4.11, 3:1): the lane-coverage dots and rings — in the sheet, not offered,
+  // dropped — on the card they sit in and on the page under the legend, in both themes.
+  const ratesCss = readFileSync(join(APP, "rates.css"), "utf8");
+  const MARKS = /^\.ri-(?:ll|legend) i\.(?:on|off|dropped)$/;
+  const markRules = [...ratesCss.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+    .map((m) => ({ sels: m[1]!.split(",").map((x) => x.trim()), body: m[2]! }))
+    .filter((r) => r.sels.some((x) => MARKS.test(x)));
+  function lowMarks(tokens: Record<string, string>): string[] {
+    const low: string[] = [];
+    for (const r of markRules) {
+      for (const [, name] of r.body.matchAll(/var\(--([a-z0-9-]+)\)/g)) {
+        for (const ground of ["s-raised", "s-main"]) {
+          const g = over(parseColor(tokens[ground]!), parseColor(tokens["s-main"]!));
+          const c = contrast(over(parseColor(tokens[name!]!), g), g);
+          if (c < 3) low.push(`${r.sels.join(", ")}: --${name} on --${ground} ${c.toFixed(2)}`);
+        }
+      }
+    }
+    return low;
+  }
+
+  it("the lane-coverage marks reach 3:1 against their ground (non-text contrast) in light and dark", () => {
+    expect(markRules.length).toBeGreaterThanOrEqual(3);
+    expect(lowMarks(light)).toEqual([]);
+    expect(lowMarks(dark)).toEqual([]);
+  });
+
+  it("the coverage rings are borders, so they survive forced colours (box-shadows are dropped there)", () => {
+    for (const r of markRules.filter((x) => x.sels.some((y) => /\.(off|dropped)$/.test(y)))) {
+      expect(r.body, r.sels.join(", ")).toMatch(/border(-color)?:/);
+      expect(r.body, r.sels.join(", ")).not.toMatch(/box-shadow/);
+    }
+  });
+
   it("the decorative step is never a text colour", () => {
     expect(allCss).not.toMatch(/(?:^|[;{\s])color:\s*var\(--t-dec\)/m);
   });

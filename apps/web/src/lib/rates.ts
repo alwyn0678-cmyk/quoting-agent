@@ -44,7 +44,7 @@ export interface RpcReader {
  */
 export const FORBIDDEN_RATE_KEYS = [
   "amount", "rate", "rates", "min", "max", "delta", "old", "new", "buy", "sell", "price", "cost", "minor", "total", "totals",
-  "breaks", "bands", "zone_rates", "message", "tariff", "provenance", "spec", "content_hash", "canonical_hash", "price_kind",
+  "breaks", "bands", "zone_rates", "message", "tariff", "provenance", "spec", "content_hash", "canonical_hash", "diff_hash", "price_kind",
 ] as const;
 
 /** The forbidden keys found anywhere in a value — for the tests, and a server log if a payload ever carried one. */
@@ -169,11 +169,15 @@ export interface CoverageView {
 }
 export interface DiffView {
   counts: DiffCounts;
-  /** At most the report's row limit, sorted by |Δ%| (the database's order). */
+  /** The rows each bucket holds, counted by the database (what paging can reach). */
+  row_counts: Record<DiffBucket, number> | null;
+  /** One page of the requested bucket, sorted by |Δ%| (the database's order). */
   rows: DiffRowView[];
-  /** Every row the diff has (the counts above cover them all). */
+  /** Every row of the requested bucket (the page is a slice of them). */
   rows_total: number;
+  /** At most the report's lane cap. */
   coverage: CoverageView[];
+  coverage_total: number;
 }
 
 export function parseDiffCounts(x: unknown): DiffCounts | null {
@@ -520,7 +524,6 @@ export interface ImportView {
   mapping_version: number;
   created_at: string;
   created_by: string;
-  diff_hash: string;
   blocking: IssueGroup[];
   warnings: IssueGroup[];
   issue_total: number;
@@ -548,12 +551,15 @@ export function parseImportReport(x: unknown): ImportView | null {
   const [blockingCodes, warningCodes] = [codeList(x.blocking_codes), codeList(x.warning_codes)];
   const issuesReadable = issues !== null && blockingCodes !== null && warningCodes !== null;
   const counts = parseDiffCounts(x.diff_counts);
+  const rc = isObj(x.row_counts) ? x.row_counts : null;
   const diff: DiffView | null = counts && Array.isArray(x.diff_rows)
     ? {
         counts,
+        row_counts: rc && BUCKETS.every((b) => isCount(rc[b])) ? (Object.fromEntries(BUCKETS.map((b) => [b, rc[b]])) as Record<DiffBucket, number>) : null,
         rows: x.diff_rows.flatMap((r) => parseDiffRow(r) ?? []),
         rows_total: countOrNull(x.rows_total) ?? x.diff_rows.length,
         coverage: Array.isArray(x.coverage) ? x.coverage.flatMap((c) => parseCoverage(c) ?? []) : [],
+        coverage_total: countOrNull(x.coverage_total) ?? (Array.isArray(x.coverage) ? x.coverage.length : 0),
       }
     : null;
   const tariffs = parseHeads(x.tariffs);
@@ -573,7 +579,6 @@ export function parseImportReport(x: unknown): ImportView | null {
     mapping_version: i.mapping_version,
     created_at: i.created_at,
     created_by: isStr(i.created_by) ? i.created_by : "",
-    diff_hash: isStr(i.diff_hash) ? i.diff_hash : "",
     blocking: issues?.blocking ?? [],
     warnings: issues?.warnings ?? [],
     issue_total: countOrNull(x.issue_total) ?? 0,
@@ -831,10 +836,56 @@ export async function listRateImports(client: RpcReader, opts: { page?: number; 
 
 const errorCode = (e: unknown): string | null => (isObj(e) && isStr(e.code) ? e.code : null);
 
+// ── the diff's paging (rate_import_report p_bucket / p_offset / p_limit / p_lanes) ─────────────────────────────────
+export type DiffBucketParam = "all" | "changed" | "added" | "removed" | "validity";
+const BUCKET_PARAMS: readonly DiffBucketParam[] = ["all", "changed", "added", "removed", "validity"];
+/** The bucket parameter each diff bucket is asked for by. */
+export const BUCKET_PARAM: Record<DiffBucket, DiffBucketParam> = { CHANGED: "changed", ADDED: "added", REMOVED: "removed", VALIDITY_ONLY: "validity" };
+/** Rows on the first view of a bucket (the largest movements); then pages of DIFF_PAGE_ROWS. */
+export const DIFF_FIRST_ROWS = 12;
+export const DIFF_PAGE_ROWS = 100;
+/** Lanes in the coverage cards on the first view; "show all" asks for up to LANES_ALL (the RPC's cap). */
+export const LANES_FIRST = 60;
+export const LANES_ALL = 2000;
+
+export interface DiffQuery {
+  bucket: DiffBucketParam;
+  offset: number;
+  limit: number;
+  lanes: number;
+}
+
+const first = (v: string | string[] | undefined): string | undefined => (Array.isArray(v) ? v[0] : v);
+
+/** The diff's page from the URL (untrusted): `b` a bucket, `o` an offset, `rows=all` pages of DIFF_PAGE_ROWS, `lanes=all`. */
+export function diffQuery(sp: Record<string, string | string[] | undefined>): DiffQuery {
+  const b = first(sp.b);
+  const o = first(sp.o);
+  const offset = o && /^\d{1,7}$/.test(o) ? Number(o) : 0;
+  const paging = first(sp.rows) === "all" || offset > 0;
+  return {
+    bucket: b && (BUCKET_PARAMS as readonly string[]).includes(b) ? (b as DiffBucketParam) : "all",
+    offset,
+    limit: paging ? DIFF_PAGE_ROWS : DIFF_FIRST_ROWS,
+    lanes: first(sp.lanes) === "all" ? LANES_ALL : LANES_FIRST,
+  };
+}
+
+/** The rows shown (1-based, inclusive) and the previous / next page's offsets, from the bucket's server total. */
+export function diffPager(total: number, offset: number, limit: number): { from: number; to: number; prev: number | null; next: number | null } {
+  if (total === 0 || offset >= total) return { from: 0, to: 0, prev: offset > 0 ? Math.max(0, offset - limit) : null, next: null };
+  const to = Math.min(total, offset + limit);
+  return { from: offset + 1, to, prev: offset === 0 ? null : Math.max(0, offset - limit), next: to < total ? to : null };
+}
+
 /** One import of the caller's tenant, or null when it does not exist there (QA404) — a non-uuid is never sent. */
-export async function getRateImport(client: RpcReader, id: string): Promise<ImportView | null> {
+export async function getRateImport(
+  client: RpcReader,
+  id: string,
+  q: DiffQuery = { bucket: "all", offset: 0, limit: DIFF_FIRST_ROWS, lanes: LANES_FIRST },
+): Promise<ImportView | null> {
   if (!UUID_RE.test(id)) return null;
-  const { data, error } = await client.rpc("rate_import_report", { p_import_id: id });
+  const { data, error } = await client.rpc("rate_import_report", { p_import_id: id, p_bucket: q.bucket, p_offset: q.offset, p_limit: q.limit, p_lanes: q.lanes });
   if (error) {
     if (errorCode(error) === "QA404") return null;
     throw error;

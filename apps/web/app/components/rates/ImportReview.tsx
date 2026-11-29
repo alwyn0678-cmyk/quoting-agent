@@ -1,6 +1,8 @@
 import Link from "next/link";
-import type { DiffBucket, DiffRowView, ImportView, RibbonTable, SnapshotView } from "../../../src/lib/rates";
-import { diffSummary, formatDeltaPct, reviewMode, supersessionNote, supersessionRows } from "../../../src/lib/rates";
+import type { DiffBucket, DiffQuery, DiffRowView, ImportView, RibbonTable, SnapshotView } from "../../../src/lib/rates";
+import {
+  BUCKET_PARAM, DIFF_FIRST_ROWS, LANES_ALL, diffPager, diffSummary, formatDeltaPct, reviewMode, supersessionNote, supersessionRows,
+} from "../../../src/lib/rates";
 import { carrierCards, dateRange, equipmentLabel, importStanding, spineSteps, stampUtc, type SpineStep } from "../../../src/lib/rate-display";
 import { issueLabel } from "../../../src/lib/format";
 import type { Role } from "../../../src/lib/roles";
@@ -29,6 +31,9 @@ const BUCKET_FILTERS: { key: DiffBucket | "ALL"; text: string }[] = [
   { key: "REMOVED", text: "removed" },
   { key: "VALIDITY_ONLY", text: "validity only" },
 ];
+/** A link to one view of the diff (bucket, page, lane cap); `undefined` keeps the current value. */
+type DiffHref = (to: Partial<DiffQuery> & { all?: boolean }) => string;
+const DOT_TEXT = { on: "in this sheet", off: "not offered on this lane", dropped: "dropped — in the active snapshot, not in this sheet" } as const;
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
@@ -116,9 +121,12 @@ function Reconciled({ view }: { view: ImportView }) {
   );
 }
 
-function Coverage({ view }: { view: ImportView }) {
+function Coverage({ view, hrefFor, lanes }: { view: ImportView; hrefFor: DiffHref; lanes: number }) {
   const cards = carrierCards(view);
   if (cards.length === 0) return null;
+  const shown = view.diff?.coverage.length ?? 0;
+  const total = view.diff?.coverage_total ?? shown;
+  const grid = (n: number) => ({ gridTemplateColumns: `minmax(0, 1fr) repeat(${n}, 30px)` });
   return (
     <div className="ri-cars">
       {cards.map((c) => (
@@ -127,7 +135,7 @@ function Coverage({ view }: { view: ImportView }) {
             <span className="ri-car-n">{c.carrier}</span>
             {c.rows ? <small>{c.rows}</small> : null}
           </h4>
-          <div className="ri-ll hd" style={{ gridTemplateColumns: `minmax(0, 1fr) repeat(${c.columns.length}, 30px)` }}>
+          <div className="ri-ll hd" style={grid(c.columns.length)} aria-hidden>
             <span>Lane</span>
             {c.columns.map((e) => (
               <span key={e} title={e}>
@@ -135,30 +143,52 @@ function Coverage({ view }: { view: ImportView }) {
               </span>
             ))}
           </div>
-          {c.lanes.map((l) => (
-            <div
-              key={`${l.origin}-${l.destination}`}
-              className={`ri-ll ${l.status}`}
-              style={{ gridTemplateColumns: `minmax(0, 1fr) repeat(${c.columns.length}, 30px)` }}
-              title={l.status === "dropped" ? "In the active snapshot, not in this sheet" : l.status === "changed" ? "Its equipment types differ from the active snapshot's" : undefined}
-            >
-              <span className="lane">
-                {l.origin} → {l.destination}
-                {!c.fresh && l.status === "added" ? <em className="st added">new</em> : null}
-              </span>
-              {l.dots.map((d) => (
-                <i key={d.code} className={d.state} title={`${equipmentLabel(d.code)}: ${d.state === "on" ? "in this sheet" : d.state === "dropped" ? "in the active snapshot, not in this sheet" : "not offered on this lane"}`} />
-              ))}
-            </div>
-          ))}
+          <ul className="ri-lanes">
+            {c.lanes.map((l) => (
+              <li key={`${l.origin}-${l.destination}`} className={`ri-ll ${l.status}`} style={grid(c.columns.length)}>
+                <span className="lane">
+                  {l.status === "dropped" ? <Icon name="x" size={10} className="drop-x" /> : null}
+                  <span className="lane-t">
+                    {l.origin} → {l.destination}
+                  </span>
+                  {!c.fresh && l.status === "added" ? <em className="st added">new</em> : null}
+                  <span className="sr-only">
+                    {l.status === "dropped"
+                      ? ": lane dropped — in the active snapshot, not in this sheet"
+                      : l.status === "changed"
+                        ? ": its equipment differs from the active snapshot's"
+                        : l.status === "added" && !c.fresh
+                          ? ": a new lane"
+                          : ""}
+                  </span>
+                </span>
+                {l.dots.map((d) => (
+                  <span key={d.code} className="ri-dot">
+                    <i className={d.state} aria-hidden title={`${equipmentLabel(d.code)}: ${DOT_TEXT[d.state]}`} />
+                    <span className="sr-only">{`${equipmentLabel(d.code)}: ${DOT_TEXT[d.state]}`}</span>
+                  </span>
+                ))}
+              </li>
+            ))}
+          </ul>
           <div className="ri-cg">
             {c.charges}
             {c.included ? ` · ${c.included}` : ""}
           </div>
         </section>
       ))}
+      {total > shown ? (
+        <p className="ri-lanes-more">
+          Showing {shown} of {total} lanes{lanes >= LANES_ALL ? ` (the first ${LANES_ALL})` : ""}.{" "}
+          {lanes < LANES_ALL ? (
+            <Link href={hrefFor({ lanes: LANES_ALL })} scroll={false}>
+              Show all lanes
+            </Link>
+          ) : null}
+        </p>
+      ) : null}
       {cards.some((c) => c.lanes.some((l) => l.status === "dropped" || l.dots.some((d) => d.state === "dropped"))) ? (
-        <p className="ri-legend">
+        <p className="ri-legend" aria-hidden>
           <span>
             <i className="on" /> in this sheet
           </span>
@@ -169,6 +199,7 @@ function Coverage({ view }: { view: ImportView }) {
             <i className="dropped" /> in the active snapshot, dropped here
           </span>
           <span>
+            <Icon name="x" size={10} className="drop-x" />
             <s>DEBRV → SGSIN</s> a lane this sheet drops
           </span>
         </p>
@@ -179,24 +210,29 @@ function Coverage({ view }: { view: ImportView }) {
 
 const laneText = (r: DiffRowView) => `${r.origin ?? "?"} → ${r.destination ?? "?"}`;
 
-/** Rows shown before "Show all" — the largest movements come first (the database's order). */
-const ROWS_FIRST = 12;
-
-function DiffRows({ view, filter, all, hrefFor }: { view: ImportView; filter: DiffBucket | "ALL"; all: boolean; hrefFor: (b: DiffBucket | "ALL", all?: boolean) => string }) {
+function DiffRows({ view, query, hrefFor }: { view: ImportView; query: DiffQuery; hrefFor: DiffHref }) {
   const diff = view.diff!;
-  const matching = filter === "ALL" ? diff.rows : diff.rows.filter((r) => r.bucket === filter);
-  const rows = all ? matching : matching.slice(0, ROWS_FIRST);
-  const moved = diff.counts.CHANGED + diff.counts.ADDED + diff.counts.REMOVED + diff.counts.VALIDITY_ONLY;
-  if (moved === 0) return <p className="ri-quiet">No line changes against the active snapshot.</p>;
+  const counts = diff.row_counts ?? { ADDED: diff.counts.ADDED, REMOVED: diff.counts.REMOVED, CHANGED: diff.counts.CHANGED, VALIDITY_ONLY: diff.counts.VALIDITY_ONLY };
+  const all = counts.CHANGED + counts.ADDED + counts.REMOVED + counts.VALIDITY_ONLY;
+  if (all === 0) return <p className="ri-quiet">No line changes against the active snapshot.</p>;
+  const current: DiffBucket | "ALL" = query.bucket === "all" ? "ALL" : (Object.keys(BUCKET_PARAM) as DiffBucket[]).find((k) => BUCKET_PARAM[k] === query.bucket) ?? "ALL";
+  const first = query.offset === 0 && query.limit === DIFF_FIRST_ROWS;
+  const page = diffPager(diff.rows_total, query.offset, query.limit);
   // a first sheet (every line added) is read through the coverage cards; its line list stays one click away
-  const addedOnly = diff.counts.CHANGED + diff.counts.REMOVED + diff.counts.VALIDITY_ONLY === 0;
+  const addedOnly = counts.CHANGED + counts.REMOVED + counts.VALIDITY_ONLY === 0;
   const body = (
     <div className="ri-dt-w">
       <div className="ri-dt-hd">
         <nav className="ri-flt" aria-label="Show changes">
-          {BUCKET_FILTERS.filter((b) => b.key === "ALL" || diff.counts[b.key] > 0).map((b) => (
-            <Link key={b.key} href={hrefFor(b.key)} scroll={false} className={filter === b.key ? "on" : ""} aria-current={filter === b.key ? "true" : undefined}>
-              {b.text}
+          {BUCKET_FILTERS.filter((b) => b.key === "ALL" || counts[b.key] > 0).map((b) => (
+            <Link
+              key={b.key}
+              href={hrefFor({ bucket: b.key === "ALL" ? "all" : BUCKET_PARAM[b.key], offset: 0, all: false })}
+              scroll={false}
+              className={current === b.key ? "on" : ""}
+              aria-current={current === b.key ? "true" : undefined}
+            >
+              {b.text} <span className="num">{b.key === "ALL" ? all : counts[b.key]}</span>
             </Link>
           ))}
         </nav>
@@ -221,7 +257,7 @@ function DiffRows({ view, filter, all, hrefFor }: { view: ImportView; filter: Di
             </tr>
           </thead>
           <tbody>
-            {rows.map((r, i) => (
+            {diff.rows.map((r, i) => (
               <tr key={i}>
                 <td>
                   <span className={`tg ${BUCKET[r.bucket].cls}`}>{BUCKET[r.bucket].text}</span>
@@ -257,25 +293,38 @@ function DiffRows({ view, filter, all, hrefFor }: { view: ImportView; filter: Di
           </tbody>
         </table>
       </div>
-      {rows.length < matching.length ? (
-        <Link className="ri-all" href={hrefFor(filter, true)} scroll={false}>
-          Show all {matching.length} rows
-          <Icon name="down" size={13} />
-        </Link>
-      ) : null}
-      {diff.rows_total > diff.rows.length ? (
-        <p className="ri-quiet">
-          Showing the {diff.rows.length} largest movements of {diff.rows_total} changed lines; the counts above cover every line.
-        </p>
-      ) : null}
+      {first ? (
+        diff.rows_total > diff.rows.length ? (
+          <Link className="ri-all" href={hrefFor({ offset: 0, all: true })} scroll={false}>
+            Show all {diff.rows_total} rows
+            <Icon name="down" size={13} />
+          </Link>
+        ) : null
+      ) : (
+        <nav className="ri-pager" aria-label="Diff pages">
+          <span className="num">
+            Rows {page.from}–{page.to} of {diff.rows_total}
+          </span>
+          {page.prev !== null ? (
+            <Link href={hrefFor({ offset: page.prev, all: true })} scroll={false}>
+              ← Previous
+            </Link>
+          ) : null}
+          {page.next !== null ? (
+            <Link href={hrefFor({ offset: page.next, all: true })} scroll={false}>
+              Next →
+            </Link>
+          ) : null}
+        </nav>
+      )}
     </div>
   );
   if (!addedOnly) return body;
   return (
-    <details className="ri-more-d" open={filter !== "ALL" || all}>
+    <details className="ri-more-d" open={!first || current !== "ALL"}>
       <summary>
         <Icon name="down" size={14} />
-        Every added charge ({diff.counts.ADDED}) with its cell
+        Every added charge ({counts.ADDED}) with its cell
       </summary>
       {body}
     </details>
@@ -348,12 +397,9 @@ function ActivationSummary({ view, canAct }: { view: ImportView; canAct: boolean
       <dd>{from ? dateRange(from, to) : "—"}</dd>
       <dt>Supersedes</dt>
       <dd>{sup === 0 ? "Nothing · a new tariff" : plural(sup, "snapshot")}</dd>
-      <dt>{done ? "Report hash" : "Recorded with"}</dt>
+      <dt>{done ? "Import" : "Recorded with"}</dt>
       <dd>
-        {done ? null : canAct ? "your name · report " : "the reviewer's name · report "}
-        <span className="mono" title={`The activation is bound to this report: sha256 ${view.diff_hash}`}>
-          {view.diff_hash.slice(0, 8)}
-        </span>
+        {done ? <span className="mono">{view.id.slice(0, 8)}</span> : canAct ? "your name · this report" : "the reviewer's name · this report"}
       </dd>
     </dl>
   );
@@ -362,14 +408,12 @@ function ActivationSummary({ view, canAct }: { view: ImportView; canAct: boolean
 export function ImportReview({
   view,
   role,
-  filter,
-  all = false,
+  query,
 }: {
   view: ImportView;
   role: Role | null;
-  filter: DiffBucket | "ALL";
-  /** Show every diff row (otherwise the largest movements first, then "Show all"). */
-  all?: boolean;
+  /** The diff's bucket, page and lane cap the report was read with (rate_import_report). */
+  query: DiffQuery;
 }) {
   const mode = reviewMode(role, view.status);
   const canAct = mode === "act";
@@ -383,10 +427,16 @@ export function ImportReview({
   const order = [...view.warnings.map((g) => g.code), ...view.blocking.map((g) => g.code)];
   const groups = [...view.warnings.map((group) => ({ group, severity: "warn" as const })), ...view.blocking.map((group) => ({ group, severity: "block" as const }))];
   const otherBlocking = view.facts.blocking_codes.some((c) => c !== "INGEST_UFN");
-  const hrefFor = (b: DiffBucket | "ALL", showAll = false) => {
+  const hrefFor: DiffHref = (to) => {
+    const bucket = to.bucket ?? query.bucket;
+    const offset = to.offset ?? query.offset;
+    const all = to.all ?? query.limit !== DIFF_FIRST_ROWS;
+    const lanes = to.lanes ?? query.lanes;
     const qs = new URLSearchParams();
-    if (b !== "ALL") qs.set("b", b);
-    if (showAll) qs.set("rows", "all");
+    if (bucket !== "all") qs.set("b", bucket);
+    if (all) qs.set("rows", "all");
+    if (offset > 0) qs.set("o", String(offset));
+    if (lanes >= LANES_ALL) qs.set("lanes", "all");
     const q = qs.toString();
     return `/rates/${view.id}${q ? `?${q}` : ""}#diff`;
   };
@@ -500,18 +550,22 @@ export function ImportReview({
                   {view.diff ? (
                     <>
                       <div className="ri-cnts">
-                        {(["ADDED", "CHANGED", "REMOVED", "VALIDITY_ONLY"] as const).map((b) => (
-                          <span key={b} className={`ri-cn${view.diff!.counts[b] > 0 ? ` on ${b.toLowerCase()}` : ""}`}>
-                            <b className="num">{view.diff!.counts[b]}</b>
-                            {b === "ADDED" ? (view.diff!.counts.ADDED > 0 && view.diff!.counts.CHANGED + view.diff!.counts.REMOVED === 0 ? "charges added" : "added") : b === "VALIDITY_ONLY" ? "validity only" : b.toLowerCase()}
-                          </span>
-                        ))}
+                        {(["ADDED", "CHANGED", "REMOVED", "VALIDITY_ONLY"] as const).map((b) => {
+                          const n = (view.diff!.row_counts ?? view.diff!.counts)[b];
+                          const onlyAdded = (view.diff!.row_counts ?? view.diff!.counts).CHANGED + (view.diff!.row_counts ?? view.diff!.counts).REMOVED === 0;
+                          return (
+                            <span key={b} className={`ri-cn${n > 0 ? ` on ${b.toLowerCase()}` : ""}`}>
+                              <b className="num">{n}</b>
+                              {b === "ADDED" ? (n > 0 && onlyAdded ? "charges added" : "added") : b === "VALIDITY_ONLY" ? "validity only" : b.toLowerCase()}
+                            </span>
+                          );
+                        })}
                         <span className="ri-cn">
                           <b className="num">{view.diff.counts.UNCHANGED}</b>unchanged
                         </span>
                       </div>
-                      <Coverage view={view} />
-                      <DiffRows view={view} filter={filter} all={all} hrefFor={hrefFor} />
+                      <Coverage view={view} hrefFor={hrefFor} lanes={query.lanes} />
+                      <DiffRows view={view} query={query} hrefFor={hrefFor} />
                       <Supersedes view={view} />
                     </>
                   ) : null}

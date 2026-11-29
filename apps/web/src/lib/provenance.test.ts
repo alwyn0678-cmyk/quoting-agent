@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import { readMockWorld } from "../../../../packages/agents/src/mock-world/load.js";
 import { FORBIDDEN_KEYS, fxRateText, parseProvenance, readProvenance, snapshotFor, snapshotSummary, sourceRefShown, sourceTrail, type RpcReader } from "./provenance.js";
 
-/** What request_provenance (migration 0041) returns for m22 — plus, below, keys it must never carry. */
+/** What request_provenance (0041, redefined by 0042: no content_hash) returns for m22 — plus, below, keys it must never carry. */
 const M22 = {
   run: { kind: "priced", as_of: "2026-10-21", pricing_date: "2026-10-21", candidates: 3, presented: 3, lines_checked: 15, fx_checked: 3 },
   model_calls: 2,
@@ -10,8 +10,8 @@ const M22 = {
     {
       option_id: "c037e710", n: 1, carrier: "Aurora Shipping",
       lines: [
-        { code: "OF", description: "Ocean freight", category: "FREIGHT", equipment: "45G1", mode: "FCL", origin: "CNSHA", destination: "NLRTM", rate_line_id: "linkport:CNSHA-NLRTM:AURORA_SHIPPING-FAK-Q4:45G1", charge_id: "OF", source_ref: "linkport-fcl-q4.xlsx!CNSHA-NLRTM!Aurora Shipping!45G1", source_withheld: false, tariff_id: "linkport-2026Q4", tariff_version: "2026-Q4-v3", content_hash: "869d88a5d68774d9c6acc44acacdd1b9516676ae338285e9090df0183b9fc2e7" },
-        { code: "DOC", description: "Documentation", category: "DOCUMENT", equipment: null, mode: "FCL", origin: "CNSHA", destination: "NLRTM", rate_line_id: "linkport:CNSHA-NLRTM:AURORA_SHIPPING-FAK-Q4:45G1", charge_id: "DOC", source_ref: null, source_withheld: false, tariff_id: "linkport-2026Q4", tariff_version: "2026-Q4-v3", content_hash: "869d" },
+        { code: "OF", description: "Ocean freight", category: "FREIGHT", equipment: "45G1", mode: "FCL", origin: "CNSHA", destination: "NLRTM", rate_line_id: "linkport:CNSHA-NLRTM:AURORA_SHIPPING-FAK-Q4:45G1", charge_id: "OF", source_ref: "linkport-fcl-q4.xlsx!CNSHA-NLRTM!Aurora Shipping!45G1", source_withheld: false, tariff_id: "linkport-2026Q4", tariff_version: "2026-Q4-v3" },
+        { code: "DOC", description: "Documentation", category: "DOCUMENT", equipment: null, mode: "FCL", origin: "CNSHA", destination: "NLRTM", rate_line_id: "linkport:CNSHA-NLRTM:AURORA_SHIPPING-FAK-Q4:45G1", charge_id: "DOC", source_ref: null, source_withheld: false, tariff_id: "linkport-2026Q4", tariff_version: "2026-Q4-v3" },
       ],
       fx: [{ from: "USD", to: "EUR", base: "EUR", rate_from: "1.1234", rate_to: "1", source: "ECB euro foreign exchange reference rates", as_of: "2026-10-21" }],
     },
@@ -47,6 +47,24 @@ describe("receipt provenance — what reaches the browser", () => {
     for (const k of FORBIDDEN_KEYS) expect(keys.has(k), k).toBe(false);
     expect(JSON.stringify(p)).not.toMatch(/293500|322850|366850|326553|2935\b|margin/i);
     expect(p).toEqual(parseProvenance(M22));
+  });
+
+  it("no tariff hash reaches a component (0042): a payload from before 0042 still parses, its content_hash dropped", () => {
+    expect(FORBIDDEN_KEYS).toEqual(expect.arrayContaining(["content_hash", "canonical_hash", "diff_hash"]));
+    const before0042 = structuredClone(M22);
+    for (const l of before0042.options[0]!.lines) Object.assign(l, { content_hash: "869d88a5d68774d9c6acc44acacdd1b9516676ae338285e9090df0183b9fc2e7" });
+    const p = parseProvenance(before0042)!;
+    expect(p.options[0]!.lines.map((l) => l.code)).toEqual(["OF", "DOC"]);
+    expect(keysOf(p).has("content_hash")).toBe(false);
+    expect(JSON.stringify(p)).not.toMatch(/869d/);
+  });
+
+  it("a snapshot carries its id (0042), the handle a receipt names instead of a hash", () => {
+    const withSnap = { ...M22, snapshots: [{ id: "5a000000-0000-4000-8000-000000000001", tariff_id: "linkport-2026Q4", version: "2026-Q4-v3",
+      valid_from: "2026-10-01", valid_to: "2026-12-31", status: "active", activated_by_email: "r@x.example", activated_at: "2026-10-01T08:00:00+00:00", file_name: "q4.xlsx" }] };
+    const p = parseProvenance(withSnap)!;
+    expect(p.snapshots[0]!.id).toBe("5a000000-0000-4000-8000-000000000001");
+    expect(snapshotFor(p, p.options[0]!.lines[0]!)!.id).toBe("5a000000-0000-4000-8000-000000000001");
   });
 
   it("fails closed: a malformed payload is no provenance, a malformed line or option is dropped", () => {
@@ -131,7 +149,7 @@ describe("receipt provenance — what reaches the browser", () => {
   });
 
   it("finds the activation record of a line's tariff version, when one exists", () => {
-    const snap = { tariff_id: "linkport-2026Q4", version: "2026-Q4-v3", valid_from: "2026-10-01", valid_to: "2026-12-31", status: "active", activated_by_email: "rev@x.example", activated_at: "2026-10-01T09:00:00Z", file_name: "q4.xlsx" };
+    const snap = { id: "5a000000-0000-4000-8000-000000000002", tariff_id: "linkport-2026Q4", version: "2026-Q4-v3", valid_from: "2026-10-01", valid_to: "2026-12-31", status: "active", activated_by_email: "rev@x.example", activated_at: "2026-10-01T09:00:00Z", file_name: "q4.xlsx" };
     const p = parseProvenance({ ...M22, snapshots: [snap] })!;
     expect(snapshotFor(p, p.options[0]!.lines[0]!)).toEqual(snap);
     expect(snapshotFor(parseProvenance(M22)!, p.options[0]!.lines[0]!)).toBeNull();

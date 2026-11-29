@@ -1,5 +1,8 @@
 "use client";
 
+import { useEffect } from "react";
+import { useFormStatus } from "react-dom";
+import { activateButton } from "../../../src/lib/rate-keys";
 import { endDateNote, type IssueGroup } from "../../../src/lib/rates";
 import { cellNeighbourhood, issueMeaning, issueTag } from "../../../src/lib/rate-display";
 import { activateImportAction, rejectImportAction } from "../../actions";
@@ -223,6 +226,22 @@ export function EndDateField() {
   );
 }
 
+/** The activate form's submit button: reports the submission to the review (the phone bar and ⌘↵ read it) and is
+ *  disabled while it runs. */
+function ActivateSubmit() {
+  const { state, setPending } = useReviewState();
+  const { pending } = useFormStatus();
+  useEffect(() => setPending(pending), [pending, setPending]);
+  const b = activateButton(state.allowed, pending);
+  return (
+    <button type="submit" className={`ri-activate${b.disabled && !b.busy ? " off" : ""}`} disabled={b.disabled} aria-busy={b.busy || undefined}>
+      <Icon name={state.allowed ? "check" : "lock"} size={15} />
+      {b.label}
+      <kbd aria-hidden>⌘↵</kbd>
+    </button>
+  );
+}
+
 /** Activate (the reviewer's act) and Reject — enabled only when the shared activation rule allows it. */
 export function ActivateControls({ importId, note, otherBlocking }: { importId: string; note: string; otherBlocking: boolean }) {
   const { state, acked, validTo, facts } = useReviewState();
@@ -235,11 +254,7 @@ export function ActivateControls({ importId, note, otherBlocking }: { importId: 
           <input key={c} type="hidden" name="ack" value={c} />
         ))}
         {validTo ? <input type="hidden" name="valid_to" value={validTo} /> : null}
-        <SubmitButton className={`ri-activate${state.allowed ? "" : " off"}`} disabled={!state.allowed}>
-          <Icon name={state.allowed ? "check" : "lock"} size={15} />
-          Activate import
-          <kbd aria-hidden>⌘↵</kbd>
-        </SubmitButton>
+        <ActivateSubmit />
       </form>
       <div className="ri-capt" aria-live="polite">
         {state.allowed ? (
@@ -264,7 +279,7 @@ export function ActivateControls({ importId, note, otherBlocking }: { importId: 
           <span>Wrong file or mapping?</span>
           <b>Reject import</b>
         </summary>
-        <form action={rejectImportAction}>
+        <form id="reject-form" action={rejectImportAction}>
           <input type="hidden" name="importId" value={importId} />
           <label htmlFor="reason">Reason — recorded with your name (1–1000 characters)</label>
           <textarea id="reason" name="reason" required maxLength={1000} rows={3} placeholder="e.g. wrong carrier sheet — the Q1 file was uploaded twice" />
@@ -280,15 +295,16 @@ export function ActivateControls({ importId, note, otherBlocking }: { importId: 
 
 /** Phones: the activation card sits under the report, so a sticky bar keeps Activate (the same form) in reach. */
 export function PhoneActivateBar() {
-  const { state } = useReviewState();
+  const { state, pending } = useReviewState();
+  const b = activateButton(state.allowed, pending);
   return (
     <div className="ri-mbar" role="region" aria-label="Activation">
       <span className="ri-mbar-t">
         {state.allowed ? "Every warning acknowledged" : state.left > 0 ? `${state.left} warning${state.left === 1 ? "" : "s"} left` : "Not activatable yet"}
       </span>
-      <button type="submit" form={ACTIVATE_FORM_ID} className={`ri-activate sm${state.allowed ? "" : " off"}`} disabled={!state.allowed}>
+      <button type="submit" form={ACTIVATE_FORM_ID} className={`ri-activate sm${b.disabled && !b.busy ? " off" : ""}`} disabled={b.disabled} aria-busy={b.busy || undefined}>
         <Icon name={state.allowed ? "check" : "lock"} size={14} />
-        Activate
+        {b.busy ? "Activating…" : "Activate"}
       </button>
     </div>
   );
