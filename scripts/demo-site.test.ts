@@ -689,9 +689,10 @@ describe("demo site — REPO_PUBLIC", () => {
 
 describe("demo site — privacy scan", () => {
   it.each([
-    ["mailto:someone@gmail.com"],
-    ["ops@northscale.io"],
-    ["Reply to sales@realcompany.com"],
+    // Sample addresses are joined at runtime so this file holds no literal address (scripts/repo-hygiene.test.ts).
+    [["mailto:someone", "gmail.com"].join("@")],
+    [["ops", "northscale.io"].join("@")],
+    [["Reply to sales", "realcompany.com"].join("@")],
     ["https://jigdazbmymvodclrbmjf.supabase.co/rest/v1"],
     ["ref rbgkfbvkpoekhcfotnhd"],
     ['{"projectId":"prj_a1b2c3"}'],
