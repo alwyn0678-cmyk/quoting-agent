@@ -6,6 +6,7 @@ import {
   KIND_LABEL, KINDS, LANGUAGE_LABEL, LANGUAGES, MAX_FUEL_SERIES, MAX_MARGIN_RULES, MODES, TERMS_MAX,
   type CompanySettingsDoc, type FieldErrors, type MarginRuleDraft, type SettingsDraft, type SettingsFormState,
 } from "../../src/lib/settings";
+import { clockIn, COMMON_TIME_ZONES, isTimeZone } from "../../src/lib/time-zone";
 import { saveSettingsAction } from "../actions";
 
 const has = (k: string): k is (typeof KINDS)[number] => (KINDS as readonly string[]).includes(k);
@@ -17,7 +18,7 @@ const has = (k: string): k is (typeof KINDS)[number] => (KINDS as readonly strin
  * owner: the same form, every input disabled, no Save. Submitted with onSubmit (not the form's action prop) so
  * React never resets the inputs: a refused save keeps the owner's edits on screen.
  */
-export function SettingsForm({ doc, version, editable }: { doc: CompanySettingsDoc; version: number; editable: boolean }) {
+export function SettingsForm({ doc, version, editable, zones }: { doc: CompanySettingsDoc; version: number; editable: boolean; zones: string[] }) {
   const [draft, setDraft] = useState<SettingsDraft>(() => draftFromDoc(doc));
   // the version the draft is based on: a save names it, so another owner's save in between is refused (QA409),
   // never overwritten; it moves only with this form's own successful save (`version` is the live one)
@@ -58,6 +59,33 @@ export function SettingsForm({ doc, version, editable }: { doc: CompanySettingsD
         </p>
       ) : null}
       <fieldset disabled={!editable || pending}>
+        <section className="sgroup">
+          <h2>Company</h2>
+          <div className="fieldgrid">
+            <Field
+              label="Time zone"
+              error={errors.time_zone}
+              hint="The Overview counts its days, today and this month in this zone. Type to search; common zones come first."
+            >
+              <input
+                list="time-zone-options"
+                value={draft.time_zone}
+                onChange={(e) => set("time_zone", e.target.value)}
+                autoComplete="off"
+                spellCheck={false}
+                placeholder="Europe/Amsterdam"
+                aria-describedby="time-zone-now"
+              />
+            </Field>
+            <ZoneNow zone={draft.time_zone.trim()} />
+          </div>
+          <datalist id="time-zone-options">
+            {zones.map((z) => (
+              <option key={z} value={z} label={(COMMON_TIME_ZONES as readonly string[]).includes(z) ? "Common" : undefined} />
+            ))}
+          </datalist>
+        </section>
+
         <section className="sgroup">
           <h2>Quoting</h2>
           <div className="fieldgrid">
@@ -395,6 +423,25 @@ export function SettingsForm({ doc, version, editable }: { doc: CompanySettingsD
 }
 
 /** One input with its label (or, for `group`, a set of ticks under a group label), then its error or hint. */
+/** The chosen zone's own clock, after mount (the server's "now" would not match the browser's). */
+function ZoneNow({ zone }: { zone: string }) {
+  const [now, setNow] = useState<Date | null>(null);
+  useEffect(() => {
+    setNow(new Date());
+    const id = setInterval(() => setNow(new Date()), 30_000);
+    return () => clearInterval(id);
+  }, []);
+  const valid = isTimeZone(zone);
+  return (
+    <div className="field">
+      <span className="flabel">Local time there</span>
+      <span id="time-zone-now" className="zone-now num" aria-live="off">
+        {!valid ? "Pick a zone from the list" : now ? `${clockIn(zone, now)} in ${zone}` : " "}
+      </span>
+    </div>
+  );
+}
+
 function Field({ label, hint, error, wide, group, children }: { label: string; hint?: string; error?: string; wide?: boolean; group?: boolean; children: ReactNode }) {
   const body = (
     <>

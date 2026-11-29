@@ -1,0 +1,232 @@
+/* ============================================================================
+   Stage 3: the Overview home on the Adaptive tokens (app/theme.css). Hand-built HTML charts: thin columns capped at
+   24 px with 4 px data-ends square at the baseline, hairline solid gridlines, a 2 px surface gap between stacked
+   segments, text in the text inks only, tabular figures on axes, tooltips and tables. Layout by container queries
+   (the sidebar, rail and phone bar change the width, not the viewport). Chart marks are the .mk-* classes: each is
+   held at 3:1 against its card in both themes by src/lib/design-tokens.test.ts.
+   ============================================================================ */
+
+.ov { flex: 1; min-width: 0; container-type: inline-size; padding: 0 32px 44px; }
+
+/* ── the filter row: one row above everything it scopes ── */
+.ov-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; margin: 2px 0 18px; }
+.ov-bar .seg-o { min-height: 32px; padding: 0 14px; }
+.ov-bar .seg-o:focus-visible { outline-offset: 0; }
+.ov-meta { display: inline-flex; align-items: center; gap: 7px; font-size: 12px; color: var(--t-3); }
+.ov-body { display: flex; flex-direction: column; gap: 14px; transition: opacity 0.2s var(--ease); }
+.ov-body[data-busy] { opacity: 0.55; }
+
+/* ── KPI row ── */
+.ov-kpis { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; margin: 0; padding: 0; list-style: none; }
+.ov-kpis > li { display: flex; min-width: 0; }
+.ov-kpis > li > .kt { flex: 1; }
+.kt { position: relative; display: flex; flex-direction: column; gap: 3px; min-width: 0; padding: 14px 15px 13px; border-radius: 12px; background: var(--s-raised); box-shadow: var(--shadow-sm); }
+a.kt { color: inherit; transition: box-shadow 0.15s var(--ease), background-color 0.15s var(--ease); }
+a.kt:hover { text-decoration: none; background: var(--s-hover); box-shadow: var(--shadow-sm), inset 0 0 0 1px var(--b-3); }
+.kt-l { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 500; color: var(--t-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kt-l svg.i { color: var(--t-3); margin-left: auto; opacity: 0; transition: opacity 0.15s var(--ease); }
+a.kt:hover .kt-l svg.i, a.kt:focus-visible .kt-l svg.i { opacity: 1; }
+.kt-v { margin-top: 2px; font-size: 26px; line-height: 1.1; font-weight: 600; letter-spacing: -0.022em; color: var(--t-1); white-space: nowrap; }
+.kt-c { font-size: 11.5px; line-height: 1.4; color: var(--t-3); text-wrap: pretty; }
+.kt-vr { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; margin-top: 2px; }
+/* a shown comparison: the change alone, beside the value (the basis is stated once, in the filter row) */
+.kt-ch {
+  display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border-radius: 999px; font-size: 11.5px; font-weight: 600;
+  white-space: nowrap; font-variant-numeric: tabular-nums; transform: translateY(-3px);
+  background: var(--s-inset); color: var(--t-2); box-shadow: inset 0 0 0 1px var(--b-1);
+}
+.kt-ch.good { background: var(--acc-tint); color: var(--acc-text); box-shadow: inset 0 0 0 1px var(--acc-line); }
+.kt-ch.bad { background: var(--dng-tint); color: var(--dng); box-shadow: inset 0 0 0 1px var(--dng-line); }
+/* no comparison: why, in the muted ink */
+.kt-d { margin-top: 5px; padding-top: 7px; border-top: 1px solid var(--b-2); font-size: 11.5px; line-height: 1.4; color: var(--t-3); text-wrap: pretty; }
+
+/* ── the grid of cards ── */
+.ov-grid {
+  display: grid; gap: 14px; grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-areas: "req req wait" "out why mode" "spend spend about";
+}
+.ovc { min-width: 0; display: flex; flex-direction: column; gap: 14px; padding: 16px 18px 15px; border-radius: 14px; background: var(--s-raised); box-shadow: var(--shadow-sm); container-type: inline-size; }
+.ovc.req { grid-area: req; }
+.ovc.wait { grid-area: wait; }
+.ovc.out { grid-area: out; }
+.ovc.why { grid-area: why; }
+.ovc.mode { grid-area: mode; }
+.ovc.spend { grid-area: spend; }
+.ovc.about { grid-area: about; }
+.ovc-h { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 6px 14px; }
+.ovc-h h2 { margin: 0; font-size: 13.5px; font-weight: 600; letter-spacing: -0.005em; color: var(--t-1); text-wrap: balance; }
+.ovc-s { margin: 3px 0 0; font-size: 12px; color: var(--t-3); text-wrap: pretty; }
+.ovc-s b { color: var(--t-1); font-weight: 600; font-variant-numeric: tabular-nums; }
+.ovc-a { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 500; white-space: nowrap; }
+.ovc-empty { display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; gap: 8px; min-height: 120px; padding: 18px 12px; border-radius: 10px; background: var(--s-inset); box-shadow: inset 0 0 0 1px var(--b-2); color: var(--t-3); font-size: 12.5px; text-align: center; text-wrap: pretty; }
+.ovc-empty svg.i { color: var(--t-3); }
+.ovc-f { margin: 0; font-size: 11.5px; line-height: 1.5; color: var(--t-3); text-wrap: pretty; }
+
+/* legend: a swatch that mirrors its mark, the name, the period's figure */
+.lg-row { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 0; padding: 0; list-style: none; font-size: 12px; color: var(--t-2); }
+.lg-row li { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.lg-row b { font-weight: 600; color: var(--t-1); font-variant-numeric: tabular-nums; }
+.sw { flex: none; display: inline-block; width: 10px; height: 10px; border-radius: 3px; }
+
+/* ── the column chart ── */
+.cc { --gut: 42px; position: relative; flex: 1; display: flex; flex-direction: column; gap: 6px; }
+.cc-plot { position: relative; flex: 1; display: flex; flex-direction: column; padding-left: var(--gut); }
+.cc-y { position: absolute; inset: 0; pointer-events: none; }
+.cc-t { position: absolute; left: var(--gut); right: 0; height: 0; border-top: 1px solid var(--b-2); }
+.cc-t.base { border-top-color: var(--b-3); }
+.cc-t i { position: absolute; right: calc(100% + 8px); top: 0; transform: translateY(-50%); font-style: normal; font-size: 10.5px; line-height: 1; color: var(--t-3); font-variant-numeric: tabular-nums lining-nums; white-space: nowrap; }
+.cc-cols { position: relative; flex: 1; display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); grid-template-rows: minmax(0, 1fr); }
+.cc-col { position: relative; display: flex; align-items: flex-end; justify-content: center; border-radius: 4px; outline: none; cursor: default; }
+.cc-col::before { content: ""; position: absolute; inset: 0 1px; border-radius: 4px; background: transparent; transition: background-color 0.12s var(--ease); }
+.cc-col[data-active]::before, .cc-col:hover::before { background: var(--s-hover); }
+.cc-col:focus-visible::before { background: var(--s-hover); box-shadow: inset 0 0 0 2px var(--acc); }
+.cc-bar { position: relative; display: flex; flex-direction: column-reverse; gap: 2px; width: max(1px, min(24px, 64%)); min-height: 0; }
+.cc-seg { display: block; min-height: 2px; flex-basis: 0; }
+.cc-seg:last-child { border-radius: 4px 4px 0 0; }
+.cc-col[data-active] .cc-seg, .cc-col:hover .cc-seg { filter: brightness(1.08) saturate(1.05); }
+
+/* the stored daily cap, as a reference rule (dashed: a limit, not a gridline) */
+.cc-cap { position: absolute; left: var(--gut); right: 0; height: 0; pointer-events: none; z-index: 1; }
+.cc-cap::before { content: ""; position: absolute; left: 0; right: 0; top: 0; border-top: 1.5px dashed var(--mark-x); }
+.cc-cap span { position: absolute; right: 0; bottom: 4px; padding: 1px 6px; border-radius: 5px; background: var(--s-raised); font-size: 10.5px; font-weight: 550; color: var(--t-2); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.cc-note { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 11.5px; color: var(--t-3); text-wrap: pretty; }
+.cc-note .rule { flex: none; width: 18px; height: 0; border-top: 1.5px dashed var(--mark-x); }
+
+/* x labels: the same grid as the columns, first and last pinned to the edges */
+.cc-x { display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); margin-left: var(--gut); min-height: 14px; }
+.cc-x span { grid-row: 1; justify-self: center; font-size: 10.5px; line-height: 1.3; color: var(--t-3); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.cc-x span.first { justify-self: start; }
+.cc-x span.last { justify-self: end; }
+@container (max-width: 520px) { .cc-x span.wide { display: none; } }
+
+/* the tooltip: values lead, names follow; a line key, not a box */
+.cc-tip {
+  display: none; position: absolute; bottom: calc(100% + 6px); left: 50%; transform: translateX(-50%); z-index: 5; min-width: 150px; padding: 9px 11px 8px;
+  border-radius: 10px; background: var(--s-raised); box-shadow: var(--shadow-pop); pointer-events: none; text-align: left;
+}
+.cc-col[data-align="start"] .cc-tip { left: 0; transform: none; }
+.cc-col[data-align="end"] .cc-tip { left: auto; right: 0; transform: none; }
+.cc-col[data-active] .cc-tip, .cc-col:focus-visible .cc-tip { display: block; }
+/* Escape dismisses the tooltip without moving focus or the pointer (WCAG 1.4.13); the next move shows it again */
+.cc-cols[data-tips="off"] .cc-tip { display: none !important; }
+@media (hover: hover) { .cc-col:hover .cc-tip { display: block; } }
+.cc-tip > b { display: block; margin-bottom: 6px; font-size: 11.5px; font-weight: 550; color: var(--t-2); white-space: nowrap; }
+.tip-r { display: grid; grid-template-columns: 12px auto minmax(0, 1fr); align-items: center; gap: 0 7px; font-size: 12px; line-height: 1.6; white-space: nowrap; }
+.tip-r .key { display: block; width: 12px; height: 0; border-top: 2px solid; border-radius: 1px; }
+.tip-r strong { font-weight: 650; color: var(--t-1); font-variant-numeric: tabular-nums; text-align: right; }
+.tip-r span { color: var(--t-3); }
+.tip-r.tot { margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--b-2); }
+
+/* the marks (series fills; the hollow "other" is a border so it survives forced colours) */
+.mk-q { background: var(--mark-q); }
+.mk-e { background: var(--mark-e); }
+.mk-x { background: var(--mark-x); }
+.mk-o { border: 1px solid var(--mark-o); }
+.mk-s { background: var(--mark-q); }
+.mk-r { background: var(--mark-e); }
+.mk-m { background: var(--mark-q); }
+.mk-cap { border-color: var(--mark-x); }
+.mk-meter { background: var(--mark-q); }
+.cc-seg.mk-o, .sb-p.mk-o, .sw.mk-o { background: transparent; }
+.tip-r .key.mk-q { border-top-color: var(--mark-q); background: none; }
+.tip-r .key.mk-e { border-top-color: var(--mark-e); background: none; }
+.tip-r .key.mk-o { border: 0; border-top: 2px dotted var(--mark-o); }
+.tip-r .key.mk-s { border-top-color: var(--mark-q); background: none; }
+
+/* the table twin of every chart */
+.ovt { margin-top: 2px; }
+.ovt summary { display: inline-flex; align-items: center; gap: 6px; min-height: 26px; padding: 0 8px; margin-left: -8px; border-radius: 7px; font-size: 12px; font-weight: 500; color: var(--t-3); cursor: pointer; list-style: none; }
+.ovt summary::-webkit-details-marker { display: none; }
+.ovt summary:hover { background: var(--s-hover); color: var(--t-1); }
+.ovt summary svg.i { transition: transform 0.15s var(--ease); }
+.ovt[open] summary svg.i { transform: rotate(180deg); }
+.ovt .tbl-w { margin-top: 8px; max-height: 320px; overflow: auto; box-shadow: inset 0 0 0 1px var(--b-2); background: var(--s-main); }
+.ovt .tbl thead th { position: sticky; top: 0; z-index: 1; }
+.ovt .tbl tbody th { height: auto; padding: 8px 14px; background: none; border-bottom: 1px solid var(--b-2); font-weight: 500; color: var(--t-2); text-align: left; white-space: nowrap; }
+.ovt .tbl td { padding: 8px 14px; }
+.ovt .tbl tbody tr:last-child th { border-bottom: 0; }
+
+/* ── the outcome split: a thin segmented bar beside its figures ── */
+.sb { display: flex; gap: 2px; height: 10px; }
+.sb-p { min-width: 3px; height: 100%; border-radius: 0; }
+.sb-p:first-child { border-top-left-radius: 5px; border-bottom-left-radius: 5px; }
+.sb-p:last-child { border-top-right-radius: 5px; border-bottom-right-radius: 5px; }
+.sb-none { height: 10px; border-radius: 5px; background: var(--s-inset); box-shadow: inset 0 0 0 1px var(--b-2); }
+.olist { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+.olist > li { display: grid; grid-template-columns: 10px minmax(0, 1fr) auto 44px; align-items: baseline; gap: 2px 9px; padding: 7px 0; border-bottom: 1px solid var(--b-2); font-size: 12.5px; color: var(--t-2); }
+.olist > li:last-child { border-bottom: 0; }
+.olist .sw { align-self: center; }
+.olist .n { color: var(--t-1); font-weight: 600; font-variant-numeric: tabular-nums; text-align: right; }
+.olist .p { color: var(--t-3); font-variant-numeric: tabular-nums; text-align: right; }
+.olist .sub { grid-column: 2 / -1; font-size: 11.5px; color: var(--t-3); }
+.olist .sub b { color: var(--t-2); font-weight: 600; font-variant-numeric: tabular-nums; }
+
+/* ── ranked bars: escalation reasons, quotes by mode ── */
+.bl { display: flex; flex-direction: column; gap: 11px; margin: 0; padding: 0; list-style: none; }
+.bl li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 5px 10px; align-items: baseline; font-size: 12.5px; color: var(--t-2); }
+.bl .nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bl .n { color: var(--t-1); font-weight: 600; font-variant-numeric: tabular-nums; }
+.bl .n small { margin-left: 6px; font-size: 11px; font-weight: 500; color: var(--t-3); }
+.bl .tr { grid-column: 1 / -1; height: 6px; border-radius: 3px; background: var(--s-inset); box-shadow: inset 0 0 0 1px var(--b-2); overflow: hidden; }
+.bl .fl { display: block; height: 100%; min-width: 3px; border-radius: 3px; }
+
+/* ── awaiting you ── */
+.aw { display: flex; flex-direction: column; margin: 0 -8px; padding: 0; list-style: none; }
+.aw a { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 2px 10px; padding: 9px 8px; border-radius: 9px; color: inherit; }
+.aw a:hover { background: var(--s-hover); text-decoration: none; }
+.aw li + li a { box-shadow: 0 -1px 0 var(--b-2); }
+.aw li + li a:hover { box-shadow: none; }
+.aw .sj { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 550; color: var(--t-1); }
+.aw .mt { grid-column: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 11.5px; color: var(--t-3); }
+.aw .mt .num { color: var(--t-2); }
+.aw svg.chev { grid-row: 1 / span 2; grid-column: 2; color: var(--t-3); }
+.aw .tg { height: 18px; padding: 0 6px; font-size: 10.5px; }
+.aw-more { margin: 0; font-size: 12px; color: var(--t-3); }
+
+/* ── spend: this month against the stored cap ── */
+.mtd { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 7px 12px; align-items: baseline; padding-top: 12px; border-top: 1px solid var(--b-2); font-size: 12.5px; color: var(--t-2); }
+.mtd b { color: var(--t-1); font-weight: 600; font-variant-numeric: tabular-nums; }
+.mtd .p { color: var(--t-3); font-variant-numeric: tabular-nums; }
+.meter { grid-column: 1 / -1; height: 8px; border-radius: 4px; background: var(--acc-tint); box-shadow: inset 0 0 0 1px var(--acc-line); overflow: hidden; }
+.meter i { display: block; height: 100%; min-width: 3px; border-radius: 4px; }
+
+/* ── how the figures are counted ── */
+.dl { display: flex; flex-direction: column; gap: 10px; margin: 0; }
+.dl div { display: flex; flex-direction: column; gap: 1px; }
+.dl dt { font-size: 12px; font-weight: 600; color: var(--t-1); }
+.dl dd { margin: 0; font-size: 12px; line-height: 1.5; color: var(--t-3); text-wrap: pretty; }
+
+/* ── the error state inside the page ── */
+.ov .state { margin: 8px auto 0; }
+
+/* ── loading skeleton: the page's own silhouette ── */
+.ov-sk { display: flex; flex-direction: column; gap: 14px; }
+.ov-sk .kt { gap: 9px; }
+.ov-sk .ovc { min-height: 240px; }
+.ov-sk .ovc.req, .ov-sk .ovc.spend { min-height: 280px; }
+.sk-cols { display: flex; align-items: flex-end; gap: 6px; height: 160px; padding-left: 42px; }
+.sk-cols i { flex: 1; max-width: 24px; border-radius: 4px 4px 0 0; background: linear-gradient(180deg, var(--b-1), var(--b-2)); animation: ld 1.4s ease-in-out infinite; background-size: 100% 200%; }
+
+/* ── layout by the overview's own width ── */
+@container (max-width: 1080px) {
+  .ov-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .ov-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-areas: "req req" "wait out" "why mode" "spend spend" "about about"; }
+}
+@container (max-width: 640px) {
+  .ov-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ov-grid { grid-template-columns: minmax(0, 1fr); grid-template-areas: "req" "wait" "out" "why" "mode" "spend" "about"; }
+  .kt-v { font-size: 23px; }
+}
+@media (max-width: 759px) {
+  .ov { padding: 0 16px 32px; }
+  .ovc { padding: 14px 14px 13px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sk-cols i { animation: none; }
+}
+@media (forced-colors: active) {
+  .mk-q, .mk-e, .mk-x, .mk-s, .mk-r, .mk-m, .mk-meter, .sw, .cc-seg, .sb-p, .fl, .meter i { forced-color-adjust: none; }
+  .cc-col:focus-visible::before { outline: 2px solid Highlight; }
+  .kt, .ovc { border: 1px solid CanvasText; }
+  .cc-tip { border: 1px solid CanvasText; }
+}

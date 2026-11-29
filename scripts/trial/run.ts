@@ -231,7 +231,8 @@ Sign in
      (open it in the same browser; local auth sends at most 2 sign-in emails an hour)
 
 What to try
-  1. Inbox → open a request (or press J) → its run, the email beside the fields read from it, the options,
+  0. Overview — where signing in lands: the last 30 days (7 / 90 above the figures), the five quotes awaiting you.
+  1. Inbox (one click, in the sidebar) → open a request (or press J) → its run, the email beside the fields read from it, the options,
      and on the right exactly what will be sent → R for a line's receipt → "Approve and send" (or A). It
      moves to "sending" and stays there: no mail worker runs in the trial, nothing is ever sent.
   2. The Dutch "Offerte 1x40HC" email is a prompt injection — see the "Injection flagged" banner, and that it

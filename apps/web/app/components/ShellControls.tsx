@@ -126,7 +126,7 @@ function requestSearch(): boolean {
 export function SearchButton() {
   const router = useRouter();
   return (
-    <button type="button" className="side-search" onClick={() => requestSearch() || router.push("/#search")} aria-keyshortcuts="/ Meta+K Control+K" title="Search requests (/ or ⌘K)">
+    <button type="button" className="side-search" onClick={() => requestSearch() || router.push("/inbox#search")} aria-keyshortcuts="/ Meta+K Control+K" title="Search requests (/ or ⌘K)">
       <Icon name="search" size={15} />
       <span className="side-search-t">Search requests</span>
       <kbd>⌘K</kbd>

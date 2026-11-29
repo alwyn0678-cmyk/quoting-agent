@@ -4,6 +4,87 @@ Per-phase audit trail (self-review + codex second-opinion + reconciliation). New
 
 ---
 
+## 2026-11-29 — dashboard Stage 3: independent review (1 blocker, 3 important, 8 more) and the company time zone — folded into 0043 before any live apply
+
+Each fix was written test first and shown red against the code as it stood:
+- **Blocker — spend columns drawn at value²:** a column's segments grew by their raw values, so a day below $1 filled
+  only that fraction of its bar. They now grow by their share. `ColumnChart.test.tsx` renders the chart at a cent and a
+  count scale (red: grows summed 0.18 / 0.04 / 6); the browser checks every column of both charts against its axis
+  (30/30 each).
+- **Ticks:** decimals from the step (2.5 → one, 0.025 → three); every label equals its tick ($9, $0.09, $0.009 maxima).
+- **Subjects:** counted in code points like Postgres `left()`, clipped; one bad list row is dropped and one bad figure
+  clamped — never the whole page (red: an emoji subject of 160 characters failed the overview).
+- **Previous-period maturity (0043):** the previous cohort counts a draft, an approval or an escalation only if it
+  happened by that period's end (red: the twin request ready after it was timed; the re-run quoted after it counted as
+  quoted); mutation M13.
+- **Oldest ready (0043):** the six that have waited longest since their draft was ready, and the queue's oldest ready
+  time — an exact early-stopping walk (red: a re-run received earlier but ready later was listed first).
+- **Labels:** "Quote rate — of decided requests" vs the card's "of all received"; the outcome bar runs error · quoted ·
+  escalated · in progress (danger never beside amber); the points change agrees with "<1%" / ">99%"; "+<1 s".
+- **Proof:** tenant B's coverage asserted; M11 / M12 remove each coverage tenant filter — caught; a negative and a NaN cost
+  row and a negative duration left out (0043 clamps spend to 0–1,000,000 and medians to ≥ 0).
+- **Accessibility:** Escape dismisses a tooltip from the keyboard or while hovering; the tooltip keeps a forced-colours
+  border; every chart mark is held at 3:1 on the card, page, bar track and meter track in both themes (red: the hollow
+  outline was 2.93 on the meter tint — its light and dark steps adjusted).
+- **Wording and load:** "no sender address field" (a subject may contain anything a sender wrote, already readable via
+  RLS); the Overview refreshes at most every 30 s and not while hidden (`src/lib/live.ts`).
+- **Company time zone (owner decision):** `company_settings.time_zone` in 0043 — UTC for a new company, Europe/Amsterdam for
+  the seeded Linkport (a new version by the migration; the seed sets it on a fresh stack); one rule with the dashboard
+  (`company_time_zone_ok` = `TIME_ZONE_PATTERN`, compared by a test) plus `pg_timezone_names`; the thirteenth settings key
+  (0040's check kept as `company_settings_problems_0040`; `company_settings_doc` and `update_company_settings` restated);
+  a searchable field with the zone's clock on Settings. `overview_kpis` is now the guards plus `overview_kpis_at(tenant,
+  days, now)` (no API role), bucketing by the zone — proved at a fixed now: 23:30 UTC is the next day in Amsterdam in
+  winter, the 2026 spring-forward and fall-back days, the period's first local midnight, the local month (mutation M14).
+  `p3a_company_settings.sql`: defaults, seven refused shapes, seven valid zones, refusal on a direct write and the owner's
+  save, the owner's change audited. Deploy note: a short Settings-save window either way (recommended: 0043, then the
+  dashboard at once).
+- **Gates (isolated stack, fresh reset):** 2,069 unit tests; three typechecks; web typecheck and production build (CI
+  placeholders); 47/47 SQL proofs (14 mutation runs in the Overview's); perf 7 / 30 / 90 days ≈ 34 / 68 / 165 ms over
+  50,000 requests (90 days was ≈ 135 ms before the maturity facts); `eval:replay` 85/85; `eval:ingest` 22/22;
+  `eval:ingest-e2e`, `eval:live-settings` (CI way) PASS; `npm run trial` end to end; browser checks 31/31, no horizontal
+  scroll and no console error at 390 / 1024 / 1440 in light and dark.
+
+---
+
+## 2026-11-29 — dashboard Stage 3: the Overview home (migration 0043, not yet applied anywhere but a local stack)
+
+Built on a fresh branch in an isolated worktree, supervised; not pushed. Each step written test first and shown red:
+- **0043 `overview_kpis(p_days)`** — one role-checked (any role, the caller's own company: `QA401` / `QA403`), SECURITY
+  DEFINER, STABLE read of aggregates for 7 / 30 / 90 days (`22023` otherwise), UTC days (no company time zone is
+  stored), a like-for-like previous period. Only facts already stored: received = `created_at`, draft ready = the first
+  `quote` usage row, approved = the first user transition into `sending`, spend = `audit_log.est_cost_usd`; requests
+  as a received cohort with their current status. Proof `dash_overview_kpis.sql` — red first (the function absent),
+  then green with only the indexes missing: allowlisted keys, a canary scan (no address, body or quote total), a
+  hand-built fixture's counts, medians (1,800 s / 2,700 s) and spend sums, the 30 / 90-day series, a viewer reads the
+  same, another company reads only its own, refusals (no company, no session, anon, seven invalid periods), and 10
+  mutation runs (session, role, period, the requests' / spend's / awaiting list's company scope, a system move counted
+  as an approval, an address added to the output, archived requests counted, the previous period's end) — all caught.
+  Function matrix updated; no table grant changes.
+- **Performance** (`dash_overview_perf.sql`, 50,000 requests over 180 days plus a 20,000-request neighbour): without
+  0043's indexes 74 / 106 / 212 ms for 7 / 30 / 90 days; with them, and the cohort and spend each folded into one pass,
+  ~21 / ~46 / ~135 ms (the 90-day call reads both 90-day windows: the whole table).
+- **The Overview** is the landing page (`/`, the nav's first item); the inbox moved to `/inbox` (old `/?sel=…` links
+  forwarded — test first: `nav.test.ts`). KPI row with a change chip only where the comparison is honest (`delta`:
+  previous data and full coverage; red first on one ordering bug — no current figure must say nothing), requests per
+  day, awaiting you, the outcome split, escalation reasons, quotes by mode, AI spend with the stored daily cap as a
+  reference rule and the month against the monthly cap, how the figures are counted. Hand-built HTML charts (no
+  dependency, 0 bytes added): one tab stop per chart, arrows / Home / End, the hover tooltip on focus, a table twin for
+  each, a skeleton of the page's shape, an error state that never shows zeros. The parser keeps exactly the SQL proof's
+  allowlist (a test reads it).
+- **Colour:** the product's state tokens fail the dataviz validator as a set (amber↔danger ΔE 1.8, deuteranopia), so the
+  marks are new validated steps of the same hues (`--mark-*`); "other" is a hollow outline. The token test now holds
+  every chart mark at 3:1 on its card in both themes (red first: no stylesheet) and never as a text colour.
+- **Gates (isolated stack `quoting-agent-dash3`, ports +800, fresh reset):** 2,043 unit tests; three typechecks; web
+  typecheck and production build (CI placeholders); 47/47 SQL proofs; `eval:replay` 85/85; `eval:ingest` 22/22;
+  `eval:ingest-e2e`, `eval:live-settings` (CI way) PASS; `npm run trial` end to end. Browser checks on the production
+  build (own headless Chromium, magic link via Mailpit, 690 local-only fixture requests over 75 days + an empty
+  company): 20/20 (keyboard period switch and URL, Back, chart points and tooltip, table twin, awaiting item into the
+  review, legacy redirect, viewer wording, empty state), no horizontal scroll and no console error at 390 / 1024 / 1440
+  in light and dark. ASSUMPTIONS Q13–Q17; deploy note `docs/setup/dashboard-stage3-deploy.md` (0043 first: no window).
+- **Not reviewed yet by a second agent** — owner: request the review before merging; apply 0043 to the hosted project.
+
+---
+
 ## 2026-11-29 — dashboard Stage 2: independent review, 10 findings fixed (no blockers; folded into 0042 before any live apply)
 
 Each fix was written test first and shown red against the code as it stood:

@@ -33,6 +33,7 @@ export async function AppShell({
   counts,
   variant = "page",
   detail = false,
+  live = "instant",
   children,
 }: {
   active: Tab;
@@ -45,6 +46,8 @@ export async function AppShell({
   variant?: "page" | "review";
   /** The review screen has a request open (phones show the detail, not the list). */
   detail?: boolean;
+  /** How often the page re-renders on its own (src/lib/live.ts): "calm" for the Overview's aggregates. */
+  live?: "instant" | "calm";
   children: ReactNode;
 }) {
   const flash = (await cookies()).get(FLASH_COOKIE)?.value ?? null;
@@ -63,14 +66,14 @@ export async function AppShell({
 
   return (
     <div className={`app app-${variant}`} data-detail={detail ? "" : undefined}>
-      <LiveRefresh />
+      <LiveRefresh mode={live} />
       <GlobalKeys />
       <a className="skip" href="#content">
         Skip to content
       </a>
       <aside className="side" aria-label="Sidebar">
         <div className="side-head">
-          <Link href="/" className="brand" aria-label="QuoteAgent — Inbox">
+          <Link href="/" className="brand" aria-label="QuoteAgent — Overview">
             <Logo size={26} />
             <span className="brand-word">QuoteAgent</span>
           </Link>

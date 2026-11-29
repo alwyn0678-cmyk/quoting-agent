@@ -1,7 +1,8 @@
 import { describe, it, expect } from "vitest";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { NAV, initials, navCount } from "./nav.js";
+import { NAV, initials, legacyInboxHref, navCount } from "./nav.js";
+import { safeNextPath } from "./redirect.js";
 import { readTenantName } from "./roles.js";
 
 const APP = join(__dirname, "../../app");
@@ -9,11 +10,26 @@ const APP = join(__dirname, "../../app");
 describe("shell — the navigation model", () => {
   const items = NAV.flatMap((s) => s.items);
 
-  it("Inbox · Quotations · Archive · Rates · Usage · Settings, each key and route once, every section non-empty", () => {
-    expect(items.map((i) => i.label)).toEqual(["Inbox", "Quotations", "Archive", "Rates", "Usage", "Settings"]);
+  it("Overview · Inbox · Quotations · Archive · Rates · Usage · Settings, each key and route once, every section non-empty", () => {
+    expect(items.map((i) => i.label)).toEqual(["Overview", "Inbox", "Quotations", "Archive", "Rates", "Usage", "Settings"]);
     expect(new Set(items.map((i) => i.key)).size).toBe(items.length);
     expect(new Set(items.map((i) => i.href)).size).toBe(items.length);
     expect(NAV.every((s) => s.items.length > 0)).toBe(true);
+  });
+
+  it("Overview is the first item and the landing page after sign-in; the inbox is one click away", () => {
+    expect(items[0]).toMatchObject({ key: "overview", href: "/", label: "Overview" });
+    expect(safeNextPath(null)).toBe("/"); // the magic link carries no next: the callback lands on "/"
+    expect(items[1]).toMatchObject({ key: "inbox", href: "/inbox", count: "inbox" });
+  });
+
+  it("an inbox link from before the overview (/?sel=…, /?f=…) still opens the inbox, with its query", () => {
+    expect(legacyInboxHref({ sel: "0c430000-0000-4000-8000-0000000000a1" })).toBe("/inbox?sel=0c430000-0000-4000-8000-0000000000a1");
+    expect(legacyInboxHref({ f: "awaiting", page: "2", after: "2026-01-01T00:00:00Z_x" })).toBe("/inbox?f=awaiting&page=2&after=2026-01-01T00%3A00%3A00Z_x");
+    expect(legacyInboxHref({ before: ["a", "b"] })).toBe("/inbox?before=a");
+    expect(legacyInboxHref({})).toBeNull();
+    expect(legacyInboxHref({ period: "7d" })).toBeNull();
+    expect(legacyInboxHref({ period: "7d", other: "x" })).toBeNull();
   });
 
   it("every route is a real page (no placeholders)", () => {

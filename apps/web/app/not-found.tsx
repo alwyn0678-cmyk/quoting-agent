@@ -12,7 +12,7 @@ export default function NotFound() {
         <h1 className="state-title">Page not found</h1>
         <p>There is nothing at this address. It may have moved, or the link is incomplete.</p>
         <div className="state-acts">
-          <Link href="/" className="btn primary">
+          <Link href="/inbox" className="btn primary">
             Go to the inbox
           </Link>
           <Link href="/rates" className="btn">

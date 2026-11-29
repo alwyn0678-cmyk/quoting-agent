@@ -15,13 +15,16 @@ import { isCarrierLabel } from "../../../../packages/agents/src/pipeline/setting
 
 // apps/web builds as CommonJS (no import.meta): resolve from this file's directory
 const MIGRATION = readFileSync(join(__dirname, "../../../../supabase/migrations/0040_company_settings_roles.sql"), "utf8");
+/** 0043 adds the company's time zone (the thirteenth key) and its one rule. */
+const MIGRATION_0043 = readFileSync(join(__dirname, "../../../../supabase/migrations/0043_overview_kpis.sql"), "utf8");
 
-/** Migration 0040's defaults as a document (= legacyTenantConfig, plus what later steps read). */
+/** The column defaults as a document (0040's = legacyTenantConfig, plus what later steps read; 0043's time zone). */
 const DEFAULTS: CompanySettingsDoc = {
   quote_currency: "EUR", reply_languages: ["en", "nl", "de", "es", "pt", "zh"], terms_ref: null,
   show_carriers: { sea: false, air: false, road: false }, carrier_labels: [], quote_validity_days: 14, margin_rules: [], fx_source: "ecb", fuel_sources: {},
   llm_caps: { per_call_usd: 0.5, daily_usd: 20, monthly_usd: 300 }, llm_enabled: true,
   retention: { raw_mail_days: 90, non_quote_mail_days: 30, pseudonymise_after_days: 90, receipts_years: 7, archive_of_record: false, commercial_years: 7, auto_purge: false },
+  time_zone: "UTC",
 };
 const draft = (over: Partial<SettingsDraft> = {}): SettingsDraft => ({ ...draftFromDoc(DEFAULTS), ...over });
 const rule = (over: Partial<MarginRuleDraft> = {}): MarginRuleDraft => ({ ...blankMarginRule(), id: "air-12", mode: "AIR", value: "12", ...over });
@@ -38,10 +41,34 @@ describe("P3a-1 settings — the form's lists are core's and the database's", ()
     expect([...CATEGORIES]).toEqual(ChargeCategorySchema.options);
     expect([...KINDS]).toEqual(MarginRuleWireSchema.shape.kind.options);
   });
-  it("the document has exactly the keys update_company_settings requires", () => {
+  it("the document has exactly the keys update_company_settings requires (0040's twelve and 0043's time zone)", () => {
     const keys = MIGRATION.match(/c_keys\s+constant text\[\] := array\[([^\]]*)\]/)![1]!;
-    expect([...SETTINGS_KEYS].sort()).toEqual([...keys.matchAll(/'([^']*)'/g)].map((m) => m[1]).sort());
+    const added = [...MIGRATION_0043.matchAll(/if not p \? '([a-z_]+)' then/g)].map((m) => m[1]!);
+    expect(added).toEqual(["time_zone"]);
+    expect([...SETTINGS_KEYS].sort()).toEqual([...[...keys.matchAll(/'([^']*)'/g)].map((m) => m[1]!), ...added].sort());
     expect(Object.keys(DEFAULTS).sort()).toEqual([...SETTINGS_KEYS].sort());
+  });
+});
+
+describe("0043 settings — the company's time zone", () => {
+  it("round-trips, and a valid IANA zone (one, two or three parts) is accepted as typed, trimmed", () => {
+    expect(docFromDraft(draftFromDoc(DEFAULTS))).toEqual({ ok: true, doc: DEFAULTS });
+    for (const z of ["Europe/Amsterdam", "America/Argentina/Buenos_Aires", "Etc/GMT+5", "UTC"]) {
+      const r = docFromDraft(draft({ time_zone: ` ${z} ` }));
+      expect(r.ok && r.doc.time_zone, z).toBe(z);
+    }
+  });
+  it("an unknown or malformed zone is refused on the field, naming it", () => {
+    for (const z of ["Mars/Olympus", "europe/amsterdam", "CET", "posix/Europe/Amsterdam", "", "Europe/Amsterdam/Zuid/Oost"]) {
+      expect(errorsOf(draft({ time_zone: z })).time_zone, z).toMatch(/time zone/i);
+    }
+  });
+  it("the posted draft must carry it as text", () => {
+    const d = draft({ time_zone: "Asia/Singapore" });
+    expect(draftFromJson(JSON.stringify(d))!.time_zone).toBe("Asia/Singapore");
+    expect(draftFromJson(JSON.stringify({ ...d, time_zone: 7 }))).toBeNull();
+    const { time_zone: _omitted, ...without } = d;
+    expect(draftFromJson(JSON.stringify(without))).toBeNull();
   });
 });
 

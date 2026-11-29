@@ -74,6 +74,14 @@ begin
     ('request_provenance',       false, true,  false),
     -- (0041) internal to request_provenance: which source references may be shown — no API role.
     ('provenance_source_ref',    false, false, false),
+    -- browser read (0043): the Overview's aggregates (counts, medians, AI spend) for the caller's own tenant — SECURITY
+    -- DEFINER, role-checked inside; no address, body or quote amount (dash_overview_kpis.sql).
+    ('overview_kpis',            false, true,  false),
+    -- (0043) its body: takes any tenant, so no API role — only the guarded wrapper runs it (as its owner).
+    ('overview_kpis_at',         false, false, false),
+    -- (0043) the company time zone: the one rule, and 0040's check for the other twelve settings — internal, no API role.
+    ('company_time_zone_ok',     false, false, false),
+    ('company_settings_problems_0040', false, false, false),
     -- trusted worker RPCs (service_role only).
     ('persist_run_outcome',      false, false, true),
     ('advance_poll_cursor',      false, false, true),
