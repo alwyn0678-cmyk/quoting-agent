@@ -46,18 +46,6 @@
       "height": 1000
     },
     {
-      "file": "approve.webp",
-      "title": "The approval",
-      "caption": "Nothing is sent until a person approves exactly this reply.",
-      "alt": "The end of the drafted Dutch reply, the notice that the email held an injection attempt and the price was computed by code, and the Approve & send reply button.",
-      "shows": "The m22 quote's drafted reply, from its closing conditions to the signature, the injection notice and the approve button. Cropped below the reply's option lines: the trial drafts its seeded quotes with the mock tenant's own configuration, which names carriers, while the Settings page shows the database's settings, which do not.",
-      "captured": "2026-11-28",
-      "figures": [],
-      "width": 1376,
-      "height": 632,
-      "fit": true
-    },
-    {
       "file": "rates-review.webp",
       "title": "A rate import, under review",
       "caption": "Each warning acknowledged by name before activation.",
@@ -93,23 +81,6 @@
       ],
       "width": 1600,
       "height": 712
-    },
-    {
-      "file": "settings.webp",
-      "title": "Company settings",
-      "caption": "Currency, validity, reply languages, carrier names, margins.",
-      "alt": "The company settings page: quote currency, quote validity in days, the reply languages ticked, the default language, and the carrier-name and margin rules.",
-      "shows": "Company settings, version 1, as the trial's migrations seed them: quoting, replies, carrier names (none) and margin rules (none).",
-      "captured": "2026-11-28",
-      "figures": [
-        "Version 1",
-        "EUR",
-        "14 days validity",
-        "6 reply languages ticked",
-        "28/11/2026, 16:03:26 UTC"
-      ],
-      "width": 1600,
-      "height": 1000
     }
   ]
 }

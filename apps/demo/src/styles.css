@@ -493,15 +493,9 @@ h2 {
 }
 
 h1 em,
-h2 em,
-.serif-accent {
+h2 em {
   font-style: italic;
   color: var(--accent);
-}
-
-h2 .dim,
-.h1-dim {
-  color: var(--ink-3);
 }
 
 .lede {
@@ -555,7 +549,6 @@ h2 .dim,
   color: var(--ink);
 }
 
-.button-secondary,
 .button-ghost {
   background: var(--surface);
   color: var(--ink);
@@ -569,7 +562,6 @@ h2 .dim,
   font-size: 0.9375rem;
 }
 
-.button-secondary:hover,
 .button-ghost:hover {
   box-shadow: 0 0 0 1px var(--line-2), 0 4px 12px -4px rgba(25, 24, 21, 0.12);
 }
@@ -664,30 +656,6 @@ h2 .dim,
   color: var(--human);
 }
 
-.dot {
-  flex: none;
-  width: 7px;
-  height: 7px;
-  border-radius: 999px;
-  background: currentColor;
-}
-
-.dot-untrusted {
-  background: var(--untrusted);
-}
-
-.dot-code {
-  background: var(--accent);
-}
-
-.dot-guard {
-  background: var(--guard);
-}
-
-.dot-human {
-  background: var(--human);
-}
-
 .code {
   padding: 1px 6px;
   border-radius: 6px;
@@ -708,15 +676,6 @@ h2 .dim,
   .section {
     padding-block: 168px;
   }
-}
-
-.section-head {
-  max-width: 860px;
-  margin-bottom: 40px;
-}
-
-.section-head h2 {
-  margin-top: 16px;
 }
 
 .loading,
@@ -1701,10 +1660,6 @@ h2 .dim,
 .page-head .lede {
   margin-top: 24px;
   font-size: 1.125rem;
-}
-
-.h1-dim {
-  color: var(--ink-3);
 }
 
 /* ==== Docs pages =========================================================================================== */
@@ -5259,44 +5214,7 @@ pre.yaml:focus-visible {
   }
 }
 
-.ri-shots .shot-frame img {
-  aspect-ratio: auto;
-  object-fit: initial;
-}
-
-/* ==== Small print: the facts' date, the terminal's capture note and its fallback ============================ */
-
-.facts-asof {
-  margin-top: 40px;
-  color: var(--ink-3);
-}
-
-.facts-asof + .facts {
-  margin-top: 12px;
-}
-
-.term-note {
-  margin-top: 12px;
-  color: var(--ink-3);
-  font-size: 0.8125rem;
-  line-height: 1.55;
-}
-
-.term-fallback {
-  padding: 24px;
-  color: var(--ink-2);
-  font-size: 0.9375rem;
-  line-height: 1.7;
-}
-
-.foot-plain {
-  display: inline-flex;
-  align-items: center;
-  min-height: 44px;
-  padding: 0 10px;
-}
-
-/* ==== Forced colours: what backgrounds and glows say, outlines say instead ================================= */
+/* ==== Forced colours: what fills and soft shadows say, outlines and borders say instead ==================== */
 
 @media (forced-colors: active) {
   :focus-visible {
@@ -5304,19 +5222,13 @@ pre.yaml:focus-visible {
   }
 
   .card[aria-pressed="true"],
-  .lane-item[data-active="true"],
+  .marker[aria-pressed="true"],
   .docs-nav a[aria-current="page"],
-  .nav-links a[aria-current="page"],
+  .links a[aria-current="page"],
   .menu-panel a[aria-current="page"],
-  .st[data-current="true"] {
+  .rail-step[aria-current="step"] {
     outline: 2px solid Highlight;
     outline-offset: 2px;
-  }
-
-  .replay-dot[data-shown="true"] > span,
-  .replay-dot[aria-current="step"] > span {
-    background: Highlight;
-    forced-color-adjust: none;
   }
 
   mark,
@@ -5332,14 +5244,32 @@ pre.yaml:focus-visible {
     color: HighlightText;
   }
 
+  /* Controls drawn by a shadow ring get a real border. */
   .button-primary,
-  .replay-play {
+  .button-ghost,
+  .gh,
+  .copy,
+  .doc-link,
+  .card,
+  .menu > summary {
     border: 1px solid ButtonText;
+  }
+
+  /* Surfaces drawn by a shadow get a hairline. */
+  .frame,
+  .ledger,
+  .run,
+  .win,
+  .spec,
+  .proof-chip,
+  .shot-frame,
+  .menu-panel {
+    outline: 1px solid CanvasText;
   }
 }
 
-/* ==== Reduced motion: every animation and transition stops; the replays, the terminal and the reveals all
-   rest on their final frame (their scripts check the same preference). ==================================== */
+/* ==== Reduced motion: every animation and transition stops; the entrance and the reveals rest on their final
+   frame (motion.ts checks the same preference). ============================================================ */
 
 @media (prefers-reduced-motion: reduce) {
   *,
@@ -5355,11 +5285,6 @@ pre.yaml:focus-visible {
 
   .js [data-reveal]:not([data-revealed]) {
     opacity: 1;
-    transform: none;
-    filter: none;
-  }
-
-  .js .ev:not([data-revealed]) .ev-bar {
     transform: none;
   }
 }

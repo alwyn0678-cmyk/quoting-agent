@@ -796,14 +796,25 @@ describe("demo site — figures come from the data", () => {
 describe("demo site — finite motion", () => {
   const css = readFileSync(join(DEMO, "src/styles.css"), "utf8");
 
-  it("no animation repeats forever: every loop stops within 5 s and rests", () => {
+  it("nothing loops: every animation plays once (none names a repeat count, none is infinite)", () => {
     expect(css).not.toMatch(/\binfinite\b/);
-    // Each repeating animation names a count, and count × duration (plus its delay) stays within 5 s.
-    for (const m of css.matchAll(/animation:\s*[\w-]+\s+([\d.]+)(m?s)[^;]*?(?:\s([\d.]+)(m?s))?\s+(\d+)\s*;/g)) {
-      const ms = (v: string, u: string) => Number(v) * (u === "s" ? 1000 : 1);
-      const total = ms(m[1]!, m[2]!) * Number(m[5]) + (m[3] ? ms(m[3], m[4]!) : 0);
-      expect(total, m[0]).toBeLessThanOrEqual(5000);
+    const shorthands = [...css.matchAll(/animation:\s*([^;]+);/g)].map((m) => m[1]!);
+    expect(shorthands.length).toBeGreaterThan(0);
+    // A bare number in the shorthand is an iteration count.
+    for (const a of shorthands) expect(a.split(/\s+/).filter((t) => /^\d+(\.\d+)?$/.test(t)), a).toEqual([]);
+    // The one iteration count set anywhere is the reduced-motion reset to 1.
+    expect([...css.matchAll(/animation-iteration-count:\s*([^;!]+)/g)].map((m) => m[1]!.trim())).toEqual(["1"]);
+  });
+
+  it("each animation is short: every one finishes within a second and a half, its delay included", () => {
+    const ms = (v: string) => (v.endsWith("ms") ? Number(v.slice(0, -2)) : Number(v.slice(0, -1)) * 1000);
+    for (const m of css.matchAll(/animation:\s*([^;]+);/g)) {
+      const times = m[1]!.split(/\s+/).filter((t) => /^[\d.]+m?s$/.test(t)).map(ms);
+      expect(times.reduce((a, b) => a + b, 0), m[0]).toBeLessThanOrEqual(1500);
     }
+    // Longhand overrides too: the longest duration after the latest delay.
+    const all = (prop: string) => [...css.matchAll(new RegExp(`${prop}:\\s*([\\d.]+m?s)`, "g"))].map((m) => ms(m[1]!));
+    expect(Math.max(...all("animation-duration")) + Math.max(...all("animation-delay"))).toBeLessThanOrEqual(1500);
   });
 });
 

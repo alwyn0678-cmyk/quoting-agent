@@ -2,18 +2,20 @@
 
 A static, keyless site built from recorded QuoteAgent runs: no server, no API key, no analytics. The data in
 `public/data/` is produced by the real v2 pipeline in replay mode (recorded model responses, the pinned mock world).
-Every forwarder, carrier, rate and customer is fictional. The look is direction "Control tower" (near-black navy, a
-teal glow); type is Geist and Geist Mono, self-hosted WOFF2 (Latin subset, SIL OFL; see NOTICE).
+Every forwarder, carrier, rate and customer is fictional. The look is "Product-real (light)": a warm-white ground,
+one teal accent, the real dashboard shown flat. Type is Newsreader (its 72 pt optical size, regular and italic,
+instanced at build time from `@fontsource-variable/newsreader` by `scripts/fonts.ts`) for display and Geist for
+text, self-hosted WOFF2 (Latin subset, SIL OFL; see NOTICE); codes and cells use the system monospace.
 
 ## Pages
 
-- **Home** (`index.html`): the hero over the real dashboard (a product shot of the m22 quote, taken on a local trial
-  stack) with the m22 run card, which replays the price-injection run in four beats built only from its exported
-  trace (`src/beats.ts`, `src/replay.ts`; the final frame is the static default, reduced motion never autoplays).
-  Then the pipeline played station by station from the same trace (`src/pipeline.ts`), a lane map of every recorded
-  run (`src/lanes.ts`, held to the traces by a test; picking a lane shows its total or why it stopped), "Run it
-  yourself" (a terminal that types the CLI's real replay-mode output for m29, `public/data/terminal/`), the evals
-  and a gallery of the dashboard (`public/shots/`).
+- **Home** (`index.html`), five sections: the hero over the real dashboard (the m22 quote, taken on a local trial
+  stack, flat in a CSS laptop); how it works in three steps, each with what it did in the m22 run; the evals (the
+  scorecard, four recorded quotes from the index, the dated facts); the injection run, its demand struck against
+  code's quote (`src/hero.ts`, every value from the exported trace); and the way in, with a "Run it yourself" card
+  holding the real keyless clone and replay commands (`src/commands.ts`, the m29 command from
+  `public/data/terminal/`) and a copy button, no output. Motion is one soft reveal a section, none under reduced
+  motion.
 - **Recorded runs** (`runs/`): pick an email, follow it through the pipeline. Hovering or focusing an extracted
   value highlights its verbatim words in the email (`src/brush.ts`: exact substrings only, never fuzzy).
   `?example=<id>` deep-links a run; an old `?example=…#examples` link to the home page redirects here.
@@ -63,10 +65,10 @@ npm run build      # static files in dist/, then scripts/check-build.mjs: every 
 DEMO_BASE=/ DEMO_SITE_URL=https://<host>/ npm run build   # served at a domain root (Vercel sets VERCEL_PROJECT_PRODUCTION_URL)
 npx vite preview   # serve dist/ at http://localhost:4173/quoting-agent/
 npm run typecheck
-npm run smoke      # server-renders the hero, the pipeline, the lane map, the terminal, every run, the walkthrough
-                   # and the docs (figures, links, the repository flag; every number on the home page from the
-                   # recorded data), then the motion check: in a DOM (happy-dom), nothing autoplays, reveals or
-                   # glows under reduced motion
+npm run smoke      # server-renders the home page, every run, the walkthrough and the docs (figures, links, the
+                   # repository flag; every number on the home page from the recorded data), then the motion
+                   # check: in a DOM (happy-dom), every reveal shows at once under reduced motion, nothing plays,
+                   # types or counts, and the copy button copies exactly the commands
 ```
 
 ## Publish
