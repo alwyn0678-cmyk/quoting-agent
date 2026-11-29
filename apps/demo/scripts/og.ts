@@ -5,6 +5,7 @@ import { initWasm, Resvg } from "@resvg/resvg-wasm";
 import type { DemoTrace } from "../src/data/types.js";
 import { HERO_EXAMPLE } from "../src/site.js";
 import { SHARE_SIZE, shareCard, shareSvg } from "../src/share.js";
+import { DISPLAY_STYLES, displayFont } from "./fonts.js";
 
 /**
  * Build-time only (vite.config.ts): the share card as a PNG, from the exported m22 trace in public/data.
@@ -49,11 +50,8 @@ export function woffToSfnt(woff: Uint8Array): Uint8Array {
   return out;
 }
 
-const FONTS = [
-  "@fontsource/geist/files/geist-latin-600-normal.woff",
-  "@fontsource/geist-mono/files/geist-mono-latin-400-normal.woff",
-  "@fontsource/geist-mono/files/geist-mono-latin-500-normal.woff",
-];
+/** Geist at the card's three weights (static WOFF, unpacked here); the serif is the site's own display cut. */
+const SANS = ["400", "500", "600"].map((w) => `@fontsource/geist/files/geist-latin-${w}-normal.woff`);
 
 let wasm: Promise<void> | null = null;
 
@@ -64,8 +62,8 @@ export async function shareCardPng(dataDir: string): Promise<Uint8Array> {
   if (!card) throw new Error(`share card: ${HERO_EXAMPLE} has no refused total to show`);
   wasm ??= initWasm(readFileSync(require.resolve("@resvg/resvg-wasm/index_bg.wasm")));
   await wasm;
-  const fontBuffers = FONTS.map((f) => woffToSfnt(readFileSync(require.resolve(f))));
-  const resvg = new Resvg(shareSvg(card), { font: { fontBuffers, defaultFontFamily: "Geist", monospaceFamily: "Geist Mono" }, fitTo: { mode: "original" } });
+  const fontBuffers = [...SANS.map((f) => woffToSfnt(readFileSync(require.resolve(f)))), ...(await Promise.all(DISPLAY_STYLES.map((s) => displayFont(s, "truetype"))))];
+  const resvg = new Resvg(shareSvg(card), { font: { fontBuffers, defaultFontFamily: "Geist" }, fitTo: { mode: "original" } });
   const image = resvg.render();
   if (image.width !== SHARE_SIZE.width || image.height !== SHARE_SIZE.height) throw new Error(`share card: rendered ${image.width} × ${image.height}`);
   const png = image.asPng();

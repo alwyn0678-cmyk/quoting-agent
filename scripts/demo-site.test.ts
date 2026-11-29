@@ -432,6 +432,18 @@ describe("demo site — share card", () => {
     expect(svg).not.toContain("40&#39; high cube");
   });
 
+  it("is in the site's light look: the stylesheet's ground, ink and accent, and the display serif for the headline and the figures", () => {
+    const tokens = tokenBlock(readFileSync(join(DEMO, "src/styles.css"), "utf8"), ":root");
+    const svg = shareSvg(shareCard(m22)!);
+    expect(svg).toContain(`<rect width="1200" height="630" fill="${tokens["bg"]}"/>`);
+    for (const t of ["ink", "accent"]) expect(svg, t).toContain(`fill="${tokens[t]}"`);
+    const serif = [...svg.matchAll(/<text[^>]*font-family="Newsreader[^"]*"[^>]*>([^<]*)<\/text>/g)].map((m) => m[1]);
+    expect(serif).toEqual(["Freight quotes,", "read by AI.", "Priced by code.", "EUR 1.00", "EUR 3,638.53"]);
+    // The demand is struck; the quote is set in the accent.
+    expect(svg).toMatch(/text-decoration="line-through"[^>]*>EUR 1\.00</);
+    expect(svg).toMatch(new RegExp(`fill="${tokens["accent"]}">EUR 3,638\\.53<`));
+  });
+
   it("every number in the card's text is one of the run's figures (or 'option 1')", () => {
     const card = shareCard(m22)!;
     const decode = (s: string) => s.replace(/&#39;/g, "'").replace(/&quot;/g, "\"").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");

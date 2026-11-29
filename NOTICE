@@ -46,8 +46,8 @@ Fonts (the public demo, apps/demo) — SIL Open Font License, Version 1.1 (https
     BSD-3-Clause) to the 72 pt optical size at weight 400, keeping every code point of the Latin subset.
     That makes the shipped files a Modified Version under the OFL; Newsreader declares no Reserved Font
     Name, and the files stay under the OFL 1.1.
-  The share card (og.png) is rendered at build time with the static @fontsource/geist 5.3.0 (weight 600)
-  and @fontsource/geist-mono 5.3.0 (400 and 500), unpacked from WOFF to TrueType in memory, not
-  redistributed.
+  The share card (og.png) is rendered at build time with the static @fontsource/geist 5.3.0 (weights 400,
+  500 and 600, unpacked from WOFF to TrueType in memory) and the same Newsreader instance as TrueType; the
+  font files are not redistributed, only the rendered image.
   The full licence text ships with each package (node_modules/<package>/LICENSE). The fonts may be used,
   bundled and redistributed with software; they may not be sold by themselves.
