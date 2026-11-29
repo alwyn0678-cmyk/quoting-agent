@@ -26,10 +26,11 @@ import { reasonLabel } from "../../apps/web/src/lib/format.js";
 import { runFixture } from "../../evals/run-fixture.js";
 import { scoreFixture, type Fixture } from "../../evals/score.js";
 import type {
-  Amount, Attack, Checks, DemoIndex, DemoIndexEntry, DemoTrace, Extraction, FxUsed, Group, Guard, OptionLine, PricedOption, Pricing, Stage, Working,
+  Amount, Attack, Checks, DemoIndex, TerminalRecording, DemoIndexEntry, DemoTrace, Extraction, FxUsed, Group, Guard, OptionLine, PricedOption, Pricing, Stage, Working,
 } from "../../apps/demo/src/data/types.js";
 import { DEMO_EXAMPLES, type DemoExample } from "./examples.js";
 import { buildIngestData, type IngestData } from "./ingest.js";
+import { recordTerminal } from "./terminal.js";
 
 /**
  * The public demo's data (scripts/build-demo-data.ts): each curated fixture is run through the real v2
@@ -61,6 +62,8 @@ export interface DemoData {
   runs: { id: string; output: AgentOutputV2 }[];
   /** The rate-import walkthrough (scripts/demo/ingest.ts). */
   ingest: IngestData;
+  /** The "Run it yourself" terminal: one real CLI run in replay mode (scripts/demo/terminal.ts). */
+  terminal: TerminalRecording;
 }
 
 const LANGUAGE_NAMES: Record<string, string> = { en: "English", nl: "Dutch", de: "German", es: "Spanish", pt: "Portuguese", zh: "Chinese", fr: "French" };
@@ -101,16 +104,17 @@ export async function buildDemoData(examples: readonly DemoExample[] = DEMO_EXAM
     source: { replayed: true, model: EXTRACTION_MODEL, prompt_version: [...versions][0]!, examples: traces.length },
     groups: GROUPS.map((g) => ({ ...g, examples: traces.filter((t) => t.group === g.key).map(indexEntry) })),
   };
-  return { index, traces, runs, ingest: await buildIngestData() };
+  return { index, traces, runs, ingest: await buildIngestData(), terminal: recordTerminal() };
 }
 
 /** File name (relative to the data directory) → its JSON text. */
-export function demoFiles(data: Pick<DemoData, "index" | "traces" | "ingest">): Record<string, string> {
+export function demoFiles(data: Pick<DemoData, "index" | "traces" | "ingest" | "terminal">): Record<string, string> {
   const json = (v: unknown) => `${JSON.stringify(v, null, 2)}\n`;
   const files: Record<string, string> = { "index.json": json(data.index) };
   for (const t of data.traces) files[`traces/${t.id}.json`] = json(t);
   files["ingest/index.json"] = json(data.ingest.index);
   for (const w of data.ingest.walkthroughs) files[`ingest/${w.id}.json`] = json(w);
+  files[`terminal/${data.terminal.id}.json`] = json(data.terminal);
   return files;
 }
 

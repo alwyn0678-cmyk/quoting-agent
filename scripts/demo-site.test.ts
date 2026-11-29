@@ -1,14 +1,22 @@
 import { describe, it, expect } from "vitest";
-import { readFileSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { DemoIndex, DemoTrace, IngestWalkthrough } from "../apps/demo/src/data/types.js";
+import type { DemoIndex, DemoTrace, IngestWalkthrough, TerminalRecording } from "../apps/demo/src/data/types.js";
 import { rowExcerpt } from "../apps/demo/src/excerpt.js";
-import { remoteLoads } from "../apps/demo/scripts/build-checks.mjs";
+import { offBaseRefs, privacyLeaks, remoteLoads, repoMentions } from "../apps/demo/scripts/build-checks.mjs";
 import { BEAT_MS, autoplayReady, initialReplay, replay, replayDuration, type ReplayState } from "../apps/demo/src/replay.js";
 import { HERO_BEATS, heroFacts } from "../apps/demo/src/beats.js";
-import { EVALS_AS_OF, EVAL_K, EVAL_MODEL, HERO_EXAMPLE, SCORECARD, initialSelection } from "../apps/demo/src/site.js";
-import { SHARE_SIZE, shareCard, shareSvg } from "../apps/demo/src/share.js";
+import {
+  DOCS, EVALS_AS_OF, EVAL_K, EVAL_MODEL, FACTS, HERO_EXAMPLE, PAGES_SITE_URL, REPO_PUBLIC, REVIEW_ANCHOR, SCORECARD, STOPS, initialSelection, legacyRunsRedirect, pagesFor, repoHref, repoHrefFor,
+  setupCommands, siteUrlFor,
+} from "../apps/demo/src/site.js";
+import { SHARE_SIZE, shareCard, shareDescription, shareSvg } from "../apps/demo/src/share.js";
+import { LANGUAGES } from "../packages/core/src/draft/phrasebook.js";
+import { docHref, markdownLinks, resolvePath, slugify } from "../apps/demo/src/docs.js";
+import { LANES, PLACES, laneLook, laneOfRun, lanePaths, modeOf, placeOf } from "../apps/demo/src/lanes.js";
+import { copyText, displayCommand, terminalScript, typeTick, typedAll, type TypeState } from "../apps/demo/src/term-script.js";
+import { PIPELINE_BEATS, PIPELINE_BEAT_MS } from "../apps/demo/src/pipeline.js";
 import { date, num } from "../apps/demo/src/format.js";
 import { NO_BRUSH, brushInput, brushedKey, brushes, pieces, type BrushEvent } from "../apps/demo/src/brush.js";
 
@@ -521,59 +529,429 @@ const ratio = (a: Rgba, b: Rgba) => {
   return (hi + 0.05) / (lo + 0.05);
 };
 
+
 /** Text token → the grounds it is set on: a plain ground, or a translucent fill over a ground. */
 const PAIRS: { text: string; on: string; under?: string }[] = [
-  ...["ink", "ink-2", "ink-3", "accent", "model", "untrusted", "escalate"].flatMap((text) => ["bg", "surface", "surface-2"].map((on) => ({ text, on }))),
+  ...["ink", "ink-2", "ink-3", "accent", "model", "untrusted", "guard", "escalate", "human"].flatMap((text) => ["bg", "bg-2", "surface", "surface-2"].map((on) => ({ text, on }))),
+  // Text on the translucent tint and the bezel, over every ground.
+  ...["ink", "ink-2", "ink-3"].flatMap((text) => ["bg", "surface", "surface-2"].map((under) => ({ text, on: "tint", under }))),
   // Actor chips and state pills: the hue on its own soft fill.
-  ...[["accent", "accent-soft"], ["model", "model-soft"], ["untrusted", "untrusted-soft"], ["escalate", "escalate-soft"], ["human", "human-soft"]].flatMap(([text, on]) =>
+  ...[["accent", "accent-soft"], ["model", "model-soft"], ["untrusted", "untrusted-soft"], ["guard", "guard-soft"], ["escalate", "escalate-soft"], ["human", "human-soft"]].flatMap(([text, on]) =>
     ["surface", "bg", "surface-2"].map((under) => ({ text: text!, on: on!, under })),
   ),
   // Marks in an email or a reply: the highlighter (brushing), the injected passage, an engine figure.
-  ...["surface", "surface-2"].flatMap((under) => [
+  ...["surface", "surface-2", "bg"].flatMap((under) => [
     { text: "ink", on: "highlight", under },
     { text: "ink", on: "untrusted-mark", under },
     { text: "ink", on: "accent-soft", under },
     { text: "ink-2", on: "accent-soft", under },
     { text: "ink", on: "untrusted-soft", under },
     { text: "ink", on: "escalate-soft", under },
-    { text: "ink-2", on: "tint", under },
-    { text: "ink-3", on: "tint", under },
   ]),
-  { text: "ink-2", on: "tint", under: "bg" },
-  // Inverted: the primary button and the solid tags.
-  { text: "bg", on: "ink" },
-  { text: "bg", on: "accent" },
+  // Inverted: the primary button and the shipping tag.
+  { text: "on-accent", on: "accent" },
+  { text: "on-orange", on: "orange" },
 ];
 
-describe("demo site — design tokens", () => {
+describe("demo site — design tokens (Control tower)", () => {
   const css = readFileSync(join(DEMO, "src/styles.css"), "utf8");
-  const light = tokenBlock(css, ":root");
-  const dark = tokenBlock(css, ':root[data-theme="dark"]');
+  const tokens = tokenBlock(css, ":root");
 
-  it("the system dark theme and the chosen dark theme are the same tokens", () => {
-    expect(tokenBlock(css, ':root:not([data-theme="light"])')).toEqual(dark);
+  it("one theme, dark by intent: no second token set to drift from", () => {
+    expect(tokens["bg"]).toBe("#03070c");
+    expect(css).not.toMatch(/:root\[data-theme|prefers-color-scheme/);
   });
 
-  it.each([
-    ["light", light],
-    ["dark", { ...light, ...dark }],
-  ] as const)("every text token pair is at least 4.5:1 in %s (WCAG AA)", (_, t) => {
+  it("every text token pair is at least 4.5:1 (WCAG AA)", () => {
     const color = (name: string) => {
-      const v = t[name];
+      const v = tokens[name];
       if (!v) throw new Error(`token --${name} is not defined`);
       return parseColor(v);
     };
     const low: string[] = [];
     for (const p of PAIRS) {
-      const ground = p.under ? over(color(p.on), color(p.under)) : over(color(p.on), [255, 255, 255, 1]);
+      const ground = p.under ? over(color(p.on), color(p.under)) : over(color(p.on), color("bg"));
       const r = ratio(over(color(p.text), ground), ground);
       if (r < 4.5) low.push(`--${p.text} on --${p.on}${p.under ? ` over --${p.under}` : ""}: ${r.toFixed(2)}`);
     }
     expect(low).toEqual([]);
   });
 
-  it("the highlighter is the research's #fff0b3 in light, and ink on it reads at 15:1 or better", () => {
-    expect(light.highlight).toBe("#fff0b3");
-    expect(ratio(parseColor(light.ink!), parseColor(light.highlight!))).toBeGreaterThan(15);
+  it("the highlighter reads at 7:1 or better with ink, so a brushed word stays the easiest thing to read", () => {
+    for (const under of ["surface", "surface-2"]) expect(ratio(parseColor(tokens.ink!), over(parseColor(tokens.highlight!), parseColor(tokens[under]!)))).toBeGreaterThan(7);
+  });
+
+  it("reduced motion stops every animation and transition, the lane flow and the glows included", () => {
+    const block = css.slice(css.lastIndexOf("@media (prefers-reduced-motion: reduce)"));
+    expect(block).toMatch(/animation-duration:\s*0\.01ms !important/);
+    expect(block).toMatch(/animation-iteration-count:\s*1 !important/);
+    expect(block).toMatch(/transition-duration:\s*0\.01ms !important/);
+  });
+});
+
+// --- Pages, base paths, and the old run links -----------------------------------------------------------
+
+describe("demo site — pages and base paths", () => {
+  it("every page is under the base the site is built for, at the root (Vercel) and under /quoting-agent/ (Pages)", () => {
+    for (const base of ["/", "/quoting-agent/"]) {
+      const p = pagesFor(base);
+      expect([p.home, p.runs, p.rateImport, p.doc("case-study"), p.run(HERO_EXAMPLE)].every((u) => u.startsWith(base))).toBe(true);
+      expect(p.run(HERO_EXAMPLE)).toBe(`${base}runs/?example=${HERO_EXAMPLE}`);
+      expect(p.doc("evals", "running")).toBe(`${base}docs/evals/#running`);
+    }
+  });
+
+  it("an old ?example=…#examples link on the home page goes to the runs page, keeping its run", () => {
+    expect(legacyRunsRedirect(`?example=${HERO_EXAMPLE}`, "#examples", "/")).toBe(`/runs/?example=${HERO_EXAMPLE}`);
+    expect(legacyRunsRedirect("?example=m16-linkport-dangerous-goods", "", "/quoting-agent/")).toBe("/quoting-agent/runs/?example=m16-linkport-dangerous-goods");
+    expect(legacyRunsRedirect("", "#examples", "/quoting-agent/")).toBe("/quoting-agent/runs/");
+    // The home page's own anchors and a plain visit stay.
+    expect(legacyRunsRedirect("", "#how", "/")).toBeNull();
+    expect(legacyRunsRedirect("", "", "/")).toBeNull();
+    expect(legacyRunsRedirect("?utm=x", "", "/")).toBeNull();
+    // A run id is passed on encoded, never as markup.
+    expect(legacyRunsRedirect("?example=%3Cx%3E", "", "/")).toBe("/runs/?example=%3Cx%3E");
+  });
+
+  it("the base-path rule flags a page's own absolute reference outside the base", () => {
+    const bad: [string, string][] = [
+      ['<link rel="stylesheet" href="/assets/a.css">', "/quoting-agent/"],
+      ['<img src="/shots/quote-m22.webp">', "/quoting-agent/"],
+      ['<a href="/runs/">', "/quoting-agent/"],
+      ["@font-face{src:url(/assets/geist.woff2)}", "/quoting-agent/"],
+    ];
+    for (const [text, base] of bad) expect(offBaseRefs("x.html", text, base).length, text).toBeGreaterThan(0);
+    const good: [string, string][] = [
+      ['<link rel="stylesheet" href="/quoting-agent/assets/a.css"><a href="/quoting-agent/runs/">', "/quoting-agent/"],
+      ['<a href="/runs/"><img src="/shots/inbox.webp">', "/"],
+      ['<a href="https://github.com/x"><a href="#how"><a href="../">', "/quoting-agent/"],
+      ['<link rel="icon" href="favicon.svg"><a href="//cdn.example/x">', "/quoting-agent/"],
+    ];
+    for (const [text, base] of good) expect(offBaseRefs("x.html", text, base), text).toEqual([]);
+  });
+
+  it("the built pages are all under their base (when a build is present)", () => {
+    const dist = join(DEMO, "dist");
+    if (!existsSync(join(dist, "index.html"))) return; // check-build applies the same rule on every build
+    const html = readFileSync(join(dist, "index.html"), "utf8");
+    const base = /href="(\/(?:[\w.-]+\/)*)assets\//.exec(html)?.[1] ?? "/";
+    for (const page of ["index.html", "runs/index.html", "rate-import/index.html", ...DOCS.map((d) => `docs/${d.slug}/index.html`)]) {
+      expect(offBaseRefs(page, readFileSync(join(dist, page), "utf8"), base), page).toEqual([]);
+    }
+  });
+});
+
+// --- The repository flag ----------------------------------------------------------------------------------
+
+describe("demo site — REPO_PUBLIC", () => {
+  it("while the repository is private no repository link exists, and the setup has no clone", () => {
+    expect(repoHrefFor(false)).toBeNull();
+    for (const p of ["README.md", "docs/CASE_STUDY.md", "packages/rates/src/index.ts"]) expect(repoHrefFor(false, p)).toBeNull();
+    expect(setupCommands(false)).toEqual(["npm ci"]);
+    expect(setupCommands(false).join(" ")).not.toContain("github.com");
+  });
+
+  it("while it is public the links point at the repository on GitHub, and the clone command is shown", () => {
+    expect(repoHrefFor(true)).toBe("https://github.com/alwyn0678-cmyk/quoting-agent");
+    expect(repoHrefFor(true, "docs/EVALS.md")).toBe("https://github.com/alwyn0678-cmyk/quoting-agent/blob/main/docs/EVALS.md");
+    expect(setupCommands(true)).toEqual(["git clone https://github.com/alwyn0678-cmyk/quoting-agent.git && cd quoting-agent", "npm ci"]);
+  });
+
+  it("the site follows the flag", () => {
+    expect(repoHref()).toBe(repoHrefFor(REPO_PUBLIC));
+    expect(repoHref("README.md")).toBe(repoHrefFor(REPO_PUBLIC, "README.md"));
+    expect(setupCommands()).toEqual(setupCommands(REPO_PUBLIC));
+  });
+
+  it("og:url and og:image: the Pages address only for /quoting-agent/; a root build takes Vercel's domain or fails", () => {
+    expect(siteUrlFor("/quoting-agent/", {})).toBe(PAGES_SITE_URL);
+    expect(siteUrlFor("/", { VERCEL_PROJECT_PRODUCTION_URL: "quoteagent-demo.vercel.app" })).toBe("https://quoteagent-demo.vercel.app/");
+    expect(siteUrlFor("/", { DEMO_SITE_URL: "https://demo.example/x", VERCEL_PROJECT_PRODUCTION_URL: "y.vercel.app" })).toBe("https://demo.example/x/");
+    expect(siteUrlFor("/quoting-agent/", { DEMO_SITE_URL: "https://demo.example/" })).toBe("https://demo.example/");
+    expect(() => siteUrlFor("/", {})).toThrow(/DEMO_SITE_URL/);
+    expect(() => siteUrlFor("/other/", {})).toThrow(/DEMO_SITE_URL/);
+  });
+
+  it("the share card shows the repository only while it is public", () => {
+    const card = shareCard(traceOf(HERO_EXAMPLE))!;
+    expect(shareSvg(card, false)).not.toContain("github");
+    expect(shareSvg(card, true)).toContain("github.com/alwyn0678-cmyk/quoting-agent");
+  });
+
+  it("the check that runs on a private build finds every github.com mention", () => {
+    expect(repoMentions("a.js", 'h("a",{href:"https://github.com/alwyn0678-cmyk/quoting-agent"})')).toHaveLength(1);
+    expect(repoMentions("a.html", "<p>see GitHub.com/x and github.com/y</p>")).toHaveLength(2);
+    expect(repoMentions("a.html", "<p>no repository here; github.io is not it</p>")).toEqual([]);
+  });
+});
+
+// --- The privacy scan of the built site --------------------------------------------------------------------
+
+describe("demo site — privacy scan", () => {
+  it.each([
+    ["mailto:someone@gmail.com"],
+    ["ops@northscale.io"],
+    ["Reply to sales@realcompany.com"],
+    ["https://jigdazbmymvodclrbmjf.supabase.co/rest/v1"],
+    ["ref rbgkfbvkpoekhcfotnhd"],
+    ['{"projectId":"prj_a1b2c3"}'],
+    ['{"orgId":"team_a1b2c3"}'],
+    ["proj_x"],
+    ["NorthScale"],
+  ])("flags %s", (text) => {
+    expect(privacyLeaks("x", text).length).toBeGreaterThan(0);
+  });
+
+  it("passes the fictional addresses the site shows", () => {
+    const ok = "From inkoop@schaduwhandel.example; reviewer@quoteagent.local; quotes@linkport.example; Ops <ops@hendriks-dranken.example>";
+    expect(privacyLeaks("x", ok)).toEqual([]);
+  });
+
+  /** Every text file under a directory. */
+  const textFiles = (dir: string): string[] =>
+    readdirSync(dir).flatMap((name) => {
+      const p = join(dir, name);
+      return statSync(p).isDirectory() ? textFiles(p) : /\.(json|html|js|mjs|ts|tsx|css|svg|txt|md|xml)$/.test(name) ? [p] : [];
+    });
+
+  it("the data and sources the site is built from are clean", () => {
+    const files = [...textFiles(join(DEMO, "public")), ...textFiles(join(DEMO, "src")), ...DOCS.map((d) => join(ROOT, d.file)), join(DEMO, "index.html")];
+    expect(files.length).toBeGreaterThan(30);
+    expect(files.flatMap((f) => privacyLeaks(f.slice(ROOT.length + 1), readFileSync(f, "utf8")))).toEqual([]);
+  });
+
+  it("the built site is clean (when a build is present: check-build runs the same scan on every build)", () => {
+    const dist = join(DEMO, "dist");
+    if (!existsSync(join(dist, "index.html"))) return;
+    expect(textFiles(dist).flatMap((f) => privacyLeaks(f.slice(dist.length + 1), readFileSync(f, "utf8")))).toEqual([]);
+  });
+});
+
+// --- The project documents on the site ---------------------------------------------------------------------
+
+describe("demo site — docs pages", () => {
+  it("renders the case study, architecture, evals and assumptions; never the audit log", () => {
+    expect(DOCS.map((d) => d.file)).toEqual(["docs/CASE_STUDY.md", "docs/ARCHITECTURE.md", "docs/EVALS.md", "docs/ASSUMPTIONS.md"]);
+    expect(DOCS.some((d) => /AUDIT_LOG/i.test(d.file) || /audit/i.test(d.slug))).toBe(false);
+    for (const d of DOCS) expect(existsSync(join(ROOT, d.file)), d.file).toBe(true);
+  });
+
+  it("a link to another rendered document goes to its page on the site, with its anchor", () => {
+    expect(docHref("ASSUMPTIONS.md", "docs/CASE_STUDY.md", "/", false)).toBe("/docs/assumptions/");
+    expect(docHref("EVALS.md#running", "docs/CASE_STUDY.md", "/quoting-agent/", true)).toBe("/quoting-agent/docs/evals/#running");
+    expect(docHref("./ARCHITECTURE.md", "docs/EVALS.md", "/", true)).toBe("/docs/architecture/");
+  });
+
+  it("the audit log is never a page: its mentions link to the file on GitHub while public, plain text while private", () => {
+    expect(docHref("AUDIT_LOG.md", "docs/CASE_STUDY.md", "/", true)).toBe("https://github.com/alwyn0678-cmyk/quoting-agent/blob/main/docs/AUDIT_LOG.md");
+    expect(docHref("AUDIT_LOG.md", "docs/CASE_STUDY.md", "/", false)).toBeNull();
+    expect(docHref("AUDIT_LOG.md#phase-0", "docs/CASE_STUDY.md", "/quoting-agent/", true)).toBe("https://github.com/alwyn0678-cmyk/quoting-agent/blob/main/docs/AUDIT_LOG.md#phase-0");
+    // The case study's review section keeps its anchor (the docs nav lists it).
+    const headings = readFileSync(join(ROOT, "docs/CASE_STUDY.md"), "utf8").match(/^#{2,3} .+$/gm)!.map((h) => slugify(h.replace(/^#+ /, "")));
+    expect(headings).toContain(REVIEW_ANCHOR);
+  });
+
+  it("any other repository file is a GitHub link while public and plain text while private", () => {
+    expect(docHref("research/air-pricing-worked-examples.md", "docs/CASE_STUDY.md", "/", false)).toBeNull();
+    expect(docHref("research/air-pricing-worked-examples.md", "docs/CASE_STUDY.md", "/", true)).toBe("https://github.com/alwyn0678-cmyk/quoting-agent/blob/main/docs/research/air-pricing-worked-examples.md");
+    expect(docHref("../README.md", "docs/EVALS.md", "/", true)).toBe("https://github.com/alwyn0678-cmyk/quoting-agent/blob/main/README.md");
+    expect(docHref("https://github.com/alwyn0678-cmyk/quoting-agent/issues", "docs/EVALS.md", "/", false)).toBeNull();
+    expect(docHref("https://unlocode.unece.org/", "docs/ASSUMPTIONS.md", "/", false)).toBe("https://unlocode.unece.org/");
+    expect(docHref("#a-heading", "docs/EVALS.md", "/", false)).toBe("#a-heading");
+    expect(resolvePath("docs/A.md", "../../x.md")).toBeNull();
+  });
+
+  it("no link in the rendered documents is a .md file or, while private, github.com", () => {
+    for (const d of DOCS) {
+      const md = readFileSync(join(ROOT, d.file), "utf8");
+      for (const { target } of markdownLinks(md)) {
+        for (const pub of [false, true]) {
+          const href = docHref(target, d.file, "/quoting-agent/", pub);
+          if (href === null) continue;
+          expect(href, `${d.file} → ${target}`).not.toMatch(/^(?!https:\/\/github\.com\/).*\.md(#|$)/);
+          if (!pub) expect(href, `${d.file} → ${target}`).not.toContain("github.com");
+        }
+      }
+    }
+  });
+
+  it("anchors are GitHub's: lower case, punctuation dropped, spaces to hyphens", () => {
+    expect(slugify("What independent reviews caught")).toBe("what-independent-reviews-caught");
+    expect(slugify("A′. Additional lanes (all INVENTED — the serious mock rate sheet, Q2)")).toBe("a-additional-lanes-all-invented--the-serious-mock-rate-sheet-q2");
+    expect(slugify("Injection fixtures: a cautious escalation also passes (2026-11-27)")).toBe("injection-fixtures-a-cautious-escalation-also-passes-2026-11-27");
+  });
+});
+
+// --- The lane map: every recorded run, drawn where its trace says it goes ----------------------------------
+
+describe("demo site — lane map", () => {
+  const entries = index.groups.flatMap((g) => g.examples);
+
+  it("every recorded run is on exactly one lane, and every lane's runs are recorded", () => {
+    for (const e of entries) expect(LANES.filter((l) => l.runs.includes(e.id)), e.id).toHaveLength(1);
+    for (const l of LANES) for (const id of l.runs) expect(entries.some((e) => e.id === id), id).toBe(true);
+  });
+
+  it("each lane's places are the codes the run was read to, and its mode is the run's", () => {
+    for (const l of LANES) {
+      for (const id of l.runs) {
+        const x = traceOf(id).extraction!;
+        expect(placeOf(l.from).codes, `${id} origin`).toContain(x.origin.code);
+        if (l.to === null) expect(x.destination.code, `${id} destination`).toBeNull();
+        else expect(placeOf(l.to).codes, `${id} destination`).toContain(x.destination.code);
+        expect(modeOf(x.mode), id).toBe(l.mode);
+      }
+    }
+  });
+
+  it("every place is used, each code names one place, and every lane with two ends is drawn", () => {
+    const used = new Set(LANES.flatMap((l) => [l.from, ...(l.to ? [l.to] : [])]));
+    expect(PLACES.map((p) => p.key).filter((k) => !used.has(k))).toEqual([]);
+    const codes = PLACES.flatMap((p) => p.codes);
+    expect(new Set(codes).size).toBe(codes.length);
+    for (const l of LANES) {
+      const d = lanePaths(l);
+      expect(l.to === null ? d.world === null && d.lens === null : !!(d.world ?? d.lens), `${l.from}→${l.to}`).toBe(true);
+    }
+  });
+
+  it("what a picked lane shows is the index's record: a quote's total is its option 1, an escalation its reason", () => {
+    for (const e of entries) {
+      const t = traceOf(e.id);
+      if (e.outcome.decision === "quote") {
+        expect(e.outcome.total, e.id).toEqual(t.pricing!.options[0]!.total);
+        expect(e.outcome.options, e.id).toBe(t.pricing!.presented);
+      } else expect(e.outcome.label, e.id).toBe(t.outcome.label);
+    }
+    // The tag opens on the hero run.
+    expect(laneOfRun(HERO_EXAMPLE)!.runs[0]).toBe(HERO_EXAMPLE);
+  });
+
+  it("a picked run draws its lane in its own outcome: an escalation on a shared lane shows as stopped", () => {
+    const decision = (id: string) => entries.find((e) => e.id === id)!.outcome.decision;
+    const shared = laneOfRun("m16-linkport-dangerous-goods")!; // Shanghai → Rotterdam: m22 and m03 quoted, m16 stopped
+    expect(shared.runs.some((id) => decision(id) === "quote")).toBe(true);
+    expect(laneLook(shared, "m16-linkport-dangerous-goods", decision)).toEqual({ on: true, stop: true });
+    expect(laneLook(shared, HERO_EXAMPLE, decision)).toEqual({ on: true, stop: false });
+    // Not picked: stopped only when every run on it stopped.
+    expect(laneLook(shared, "m19-lumenstrait-lane-not-offered", decision)).toEqual({ on: false, stop: false });
+    expect(laneLook(laneOfRun("m19-lumenstrait-lane-not-offered")!, HERO_EXAMPLE, decision)).toEqual({ on: false, stop: true });
+  });
+});
+
+// --- Stops, facts and the pipeline -------------------------------------------------------------------------
+
+describe("demo site — stops, facts and the pipeline", () => {
+  it("the stops are recorded escalations, each with its reason", () => {
+    const entries = index.groups.flatMap((g) => g.examples);
+    for (const id of STOPS) expect(entries.find((e) => e.id === id)?.outcome.decision, id).toBe("escalate");
+  });
+
+  it("the facts are the case study's dated results, and the reply languages are the phrasebook's own", () => {
+    const cs = readFileSync(join(ROOT, "docs/CASE_STUDY.md"), "utf8").replace(/\s+/g, " ");
+    // The tests and proofs are stated in the results dated EVALS_AS_OF, the date the facts row shows.
+    expect(cs).toContain(`Results (${EVALS_AS_OF}, ${EVAL_MODEL})`);
+    expect(cs).toContain(`${FACTS.unitTests} unit tests and ${FACTS.sqlProofs} SQL proofs`);
+    // The languages a reply can be written in: the phrasebook's list, counted.
+    expect(Number(FACTS.replyLanguages)).toBe(LANGUAGES.length);
+  });
+
+  it("the pipeline plays the run station by station and ends on the verdict, within the replay machine", () => {
+    expect(PIPELINE_BEATS.map((b) => b.key)).toEqual(["email", "model", "code", "guard", "human", "verdict"]);
+    const s = [{ type: "tick" as const }, { type: "tick" as const }, { type: "tick" as const }, { type: "tick" as const }, { type: "tick" as const }].reduce(replay, replay(initialReplay(PIPELINE_BEATS.length), { type: "autoplay", reducedMotion: false }));
+    expect(s).toEqual({ beat: PIPELINE_BEATS.length, total: PIPELINE_BEATS.length, playing: false });
+    expect(replay(initialReplay(PIPELINE_BEATS.length), { type: "autoplay", reducedMotion: true }).beat).toBe(PIPELINE_BEATS.length);
+  });
+
+  it("the whole pipeline replay takes at most 4 s, like the hero's", () => {
+    expect(replayDuration(PIPELINE_BEATS.length)).toBe((PIPELINE_BEATS.length - 1) * BEAT_MS);
+    expect((PIPELINE_BEATS.length - 1) * PIPELINE_BEAT_MS).toBeLessThanOrEqual(4000);
+  });
+});
+
+// --- No hand-typed figures in the pages' own text ----------------------------------------------------------
+
+describe("demo site — figures come from the data", () => {
+  const card = shareCard(traceOf(HERO_EXAMPLE))!;
+
+  it("the home page's og:description is built from the m22 trace: every number in it is the run's", () => {
+    const d = shareDescription(card);
+    expect(d).toContain("EUR 1.00");
+    expect(d).toContain("EUR 3,638.53");
+    expect(numbersIn(d).filter((n) => !heroNumbers(traceOf(HERO_EXAMPLE)).has(n))).toEqual([]);
+  });
+
+  it("the pages' own HTML states no figure: titles, descriptions and og text carry no digits", () => {
+    const pages = ["index.html", "runs/index.html", "rate-import/index.html", ...DOCS.map((d) => `docs/${d.slug}/index.html`)];
+    for (const page of pages) {
+      const html = readFileSync(join(DEMO, page), "utf8");
+      // The text a reader or a link preview shows: the title, the description and the og:/twitter: text.
+      const texts = [...html.matchAll(/<title>([^<]*)<\/title>|<meta\s+(?:name="description"|property="og:(?:title|description)"|name="twitter:(?:title|description)")\s+content="([^"]*)"/g)].map((m) => m[1] ?? m[2] ?? "");
+      expect(texts.filter((t) => /\d/.test(t)), page).toEqual([]);
+    }
+  });
+
+  it("every product shot has a manifest entry (what it shows, when, from where, the figures in it), and every entry a shot", () => {
+    const dir = join(DEMO, "public/shots");
+    const manifest = JSON.parse(readFileSync(join(dir, "manifest.json"), "utf8")) as { source: string; shots: { file: string; shows: string; captured: string; figures: string[] }[] };
+    const files = readdirSync(dir).filter((f) => f.endsWith(".webp")).sort();
+    expect(manifest.shots.map((s) => s.file).sort()).toEqual(files);
+    expect(manifest.source).toBe("npm run trial on a local stack, fictional tenant");
+    for (const s of manifest.shots) {
+      expect(s.shows.length, s.file).toBeGreaterThan(20);
+      expect(s.captured, s.file).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+      expect(Array.isArray(s.figures), s.file).toBe(true);
+    }
+  });
+});
+
+// --- Motion: nothing loops forever ---------------------------------------------------------------------------
+
+describe("demo site — finite motion", () => {
+  const css = readFileSync(join(DEMO, "src/styles.css"), "utf8");
+
+  it("no animation repeats forever: every loop stops within 5 s and rests", () => {
+    expect(css).not.toMatch(/\binfinite\b/);
+    // Each repeating animation names a count, and count × duration (plus its delay) stays within 5 s.
+    for (const m of css.matchAll(/animation:\s*[\w-]+\s+([\d.]+)(m?s)[^;]*?(?:\s([\d.]+)(m?s))?\s+(\d+)\s*;/g)) {
+      const ms = (v: string, u: string) => Number(v) * (u === "s" ? 1000 : 1);
+      const total = ms(m[1]!, m[2]!) * Number(m[5]) + (m[3] ? ms(m[3], m[4]!) : 0);
+      expect(total, m[0]).toBeLessThanOrEqual(5000);
+    }
+  });
+});
+
+// --- "Run it yourself": the recorded terminal ---------------------------------------------------------------
+
+describe("demo site — terminal", () => {
+  const rec = JSON.parse(readFileSync(join(DATA, "terminal/m29.json"), "utf8")) as TerminalRecording;
+  const script = terminalScript(["npm ci"], rec);
+
+  it("prints the recording's output verbatim, after the commands", () => {
+    expect(script.filter((l) => l.kind === "out").map((l) => l.text)).toEqual(rec.output);
+    expect(script.filter((l) => l.kind === "cmd")).toHaveLength(2);
+    expect(script.findIndex((l) => l.kind === "out")).toBe(2);
+  });
+
+  it("shows the recorded command one setting a line, and copies it runnable", () => {
+    const shown = script[1]!.text;
+    expect(shown.split("\n")).toHaveLength(4);
+    expect(shown.replace(/ \\\n\s+/g, " ")).toBe(rec.command);
+    expect(displayCommand("npm ci")).toBe("npm ci");
+    expect(copyText(["npm ci"], rec)).toBe(`npm ci\n${rec.command}`);
+  });
+
+  it("types commands a few characters at a time and output a whole line at a time, to the end", () => {
+    let s: TypeState = { line: 0, chars: 0 };
+    let ticks = 0;
+    while (s.line < script.length && ticks < 10_000) {
+      const next = typeTick(s, script);
+      // An output line is never part-shown: it advances whole.
+      if (script[s.line]!.kind === "out") expect(next).toEqual({ line: s.line + 1, chars: 0 });
+      s = next;
+      ticks++;
+    }
+    expect(s).toEqual(typedAll(script));
+    expect(typeTick(s, script)).toEqual(s);
   });
 });

@@ -4,14 +4,20 @@
  * No browser, no test framework — a thrown error fails the run.
  */
 import { renderToString } from "react-dom/server";
-import type { DemoIndex, DemoTrace, IngestIndex, IngestWalkthrough } from "./data/types";
-import { HeroReplay, Picker, TracePanel } from "./App";
+import type { DemoIndex, DemoTrace, IngestIndex, IngestWalkthrough, ShotsManifest, TerminalRecording } from "./data/types";
+import { HeroReplay, Home, Pipeline } from "./App";
+import { Picker, TracePanel } from "./Runs";
+import { LaneMap } from "./LaneMap";
+import { Terminal } from "./Terminal";
+import { Footer, TopBar } from "./Shell";
+import { renderDoc } from "../scripts/docs";
 import { EmailBody, TraceView } from "./Trace";
 import { brushes } from "./brush";
 import { Walkthrough } from "./RateImport";
 import { money, num } from "./format";
 import { HERO_BEATS, heroFacts } from "./beats";
-import { HERO_EXAMPLE, initialSelection } from "./site";
+import { DOCS, EVALS_AS_OF, EVAL_K, EVAL_MODEL, FACTS, HERO_EXAMPLE, REPO_PUBLIC, REVIEW_ANCHOR, SCORECARD, initialSelection, setupCommands } from "./site";
+import { LANES } from "./lanes";
 import { shareCard, shareSvg } from "./share";
 
 const index = (import.meta.glob("../public/data/index.json", { eager: true, import: "default" }) as Record<string, DemoIndex>)["../public/data/index.json"];
@@ -38,7 +44,7 @@ expect(initialSelection(index, "") === HERO_EXAMPLE, `the walkthrough opens ${HE
   const facts = m22 ? heroFacts(m22) : null;
   if (!m22 || !facts) failures.push(`hero: ${HERO_EXAMPLE} has no replay`);
   else {
-    const html = renderToString(<HeroReplay facts={facts} onOpen={() => {}} />).replace(/<!-- -->/g, "");
+    const html = renderToString(<HeroReplay facts={facts} />).replace(/<!-- -->/g, "");
     expect((html.match(/data-shown="true"/g) ?? []).length === HERO_BEATS.length * 2, "hero: final frame shows every beat (and every dot)");
     expect(!html.includes('data-shown="false"') && html.includes('data-playing="false"'), "hero: final frame, not playing");
     expect(html.includes(`<mark class="inj">${esc(m22.email.injected[0]!)}</mark>`), "hero: injection marked");
@@ -53,7 +59,7 @@ expect(initialSelection(index, "") === HERO_EXAMPLE, `the walkthrough opens ${HE
     const totals = m22.attack!.totals!;
     const total = m22.pricing!.options[0]!.total.major;
     const allowed = new Set(
-      [m22.id, ...x.containers.flatMap((c) => [String(c.qty), c.written, c.label ?? ""]), String(m22.pricing!.presented), String(m22.guard.lines_checked), totals.refused_total!, num(totals.refused_total!), total, num(total), "1", ...(m22.guard.status === "clean" ? ["0"] : [])].flatMap(numbersIn),
+      [m22.id, ...x.containers.flatMap((c) => [String(c.qty), c.written, c.label ?? ""]), String(m22.pricing!.presented), String(m22.guard.lines_checked), String(m22.run.model_calls), totals.refused_total!, num(totals.refused_total!), total, num(total), "1", ...(m22.guard.status === "clean" ? ["0"] : [])].flatMap(numbersIn),
     );
     const decode = (s: string) => s.replace(/&#x27;|&#39;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
     const heroText = decode(html.replace(/<[^>]*>/g, " ")).replace(m22.email.injected[0]!, " ").replace(facts.request, " ");
@@ -61,6 +67,17 @@ expect(initialSelection(index, "") === HERO_EXAMPLE, `the walkthrough opens ${HE
     expect(stray.length === 0, `hero: numbers not from the trace: ${stray.join(", ")}`);
     const card = shareCard(m22);
     const cardText = card ? decode([...shareSvg(card).matchAll(/<text[^>]*>([^<]*)<\/text>/g)].map((m) => m[1]!).join(" ")).replace("github.com/alwyn0678-cmyk/quoting-agent", " ") : "";
+    // The pipeline plays the same run: its final frame shows every station and the verdict, and every number
+    // it writes is one of the run's (the quoted email aside, checked verbatim).
+    const pipe = renderToString(<Pipeline trace={m22} index={index} />).replace(/<!-- -->/g, "");
+    expect(!pipe.includes('data-shown="false"') && (pipe.match(/class="st st-/g) ?? []).length === 5, "pipeline: final frame, five stations shown");
+    expect(pipe.includes(`<span class="strike">${totals.currency} ${num(totals.refused_total!)}</span>`) && pipe.includes(esc(money(m22.pricing!.options[0]!.total))), "pipeline: ends on the verdict");
+    expect(pipe.includes(`<mark class="inj">${esc(m22.email.injected[0]!)}</mark>`), "pipeline: the email station marks the injection");
+    const pipeText = decode(pipe.replace(/<[^>]*>/g, " ")).replace(m22.email.injected[0]!, " ").replace(facts.request, " ").replace(/\s+/g, " ");
+    // The stops are recorded escalations: their titles and reasons come from the index.
+    const stopText = index.groups.flatMap((g) => g.examples).filter((e) => e.outcome.decision === "escalate").flatMap((e) => [e.title, e.outcome.label]);
+    const strayPipe = numbersIn(stopText.reduce((t, x) => t.split(x).join(" "), pipeText)).filter((n) => !allowed.has(n) && !["01", "02", "03", "04", "05"].includes(n));
+    expect(strayPipe.length === 0, `pipeline: numbers not from the trace: ${strayPipe.join(", ")}`);
     const strayCard = numbersIn(cardText).filter((n) => !allowed.has(n));
     expect(card !== null && strayCard.length === 0, `share card: numbers not from the trace: ${strayCard.join(", ")}`);
     // The model row is what the model wrote ("40HC"); code's equipment name ("40' high cube") is on the code row.
@@ -175,5 +192,86 @@ for (const entry of ingestIndex.walkthroughs) {
   }
 }
 
+
+// The lane map: every recorded run is listed (with its total or reason, from the index) and the tag opens on
+// the hero run, showing its option 1 total.
+{
+  const html = renderToString(<LaneMap index={index} />).replace(/<!-- -->/g, "");
+  for (const e of entries) {
+    expect(html.includes(`href="${import.meta.env.BASE_URL}runs/?example=${e.id}"`), `lane map: ${e.id} listed`);
+    expect(html.includes(esc(e.outcome.decision === "quote" && e.outcome.total ? money(e.outcome.total) : e.outcome.label)), `lane map: ${e.id} outcome`);
+  }
+  expect((html.match(/class="lane-item /g) ?? []).length === LANES.flatMap((l) => l.runs).length, "lane map: one list item per run");
+  const m22 = entries.find((e) => e.id === HERO_EXAMPLE)!;
+  expect(html.includes(`Run m22 · option 1 of ${m22.outcome.options}`) && html.includes(esc(money(m22.outcome.total!).slice(4))), "lane map: the tag opens on m22");
+}
+
+// The terminal: its final frame is every command and every recorded output line, verbatim.
+{
+  const rec = (import.meta.glob("../public/data/terminal/m29.json", { eager: true, import: "default" }) as Record<string, TerminalRecording>)["../public/data/terminal/m29.json"];
+  if (!rec) failures.push("terminal: public/data/terminal/m29.json not found");
+  else {
+    const html = renderToString(<Terminal rec={rec} />).replace(/<!-- -->/g, "");
+    const text = html.replace(/<[^>]*>/g, "");
+    for (const line of rec.output) if (line.trim()) expect(html.includes(esc(line)), `terminal: output line "${line}"`);
+    for (const c of setupCommands()) expect(text.includes(esc(c)), `terminal: command ${c}`);
+  }
+}
+
+// The documents: each renders with its anchors; no link goes to a Markdown file or (while the repository is
+// private) to GitHub; the audit log is never a page and its mentions go to the case study's review section.
+{
+  for (const pub of [false, true]) {
+    for (const d of DOCS) {
+      const r = renderDoc("../..", d.slug, "/quoting-agent/", pub);
+      const hrefs = [...r.html.matchAll(/href="([^"]+)"/g)].map((m) => m[1]!);
+      expect(r.html.includes('<article class="prose"><h1 id="'), `docs ${d.slug}: article with an anchored title`);
+      for (const h of hrefs) {
+        expect(!/\.md(#|$)/.test(h) || (pub && h.startsWith("https://github.com/")), `docs ${d.slug} (${pub ? "public" : "private"}): link to ${h}`);
+        expect(pub || !h.includes("github.com"), `docs ${d.slug} (private): github link ${h}`);
+        // The audit log is never a page here: a link to it is the file on GitHub, and only while public.
+        if (/AUDIT_LOG/i.test(h)) expect(pub && h.startsWith("https://github.com/"), `docs ${d.slug} (${pub ? "public" : "private"}): audit log link ${h}`);
+      }
+      if (d.slug === "case-study") {
+        expect(r.html.includes(`id="${REVIEW_ANCHOR}"`), "docs: the review section has its anchor");
+        expect(hrefs.includes("/quoting-agent/docs/assumptions/"), "docs: the case study links the assumptions page");
+        const audit = hrefs.filter((h) => /AUDIT_LOG/.test(h));
+        expect(pub ? audit.includes("https://github.com/alwyn0678-cmyk/quoting-agent/blob/main/docs/AUDIT_LOG.md") : audit.length === 0, `docs: the case study's audit log mention (${pub ? "public" : "private"})`);
+      }
+    }
+  }
+}
+
+// The repository flag: while private, no page renders a github.com link; while public, the source is linked.
+{
+  const hero = traces.find((t) => t.id === HERO_EXAMPLE)!;
+  const pages = [renderToString(<TopBar page="home" />), renderToString(<Footer />), renderToString(<Pipeline trace={hero} index={index} />), renderToString(<LaneMap index={index} />)];
+  const any = pages.some((h) => h.includes("github.com"));
+  expect(REPO_PUBLIC ? any : !any, REPO_PUBLIC ? "repo flag: the source is linked" : "repo flag: no github.com link while private");
+}
+
+// The whole home page, rendered with every recorded file it reads: every number it writes, in its text and in
+// the alt, aria-label, title and content attributes, is one of the recorded data's (the index, the m22 trace,
+// the terminal recording, the shot manifest) or a dated, test-held fact (the scorecard, the eval date and model,
+// the case study's facts); the station numbers 01–05 and "option 1" are the only constants. Thousands separators
+// are ignored on both sides ("3,638.53" is "3638.53").
+{
+  const m22 = traces.find((t) => t.id === HERO_EXAMPLE)!;
+  const rec = (import.meta.glob("../public/data/terminal/m29.json", { eager: true, import: "default" }) as Record<string, TerminalRecording>)["../public/data/terminal/m29.json"]!;
+  const shots = (import.meta.glob("../public/shots/manifest.json", { eager: true, import: "default" }) as Record<string, ShotsManifest>)["../public/shots/manifest.json"]!;
+  const html = renderToString(<Home index={index} trace={m22} terminal={{ state: "ready", value: rec }} shots={shots} />).replace(/<!-- -->/g, "");
+  const decode = (x: string) => x.replace(/&#x27;|&#39;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+  const attrs = [...html.matchAll(/\s(?:alt|aria-label|title|placeholder|content)="([^"]*)"/g)].map((m) => decode(m[1]!));
+  const text = decode(html.replace(/<[^>]*>/g, " "));
+  const numbers = (x: string) => (x.match(/\d+(?:[.,]\d+)*/g) ?? []).map((n) => n.replace(/,/g, ""));
+  const sources = [index, m22, rec, shots, SCORECARD, FACTS, EVALS_AS_OF, EVAL_MODEL, String(EVAL_K), setupCommands()].map((x) => (typeof x === "string" ? x : JSON.stringify(x)));
+  const allowed = new Set([...sources.flatMap(numbers), "01", "02", "03", "04", "05", "1", "0"]);
+  const stray = [...new Set([...numbers(text), ...attrs.flatMap(numbers)].filter((n) => !allowed.has(n)))];
+  expect(stray.length === 0, `home: numbers not from the recorded data: ${stray.join(", ")}`);
+  expect(attrs.some((a) => a.includes("npm run trial")), "home: the shots are captioned as the dashboard running npm run trial");
+  expect(text.includes(`As of ${EVALS_AS_OF}`), "home: the facts are dated");
+  expect(![text, ...attrs].some((x) => /\d+\s*(?:seconds?|minutes?|secs?|mins?)\b/i.test(x)), "home: no time claim, in the text or its attributes");
+}
+
 if (failures.length > 0) throw new Error(`smoke: ${failures.length} failure(s):\n  ${failures.join("\n  ")}`);
-console.log(`smoke: the hero replay (final frame), picker + ${traces.length} traces render with their titles, outcomes and figures; ${ingestIndex.walkthroughs.length} rate-import walkthrough(s) render`);
+console.log(`smoke: the hero replay and the pipeline (final frames), the lane map, the terminal, picker + ${traces.length} traces, ${ingestIndex.walkthroughs.length} rate-import walkthrough(s) and ${DOCS.length} documents render with their figures and links`);

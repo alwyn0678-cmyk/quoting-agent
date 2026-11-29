@@ -4,6 +4,50 @@ Per-phase audit trail (self-review + codex second-opinion + reconciliation). New
 
 ---
 
+## 2026-11-28 — demo redesign, direction "Control tower" (owner choice, replaces "Instrument")
+
+The owner judged the Instrument build too document-like and chose mockup A ("Control tower": near-black navy, teal
+glow, the real dashboard in perspective) plus mockup C's lane map and shipping tag, then asked for more delight on
+top, all from recorded data. Built on branch `demo-control-tower` by one implementer agent, then independently
+reviewed (no blockers; 14 findings, all fixed with tests: below).
+
+- **Home:** the hero over a fresh m22 dashboard shot (a local trial stack under its own project id and ports, shut
+  down afterwards; the hosted project and the default stack untouched), a one-time entrance under 1.2 s, the
+  four-beat m22 replay as the run card; the pipeline played station by station from the m22 trace; a lane map with
+  every one of the 19 runs (lanes held to the traces' extraction codes by a test); "Run it yourself", a terminal
+  that types the CLI's real replay-mode output for m29 (captured by `npm run demo:data`, keyless env, tested);
+  evals; a dashboard gallery. The run explorer moved to `runs/`; old `?example=…#examples` links redirect there.
+- **Docs pages:** case study, architecture, evals and assumptions rendered at build time (`marked`, pinned dev
+  dependency). This log is never a page on the site; while the repository is public its mentions link to the file
+  on GitHub, else they are plain text.
+- **Flags and checks:** `REPO_PUBLIC` (site.ts) gates every github.com link and the share card's repository line;
+  the repository is public, so it is `true`. `check-build` adds a privacy scan of the whole build (real email
+  addresses, hosted refs, deployment ids, private domains), base-path checks for `/` and `/quoting-agent/`, and the
+  repository check while private; each rule proven on fixtures. Fonts: Geist + Geist Mono, 52.5 KB (budget
+  90 KB); JS ceiling 115,020 B gzipped (owner-delegated decision 2026-11-28: control-tower interactivity).
+- **Kept:** every figure from recorded data, no buy amounts (the import diff with buy rates is cropped out of the
+  shots), brushing's verbatim rule, the scorecard's tie to this log, 4.5:1 on every token pair, reduced motion
+  (final frames, no autoplay, no flow), no polite live region around the trace, 24 px targets.
+- **Review fixes:** the home page's og:description and every alt text with a figure are built from data (the
+  smoke test now checks every number on the whole home page, text and attributes, against the recorded files);
+  `public/shots/manifest.json` records what each shot shows, when, from where (`npm run trial` on a local stack)
+  and the figures in it; og:url/og:image fail a root build without `DEMO_SITE_URL` or Vercel's production domain;
+  autoplay dispatches the reader's real motion preference and a DOM check (happy-dom, in `npm run smoke`) proves
+  nothing starts under reduced motion; the pipeline replays in 3.75 s; no animation loops forever; the facts row
+  is dated and its reply languages counted from the phrasebook; the model's two fenced uses are stated; a picked
+  escalated run shows its lane stopped; the lane map says it is schematic and its tag covers no lane; the
+  terminal's spawn env and args are tested; "Diff: 67 added" in the activated-import shot is one row per charge of
+  G03's 25 lines (tested). The approval shot is cropped below the reply's option lines: the trial drafts its seeded
+  quotes with the mock tenant's config, which names carriers, while its Settings page (the database's settings)
+  names none.
+- **Deviations:** one dark theme (the mockup is dark; the light theme and its toggle are gone); the email text in
+  the hero card and the pipeline's email station is cut with an ellipsis (whole on the runs page).
+- **Verified:** root `vitest` 0 failures, `typecheck`, `eval:replay` 85/85, `demo:data -- --check`; in
+  apps/demo `typecheck`, `build` under both bases, `smoke`; a headless layout check of every page at 390, 1024 and
+  1440 px (no page-level overflow, no console errors, no request to another origin).
+
+---
+
 ## 2026-11-28 — demo redesign, direction A "Instrument" (owner choice)
 
 Research first: `docs/research/demo-design-best-in-class.md` (36 sites visited — freight-tech and AI-freight peers,

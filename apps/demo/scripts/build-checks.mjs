@@ -47,3 +47,59 @@ export function remoteLoads(name, text) {
   if (/\bXMLHttpRequest\b/.test(text)) flag("XMLHttpRequest", "(any use)");
   return out;
 }
+
+/** Email domains the site may show: fictional by construction (RFC 2606 `.example`, the local trial's `.local`),
+ *  plus any fictional forwarder domain the golden fixtures use outside those (none today). */
+export const FICTIONAL_DOMAINS = new Set([]);
+/** Strings that must never ship: hosted project refs, deployment ids, and the owner's private domains. */
+export const FORBIDDEN = ["jigdazbmymvodclrbmjf", "rbgkfbvkpoekhcfotnhd", "prj_", "team_", "proj_", "northscale", "gmail"];
+
+const EMAIL = /[A-Za-z0-9._%+-]+@((?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,})\b/g;
+const fictional = (domain) => {
+  const d = domain.toLowerCase();
+  return d.endsWith(".example") || d.endsWith(".local") || FICTIONAL_DOMAINS.has(d);
+};
+
+/**
+ * The privacy scan of a built file: every email address that is not on a fictional domain, and every forbidden
+ * string (case-insensitive).
+ * @param {string} name  the file's path, for the message
+ * @param {string} text  its contents
+ * @returns {string[]}   one line per leak
+ */
+export function privacyLeaks(name, text) {
+  const out = [];
+  for (const m of text.matchAll(EMAIL)) if (!fictional(m[1])) out.push(`${name}: email address ${m[0]}`);
+  const lower = text.toLowerCase();
+  for (const s of FORBIDDEN) if (lower.includes(s)) out.push(`${name}: forbidden string "${s}"`);
+  return out;
+}
+
+/**
+ * A page's own references outside the site's base path: every absolute-path href, src, action, poster or CSS
+ * url() must start with the base the site was built for ("/" or "/quoting-agent/"), or the page breaks when
+ * served under the other one.
+ * @param {string} name  the file's path, for the message
+ * @param {string} text  its contents
+ * @param {string} base  the Vite base
+ * @returns {string[]}   one line per reference off the base
+ */
+export function offBaseRefs(name, text, base) {
+  const out = [];
+  const check = (kind, url) => {
+    if (url.startsWith("/") && !url.startsWith("//") && !url.startsWith(base)) out.push(`${name}: ${kind} ${url} is not under ${base}`);
+  };
+  for (const m of text.matchAll(/\b(href|src|action|poster)\s*=\s*(["'])([^"']*)\2/gi)) check(m[1], m[3]);
+  for (const m of text.matchAll(/url\(\s*(["']?)([^"')\s]+)/gi)) check("url()", m[2]);
+  return out;
+}
+
+/**
+ * Links to the GitHub repository, which must not render while it is private (site.ts REPO_PUBLIC = false).
+ * @param {string} name  the file's path, for the message
+ * @param {string} text  its contents
+ * @returns {string[]}   one line per mention
+ */
+export function repoMentions(name, text) {
+  return [...text.matchAll(/github\.com[^\s"'<)]*/gi)].map((m) => `${name}: ${m[0]}`);
+}

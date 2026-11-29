@@ -3,6 +3,10 @@ import { SENSITIVE_KEYS } from "../packages/agents/src/pipeline/output.js";
 import { buildDemoData, checkDemoFiles, demoFiles, loadFixture, DEMO_DATA_DIR, type DemoData } from "./demo/export.js";
 import { DEMO_EXAMPLES } from "./demo/examples.js";
 import { buildIngestData, type IngestData } from "./demo/ingest.js";
+import { TERMINAL_FIXTURE, recordTerminal, terminalArgs, terminalEnv } from "./demo/terminal.js";
+import { readFileSync as readText } from "node:fs";
+import { join as joinPath } from "node:path";
+import { importRateFile, parseMappingYaml } from "../packages/rates/src/index.js";
 import type { DemoTrace } from "../apps/demo/src/data/types.js";
 import { heroFacts } from "../apps/demo/src/beats.js";
 import { brushes } from "../apps/demo/src/brush.js";
@@ -196,8 +200,9 @@ describe("demo exporter — confidentiality, faithfulness, freshness", () => {
     for (const [name, text] of Object.entries(files)) {
       // The rate-import walkthrough has its own test below (its sheet is input data that holds buy rates).
       if (name.startsWith("ingest/")) continue;
-      // A trace is checked against its own run's buy amounts; the index (totals only) against every run's.
-      const id = name.replace(/^traces\/|\.json$/g, "");
+      // A trace is checked against its own run's buy amounts, the terminal against its fixture's; the index
+      // (totals only) against every run's.
+      const id = name.startsWith("terminal/") ? data.terminal.fixture : name.replace(/^traces\/|\.json$/g, "");
       const buys = name === "index.json" ? all : new Set([...buysOf.get(id)!, ...lineSellsOf.get(id)!]);
       expect(buys, name).toBeDefined();
       const keys = new Set<string>();
@@ -211,6 +216,73 @@ describe("demo exporter — confidentiality, faithfulness, freshness", () => {
       for (const k of SENSITIVE_KEYS) expect(keys.has(k), `${name}: key ${k}`).toBe(false);
       for (const b of buys) expect(values.has(b), `${name}: buy amount ${b}`).toBe(false);
     }
+  });
+
+  it("the terminal is the CLI's own replay-mode output for its fixture: recorded, priced as the golden set expects, no buy amount", () => {
+    const t = data.terminal;
+    expect(t.fixture).toBe(TERMINAL_FIXTURE);
+    // Every model role replays: no key can be used, nothing is spent.
+    expect(t.env).toEqual({ QUOTEAGENT_MODEL: "demo/replay", QUOTEAGENT_EXTRACT_MODEL: "demo/replay", QUOTEAGENT_DRAFT_MODEL: "demo/replay" });
+    expect(t.command).toBe(`QUOTEAGENT_MODEL=demo/replay QUOTEAGENT_EXTRACT_MODEL=demo/replay QUOTEAGENT_DRAFT_MODEL=demo/replay npm start -s -- evals/fixtures/${TERMINAL_FIXTURE}.json`);
+    expect(t.output[0]).toMatch(/^DEMO MODE — replaying recorded model responses/);
+    expect(t.output.at(-1)).toMatch(/^\[demo\] usage above is from the recorded run/);
+    // The total it prints is the fixture's expected quote, and the run's own option 1.
+    const f = loadFixture(TERMINAL_FIXTURE);
+    const total = f.expected.quote!.total;
+    expect(t.output).toContain(`[option 1] AIR Amsterdam (AMS) → New York (JFK) — ${f.expected.quote!.currency} ${total} (valid until 2026-11-04, Polderwing Cargo)`);
+    expect(trace(TERMINAL_FIXTURE).pricing!.options[0]!.total.major).toBe(total);
+    // A cost-based offer: none of the run's buy amounts or line sells is anywhere in the file (the command, the
+    // settings and every output line), and no SENSITIVE_KEYS key either.
+    const run = data.runs.find((r) => r.id === TERMINAL_FIXTURE)!;
+    const hidden = new Set([...buyAmounts(run.output.pricing), ...costBasedLineSells(run.output)]);
+    expect(hidden.size).toBeGreaterThan(3);
+    const { keys, strings } = walkJson(t);
+    for (const k of SENSITIVE_KEYS) expect(keys.has(k), `key ${k}`).toBe(false);
+    expect(strings.length).toBeGreaterThan(t.output.length);
+    for (const line of strings) for (const b of hidden) expect(numberTokens(line).includes(b), `${line}: ${b}`).toBe(false);
+    // Captured, not typed: a second recording prints the same lines.
+    expect(recordTerminal().output).toEqual(t.output);
+  }, 60_000);
+
+  it("the capture spawns the CLI with only PATH, HOME and replay settings, and never loads an env file", () => {
+    const caller: NodeJS.ProcessEnv = {
+      PATH: "/usr/bin",
+      HOME: "/home/x",
+      ANTHROPIC_API_KEY: "sk-ant-secret",
+      OPENAI_API_KEY: "sk-secret",
+      GEMINI_API_KEY: "g-secret",
+      QUOTEAGENT_MODEL: "anthropic/claude-opus-5-5",
+      QUOTEAGENT_EXTRACT_MODEL: "openai/gpt",
+      SUPABASE_SERVICE_ROLE_KEY: "service",
+      NODE_OPTIONS: "--env-file=.env",
+    };
+    expect(terminalEnv(caller)).toEqual({
+      PATH: "/usr/bin",
+      HOME: "/home/x",
+      QUOTEAGENT_UNLOCODE: "off",
+      QUOTEAGENT_MODEL: "demo/replay",
+      QUOTEAGENT_EXTRACT_MODEL: "demo/replay",
+      QUOTEAGENT_DRAFT_MODEL: "demo/replay",
+    });
+    const args = terminalArgs(TERMINAL_FIXTURE);
+    expect(args).toEqual(["--import", "tsx", "apps/cli/src/main.ts", `evals/fixtures/${TERMINAL_FIXTURE}.json`]);
+    expect(args.some((a) => a.startsWith("--env-file"))).toBe(false);
+  });
+
+  it("the activated import shot's 'Diff: 67 added' is one row per charge: G03's 25 rate lines carry 67 charges", async () => {
+    const shots = JSON.parse(readText(joinPath(DEMO_DATA_DIR, "../shots/manifest.json"), "utf8")) as { shots: { file: string; figures: string[] }[] };
+    const figures = shots.shots.find((x) => x.file === "rates-activated.webp")!.figures;
+    const g03 = joinPath(DEMO_DATA_DIR, "../../../../evals/ingest/G03");
+    const expected = JSON.parse(readText(joinPath(g03, "expected.json"), "utf8")) as { runs: { mapping: string; file: string }[]; source_name: string; tenant: string; as_of: string; catalog: never };
+    const m = parseMappingYaml(readText(joinPath(g03, expected.runs[0]!.mapping), "utf8"));
+    if (!m.ok) throw new Error("G03 mapping");
+    // The trial uploads G03 with nothing active: every charge of every line is a new diff row.
+    const report = await importRateFile({ name: expected.source_name, bytes: new Uint8Array(readText(joinPath(g03, expected.runs[0]!.file))) }, m.mapping, { tenantId: expected.tenant, asOf: expected.as_of, catalog: expected.catalog, previous: [] });
+    const lines = report.result.tariffs.flatMap((x) => x.lines);
+    const charges = lines.reduce((n, l) => n + l.charges.length, 0);
+    expect(report.diff.counts.ADDED).toBe(charges);
+    expect(figures).toContain(`Diff: ${charges} added`);
+    expect(figures).toContain(`${lines.length} rate lines`);
   });
 
   it("what the site derives for display (the hero replay, the share card) holds no SENSITIVE_KEYS key and no buy amount", () => {
@@ -316,7 +388,7 @@ describe("demo exporter — the rate-import walkthrough (G03)", () => {
 
   it("is deterministic: a second export is byte-identical", async () => {
     const again = await buildIngestData();
-    const files = (d: IngestData) => demoFiles({ index: data.index, traces: [], ingest: d });
+    const files = (d: IngestData) => demoFiles({ index: data.index, traces: [], ingest: d, terminal: data.terminal });
     expect(files(again)).toEqual(files(data.ingest));
   }, 60_000);
 

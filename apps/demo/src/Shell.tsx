@@ -1,95 +1,151 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useRef, type ReactNode } from "react";
 import { Icon } from "./icons";
-import { REPO } from "./site";
+import { AUDIT_LOG, BYLINE, DOCS, pagesFor, repoHref } from "./site";
 
-/** The site's pages, by their path under the Vite base (GitHub Pages serves each folder's index.html). */
-export const HOME = import.meta.env.BASE_URL;
-export const RATE_IMPORT = `${import.meta.env.BASE_URL}rate-import/`;
+/** The site's pages, by their path under the Vite base ("/" on Vercel, "/quoting-agent/" on GitHub Pages). */
+export const BASE = import.meta.env.BASE_URL;
+export const PAGES = pagesFor(BASE);
+export const HOME = PAGES.home;
+export const RATE_IMPORT = PAGES.rateImport;
 
-export type Page = "home" | "rate-import";
+export type Page = "home" | "runs" | "rate-import" | "docs";
 
-/** Top bar, main and footer, shared by every page. `page` marks the current one in the nav. */
-export function Shell({ page, children }: { page: Page; children: ReactNode }) {
+const NAV: { label: string; href: (home: string) => string; page?: Page }[] = [
+  { label: "How it works", href: (home) => `${home}#how` },
+  { label: "Recorded runs", href: () => PAGES.runs, page: "runs" },
+  { label: "Rate import", href: () => PAGES.rateImport, page: "rate-import" },
+  { label: "Evals", href: (home) => `${home}#proof` },
+  { label: "Docs", href: () => PAGES.doc("case-study"), page: "docs" },
+];
+
+/** A file in the repository: a link to it on GitHub while the repository is public, else its path as text. */
+export function RepoLink({ path, children, className }: { path: string; children?: ReactNode; className?: string }) {
+  const href = repoHref(path);
+  return href ? (
+    <a className={className} href={href}>
+      {children ?? path}
+    </a>
+  ) : (
+    <span className={className ? `${className} code` : "code"}>{children ?? path}</span>
+  );
+}
+
+export function Logo() {
+  return (
+    <span className="logo-mark" aria-hidden="true">
+      <svg width="15" height="15" viewBox="0 0 14 14" fill="none" stroke="#02110e" strokeWidth="1.6" strokeLinecap="round">
+        <path d="M2 4h10M2 7h6M2 10h8" />
+      </svg>
+    </span>
+  );
+}
+
+/** The floating nav island. Phones open the links from a disclosure that works without script. */
+export function TopBar({ page }: { page: Page }) {
   const home = page === "home" ? "" : HOME;
+  const repo = repoHref();
+  const menu = useRef<HTMLDetailsElement>(null);
+  const close = () => {
+    if (menu.current) menu.current.open = false;
+  };
+  const links = NAV.map((n) => ({ ...n, url: n.href(home), current: n.page === page }));
   return (
     <>
       <a className="skip" href="#main">
         Skip to the content
       </a>
-      <header className="topbar">
-        <div className="wrap topbar-inner">
-          <a className="brand" href={HOME} aria-label="QuoteAgent demo home">
-            <span className="brand-mark" aria-hidden="true">
-              <svg viewBox="0 0 32 32" width="22" height="22">
-                <rect width="32" height="32" rx="7" fill="currentColor" />
-                <path d="M8 11.5h16M8 16h10M8 20.5h6" stroke="var(--bg)" strokeWidth="2.4" strokeLinecap="round" />
-                <circle cx="22.5" cy="20.5" r="2.6" fill="var(--bg)" />
-              </svg>
-            </span>
-            QuoteAgent
-          </a>
-          <nav className="topnav" aria-label="Site">
-            <a href={`${home}#examples`}>Examples</a>
-            <a href={`${home}#how`}>How it works</a>
-            <a href={RATE_IMPORT} className="topnav-keep" aria-current={page === "rate-import" ? "page" : undefined}>
-              Rate import
+      <header className="nav-wrap">
+        <div className="wrap">
+          <nav className="nav" aria-label="Site">
+            <a className="logo" href={HOME} aria-label="QuoteAgent demo home">
+              <Logo />
+              QuoteAgent
             </a>
-            <a href={REPO} className="topnav-gh" aria-label="Source on GitHub">
-              <Icon name="github" size={17} />
-              <span>Source</span>
-            </a>
-            <ThemeToggle />
+            <div className="nav-links">
+              {links.map((l) => (
+                <a key={l.label} href={l.url} aria-current={l.current ? "page" : undefined}>
+                  {l.label}
+                </a>
+              ))}
+            </div>
+            <div className="nav-end">
+              {repo ? (
+                <a className="nav-cta" href={repo}>
+                  <Icon name="github" size={16} />
+                  Source
+                </a>
+              ) : (
+                <a className="nav-cta" href={PAGES.doc("case-study")}>
+                  Case study
+                </a>
+              )}
+              <details className="menu" ref={menu}>
+                <summary aria-label="Menu">
+                  <span className="menu-lines" aria-hidden="true" />
+                </summary>
+                <div className="menu-panel" onClick={close}>
+                  {links.map((l) => (
+                    <a key={l.label} href={l.url} aria-current={l.current ? "page" : undefined}>
+                      {l.label}
+                      <Icon name="arrow" size={15} />
+                    </a>
+                  ))}
+                  {repo ? (
+                    <a href={repo}>
+                      Source on GitHub
+                      <Icon name="github" size={15} />
+                    </a>
+                  ) : null}
+                </div>
+              </details>
+            </div>
           </nav>
         </div>
       </header>
-      <main id="main">{children}</main>
-      <footer className="footer">
-        <div className="wrap footer-inner">
-          <p>
-            QuoteAgent is open source (MIT). Every forwarder, carrier, rate and customer on this page is fictional. This page is static: it replays recorded runs, makes no
-            model calls and collects nothing.
-          </p>
-          <p>
-            <a href={REPO}>github.com/alwyn0678-cmyk/quoting-agent</a>
-          </p>
-        </div>
-      </footer>
     </>
   );
 }
 
-type Theme = "light" | "dark";
-function ThemeToggle() {
-  const systemDark = () => window.matchMedia?.("(prefers-color-scheme: dark)").matches ?? false;
-  const read = (): Theme => {
-    const t = document.documentElement.getAttribute("data-theme");
-    return t === "light" || t === "dark" ? t : systemDark() ? "dark" : "light";
-  };
-  const [theme, setTheme] = useState<Theme>(read);
-  useEffect(() => {
-    const mq = window.matchMedia?.("(prefers-color-scheme: dark)");
-    const on = () => setTheme(read());
-    mq?.addEventListener("change", on);
-    return () => mq?.removeEventListener("change", on);
-  }, []);
-  const next: Theme = theme === "dark" ? "light" : "dark";
+export function Footer() {
+  const repo = repoHref();
   return (
-    <button
-      type="button"
-      className="icon-button"
-      aria-label={`Switch to ${next} theme`}
-      title={`Switch to ${next} theme`}
-      onClick={() => {
-        document.documentElement.setAttribute("data-theme", next);
-        try {
-          localStorage.setItem("qa-theme", next);
-        } catch {
-          /* storage unavailable: the choice lasts for this page view */
-        }
-        setTheme(next);
-      }}
-    >
-      <Icon name={theme === "dark" ? "sun" : "moon"} size={18} />
-    </button>
+    <footer className="footer">
+      <div className="wrap">
+        <div className="foot">
+          <div>
+            <a className="logo" href={HOME}>
+              <Logo />
+              QuoteAgent
+            </a>
+            <p>{BYLINE}</p>
+          </div>
+          <nav aria-label="Footer">
+            {repo ? <a href={repo}>Source</a> : null}
+            {DOCS.map((d) => (
+              <a key={d.slug} href={PAGES.doc(d.slug)}>
+                {d.title}
+              </a>
+            ))}
+            {repoHref(AUDIT_LOG) ? <a href={repoHref(AUDIT_LOG)!}>Audit log</a> : <span className="foot-plain">Audit log</span>}
+          </nav>
+        </div>
+        <small>
+          Linkport Forwarders is a fictional demo tenant: every email, rate and customer on this site is generated. The site is static: it replays recorded runs, makes no
+          model calls and collects nothing. QuoteAgent is open source (MIT).
+        </small>
+      </div>
+    </footer>
+  );
+}
+
+/** Top bar, main and footer, shared by every page. `page` marks the current one in the nav. */
+export function Shell({ page, children }: { page: Page; children: ReactNode }) {
+  return (
+    <>
+      <div className={page === "home" ? "sky" : "sky sky-short"} aria-hidden="true" />
+      <TopBar page={page} />
+      <main id="main">{children}</main>
+      <Footer />
+    </>
   );
 }

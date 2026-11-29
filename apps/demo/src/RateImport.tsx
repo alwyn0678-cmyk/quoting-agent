@@ -4,8 +4,7 @@ import { useJson } from "./data/load";
 import { Icon, type IconName } from "./icons";
 import { date, money, num } from "./format";
 import { OptionCard, Why } from "./Trace";
-import { HOME, Shell } from "./Shell";
-import { doc } from "./site";
+import { BASE, PAGES, RepoLink, Shell } from "./Shell";
 import { colLetter, local, parseCell, rowExcerpt } from "./excerpt";
 
 /** From 1100 px the sheet stays in view beside the steps; below it, a reference opens an excerpt in place. */
@@ -285,7 +284,7 @@ function Hero({ w }: { w: IngestWalkthrough }) {
           </ul>
           <p className="muted small">
             Built offline by <code className="code">npm run demo:data</code>: the committed golden sheet {w.golden.id} through{" "}
-            <a href={doc("packages/rates/src/index.ts")}>packages/rates</a>, the import <code className="code">npm run eval:ingest</code> checks. {w.tenant.name} and every carrier are fictional.
+            <RepoLink path="packages/rates/src/index.ts">packages/rates</RepoLink>, the import <code className="code">npm run eval:ingest</code> checks. {w.tenant.name} and every carrier are fictional.
           </p>
         </div>
         {q && first ? <HeroReceipt w={w} /> : null}
@@ -587,7 +586,7 @@ function MappingView({ w }: { w: IngestWalkthrough }) {
               {w.mapping.id} · version {w.mapping.version} · comments left out
             </span>
           </p>
-          <pre className="yaml" tabIndex={0} aria-label={`The saved mapping ${w.mapping.id}, version ${w.mapping.version}`}>
+          <pre className="yaml" tabIndex={0} role="region" aria-label={`The saved mapping ${w.mapping.id}, version ${w.mapping.version}`}>
             <code>
               {lines.map(({ n, text: t }) => {
                 const ms = byLine.get(n) ?? [];
@@ -956,6 +955,8 @@ const STATE: Record<IngestWalkthrough["activation"]["status"], string> = { block
 
 function Activation({ w }: { w: IngestWalkthrough }) {
   const a = w.activation;
+  // The trial imports the sheet with no earlier quarter, so only the sheet's own warnings need acknowledging.
+  const sheetWarnings = w.issues.filter((i) => i.severity === "warn").length;
   return (
     <div className="stack-lg">
       <ol className="act-flow" aria-label="From stored import to active snapshot">
@@ -1007,14 +1008,28 @@ function Activation({ w }: { w: IngestWalkthrough }) {
               <p>{r.body(w)}</p>
             </div>
             <p className="rule-proof">
-              <a href={doc(r.source)}>{r.source.split("/").pop()}</a>
+              <RepoLink path={r.source}>{r.source.split("/").pop()}</RepoLink>
               <span>
-                proof <a href={doc(r.proof)}>{r.proof.split("/").pop()}</a>
+                proof <RepoLink path={r.proof}>{r.proof.split("/").pop()}</RepoLink>
               </span>
             </p>
           </li>
         ))}
       </ul>
+      <figure className="ri-shots">
+        <div className="ri-shots-row">
+          <div className="shot-frame">
+            <img src={`${BASE}shots/rates-review.webp`} width={1600} height={607} alt="The dashboard's review panel for the G03 import: each of the sheet's warnings acknowledged by name with a ticked checkbox, and the Activate import button." loading="lazy" decoding="async" />
+          </div>
+          <div className="shot-frame">
+            <img src={`${BASE}shots/rates-activated.webp`} width={1600} height={712} alt="The same import after activation: its status, who activated it and which warnings they acknowledged, and its row reconciliation." loading="lazy" decoding="async" />
+          </div>
+        </div>
+        <figcaption className="small muted">
+          The same sheet in the dashboard, running <code className="code">npm run trial</code> on a local stack where no earlier quarter is active: only the sheet's own{" "}
+          {sheetWarnings} warnings wait for a person, who acknowledges each by name and activates it. Its &ldquo;Diff&rdquo; counts one row per charge of the new rate lines.
+        </figcaption>
+      </figure>
       <Why label="Why this page has no database">
         <p>
           This page is static: the states above are what <code className="code">packages/rates</code> computes for this import, and the five rules are the database's (the
@@ -1210,24 +1225,24 @@ function Outro() {
       <div className="wrap">
         <h2 id="outro-title">Read the code behind it</h2>
         <nav className="doc-links" aria-label="Rate-import sources">
-          <a className="doc-link" href={doc("packages/rates/src/index.ts")}>
+          <RepoLink className="doc-link" path="packages/rates/src/index.ts">
             packages/rates
             <Icon name="arrow" size={15} />
-          </a>
-          <a className="doc-link" href={doc("evals/ingest/G03/mapping.yaml")}>
+          </RepoLink>
+          <RepoLink className="doc-link" path="evals/ingest/G03/mapping.yaml">
             The G03 golden sheet
             <Icon name="arrow" size={15} />
-          </a>
-          <a className="doc-link" href={doc("docs/research/rate-sheet-ingestion.md")}>
+          </RepoLink>
+          <RepoLink className="doc-link" path="docs/research/rate-sheet-ingestion.md">
             The messiness catalogue
             <Icon name="arrow" size={15} />
-          </a>
-          <a className="doc-link" href={doc("supabase/migrations/0039_rate_ingestion_diff_base.sql")}>
+          </RepoLink>
+          <RepoLink className="doc-link" path="supabase/migrations/0039_rate_ingestion_diff_base.sql">
             activate_rate_import
             <Icon name="arrow" size={15} />
-          </a>
-          <a className="doc-link" href={`${HOME}#examples`}>
-            Back to the recorded emails
+          </RepoLink>
+          <a className="doc-link" href={PAGES.runs}>
+            The recorded emails
             <Icon name="arrow" size={15} />
           </a>
         </nav>

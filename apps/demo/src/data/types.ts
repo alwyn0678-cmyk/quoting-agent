@@ -483,3 +483,47 @@ export interface IngestIndex {
   version: 1;
   walkthroughs: { id: string; tab: string; title: string; status: IngestActivation["status"] }[];
 }
+
+// --- The "Run it yourself" terminal (public/data/terminal/<id>.json, scripts/demo/terminal.ts) ----------
+
+/** One real CLI run in replay mode, captured at export time: the command a reader types, and its output verbatim. */
+export interface TerminalRecording {
+  version: 1;
+  /** Short id of the run ("m29"). */
+  id: string;
+  /** The golden-set fixture it runs (evals/fixtures/<fixture>.json). */
+  fixture: string;
+  /** The replay settings the command sets: no key, nothing spent. */
+  env: Record<string, string>;
+  /** The command, as a reader runs it in a clone. */
+  command: string;
+  /** Standard output, line by line, exactly as printed. */
+  output: string[];
+}
+
+// --- The product shots (public/shots/manifest.json) -------------------------------------------------------
+
+/** One screenshot of the dashboard: what it shows, when and where it was taken, and the figures in it. */
+export interface Shot {
+  file: string;
+  title: string;
+  caption: string;
+  alt: string;
+  shows: string;
+  /** YYYY-MM-DD. */
+  captured: string;
+  /** Every figure visible in the shot, as it appears there. */
+  figures: string[];
+  width: number;
+  height: number;
+  /** Letterboxed rather than cropped in the gallery (a wide shot). */
+  fit?: boolean;
+}
+
+export interface ShotsManifest {
+  version: 1;
+  /** Where every shot comes from. */
+  source: string;
+  how: string;
+  shots: Shot[];
+}

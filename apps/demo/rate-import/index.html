@@ -8,24 +8,16 @@
       name="description"
       content="A keyless walkthrough of QuoteAgent's rate import: a messy German FCL rate sheet read by a saved mapping, checked, diffed against the previous quarter, activated by a person, and priced — every quote line traced back to its cell."
     />
-    <meta name="color-scheme" content="light dark" />
-    <meta name="theme-color" content="#f6f5f1" media="(prefers-color-scheme: light)" />
-    <meta name="theme-color" content="#0f1114" media="(prefers-color-scheme: dark)" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="theme-color" content="#03070c" />
     <meta property="og:title" content="QuoteAgent — from a carrier's spreadsheet to a priced quote" />
     <meta property="og:description" content="A rate sheet through the real import: the quirks, the saved mapping, the findings, the change report, activation, and a quote whose receipt points at a cell." />
     <meta property="og:type" content="website" />
-    <link rel="icon" type="image/svg+xml" href="../favicon.svg" />
-    <script>
-      // Apply a saved theme before first paint (no flash). Storage can be unavailable: ignore.
-      try {
-        var t = localStorage.getItem("qa-theme");
-        if (t === "light" || t === "dark") document.documentElement.setAttribute("data-theme", t);
-      } catch (e) {}
-    </script>
+    <link rel="icon" type="image/svg+xml" href="%BASE_URL%favicon.svg" />
   </head>
   <body>
     <div id="root"></div>
-    <noscript>This walkthrough needs JavaScript to load its data. The source is at github.com/alwyn0678-cmyk/quoting-agent.</noscript>
+    <noscript>This walkthrough needs JavaScript to load its data.</noscript>
     <script type="module" src="/src/rate-import.tsx"></script>
   </body>
 </html>

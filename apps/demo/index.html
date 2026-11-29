@@ -3,29 +3,21 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>QuoteAgent — the model reads, code prices</title>
+    <title>QuoteAgent — freight quotes, read by AI, priced by code</title>
     <meta
       name="description"
-      content="A keyless demo of QuoteAgent, an open-source AI quoting agent for freight forwarders: recorded emails run through the real pipeline — the model reads the email, deterministic code decides every price, a human approves the reply."
+      content="QuoteAgent, an open-source AI quoting agent for freight forwarders: the model reads the quote request, deterministic code prices it from the forwarder's own rate sheets, an independent guard re-derives every line, and a person approves the reply. A keyless demo of recorded runs."
     />
-    <meta name="color-scheme" content="light dark" />
-    <meta name="theme-color" content="#f6f5f1" media="(prefers-color-scheme: light)" />
-    <meta name="theme-color" content="#0f1114" media="(prefers-color-scheme: dark)" />
-    <meta property="og:title" content="QuoteAgent — the model reads, code prices" />
-    <meta property="og:description" content="Recorded freight quote requests through the real pipeline: extraction, checks, pricing with receipts, an independent guard, a reply in the customer's language." />
+    <meta name="color-scheme" content="dark" />
+    <meta name="theme-color" content="#03070c" />
+    <meta property="og:title" content="QuoteAgent — freight quotes, read by AI, priced by code" />
+    <!-- og:description is built from the m22 trace at build time (vite.config.ts, src/share.ts shareDescription). -->
     <meta property="og:type" content="website" />
-    <link rel="icon" type="image/svg+xml" href="favicon.svg" />
-    <script>
-      // Apply a saved theme before first paint (no flash). Storage can be unavailable: ignore.
-      try {
-        var t = localStorage.getItem("qa-theme");
-        if (t === "light" || t === "dark") document.documentElement.setAttribute("data-theme", t);
-      } catch (e) {}
-    </script>
+    <link rel="icon" type="image/svg+xml" href="%BASE_URL%favicon.svg" />
   </head>
   <body>
     <div id="root"></div>
-    <noscript>This demo needs JavaScript to load its recorded runs. The source is at github.com/alwyn0678-cmyk/quoting-agent.</noscript>
+    <noscript>This demo needs JavaScript to load its recorded runs.</noscript>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
