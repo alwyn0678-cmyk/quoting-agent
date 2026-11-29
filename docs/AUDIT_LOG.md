@@ -4,6 +4,82 @@ Per-phase audit trail (self-review + codex second-opinion + reconciliation). New
 
 ---
 
+## 2026-11-29 — dashboard Stage 4: Customers and the ⌘K search (migration 0044, not yet applied anywhere but a local stack)
+
+Built on a fresh branch in an isolated worktree on an isolated local stack, supervised; not pushed. Each step was written
+test first and shown red.
+- **0044, three role-checked reads.** `customer_list`, `customer_detail` and `dashboard_search`:
+  - SECURITY DEFINER, any role of the caller's own company (`QA401` / `QA403`); out-of-range input `22023`; another
+    company's key `QA404`.
+  - Allowlisted keys only. The one figure is a quote's customer-facing total.
+  - They read **`request_search`**: one derived row per request, written by an AFTER trigger and backfilled.
+- **Why a side table.** The first cut added generated columns to `quote_requests`, and the full SQL suite caught a real
+  regression: 0028's send-state trigger compares whole rows in a BEFORE trigger, where generated values are not yet
+  computed, so archiving a sent request was refused. The side table leaves `quote_requests` and every existing trigger
+  untouched (`review_r2_send_state.sql` green again).
+- **The sender rule** is `send_to`'s parse on text, with A–Z lowercased. Plus tags, dots and non-ASCII case are never
+  merged; a plus-address is shown as "possibly the same mailbox". The key is a SHA-256 prefix. One case table runs in
+  SQL and in `customers.test.ts`.
+- **Proof `dash_customers_search.sql`**, red first because the functions were absent:
+  - the case table; the side table agrees with the rules for every row and follows inserts by the worker's role, edits
+    and requeues;
+  - allowlist and canary scan (no body, drafted reply, buy amount, margin, snapshot line or another company's text);
+  - the fixture's list, page and history;
+  - 25 searches, with `%` `_` `\` each matched literally against a twin, and quotes and a statement terminator as text;
+  - limits; a viewer reads the same; another company reads only its own; no company, no session and anon refused;
+  - **19 mutation runs**, all caught.
+- **Perf, `dash_customers_search_perf.sql`** (50,000 requests). The first runs exposed three costs, each fixed and
+  re-timed:
+  - a row-valued call expanded with `.*` ran 14× per row, and the 70k-row load was OOM-killed;
+  - SQL helpers calling helpers paid executor start-up per call (≈80 µs → 19 µs; now plpgsql);
+  - only the longest word used the index (eight words: 150 ms, 222 ms under load). Every word is now its own condition
+    on the trigram index, in dynamic SQL holding only numbered placeholders with the words bound as parameters: eight
+    words in 5 ms, every search ≤ ~40 ms. The first customers page takes ~105–130 ms, the biggest customer's page 9 ms.
+  - The fixture's "ten heavy senders" were in fact two (`g % 10` over multiples of 5), now fixed.
+- **Web, test first.**
+  - `customers.ts`: the rule, the key, the reply language from the phrasebook's subject word (compared with core and
+    0044), and the parsers.
+  - `search.ts`: the fold and query rule (`SEARCH_MAX` = the SQL bound), the allowlist parser, verbatim text-only
+    highlighting (accents folded as the database folds them, astral-safe), the snippet window, debounce and
+    latest-answer-only.
+  - `palette.ts`: open keys never taken from another text field; ↑ ↓ wrap, Enter, Esc; Go to from the nav model.
+  - `unsaved.ts`: the registry, `isDirty` / `savedAfter`, which link clicks leave.
+- **UI.**
+  - The ⌘K / `/` command palette on every page replaces Stage 1's list-only search; the list's box is now "Filter this
+    list".
+  - `/customers` and `/customers/[key]`. Customers sits in the quote desk, with no count: the shell's counts are work
+    waiting.
+  - The review screen links a sender to their page.
+  - Settings asks before unsaved edits are left: through the palette, a link, or closing the tab.
+- **Browser review**, on the real production build against the isolated stack, magic-link sign-in through its Mailpit,
+  in our own headless Chromium.
+  - The palette shared `.cp` with the receipt's chip pills, which squeezed its input. Renamed to `.pal-*`.
+  - A customer's long typed place was clipped without an ellipsis; on a phone the matched word could be the part cut
+    off. Both fixed.
+  - 51/51 scripted checks pass:
+    - the palette by keyboard on all ten pages;
+    - Enter, Go to, and `/` typed into the list filter;
+    - ⌘K in a Settings field is the field's;
+    - the unsaved-edit prompt: Cancel stays, OK leaves;
+    - the sender link and the history links;
+    - an unknown key reads as missing;
+    - no horizontal scroll at 390 / 1024 / 1440 in light and dark, and no console error.
+- **Bytes.**
+  - Client JS per route: about +26 KB raw / +10 KB gzip (`/` 84 → 93 KB gzip, `/inbox` 89 → 99 KB).
+  - CSS: +12 KB raw / +1.9 KB gzip.
+  - Payloads on the fixture: a 7-result search 2.8 KB, a 14-customer page 6.6 KB, a customer's page 2.7 KB.
+- **Gates (isolated stack `quoting-agent-dash4`, fresh reset).** All passed:
+  - root vitest 2,118 tests, run after `git add`;
+  - the three typechecks, plus web tsc and the production build with CI placeholders;
+  - **49/49** SQL proofs;
+  - `eval:replay` 85/85, `eval:ingest` 22/22, and `eval:ingest-e2e` / `eval:live-settings` the CI way;
+  - `npm run trial` end to end, twice; its six pipeline requests' `request_search` rows agree with the rules;
+  - browser checks 51/51.
+- **Not done here.** 0044 on the hosted project (the owner's step; `docs/setup/dashboard-stage4-deploy.md`); merging
+  aliases (ASSUMPTIONS Q18, an owner decision); storing the customer's own language (Q19).
+
+---
+
 ## 2026-11-29 — dashboard Stage 3: independent review (1 blocker, 3 important, 8 more) and the company time zone — folded into 0043 before any live apply
 
 Each fix was written test first and shown red against the code as it stood:
