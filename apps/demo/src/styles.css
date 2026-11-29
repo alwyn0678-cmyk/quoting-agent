@@ -3483,11 +3483,8 @@ tfoot td strong {
 
 .mini-k {
   color: var(--ink-3);
-  font-family: var(--font-mono);
-  font-size: 0.6875rem;
+  font-size: 0.8125rem;
   font-weight: 500;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
 }
 
 .mini-v {
@@ -3803,10 +3800,10 @@ tfoot td strong {
   height: 26px;
   padding-inline: 8px;
   border-radius: 8px;
-  background: var(--ink);
-  color: var(--bg);
+  box-shadow: inset 0 0 0 1px var(--line-2);
+  color: var(--ink-2);
   font-size: 0.8125rem;
-  font-weight: 650;
+  font-weight: 500;
 }
 
 .ri-step-head .lede {
@@ -4193,12 +4190,12 @@ table.sheet {
 }
 
 .marker:hover {
-  transform: translateY(-2px);
-  box-shadow: inset 0 0 0 1px var(--line-2), 0 14px 28px -22px rgba(0, 0, 0, 0.7);
+  transform: translateY(-1px);
+  box-shadow: inset 0 0 0 1px var(--line-2), 0 10px 24px -18px rgba(40, 32, 20, 0.3);
 }
 
 .marker[aria-pressed="true"] {
-  box-shadow: inset 0 0 0 2px var(--accent), 0 14px 28px -22px rgba(0, 0, 0, 0.7);
+  box-shadow: inset 0 0 0 2px var(--accent), 0 10px 24px -18px rgba(14, 111, 92, 0.35);
 }
 
 .marker-top {
@@ -4725,11 +4722,8 @@ pre.yaml:focus-visible {
   justify-self: start;
   padding: 1px 8px;
   border-radius: 999px;
-  font-family: var(--font-mono);
-  font-size: 0.6875rem;
+  font-size: 0.75rem;
   font-weight: 500;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
 }
 
 .lane-added .lane-bucket {
@@ -4871,11 +4865,8 @@ pre.yaml:focus-visible {
   align-items: center;
   gap: 6px 8px;
   color: var(--ink-3);
-  font-family: var(--font-mono);
-  font-size: 0.6875rem;
+  font-size: 0.8125rem;
   font-weight: 500;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
 }
 
 .state {
@@ -5102,11 +5093,8 @@ pre.yaml:focus-visible {
 
 .chain-k {
   color: var(--ink-3);
-  font-family: var(--font-mono);
-  font-size: 0.6875rem;
+  font-size: 0.8125rem;
   font-weight: 500;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
 }
 
 .chain-big {
@@ -5181,10 +5169,13 @@ pre.yaml:focus-visible {
 }
 
 .ri-hero-copy .h1-quiet {
-  margin-top: 0.3em;
-  font-size: 0.58em;
-  line-height: 1.12;
-  letter-spacing: -0.03em;
+  display: block;
+  margin-top: 0.45em;
+  max-width: 24em;
+  color: var(--ink-3);
+  font-size: 0.5em;
+  line-height: 1.18;
+  letter-spacing: -0.02em;
 }
 
 .proof {
@@ -5207,20 +5198,19 @@ pre.yaml:focus-visible {
   align-content: start;
   gap: 6px;
   padding: 14px 16px;
-  border-radius: 18px;
-  border: 1px solid var(--line);
-  background: linear-gradient(180deg, rgba(10, 25, 36, 0.9), rgba(6, 15, 22, 0.9));
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow: 0 0 0 1px #e8e2d6, 0 1px 2px rgba(40, 32, 20, 0.03);
 }
 
 .proof-value {
-  color: var(--accent);
+  color: var(--ink);
   font-family: var(--font-display);
-  font-size: 1.5rem;
-  font-weight: 600;
-  line-height: 1.1;
-  letter-spacing: -0.03em;
-  font-variant-numeric: tabular-nums;
+  font-size: 1.875rem;
+  font-weight: 400;
+  line-height: 1.05;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums lining-nums;
 }
 
 .proof-label {
@@ -5233,12 +5223,7 @@ pre.yaml:focus-visible {
 
 .proof-sub {
   color: var(--ink-3);
-  font-family: var(--font-mono);
-  font-size: 0.6875rem;
-}
-
-.ri-hero .eyebrow {
-  margin-bottom: 0;
+  font-size: 0.75rem;
 }
 
 /* The import in the dashboard: two product shots under the activation rules. */

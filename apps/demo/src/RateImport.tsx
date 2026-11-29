@@ -266,7 +266,7 @@ function Hero({ w }: { w: IngestWalkthrough }) {
     <section className="hero ri-hero" aria-labelledby="ri-title">
       <div className="wrap ri-hero-grid">
         <div className="ri-hero-copy" data-enter>
-          <p className="eyebrow">Rate import · deterministic, no model</p>
+          <p className="kicker">Rate import · deterministic, no model</p>
           <h1 id="ri-title">
             {w.title}. <span className="h1-quiet">A saved mapping reads every rate, code checks it, a person activates it.</span>
           </h1>
