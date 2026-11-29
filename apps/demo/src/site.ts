@@ -110,8 +110,9 @@ export function initialSelection(index: DemoIndex, search: string): string {
   return all.includes(HERO_EXAMPLE) ? HERO_EXAMPLE : all[0]!;
 }
 
-/** The evals section's recorded quotes, one a mode, by id: their routes and totals come from the index. */
-export const LEDGER = ["01-complete-40hc-x2", "m04-elbkai-fcl-qingdao-hamburg-de", "m29-linkport-air-volume-wins", "m36-linkport-ltl-ldm-wins"] as const;
+/** The evals section's recorded quotes, one for each mode the facts line names (FCL, LCL, air, EU road), by id: their
+ *  routes and totals come from the index. */
+export const LEDGER = ["01-complete-40hc-x2", "m03-linkport-lcl-dims-plus-weight", "m29-linkport-air-volume-wins", "m36-linkport-ltl-ldm-wins"] as const;
 
 /** How the page names a mode. */
 export const MODE_NAME: Record<string, string> = { FCL: "Ocean FCL", LCL: "Ocean LCL", AIR: "Air", LTL: "EU road", FTL: "EU road" };
@@ -162,7 +163,7 @@ export const GUARD_CHECKS = [
   "Each currency subtotal is the exact sum of its lines; every FX conversion is recomputed from the snapshot.",
   "The option holds exactly the charges its rate lines produce: nothing dropped, duplicated or foreign.",
   "No line sold below cost, no zero total, no validity before today; air weight breaks re-rated by brute force.",
-  "Road chargeable weight, groupage limits and lane zones recomputed in a module of its own, not the engine's.",
+  "Road chargeable weight, groupage limits and lane zones recomputed in a module of its own, not the engine’s.",
 ];
 
 /** "Run it yourself": the setup before the recorded command (the clone only while the repository is public). */

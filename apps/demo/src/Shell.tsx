@@ -1,4 +1,4 @@
-import { useRef, type ReactNode } from "react";
+import { useEffect, useRef, type ReactNode, type RefObject } from "react";
 import { Icon } from "./icons";
 import { AUDIT_LOG, BYLINE, DOCS, pagesFor, repoHref } from "./site";
 
@@ -41,11 +41,41 @@ export function Logo() {
   );
 }
 
+/** A disclosure that closes on Escape (focus back on its button), when focus leaves it, and on a click outside
+ *  it. Without script it still opens and closes from its button. */
+function useDismiss(ref: RefObject<HTMLDetailsElement | null>) {
+  useEffect(() => {
+    const d = ref.current;
+    if (!d) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || !d.open) return;
+      d.open = false;
+      d.querySelector("summary")?.focus();
+    };
+    const onFocusOut = (e: FocusEvent) => {
+      const to = e.relatedTarget;
+      if (d.open && to instanceof Node && !d.contains(to)) d.open = false;
+    };
+    const onPointer = (e: Event) => {
+      if (d.open && !(e.target instanceof Node && d.contains(e.target))) d.open = false;
+    };
+    document.addEventListener("keydown", onKey);
+    d.addEventListener("focusout", onFocusOut);
+    document.addEventListener("pointerdown", onPointer);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      d.removeEventListener("focusout", onFocusOut);
+      document.removeEventListener("pointerdown", onPointer);
+    };
+  }, [ref]);
+}
+
 /** The top bar. Below 1100 px the links open from a disclosure that works without script. */
 export function TopBar({ page }: { page: Page }) {
   const home = page === "home" ? "" : HOME;
   const repo = repoHref();
   const menu = useRef<HTMLDetailsElement>(null);
+  useDismiss(menu);
   const close = () => {
     if (menu.current) menu.current.open = false;
   };
@@ -100,31 +130,25 @@ export function Footer() {
   const audit = repoHref(AUDIT_LOG);
   return (
     <footer className="footer">
-      <div className="wrap">
-        <div className="foot">
-          <a className="brand" href={HOME}>
-            <Logo />
-            QuoteAgent
-          </a>
-          <nav aria-label="Footer">
-            <a href={PAGES.runs}>Recorded runs</a>
-            <a href={PAGES.rateImport}>Rate import</a>
-            {DOCS.map((d) => (
-              <a key={d.slug} href={PAGES.doc(d.slug)}>
-                {d.title}
-              </a>
-            ))}
-            {audit ? <a href={audit}>Audit log</a> : <span className="foot-plain">Audit log</span>}
-            {repo ? <a href={repo}>Source</a> : null}
-          </nav>
-        </div>
-        <div className="foot-small">
-          <p className="byline">{BYLINE}</p>
-          <p>
-            Linkport Forwarders is a fictional demo tenant: every email, rate and customer here is generated. The site is static: it replays recorded runs, makes no model calls
-            and collects nothing. MIT licensed.
-          </p>
-        </div>
+      <div className="wrap foot">
+        <a className="brand" href={HOME}>
+          <Logo />
+          QuoteAgent
+        </a>
+        <nav aria-label="Footer">
+          <a href={PAGES.runs}>Recorded runs</a>
+          <a href={PAGES.rateImport}>Rate import</a>
+          {DOCS.map((d) => (
+            <a key={d.slug} href={PAGES.doc(d.slug)}>
+              {d.title}
+            </a>
+          ))}
+          {audit ? <a href={audit}>Audit log</a> : <span className="foot-plain">Audit log</span>}
+          {repo ? <a href={repo}>Source</a> : null}
+        </nav>
+        <p className="foot-note">
+          <span className="byline">{BYLINE}</span> Every tenant, email and rate here is fictional; the site replays recorded runs and collects nothing. MIT licensed.
+        </p>
       </div>
     </footer>
   );

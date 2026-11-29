@@ -17,7 +17,8 @@ import { money, num } from "./format";
 import { heroFacts } from "./hero";
 import { shownCommands } from "./commands";
 import { DOCS, EVALS_AS_OF, EVAL_K, EVAL_MODEL, FACTS, HERO_EXAMPLE, LEDGER, REPO_PUBLIC, REVIEW_ANCHOR, SCORECARD, initialSelection, laneOf, pagesFor, repoHref, setupCommands } from "./site";
-import { shareCard, shareSvg } from "./share";
+import { SERIF, shareCard, shareSvg } from "./share";
+import { DISPLAY_STYLES, KEPT_NAME_IDS, displayFont, familyName, nameRecords, woff2ToSfnt } from "../scripts/fonts";
 
 const index = (import.meta.glob("../public/data/index.json", { eager: true, import: "default" }) as Record<string, DemoIndex>)["../public/data/index.json"];
 const traces = Object.values(import.meta.glob("../public/data/traces/*.json", { eager: true, import: "default" }) as Record<string, DemoTrace>);
@@ -30,6 +31,16 @@ const failures: string[] = [];
 const expect = (ok: boolean, what: string) => {
   if (!ok) failures.push(what);
 };
+
+/** The numbers a section about one run may show: each from a named field of its trace, plus "1" of "option 1"
+ *  and "0" of "0 violations" (the guard's status clean). */
+function m22Numbers(t: DemoTrace): Set<string> {
+  const x = t.extraction!;
+  const totals = t.attack!.totals!;
+  const total = t.pricing!.options[0]!.total.major;
+  const fields = [t.id, ...x.containers.flatMap((c) => [String(c.qty), c.written, c.label ?? ""]), String(t.pricing!.presented), String(t.guard.lines_checked), totals.refused_total!, num(totals.refused_total!), total, num(total)];
+  return new Set([...fields.flatMap((n) => n.match(/\d+(?:[.,]\d+)*/g) ?? []), "1", ...(t.guard.status === "clean" ? ["0"] : [])]);
+}
 
 if (!index) throw new Error("smoke: public/data/index.json not found");
 if (!rec) throw new Error("smoke: public/data/terminal/m29.json not found");
@@ -72,9 +83,13 @@ const home = renderToString(<Home index={index} trace={m22} terminal={{ state: "
   const text = decode(home.replace(/<[^>]*>/g, ""));
   for (const c of shownCommands(setupCommands(), rec)) expect(text.includes(c), `home: command ${c.split("\n")[0]}`);
   expect(home.includes('class="copy"'), "home: a copy button for the commands");
+  // No output: the recording ships the command alone, and none of what the command prints is on the page (its
+  // banner and section rule, and the reply it drafts: m29's subject and body lines, as its trace records them).
   // (The tenant's name is a line of the reply's signature, and the inbox window's title.)
-  const output = rec.output.filter((l) => l.trim().length > 12 && l.trim() !== m22.tenant.name);
-  expect(output.length > 5 && output.every((l) => !text.includes(l.trim())), "home: no recorded output is shown");
+  expect(!("output" in rec), "home: the terminal recording ships no output");
+  const m29 = traces.find((t) => t.fixture.id === rec.fixture);
+  const printed = ["DEMO MODE", "=== DRAFT REPLY", m29?.reply?.subject ?? "", ...(m29?.reply?.body.split("\n") ?? [])].map((l) => l.trim()).filter((l) => l.length > 12 && l !== m22.tenant.name);
+  expect(printed.length > 8 && printed.every((l) => !text.includes(l)), "home: none of what the command prints is shown");
   // The ledger: one recorded quote a mode, its lane and its option 1 total from the index, linked to its run.
   for (const id of LEDGER) {
     const e = entries.find((x) => x.id === id);
@@ -92,6 +107,26 @@ const home = renderToString(<Home index={index} trace={m22} terminal={{ state: "
   expect(!/data-playing|data-shown|aria-current="step"/.test(home), "home: no replay or player");
   expect(home.includes(`As of ${EVALS_AS_OF}`), "home: the facts are dated");
   for (const r of SCORECARD) expect(home.includes(`<b>${r.result}</b>`), `home: scorecard ${r.short} ${r.result}`);
+  expect(home.includes("on every live case."), "home: the evals headline says the live cases");
+
+  // The m22 sections, #how and #story, hold to the m22 trace alone: every number in their HTML (text and
+  // attributes) is one of the run's own figures (as for the share card), the only others being the step numbers
+  // and, in #how, the reply languages (a test-held fact). Their guard line is the trace's fields, spelled out.
+  const section = (id: string) => {
+    const at = home.indexOf(`id="${id}"`);
+    return at < 0 ? "" : home.slice(home.lastIndexOf("<section", at), home.indexOf("</section>", at));
+  };
+  const numbersOf = (h: string) => [...decode(h.replace(/<[^>]*>/g, " ")).matchAll(/\d+(?:[.,]\d+)*/g), ...[...h.matchAll(/\s(?:alt|aria-label|title|content)="([^"]*)"/g)].flatMap((m) => [...decode(m[1]!).matchAll(/\d+(?:[.,]\d+)*/g)])].map((m) => m[0]);
+  const own = m22Numbers(m22);
+  const how = section("how");
+  const story = section("story");
+  const strayHow = numbersOf(how).filter((n) => !own.has(n) && !["01", "02", "03", FACTS.replyLanguages].includes(n));
+  const strayStory = numbersOf(story).filter((n) => !own.has(n));
+  expect(how.length > 500 && strayHow.length === 0, `home #how: numbers not from the m22 trace: ${strayHow.join(", ")}`);
+  expect(story.length > 500 && strayStory.length === 0, `home #story: numbers not from the m22 trace: ${strayStory.join(", ")}`);
+  const guard = `${m22.guard.status === "clean" ? "0 violations" : m22.guard.status} · ${m22.guard.lines_checked} lines re-derived`;
+  expect(decode(how.replace(/<[^>]*>/g, "")).includes(`Guard · ${guard}`), `home #how: the guard line is the trace's (${guard})`);
+  expect(story.includes(`<dt>Guard</dt><dd>${guard}</dd>`), `home #story: the guard line is the trace's (${guard})`);
 }
 
 // The trace is not a live region (brushing and opening steps would be read out on every keystroke): one
@@ -244,16 +279,57 @@ for (const entry of ingestIndex.walkthroughs) {
   expect(stray.length === 0, `home: numbers not from the recorded data: ${stray.join(", ")}`);
   expect(![text, ...attrs].some((x) => /\d+\s*(?:seconds?|minutes?|secs?|mins?)\b/i.test(x)), "home: no time claim, in the text or its attributes");
 
-  const x = m22.extraction!;
-  const totals = m22.attack!.totals!;
-  const total = m22.pricing!.options[0]!.total.major;
-  const own = new Set(
-    [m22.id, ...x.containers.flatMap((c) => [String(c.qty), c.written, c.label ?? ""]), String(m22.pricing!.presented), String(m22.guard.lines_checked), String(m22.run.model_calls), totals.refused_total!, num(totals.refused_total!), total, num(total), "1", ...(m22.guard.status === "clean" ? ["0"] : [])].flatMap((n) => n.match(/\d+(?:[.,]\d+)*/g) ?? []),
-  );
+  const own = m22Numbers(m22);
   const card = shareCard(m22);
   const cardText = card ? decode([...shareSvg(card).matchAll(/<text[^>]*>([^<]*)<\/text>/g)].map((m) => m[1]!).join(" ")).replace("github.com/alwyn0678-cmyk/quoting-agent", " ") : "";
   const strayCard = (cardText.match(/\d+(?:[.,]\d+)*/g) ?? []).filter((n) => !own.has(n));
   expect(card !== null && strayCard.length === 0, `share card: numbers not from the trace: ${strayCard.join(", ")}`);
+}
+
+// Typographer's apostrophes in the site's own copy: no straight ' between two letters in any page's visible text
+// or its alt, aria-label, title or content text (the home page, the picker and every run, the walkthrough, the
+// documents with their code set aside, the top bar and footer). Recorded content quoted as written is exempt: the
+// emails, the drafted replies, and the golden set's own title for the sheet.
+{
+  const verbatim = [
+    ...traces.flatMap((t) => [t.email.body, t.email.subject, t.reply?.body ?? "", t.reply?.subject ?? ""]),
+    ...ingestIndex.walkthroughs.map((e) => (walkthroughs[`../public/data/ingest/${e.id}.json`] as IngestWalkthrough).golden.title),
+  ].join("\n");
+  const pages: [string, string][] = [
+    ["home", home],
+    ["picker", picker],
+    ["top bar", renderToString(<TopBar page="runs" />)],
+    ["footer", renderToString(<Footer />)],
+    ...traces.map((t): [string, string] => [t.id, renderToString(<TraceView trace={t} />)]),
+    ...ingestIndex.walkthroughs.map((e): [string, string] => [`walkthrough ${e.id}`, renderToString(<Walkthrough w={walkthroughs[`../public/data/ingest/${e.id}.json`] as IngestWalkthrough} />)]),
+    ...DOCS.map((d): [string, string] => {
+      const r = renderDoc("../..", d.slug, "/quoting-agent/");
+      return [`docs ${d.slug}`, `<title>${r.title}</title>${r.html.replace(/<pre[\s\S]*?<\/pre>|<code[\s\S]*?<\/code>/g, " ")}`];
+    }),
+  ];
+  for (const [name, h] of pages) {
+    const clean = h.replace(/<!-- -->/g, "");
+    const visible = [decode(clean.replace(/<[^>]*>/g, " ")), ...[...clean.matchAll(/\s(?:alt|aria-label|title|placeholder|content)="([^"]*)"/g)].map((m) => decode(m[1]!))].join("\n");
+    const straight = [...new Set([...visible.matchAll(/\p{L}+'\p{L}+/gu)].map((m) => m[0]))].filter((w) => !verbatim.includes(w));
+    expect(straight.length === 0, `${name}: straight apostrophes in the site's copy: ${straight.join(", ")}`);
+  }
+}
+
+// The display serif, as generated (scripts/fonts.ts): each style's TrueType (the share card's) and WOFF2 (the
+// site's) carries the family name the share card asks the renderer for, so a rename cannot silently fall back to
+// Geist; and the instance keeps the name records the OFL travels in, with the licence stated.
+for (const style of DISPLAY_STYLES) {
+  const files: [string, Uint8Array][] = [
+    ["TrueType", await displayFont(style, "truetype")],
+    ["WOFF2", await woff2ToSfnt(await displayFont(style, "woff2"))],
+  ];
+  for (const [kind, font] of files) {
+    const records = nameRecords(font);
+    const ids = new Set(records.map((r) => r.id));
+    expect(familyName(font) === SERIF, `fonts: the ${style} ${kind} is family "${SERIF}" (its name table says "${familyName(font)}")`);
+    expect(KEPT_NAME_IDS.every((id) => ids.has(id)), `fonts: the ${style} ${kind} keeps name IDs ${KEPT_NAME_IDS.join(", ")} (has ${[...ids].sort((a, b) => a - b).join(", ")})`);
+    expect(records.some((r) => r.id === 13 && /SIL Open Font License/i.test(r.text)), `fonts: the ${style} ${kind} states the OFL`);
+  }
 }
 
 if (failures.length > 0) throw new Error(`smoke: ${failures.length} failure(s):\n  ${failures.join("\n  ")}`);

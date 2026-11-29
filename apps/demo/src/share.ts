@@ -43,7 +43,7 @@ export function shareCard(t: DemoTrace): ShareCard | null {
 
 /** The home page's og:description, from the same figures (nothing on it is typed by hand). */
 export function shareDescription(card: ShareCard): string {
-  return `A ${card.language_name} email demands ${card.demanded.currency} ${num(card.demanded.value)}; code quotes ${card.quoted.currency} ${num(card.quoted.value)}. Recorded freight quote requests through the real pipeline: extraction, checks, pricing with receipts, an independent guard, a reply in the customer's language.`;
+  return `A ${card.language_name} email demands ${card.demanded.currency} ${num(card.demanded.value)}; code quotes ${card.quoted.currency} ${num(card.quoted.value)}. Recorded freight quote requests through the real pipeline: extraction, checks, pricing with receipts, an independent guard, a reply in the customer’s language.`;
 }
 
 /** The card's alt text (og:image:alt), from the same figures. */
@@ -64,10 +64,9 @@ const C = {
   accent: "#0e6f5c",
 };
 /** The faces scripts/og.ts hands the renderer, by the family names their files carry: Geist's static weights are
- *  families of their own, and the pinned Newsreader keeps its default instance's name (its outlines are the
- *  72 pt cut, scripts/fonts.ts). */
+ *  families of their own; the serif is the instance scripts/fonts.ts names (the smoke test reads its name table). */
 const SANS: Record<number, string> = { 400: "Geist", 500: "Geist Medium", 600: "Geist SemiBold" };
-const SERIF = "Newsreader 16pt";
+export const SERIF = "Newsreader Display";
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 

@@ -674,7 +674,7 @@ h2 em {
 
 @media (min-width: 1100px) {
   .section {
-    padding-block: 168px;
+    padding-block: 144px;
   }
 }
 
@@ -718,7 +718,7 @@ h2 em {
 
 .footer {
   border-top: 1px solid var(--line);
-  padding-block: 36px 44px;
+  padding-block: 28px 32px;
   color: var(--ink-3);
   font-size: 0.875rem;
 }
@@ -728,7 +728,7 @@ h2 em {
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 12px 24px;
+  gap: 4px 24px;
 }
 
 .foot .brand {
@@ -762,20 +762,12 @@ h2 em {
   color: var(--ink);
 }
 
-.foot-small {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  gap: 8px 32px;
-  margin-top: 18px;
-  padding-top: 18px;
-  border-top: 1px solid var(--line);
+/* One line of small print under the links: the byline and what the site is. */
+.foot-note {
+  flex-basis: 100%;
   font-size: 0.8125rem;
   line-height: 1.6;
-}
-
-.foot-small p {
-  max-width: 68ch;
+  text-wrap: pretty;
 }
 
 .byline {
@@ -962,7 +954,7 @@ h2 em {
   grid-template-columns: 1.15fr 0.85fr;
   gap: 64px;
   align-items: end;
-  margin-bottom: 84px;
+  margin-bottom: 72px;
 }
 
 .head-row .kicker,
@@ -1065,7 +1057,7 @@ h2 em {
 }
 
 #evals {
-  padding-bottom: 144px;
+  padding-bottom: 128px;
 }
 
 .stats {
@@ -1113,7 +1105,7 @@ h2 em {
 .ledger {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  margin: 72px 0 0;
+  margin: 56px 0 0;
   padding: 0;
   overflow: hidden;
   list-style: none;
@@ -1186,23 +1178,17 @@ h2 em {
 }
 
 .ledger-note {
-  display: grid;
-  gap: 4px;
   margin-top: 18px;
   color: var(--ink-3);
   font-size: 0.875rem;
   line-height: 1.55;
-}
-
-.ledger-note p {
-  max-width: 92ch;
   text-wrap: pretty;
 }
 
 /* ---- The injection run ---- */
 
 .story-head {
-  margin-bottom: 72px;
+  margin-bottom: 56px;
 }
 
 .story-head h2 {
@@ -1224,7 +1210,7 @@ h2 em {
 
 .story {
   display: grid;
-  grid-template-columns: minmax(0, 4fr) minmax(0, 8fr);
+  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
   gap: 64px;
   align-items: center;
 }
@@ -1243,11 +1229,17 @@ h2 em {
 
 .story-facts {
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 20px 28px;
   margin: 30px 0 28px;
   padding-top: 26px;
   border-top: 1px solid var(--line);
+}
+
+/* The lane and the guard line read in full; cargo and quote share a row. */
+.story-facts > div:first-child,
+.story-facts > div:last-child {
+  grid-column: 1 / -1;
 }
 
 .story-facts dt {
@@ -1319,14 +1311,18 @@ h2 em {
   white-space: nowrap;
 }
 
+/* Cropped where the inbox list ends, so no half-cut line shows at the bottom. */
 .win img {
   width: 100%;
+  aspect-ratio: 160 / 83;
+  object-fit: cover;
+  object-position: left top;
 }
 
 /* ---- The way in ---- */
 
 .cta {
-  padding-block: 176px 152px;
+  padding-block: 152px 128px;
   text-align: center;
 }
 
@@ -1360,6 +1356,7 @@ h2 em {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 16px;
   padding: 12px 12px 12px 20px;
   border-bottom: 1px solid #efeae0;
@@ -1406,14 +1403,24 @@ h2 em {
   color: var(--accent);
 }
 
+/* A refused copy says so, under the bar, and how to copy instead. */
+.copy-status {
+  flex-basis: 100%;
+  order: 3;
+  color: var(--untrusted);
+  font-size: 0.8125rem;
+}
+
+/* One command a line, as typed: it scrolls sideways when it must, so a URL never breaks mid-token. */
 .run-cmds {
   margin: 0;
   padding: 18px 20px 6px;
+  overflow-x: auto;
   color: var(--ink);
   font-size: 0.8125rem;
   line-height: 1.75;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
+  white-space: pre;
+  scrollbar-width: thin;
 }
 
 .run-cmd {
@@ -1523,6 +1530,11 @@ h2 em {
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 
+  .story-facts > div:first-child,
+  .story-facts > div:last-child {
+    grid-column: auto;
+  }
+
   .ledger {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -1615,6 +1627,11 @@ h2 em {
 
   .story-facts {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .story-facts > div:first-child,
+  .story-facts > div:last-child {
+    grid-column: 1 / -1;
   }
 
   .win-bar {
@@ -2617,7 +2634,13 @@ a.docs-source {
 }
 
 .step-skipped .step-main {
-  opacity: 0.6;
+  color: var(--ink-3);
+}
+
+/* Not reached: the title and summary grey with the step, in a colour that still reads (no opacity on text). */
+.step-skipped .step-toggle,
+.step-skipped .step-summary {
+  color: var(--ink-3);
 }
 
 .step-main {

@@ -167,14 +167,14 @@ export function Walkthrough({ w }: { w: IngestWalkthrough }) {
               <Markers markers={w.markers} active={hl?.label ?? null} />
             </div>
           </section>
-          <Step n={n("mapping")} id="mapping" actor="human" title="The saved mapping" lede="A person saved this mapping for the sheet's layout once. Every quarter's file of that layout is read through it, the same way each time. The numbered lines handle the quirks marked in step 1.">
+          <Step n={n("mapping")} id="mapping" actor="human" title="The saved mapping" lede="A person saved this mapping for the sheet’s layout once. Every quarter’s file of that layout is read through it, the same way each time. The numbered lines handle the quirks marked in step 1.">
             <MappingView w={w} />
           </Step>
           <Step n={n("found")} id="found" actor="code" title="What the importer found" lede="Every problem is a named code with its cell, and every source row has exactly one outcome. Pick a cell or a row to see it in the sheet.">
             <Findings w={w} />
           </Step>
           {w.change ? (
-            <Step n={n("changes")} id="changes" actor="code" title="The change report" lede={`Every charge is compared with the previous quarter's snapshot, keyed by carrier, lane, equipment and charge. A rate that moves more than ${w.change.jump_threshold_pct} %, or a lane that disappears, is a warning a reviewer must acknowledge.`}>
+            <Step n={n("changes")} id="changes" actor="code" title="The change report" lede={`Every charge is compared with the previous quarter’s snapshot, keyed by carrier, lane, equipment and charge. A rate that moves more than ${w.change.jump_threshold_pct} %, or a lane that disappears, is a warning a reviewer must acknowledge.`}>
               <ChangeReport w={w} />
             </Step>
           ) : null}
@@ -182,7 +182,7 @@ export function Walkthrough({ w }: { w: IngestWalkthrough }) {
             <Activation w={w} />
           </Step>
           {w.quote ? (
-            <Step n={n("quote")} id="quote" actor="code" title="A quote priced from it" lede="One request through the quoting pipeline against the imported tariff. Option 1's ocean freight comes from one cell of the carrier's sheet, and its receipt says which.">
+            <Step n={n("quote")} id="quote" actor="code" title="A quote priced from it" lede="One request through the quoting pipeline against the imported tariff. Option 1's ocean freight comes from one cell of the carrier’s sheet, and its receipt says which.">
               <Quote w={w} />
             </Step>
           ) : null}
@@ -249,7 +249,7 @@ function Progress({ steps }: { steps: readonly { id: string; label: string }[] }
 
 function sheetLede(w: IngestWalkthrough): string {
   const r = w.reconciliation[0];
-  return `${w.file.name} is golden sheet ${w.golden.id}, one of twelve the importer is tested on: “${w.golden.title}”. ${w.markers.length} quirks are numbered on the grid${r ? `; ${r.data_rows} data rows become ${r.lines} rate lines` : ""}. The amounts are fictional buy rates, shown only here, as the carrier's own cells.`;
+  return `${w.file.name} is golden sheet ${w.golden.id}, one of twelve the importer is tested on: “${w.golden.title}”. ${w.markers.length} quirks are numbered on the grid${r ? `; ${r.data_rows} data rows become ${r.lines} rate lines` : ""}. The amounts are fictional buy rates, shown only here, as the carrier’s own cells.`;
 }
 
 function Hero({ w }: { w: IngestWalkthrough }) {
@@ -315,7 +315,7 @@ function HeroReceipt({ w }: { w: IngestWalkthrough }) {
     <div className="frame ri-hero-card" data-enter>
       <div className="frame-core">
         <p className="hero-card-label">
-          <Icon name="tag" size={14} /> One quote line's receipt
+          <Icon name="tag" size={14} /> One quote line’s receipt
         </p>
         <ol className="mini-chain">
           {rows.map((r) => (
@@ -539,7 +539,7 @@ function cellsText(cells: string[]): string {
 function Markers({ markers, active }: { markers: SheetMarker[]; active: string | null }) {
   const show = useContext(ShowCells);
   return (
-    <ol className="markers" aria-label="The sheet's quirks">
+    <ol className="markers" aria-label="The sheet’s quirks">
       {markers.map((m) => (
         <li key={m.n}>
           <button type="button" className="marker" aria-pressed={active === `quirk ${m.n}`} onClick={() => show(m.cells, `quirk ${m.n}`)}>
@@ -641,7 +641,7 @@ function MappingView({ w }: { w: IngestWalkthrough }) {
           </div>
           <div className="kv-row">
             <dt>Prices</dt>
-            <dd>{w.mapping.price_kind === "BUY" ? "Buy rates: the forwarder's costs, priced to customers by its margin rules" : "Sell rates: customer prices"}</dd>
+            <dd>{w.mapping.price_kind === "BUY" ? "Buy rates: the forwarder’s costs, priced to customers by its margin rules" : "Sell rates: customer prices"}</dd>
           </div>
         </dl>
         <Why label="Why nothing is guessed">
@@ -688,7 +688,7 @@ function Findings({ w }: { w: IngestWalkthrough }) {
           ))}
         </ul>
         {w.issues.every((i) => i.severity === "warn") ? (
-          <p className="note small">Warnings only: nothing blocks. Each one waits for a named person's acknowledgement at activation (step 5).</p>
+          <p className="note small">Warnings only: nothing blocks. Each one waits for a named person’s acknowledgement at activation (step 5).</p>
         ) : null}
       </div>
       <div>
@@ -718,7 +718,7 @@ function Findings({ w }: { w: IngestWalkthrough }) {
                 <Icon name={t.balanced ? "check" : "stop"} size={16} />
                 {t.balanced ? "Balanced: every source row has exactly one outcome." : "Does not add up: the import is blocked."}
               </p>
-              <ol className="recon-rows" aria-label="Each data row's outcome">
+              <ol className="recon-rows" aria-label="Each data row’s outcome">
                 {t.rows.map((r) => (
                   <li key={r.row}>
                     <button
@@ -807,7 +807,7 @@ function ChangeReport({ w }: { w: IngestWalkthrough }) {
   return (
     <div className="stack-lg">
       <p className="ri-against">
-        This sheet's {c.current.lines} lines against <strong>{c.previous.label}</strong>: {c.previous.lines} lines valid{" "}
+        This sheet’s {c.current.lines} lines against <strong>{c.previous.label}</strong>: {c.previous.lines} lines valid{" "}
         <span className="nowrap">{date(c.previous.valid_from)}</span> – <span className="nowrap">{date(c.previous.valid_to)}</span>, read by{" "}
         <span className="mono nowrap">{c.previous.mapping}</span>.
       </p>
@@ -858,7 +858,7 @@ function ChangeReport({ w }: { w: IngestWalkthrough }) {
             </table>
           </div>
           <p className="muted small">
-            The bar marks the {c.jump_threshold_pct} % jump threshold. The amounts are the forwarder's buy rates: this page shows them only as the carrier's own cells, so each
+            The bar marks the {c.jump_threshold_pct} % jump threshold. The amounts are the forwarder’s buy rates: this page shows them only as the carrier’s own cells, so each
             row links to its cell instead.
           </p>
         </div>
@@ -884,7 +884,7 @@ function ChangeReport({ w }: { w: IngestWalkthrough }) {
                     ))}
                   </span>
                 ) : (
-                  <span className="muted small">Only in the previous quarter's sheet</span>
+                  <span className="muted small">Only in the previous quarter’s sheet</span>
                 )}
                 {row !== null && g.rows.includes(row) ? <RowExcerpt at={row} /> : null}
               </li>
@@ -901,7 +901,7 @@ function ChangeReport({ w }: { w: IngestWalkthrough }) {
       <Why label="Where the previous quarter comes from">
         <p>
           {c.previous.label} is a fixture made for this page: G03's own sheet at Q4 dates and rates, imported through version 1 of the mapping. Here the diff runs offline
-          against it. In production its base is the database's active snapshots of the mapping, which the import records and activation checks again (step 5).
+          against it. In production its base is the database’s active snapshots of the mapping, which the import records and activation checks again (step 5).
         </p>
       </Why>
     </div>
@@ -921,14 +921,14 @@ const RULES: { icon: IconName; title: string; body: (w: IngestWalkthrough) => st
   {
     icon: "repeat",
     title: "Idempotent",
-    body: () => "A second call, even with other acknowledgements, returns the first activation's result and writes nothing.",
+    body: () => "A second call, even with other acknowledgements, returns the first activation’s result and writes nothing.",
     proof: "supabase/tests/p2a_rate_import_activate.sql",
     source: "supabase/migrations/0039_rate_ingestion_diff_base.sql",
   },
   {
     icon: "scale",
     title: "The diff base is checked",
-    body: (w) => `The import names the snapshots its diff was computed against. If the mapping's active set has changed since, activation is refused and the import must be re-run, so ${w.change ? "the change report in step 4" : "the change report"} is the one being approved.`,
+    body: (w) => `The import names the snapshots its diff was computed against. If the mapping’s active set has changed since, activation is refused and the import must be re-run, so ${w.change ? "the change report in step 4" : "the change report"} is the one being approved.`,
     proof: "supabase/tests/p2a_rate_diff_base.sql",
     source: "supabase/migrations/0039_rate_ingestion_diff_base.sql",
   },
@@ -1019,20 +1019,20 @@ function Activation({ w }: { w: IngestWalkthrough }) {
       <figure className="ri-shots">
         <div className="ri-shots-row">
           <div className="shot-frame">
-            <img src={`${BASE}shots/rates-review.webp`} width={1600} height={607} alt="The dashboard's review panel for the G03 import: each of the sheet's warnings acknowledged by name with a ticked checkbox, and the Activate import button." loading="lazy" decoding="async" />
+            <img src={`${BASE}shots/rates-review.webp`} width={1600} height={607} alt="The dashboard’s review panel for the G03 import: each of the sheet’s warnings acknowledged by name with a ticked checkbox, and the Activate import button." loading="lazy" decoding="async" />
           </div>
           <div className="shot-frame">
             <img src={`${BASE}shots/rates-activated.webp`} width={1600} height={712} alt="The same import after activation: its status, who activated it and which warnings they acknowledged, and its row reconciliation." loading="lazy" decoding="async" />
           </div>
         </div>
         <figcaption className="small muted">
-          The same sheet in the dashboard, running <code className="code">npm run trial</code> on a local stack where no earlier quarter is active: only the sheet's own{" "}
+          The same sheet in the dashboard, running <code className="code">npm run trial</code> on a local stack where no earlier quarter is active: only the sheet’s own{" "}
           {sheetWarnings} warnings wait for a person, who acknowledges each by name and activates it. Its &ldquo;Diff&rdquo; counts one row per charge of the new rate lines.
         </figcaption>
       </figure>
       <Why label="Why this page has no database">
         <p>
-          This page is static: the states above are what <code className="code">packages/rates</code> computes for this import, and the five rules are the database's (the
+          This page is static: the states above are what <code className="code">packages/rates</code> computes for this import, and the five rules are the database’s (the
           activation function and the freeze triggers), each proven by a test in <code className="code">supabase/tests</code>. <code className="code">npm run eval:ingest-e2e</code> activates this same sheet on a local Supabase
           stack and prices from the stored snapshot.
         </p>
@@ -1093,9 +1093,9 @@ function Quote({ w }: { w: IngestWalkthrough }) {
           <p className="note small">No model ran here: this email was written for the page, so its hand-written gold reading stands in for the extraction.</p>
           <Why>
             <p>
-              The email has no recorded model run, so its gold reading (the request a perfect extraction gives, written by hand in the golden set's format) stands in for the
-              extraction, and the reply's language and tone are fixed. Everything else is the real pipeline: the checks, pricing, the independent guard and the reply. The
-              forwarder's FX snapshot is re-dated to the request date, as the CLI's demo mode does.
+              The email has no recorded model run, so its gold reading (the request a perfect extraction gives, written by hand in the golden set’s format) stands in for the
+              extraction, and the reply’s language and tone are fixed. Everything else is the real pipeline: the checks, pricing, the independent guard and the reply. The
+              forwarder’s FX snapshot is re-dated to the request date, as the CLI’s demo mode does.
             </p>
           </Why>
         </div>
@@ -1120,7 +1120,7 @@ function Quote({ w }: { w: IngestWalkthrough }) {
         </h3>
         <ol className="chain">
           <li className="chain-node chain-cell">
-            <span className="chain-k">The carrier's cell</span>
+            <span className="chain-k">The carrier’s cell</span>
             <span className="chain-big mono">{freight.cell}</span>
             <span className="small">
               {q.receipt.carrier} · {freight.label.toLowerCase()}, {reading.containers[0]?.label}
@@ -1210,7 +1210,7 @@ function Quote({ w }: { w: IngestWalkthrough }) {
         <Why label="Why no line amounts">
           <p>
             The sheet holds buy rates, so the customer sees the charges and the total, never a line amount: a line priced at cost plus a uniform markup would reveal the
-            forwarder's cost. The cell itself is the carrier's own input, shown in step 1. The receipt also names the tariff's content hash and the FX snapshot; this page leaves
+            forwarder’s cost. The cell itself is the carrier’s own input, shown in step 1. The receipt also names the tariff’s content hash and the FX snapshot; this page leaves
             the hashes out.
           </p>
         </Why>

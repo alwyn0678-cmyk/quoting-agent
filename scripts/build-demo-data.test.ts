@@ -244,6 +244,17 @@ describe("demo exporter — confidentiality, faithfulness, freshness", () => {
     expect(recordTerminal().output).toEqual(t.output);
   }, 60_000);
 
+  it("the site ships the command record only: no captured output line is in any file under public/data", () => {
+    const files = demoFiles(data);
+    const shipped = JSON.parse(files[`terminal/${data.terminal.id}.json`]!) as Record<string, unknown>;
+    expect(Object.keys(shipped).sort()).toEqual(["command", "env", "fixture", "id", "version"]);
+    expect(shipped).toEqual({ version: 1, id: data.terminal.id, fixture: TERMINAL_FIXTURE, env: data.terminal.env, command: data.terminal.command });
+    // The capture's own lines (the replay banner, the reply's subject, its totals) appear in no shipped file.
+    const distinctive = data.terminal.output.filter((l) => /^(DEMO MODE|=== DRAFT REPLY|\[option \d|\[demo\])/.test(l));
+    expect(distinctive.length).toBeGreaterThan(3);
+    for (const [name, text] of Object.entries(files)) for (const l of distinctive) expect(text.includes(l), `${name}: ${l}`).toBe(false);
+  });
+
   it("the capture spawns the CLI with only PATH, HOME and replay settings, and never loads an env file", () => {
     const caller: NodeJS.ProcessEnv = {
       PATH: "/usr/bin",

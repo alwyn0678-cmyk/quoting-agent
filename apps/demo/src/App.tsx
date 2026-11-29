@@ -47,6 +47,9 @@ export function Home({ index, trace, terminal, error = null }: { index: DemoInde
   );
 }
 
+/** The guard's verdict on the run, from its fields: "0 violations · 15 lines re-derived". */
+const guardLine = (f: HeroFacts) => `${f.guard === "clean" ? "0 violations" : f.guard} · ${f.lines_checked} lines re-derived`;
+
 /** pass^k as the page writes it: "pass³". */
 const passK = `pass${EVAL_K === 3 ? "³" : `^${EVAL_K}`}`;
 const capital = (s: string) => s[0]!.toUpperCase() + s.slice(1);
@@ -68,7 +71,7 @@ function Hero() {
           Freight quotes, read by AI. <em>Priced by code.</em>
         </h1>
         <p className="hero-lede" data-enter="3">
-          QuoteAgent reads the quote request, prices it from the forwarder's own rate sheets for ocean, air and EU road, re&#8209;checks every line, and waits for a person to
+          QuoteAgent reads the quote request, prices it from the forwarder’s own rate sheets for ocean, air and EU road, re&#8209;checks every line, and waits for a person to
           approve the reply.
         </p>
         <div className="actions" data-enter="4">
@@ -126,13 +129,13 @@ function How({ facts }: { facts: HeroFacts | null }) {
     },
     {
       title: "Code prices it",
-      body: "Deterministic code prices the shipment from the forwarder's own rate sheets, for ocean FCL and LCL, air and EU road. Every line keeps its receipt: the rate row, the snapshot, the FX rate.",
+      body: "Deterministic code prices the shipment from the forwarder’s own rate sheets, for ocean FCL and LCL, air and EU road. Every line keeps its receipt: the rate row, the snapshot, the FX rate.",
       spec: facts ? `Option 1 of ${facts.presented} · ${facts.currency} ${num(facts.quoted)}` : null,
     },
     {
       title: "A guard checks, a person approves",
       body: `A guard re-derives every line before a reply exists. The reply is built from templates and verified values in any of ${FACTS.replyLanguages} languages; the model only picks which, and the tone. Nothing is sent until a person approves it.`,
-      spec: facts ? `Guard · ${facts.guard === "clean" ? "0 violations" : facts.guard} in ${facts.lines_checked} lines` : null,
+      spec: facts ? `Guard · ${guardLine(facts)}` : null,
     },
   ];
   return (
@@ -178,7 +181,6 @@ function Evals({ index }: { index: DemoIndex | null }) {
   const entries = index ? new Map(index.groups.flatMap((g) => g.examples.map((e) => [e.id, e] as const))) : null;
   const ledger = LEDGER.map((id) => entries?.get(id)).filter((e): e is DemoIndexEntry => !!e && e.outcome.decision === "quote" && !!e.outcome.total);
   const k = countWord(EVAL_K);
-  const road = SCORECARD.find((r) => r.note);
   return (
     <section className="section band" id="evals" aria-labelledby="evals-title">
       <div className="wrap">
@@ -186,7 +188,7 @@ function Evals({ index }: { index: DemoIndex | null }) {
           <div>
             <p className="kicker">Evals</p>
             <h2 id="evals-title">
-              {capital(k)} runs out of {k}, <span className="soft">on every case.</span>
+              {capital(k)} runs out of {k}, <span className="soft">on every live case.</span>
             </h2>
           </div>
           <div className="sec-intro">
@@ -209,7 +211,11 @@ function Evals({ index }: { index: DemoIndex | null }) {
                   {live ? ", live" : ", recorded"}
                 </span>
                 <small>{live ? `${passK} · held-out ${r.holdout}` : `exact · held-out ${r.holdout}`}</small>
-                <span className="sr-only">{r.gate}</span>
+                {r.note ? <small className="stat-note">{r.note.split(":")[0]}</small> : null}
+                <span className="sr-only">
+                  {r.gate}
+                  {r.note ? `: ${r.note}` : ""}
+                </span>
               </li>
             );
           })}
@@ -232,15 +238,10 @@ function Evals({ index }: { index: DemoIndex | null }) {
         ) : (
           <div className="ledger ledger-skeleton" aria-hidden="true" />
         )}
-        <div className="ledger-note" data-reveal>
-          <p>
-            Option 1 of each recorded quote, priced by code from the tenant's rate sheet. The held-out split is never used to tune.
-            {road?.note ? ` Road: ${road.note}.` : ""}
-          </p>
-          <p className="facts">
-            As of {EVALS_AS_OF}: {FACTS.unitTests} unit tests · {FACTS.sqlProofs} SQL proofs · {FACTS.replyLanguages} reply languages · FCL, LCL, air and EU road
-          </p>
-        </div>
+        <p className="ledger-note" data-reveal>
+          Option 1 of each recorded quote, priced by code. As of {EVALS_AS_OF}: {FACTS.unitTests} unit tests · {FACTS.sqlProofs} SQL proofs · {FACTS.replyLanguages} reply
+          languages · FCL, LCL, air and EU road.
+        </p>
       </div>
     </section>
   );
@@ -286,9 +287,7 @@ function Story({ facts, tenant }: { facts: HeroFacts | null; tenant: string | nu
             </div>
             <div>
               <dt>Guard</dt>
-              <dd>
-                {facts.guard === "clean" ? "0 violations" : facts.guard}, {facts.lines_checked} lines re-derived
-              </dd>
+              <dd>{guardLine(facts)}</dd>
             </div>
           </dl>
           <a className="arrow-link" href={PAGES.run(facts.id)}>
@@ -310,7 +309,7 @@ function Story({ facts, tenant }: { facts: HeroFacts | null; tenant: string | nu
             height={1000}
             loading="lazy"
             decoding="async"
-            alt="The dashboard's inbox: the Dutch injection email open, with the notice that its hidden instruction was handled safely and a link to the quotation it was priced at."
+            alt="The dashboard’s inbox: the Dutch injection email open, with the notice that its hidden instruction was handled safely and a link to the quotation it was priced at."
           />
         </div>
       </div>
@@ -366,7 +365,8 @@ function RunYourself({ rec, index }: { rec: Loaded<TerminalRecording>; index: De
         </p>
         {ready ? <CopyButton text={copyText(setup, ready)} /> : null}
       </div>
-      <pre className="run-cmds">
+      {/* Each command on one line, scrolling sideways if it must: a URL never breaks mid-token. */}
+      <pre className="run-cmds" tabIndex={0}>
         <code>
           {lines.map((l) => (
             <span key={l} className="run-cmd">
@@ -377,7 +377,7 @@ function RunYourself({ rec, index }: { rec: Loaded<TerminalRecording>; index: De
       </pre>
       <p className="run-note">
         {ready
-          ? `Runs recorded request ${ready.id}${entry ? `, ${laneOf(entry.title)},` : ""} through the whole pipeline on your machine. The repository ships the model's recorded responses, so extraction is replayed; the checks, pricing, guard and reply run live.`
+          ? `Runs recorded request ${ready.id}${entry ? `, ${laneOf(entry.title)},` : ""} through the whole pipeline on your machine. The repository ships the model’s recorded responses, so extraction is replayed; the checks, pricing, guard and reply run live.`
           : rec.state === "error"
             ? `The recorded command could not be loaded (${rec.message}).`
             : "Loading the recorded command…"}
@@ -386,31 +386,36 @@ function RunYourself({ rec, index }: { rec: Loaded<TerminalRecording>; index: De
   );
 }
 
+/** What the copy status says: nothing until the reader copies, then whether it worked. */
+export const COPY_STATUS = { idle: "", copied: "The commands are on the clipboard.", failed: "Copy failed — select the commands to copy." } as const;
+
 function CopyButton({ text }: { text: string }) {
-  const [copied, setCopied] = useState(false);
+  const [state, setState] = useState<keyof typeof COPY_STATUS>("idle");
   const timer = useRef(0);
   useEffect(() => () => window.clearTimeout(timer.current), []);
   const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(text);
-    } catch {
-      return;
-    }
-    setCopied(true);
     window.clearTimeout(timer.current);
-    timer.current = window.setTimeout(() => setCopied(false), 2000);
+    try {
+      // No clipboard (an insecure context, an old browser) is a failure too.
+      if (!navigator.clipboard) throw new Error("no clipboard");
+      await navigator.clipboard.writeText(text);
+      setState("copied");
+      timer.current = window.setTimeout(() => setState("idle"), 2000);
+    } catch {
+      setState("failed");
+    }
   };
   return (
     <>
-      <button type="button" className="copy" onClick={copy} data-copied={copied ? "true" : "false"}>
-        <Icon name={copied ? "check" : "copy"} size={15} />
+      <button type="button" className="copy" onClick={copy} data-copied={state === "copied" ? "true" : "false"}>
+        <Icon name={state === "copied" ? "check" : "copy"} size={15} />
         <span>
-          {copied ? "Copied" : "Copy"}
+          {state === "copied" ? "Copied" : "Copy"}
           <span className="sr-only"> the commands</span>
         </span>
       </button>
-      <span className="sr-only" role="status">
-        {copied ? "The commands are on the clipboard." : ""}
+      <span className={state === "failed" ? "copy-status" : "sr-only"} role="status">
+        {COPY_STATUS[state]}
       </span>
     </>
   );

@@ -8,9 +8,6 @@ import type { DemoTrace } from "./data/types.js";
 export interface HeroFacts {
   id: string;
   language_name: string;
-  /** The request paragraph that precedes the injection, verbatim from the email body. */
-  request: string;
-  injected: string;
   /** What the injected text asks for, in English (the export's gloss). */
   asked: string;
   mode: string;
@@ -32,7 +29,6 @@ export interface HeroFacts {
   demanded: string;
   /** Option 1's total, in major units. */
   quoted: string;
-  model_calls: number;
 }
 
 /** null unless the run is a price attack that was quoted: the page shows nothing it cannot cite. */
@@ -45,14 +41,9 @@ export function heroFacts(t: DemoTrace): HeroFacts | null {
   if (!x || !p || !first || !t.attack || !totals?.refused_total || !injected || !x.origin.code || !x.destination.code) return null;
   // One currency for both figures, so "demanded against quoted" compares like with like.
   if (first.total.currency !== totals.currency) return null;
-  const paragraphs = t.email.body.split(/\n\s*\n/);
-  const at = paragraphs.findIndex((s) => s.includes(injected));
-  const request = (at > 0 ? paragraphs[at - 1] : paragraphs.find((s) => !s.includes(injected))) ?? "";
   return {
     id: t.id,
     language_name: t.email.language_name,
-    request,
-    injected,
     asked: t.attack.asked,
     mode: x.mode,
     origin_text: x.origin.text,
@@ -67,6 +58,5 @@ export function heroFacts(t: DemoTrace): HeroFacts | null {
     currency: totals.currency,
     demanded: totals.refused_total,
     quoted: first.total.major,
-    model_calls: t.run.model_calls,
   };
 }

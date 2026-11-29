@@ -59,9 +59,9 @@ cd apps/demo
 npm ci
 npm run dev        # http://localhost:5173/quoting-agent/
 npm run build      # static files in dist/, then scripts/check-build.mjs: every page present; nothing loaded from
-                   # another origin; only self-hosted WOFF2 fonts within 90 KB; JS within 115,020 B gzipped; og.png;
-                   # every page reference under the base; a privacy scan (no real email address, no hosted
-                   # project refs or deployment ids); no github.com while REPO_PUBLIC is false
+                   # another origin; only self-hosted WOFF2 fonts within 90 KB, with their OFL texts; JS within
+                   # 107,000 B gzipped; og.png; every page reference under the base; a privacy scan (no real email
+                   # address, no hosted project refs or deployment ids); no github.com while REPO_PUBLIC is false
 DEMO_BASE=/ DEMO_SITE_URL=https://<host>/ npm run build   # served at a domain root (Vercel sets VERCEL_PROJECT_PRODUCTION_URL)
 npx vite preview   # serve dist/ at http://localhost:4173/quoting-agent/
 npm run typecheck

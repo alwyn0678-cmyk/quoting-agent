@@ -10,7 +10,7 @@
     {
       "key": "quote",
       "title": "Quotes",
-      "blurb": "Priced by code from the forwarder's own rates, in the customer's language.",
+      "blurb": "Priced by code from the forwarder’s own rates, in the customer’s language.",
       "examples": [
         {
           "id": "01-complete-40hc-x2",
@@ -233,7 +233,7 @@
           "id": "m16-linkport-dangerous-goods",
           "group": "escalation",
           "title": "Shanghai → Rotterdam, paint (UN1263)",
-          "hook": "Dangerous goods go to a specialist — the model's flag and a code scan agree.",
+          "hook": "Dangerous goods go to a specialist — the model’s flag and a code scan agree.",
           "tenant": "Linkport Forwarders BV",
           "tenant_city": "Rotterdam",
           "language": "en",

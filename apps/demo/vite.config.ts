@@ -6,7 +6,7 @@ import { DOCS, HERO_EXAMPLE, siteUrlFor, type DocSlug } from "./src/site.js";
 import { SHARE_SIZE, shareAlt, shareCard, shareDescription } from "./src/share.js";
 import { shareCardPng } from "./scripts/og.js";
 import { renderDoc } from "./scripts/docs.js";
-import { writeDisplayFonts } from "./scripts/fonts.js";
+import { FONT_LICENCES, licenceText, writeDisplayFonts } from "./scripts/fonts.js";
 
 const DATA = fileURLToPath(new URL("./public/data", import.meta.url));
 const REPO_ROOT = fileURLToPath(new URL("../..", import.meta.url));
@@ -21,13 +21,20 @@ const SITE_URL = siteUrlFor(BASE, process.env);
 /** Where the display serif is written (scripts/fonts.ts): Newsreader pinned at its 72 pt size, weight 400. */
 const DISPLAY_FONTS = fileURLToPath(new URL("./node_modules/.cache/display-font", import.meta.url));
 
-/** The display serif's two WOFF2 files, written before anything resolves the stylesheet's @display-font/ URLs. */
+/** The display serif's two WOFF2 files, written before anything resolves the stylesheet's @display-font/ URLs;
+ *  and, in the site's build, each font family's OFL text beside the fonts (dist/fonts/OFL-*.txt). */
 function displayFonts(): Plugin {
+  let ssr = false;
   return {
     name: "quoteagent-display-font",
-    async config() {
+    async config(_c, env) {
+      ssr = !!env.isSsrBuild;
       await writeDisplayFonts(DISPLAY_FONTS);
       return { resolve: { alias: { "@display-font": DISPLAY_FONTS } } };
+    },
+    generateBundle() {
+      if (ssr) return;
+      for (const l of FONT_LICENCES) this.emitFile({ type: "asset", fileName: l.file, source: licenceText(l.from) });
     },
   };
 }

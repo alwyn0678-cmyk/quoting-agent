@@ -13,10 +13,13 @@ const KB = 1024;
 /** Fonts: Geist (variable) and Newsreader's 72 pt display cut (regular and italic, scripts/fonts.ts), Latin
  *  subset (Product-real, 2026-11-29). */
 export const FONT_BUDGET = 90 * KB;
-/** JavaScript, gzip level 9, every chunk: 94,540 bytes before the Instrument redesign. Ceiling 94,540 + 20,480 =
- *  115,020 bytes: owner-delegated decision 2026-11-28: control-tower interactivity. Still a hard fail above it. */
+/** JavaScript, gzip level 9, every chunk: 94,540 bytes before the Instrument redesign. Ceiling 107,000 bytes: the
+ *  light rebuild, 2026-11-29 (it ships about 102,300; the control tower's 115,020 allowance is withdrawn). A hard
+ *  fail above it. */
 export const JS_BASELINE = 94_540;
-export const JS_BUDGET = 115_020;
+export const JS_BUDGET = 107_000;
+/** Each font family's licence, shipped beside the fonts (vite.config.ts writes them from the font packages). */
+export const FONT_LICENCE_FILES = ["fonts/OFL-Newsreader.txt", "fonts/OFL-Geist.txt"];
 /** The pages every build must hold. */
 export const PAGES = ["index.html", "runs/index.html", "rate-import/index.html", "docs/case-study/index.html", "docs/architecture/index.html", "docs/evals/index.html", "docs/assumptions/index.html"];
 
@@ -46,6 +49,12 @@ for (const f of fonts) if (extname(f) !== ".woff2") problems.push(`font that is 
 const fontBytes = fonts.reduce((n, f) => n + statSync(f).size, 0);
 if (fonts.length === 0) problems.push("no font files in the build");
 if (fontBytes > FONT_BUDGET) problems.push(`fonts are ${fontBytes} bytes, over the ${FONT_BUDGET}-byte budget`);
+// The fonts' licence travels with them: each family's full OFL text.
+for (const f of FONT_LICENCE_FILES) {
+  const path = join(DIST, f);
+  if (!existsSync(path)) problems.push(`missing font licence ${f}`);
+  else if (!/SIL OPEN FONT LICENSE Version 1\.1/.test(readFileSync(path, "utf8"))) problems.push(`${f} is not the OFL 1.1 text`);
+}
 
 // Every font the CSS references is one of those files; nothing is fetched from another origin.
 for (const f of all.filter((x) => [".css", ".html", ".js"].includes(extname(x)))) {
@@ -69,13 +78,16 @@ for (const f of all.filter((x) => [".css", ".html", ".js"].includes(extname(x)))
 
 // 2. Privacy: no real email address and no forbidden string in any text file of the build, data included.
 for (const f of everything.filter((x) => TEXT_EXT.has(extname(x)))) problems.push(...privacyLeaks(relative(DIST, f), readFileSync(f, "utf8")));
-// While the repository is private, nothing on the site names it.
-if (!REPO_PUBLIC) for (const f of everything.filter((x) => TEXT_EXT.has(extname(x)))) problems.push(...repoMentions(relative(DIST, f), readFileSync(f, "utf8")).map((p) => `repository named while private: ${p}`));
+// While the repository is private, nothing on the site names it. (The font licences name the fonts' own
+// repositories, as their copyright lines must; they are not this one.)
+if (!REPO_PUBLIC)
+  for (const f of everything.filter((x) => TEXT_EXT.has(extname(x)) && !FONT_LICENCE_FILES.includes(relative(DIST, x))))
+    problems.push(...repoMentions(relative(DIST, f), readFileSync(f, "utf8")).map((p) => `repository named while private: ${p}`));
 
 // 3. JavaScript budget (gzip).
 const js = all.filter((f) => extname(f) === ".js");
 const jsGzip = js.reduce((n, f) => n + gzipSync(readFileSync(f), { level: 9 }).length, 0);
-if (jsGzip > JS_BUDGET) problems.push(`JavaScript is ${jsGzip} bytes gzipped, over the ${JS_BUDGET}-byte budget (${JS_BASELINE} + 20 KB)`);
+if (jsGzip > JS_BUDGET) problems.push(`JavaScript is ${jsGzip} bytes gzipped, over the ${JS_BUDGET}-byte ceiling`);
 
 // 4. The share card: og.png, a 1200 × 630 PNG, named by every page's og:image and twitter:image.
 const og = join(DIST, "og.png");

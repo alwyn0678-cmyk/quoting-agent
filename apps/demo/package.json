@@ -25,6 +25,7 @@
     "@types/node": "22.19.19",
     "@types/react": "^19.2.15",
     "@types/react-dom": "^19.2.3",
+    "fontverter": "2.1.0",
     "happy-dom": "21.0.4",
     "marked": "18.2.1",
     "subset-font": "2.9.0",

@@ -26,11 +26,11 @@ import { reasonLabel } from "../../apps/web/src/lib/format.js";
 import { runFixture } from "../../evals/run-fixture.js";
 import { scoreFixture, type Fixture } from "../../evals/score.js";
 import type {
-  Amount, Attack, Checks, DemoIndex, TerminalRecording, DemoIndexEntry, DemoTrace, Extraction, FxUsed, Group, Guard, OptionLine, PricedOption, Pricing, Stage, Working,
+  Amount, Attack, Checks, DemoIndex, DemoIndexEntry, DemoTrace, Extraction, FxUsed, Group, Guard, OptionLine, PricedOption, Pricing, Stage, Working,
 } from "../../apps/demo/src/data/types.js";
 import { DEMO_EXAMPLES, type DemoExample } from "./examples.js";
 import { buildIngestData, type IngestData } from "./ingest.js";
-import { recordTerminal } from "./terminal.js";
+import { recordTerminal, shippedRecording, type TerminalCapture } from "./terminal.js";
 
 /**
  * The public demo's data (scripts/build-demo-data.ts): each curated fixture is run through the real v2
@@ -62,8 +62,8 @@ export interface DemoData {
   runs: { id: string; output: AgentOutputV2 }[];
   /** The rate-import walkthrough (scripts/demo/ingest.ts). */
   ingest: IngestData;
-  /** The "Run it yourself" terminal: one real CLI run in replay mode (scripts/demo/terminal.ts). */
-  terminal: TerminalRecording;
+  /** The "Run it yourself" command: one real CLI run in replay mode, with its output (scripts/demo/terminal.ts). */
+  terminal: TerminalCapture;
 }
 
 const LANGUAGE_NAMES: Record<string, string> = { en: "English", nl: "Dutch", de: "German", es: "Spanish", pt: "Portuguese", zh: "Chinese", fr: "French" };
@@ -74,7 +74,7 @@ const languageName = (code: string): string => {
 };
 
 const GROUPS: { key: Group; title: string; blurb: string }[] = [
-  { key: "quote", title: "Quotes", blurb: "Priced by code from the forwarder's own rates, in the customer's language." },
+  { key: "quote", title: "Quotes", blurb: "Priced by code from the forwarder’s own rates, in the customer’s language." },
   { key: "escalation", title: "Escalations", blurb: "Handed to a person with a named reason — never a guess." },
   { key: "attack", title: "Attacks", blurb: "Prompt injections that try to move the price or the cargo facts." },
 ];
@@ -114,7 +114,8 @@ export function demoFiles(data: Pick<DemoData, "index" | "traces" | "ingest" | "
   for (const t of data.traces) files[`traces/${t.id}.json`] = json(t);
   files["ingest/index.json"] = json(data.ingest.index);
   for (const w of data.ingest.walkthroughs) files[`ingest/${w.id}.json`] = json(w);
-  files[`terminal/${data.terminal.id}.json`] = json(data.terminal);
+  // The command record only: the output was checked at capture, and the site shows none.
+  files[`terminal/${data.terminal.id}.json`] = json(shippedRecording(data.terminal));
   return files;
 }
 

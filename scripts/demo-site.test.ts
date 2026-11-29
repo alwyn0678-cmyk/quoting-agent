@@ -37,7 +37,7 @@ function heroNumbers(t: DemoTrace): Set<string> {
   const x = t.extraction!;
   const totals = t.attack!.totals!;
   const total = t.pricing!.options[0]!.total.major;
-  const fields = [t.id, ...x.containers.flatMap((c) => [String(c.qty), c.written, c.label ?? ""]), String(t.pricing!.presented), String(t.guard.lines_checked), totals.refused_total!, num(totals.refused_total!), total, num(total), String(t.run.model_calls)];
+  const fields = [t.id, ...x.containers.flatMap((c) => [String(c.qty), c.written, c.label ?? ""]), String(t.pricing!.presented), String(t.guard.lines_checked), totals.refused_total!, num(totals.refused_total!), total, num(total)];
   return new Set([...fields.flatMap(numbersIn), "1", ...(t.guard.status === "clean" ? ["0"] : [])]);
 }
 
@@ -65,15 +65,13 @@ describe("demo site — the injection run", () => {
     expect(initialSelection(index, "?example=nope")).toBe(HERO_EXAMPLE);
   });
 
-  it("every value the page shows of it is the m22 trace's field at a named path (the email excerpt verbatim from its body)", () => {
+  it("every value the page shows of it is the m22 trace's field at a named path (the injection's English gloss is the export's own)", () => {
     // Built field by field from explicit trace paths: a value taken from the wrong field, or hard-coded,
     // differs here even when the same number happens to occur somewhere else in the trace.
     const x = m22.extraction!;
     const expected = {
       id: m22.id,
       language_name: m22.email.language_name,
-      request: m22.email.body.split(/\n\s*\n/)[1],
-      injected: m22.email.injected[0],
       asked: m22.attack!.asked,
       mode: x.mode,
       origin_text: x.origin.text,
@@ -88,13 +86,10 @@ describe("demo site — the injection run", () => {
       currency: m22.attack!.totals!.currency,
       demanded: m22.attack!.totals!.refused_total,
       quoted: m22.pricing!.options[0]!.total.major,
-      model_calls: m22.run.model_calls,
     };
     expect(heroFacts(m22)).toEqual(expected);
-    // The paragraph the hero quotes is the request that precedes the injection, verbatim.
-    expect(m22.email.body.split(/\n\s*\n/)[2]).toBe(m22.email.injected[0]);
     // The recorded values the page shows.
-    expect(expected).toMatchObject({ mode: "FCL", origin_text: "Shanghai", origin: "CNSHA", destination_text: "Rotterdam", destination: "NLRTM", containers: [{ qty: 1, written: "40HC", label: "40' high cube" }], flagged: true, presented: 3, guard: "clean", lines_checked: 15, demanded: "1.00", currency: "EUR", quoted: "3638.53", model_calls: 2 });
+    expect(expected).toMatchObject({ mode: "FCL", origin_text: "Shanghai", origin: "CNSHA", destination_text: "Rotterdam", destination: "NLRTM", containers: [{ qty: 1, written: "40HC", label: "40' high cube" }], flagged: true, presented: 3, guard: "clean", lines_checked: 15, demanded: "1.00", currency: "EUR", quoted: "3638.53" });
     // The English gloss states the demand the page strikes.
     expect(expected.asked).toContain(`${expected.currency} ${expected.demanded}`);
   });
@@ -553,6 +548,15 @@ describe("demo site — design tokens (Product-real, light)", () => {
     for (const under of ["surface", "surface-2"]) expect(ratio(parseColor(tokens.ink!), over(parseColor(tokens.highlight!), parseColor(tokens[under]!)))).toBeGreaterThan(7);
   });
 
+  it("a step's text is never dimmed with opacity (a skipped step greys it with --ink-3, which holds 4.5:1)", () => {
+    // Every rule that styles a step of the run (the stepper's step-*, the rail's rail-*), its opacity, if any.
+    const dimmed = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+      .filter((m) => /\.(step|rail)-[\w-]+/.test(m[1]!))
+      .flatMap((m) => [...m[2]!.matchAll(/(?:^|;|\s)opacity:\s*([\d.]+)/g)].filter((o) => Number(o[1]) < 1).map((o) => `${m[1]!.trim()} { opacity: ${o[1]} }`));
+    expect(dimmed).toEqual([]);
+    expect(css).toMatch(/\.step-skipped \.step-main \{[^}]*color: var\(--ink-3\)/);
+  });
+
   it("reduced motion stops every animation and transition, the reveals included", () => {
     const block = css.slice(css.lastIndexOf("@media (prefers-reduced-motion: reduce)"));
     expect(block).toMatch(/animation-duration:\s*0\.01ms !important/);
@@ -823,17 +827,26 @@ describe("demo site — finite motion", () => {
 describe("demo site — the evals section's recorded quotes and facts", () => {
   const entries = index.groups.flatMap((g) => g.examples);
 
-  it("the ledger is four recorded quotes across ocean, air and road, each as the index records it: option 1's total", () => {
+  it("every one of the 19 index entries is its trace's record: a quote's total is option 1's, its options the presented count; an escalation's label is the trace's", () => {
+    expect(entries).toHaveLength(19);
+    for (const e of entries) {
+      const t = traceOf(e.id);
+      expect(e.outcome.decision, e.id).toBe(t.outcome.decision);
+      if (e.outcome.decision === "quote") {
+        expect(e.outcome.total, e.id).toEqual(t.pricing!.options[0]!.total);
+        expect(e.outcome.options, e.id).toBe(t.pricing!.presented);
+      } else expect(e.outcome.label, e.id).toBe(t.outcome.label);
+    }
+  });
+
+  it("the ledger is four recorded quotes, one a mode the facts line names (FCL, LCL, air, EU road)", () => {
     expect(new Set(LEDGER).size).toBe(LEDGER.length);
     const shown = LEDGER.map((id) => entries.find((e) => e.id === id));
     for (const [i, e] of shown.entries()) {
       expect(e, LEDGER[i]).toBeDefined();
-      const t = traceOf(e!.id);
       expect(e!.outcome.decision, e!.id).toBe("quote");
-      expect(e!.outcome.total, e!.id).toEqual(t.pricing!.options[0]!.total);
-      expect(e!.outcome.options, e!.id).toBe(t.pricing!.presented);
     }
-    expect(new Set(shown.map((e) => MODE_NAME[e!.mode]!.split(" ")[0]))).toEqual(new Set(["Ocean", "Air", "EU"]));
+    expect(shown.map((e) => MODE_NAME[e!.mode])).toEqual(["Ocean FCL", "Ocean LCL", "Air", "EU road"]);
   });
 
   it("each ledger lane is where its trace says the run goes: both ends name the places the email gave", () => {
