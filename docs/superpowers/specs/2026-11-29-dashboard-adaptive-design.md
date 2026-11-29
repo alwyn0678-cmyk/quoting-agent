@@ -41,6 +41,30 @@ titles and money totals only, tabular numerals, one teal accent, hairline border
    the browser payload carries no buy amount (proved by a test over the RPC/view output).
 6. Snapshots, Archive, Usage, Settings (owner editing as today, restyled), login and error/empty states in the system.
 
+## Stage 3 — Overview home (owner choice 2026-11-29: "massive upgrades")
+7. The landing page after sign-in: KPIs from live data only — requests today / this week, awaiting review, quoted vs
+   escalated, median time-to-quote (received → draft ready) and time-to-approval, escalation reasons breakdown,
+   injections flagged, AI spend (from `audit_log` cost rows), quotes by mode — with charts (hand-built SVG or a tiny
+   library; accessible; tabular figures; light/dark), period switch (7 / 30 / 90 days). Aggregates come from a
+   tenant-scoped, role-checked read RPC; no client-side aggregation of raw rows; empty states that say why.
+
+## Stage 4 — Customers & search
+8. Customers: every sender (address and domain), their requests and quotes, last contact, quoted/escalated counts,
+   language; a customer page with their history. Derived from stored requests (no new data capture).
+9. Search (⌘K / `/`): instant, tenant-scoped search across requests (subject, sender, lane), quotes and customers,
+   via a role-checked RPC (Postgres full text or trigram); keyboard-complete results.
+
+## Stage 5 — Team, alerts & activity
+10. Team (owner): list members and roles; change a role through an owner-only, audited RPC (viewer/reviewer/owner;
+    an owner cannot demote the last owner); invitations recorded in the database and fulfilled without a service key
+    in the browser or the web server (design to be decided: an owner CLI step, or a minimal server path — owner
+    decision before building).
+11. Live updates: new and changed requests appear without reload (Supabase Realtime under RLS) with an in-app
+    notification; optional browser notification after the user opts in.
+12. Alerts: rate snapshots expiring within N days (setting), stale FX/fuel (when P3a-2/3 land), escalations waiting
+    longer than a threshold.
+13. Activity: a tenant-scoped timeline of audit events (who did what, when) with filters; read via a role-checked RPC.
+
 ## Constraints
 Invariants unchanged (CLAUDE.md): code owns every number; untrusted text fenced (email shown as data, never as
 HTML); tenant identity from auth + RLS; approvals bound to the fingerprint; fail closed. No new client-side trust:
