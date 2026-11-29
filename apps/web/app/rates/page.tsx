@@ -104,7 +104,12 @@ export default async function RatesPage({
                     </td>
                     <td className="num" data-label="Issues">
                       {i.blocking ? <span className="cnt dng">{i.blocking} blocking</span> : null}
-                      {i.warnings ? <span className="cnt wrn">{i.warnings} warning{i.warnings === 1 ? "" : "s"}</span> : null}
+                      {i.warnings ? (
+                        <span className={`cnt ${i.status === "ready" || i.status === "blocked" ? "wrn" : "done"}`}>
+                          {i.warnings} warning{i.warnings === 1 ? "" : "s"}
+                          {i.activated_at ? " · acknowledged" : ""}
+                        </span>
+                      ) : null}
                       {!i.blocking && !i.warnings ? <span className="muted">none</span> : null}
                     </td>
                     <td className="muted" data-label="Diff">

@@ -3,6 +3,7 @@ import "./globals.css";
 import "./shell.css";
 import "./review.css";
 import "./rates.css";
+import "./pages.css";
 import type { ReactNode } from "react";
 import localFont from "next/font/local";
 import { THEME_SCRIPT } from "../src/lib/theme";

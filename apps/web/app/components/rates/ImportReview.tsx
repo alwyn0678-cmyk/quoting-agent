@@ -179,9 +179,13 @@ function Coverage({ view }: { view: ImportView }) {
 
 const laneText = (r: DiffRowView) => `${r.origin ?? "?"} → ${r.destination ?? "?"}`;
 
-function DiffRows({ view, filter, hrefFor }: { view: ImportView; filter: DiffBucket | "ALL"; hrefFor: (b: DiffBucket | "ALL") => string }) {
+/** Rows shown before "Show all" — the largest movements come first (the database's order). */
+const ROWS_FIRST = 12;
+
+function DiffRows({ view, filter, all, hrefFor }: { view: ImportView; filter: DiffBucket | "ALL"; all: boolean; hrefFor: (b: DiffBucket | "ALL", all?: boolean) => string }) {
   const diff = view.diff!;
-  const rows = filter === "ALL" ? diff.rows : diff.rows.filter((r) => r.bucket === filter);
+  const matching = filter === "ALL" ? diff.rows : diff.rows.filter((r) => r.bucket === filter);
+  const rows = all ? matching : matching.slice(0, ROWS_FIRST);
   const moved = diff.counts.CHANGED + diff.counts.ADDED + diff.counts.REMOVED + diff.counts.VALIDITY_ONLY;
   if (moved === 0) return <p className="ri-quiet">No line changes against the active snapshot.</p>;
   // a first sheet (every line added) is read through the coverage cards; its line list stays one click away
@@ -253,6 +257,12 @@ function DiffRows({ view, filter, hrefFor }: { view: ImportView; filter: DiffBuc
           </tbody>
         </table>
       </div>
+      {rows.length < matching.length ? (
+        <Link className="ri-all" href={hrefFor(filter, true)} scroll={false}>
+          Show all {matching.length} rows
+          <Icon name="down" size={13} />
+        </Link>
+      ) : null}
       {diff.rows_total > diff.rows.length ? (
         <p className="ri-quiet">
           Showing the {diff.rows.length} largest movements of {diff.rows_total} changed lines; the counts above cover every line.
@@ -262,7 +272,7 @@ function DiffRows({ view, filter, hrefFor }: { view: ImportView; filter: DiffBuc
   );
   if (!addedOnly) return body;
   return (
-    <details className="ri-more-d" open={filter !== "ALL"}>
+    <details className="ri-more-d" open={filter !== "ALL" || all}>
       <summary>
         <Icon name="down" size={14} />
         Every added charge ({diff.counts.ADDED}) with its cell
@@ -307,7 +317,7 @@ function Supersedes({ view }: { view: ImportView }) {
   );
 }
 
-function ActivationSummary({ view }: { view: ImportView }) {
+function ActivationSummary({ view, canAct }: { view: ImportView; canAct: boolean }) {
   const t = view.tariffs ?? [];
   const lines = t.reduce((n, x) => n + x.lines, 0);
   const charges = t.reduce((n, x) => n + x.charges, 0);
@@ -340,7 +350,7 @@ function ActivationSummary({ view }: { view: ImportView }) {
       <dd>{sup === 0 ? "Nothing · a new tariff" : plural(sup, "snapshot")}</dd>
       <dt>{done ? "Report hash" : "Recorded with"}</dt>
       <dd>
-        {done ? null : "your name · report "}
+        {done ? null : canAct ? "your name · report " : "the reviewer's name · report "}
         <span className="mono" title={`The activation is bound to this report: sha256 ${view.diff_hash}`}>
           {view.diff_hash.slice(0, 8)}
         </span>
@@ -353,10 +363,13 @@ export function ImportReview({
   view,
   role,
   filter,
+  all = false,
 }: {
   view: ImportView;
   role: Role | null;
   filter: DiffBucket | "ALL";
+  /** Show every diff row (otherwise the largest movements first, then "Show all"). */
+  all?: boolean;
 }) {
   const mode = reviewMode(role, view.status);
   const canAct = mode === "act";
@@ -370,7 +383,13 @@ export function ImportReview({
   const order = [...view.warnings.map((g) => g.code), ...view.blocking.map((g) => g.code)];
   const groups = [...view.warnings.map((group) => ({ group, severity: "warn" as const })), ...view.blocking.map((group) => ({ group, severity: "block" as const }))];
   const otherBlocking = view.facts.blocking_codes.some((c) => c !== "INGEST_UFN");
-  const hrefFor = (b: DiffBucket | "ALL") => (b === "ALL" ? `/rates/${view.id}#diff` : `/rates/${view.id}?b=${b}#diff`);
+  const hrefFor = (b: DiffBucket | "ALL", showAll = false) => {
+    const qs = new URLSearchParams();
+    if (b !== "ALL") qs.set("b", b);
+    if (showAll) qs.set("rows", "all");
+    const q = qs.toString();
+    return `/rates/${view.id}${q ? `?${q}` : ""}#diff`;
+  };
   const sheets = [...new Set((view.reconciliation?.tables ?? []).map((x) => x.sheet))];
   const review = steps[3]!;
 
@@ -492,7 +511,7 @@ export function ImportReview({
                         </span>
                       </div>
                       <Coverage view={view} />
-                      <DiffRows view={view} filter={filter} hrefFor={hrefFor} />
+                      <DiffRows view={view} filter={filter} all={all} hrefFor={hrefFor} />
                       <Supersedes view={view} />
                     </>
                   ) : null}
@@ -545,7 +564,7 @@ export function ImportReview({
                 <dd className="wrap">{view.rejection.reason ?? "—"}</dd>
               </dl>
             ) : (
-              <ActivationSummary view={view} />
+              <ActivationSummary view={view} canAct={canAct} />
             )}
             {view.activation ? (
               <dl className="ri-kv ri-kv2">

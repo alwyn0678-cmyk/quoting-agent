@@ -148,3 +148,14 @@ describe("C4 / L3 — usage totals come from usage_summary(), never from summing
     await expect(listUsageForTenant(fakeUsage({ rowsError: boom }).client)).rejects.toBe(boom);
   });
 });
+
+describe("Stage 2 — the usage table's model column", () => {
+  it("splits the recorded model string into its steps (pipeline/run.ts usageOf: \"<model> (extract), <model> (draft)\")", async () => {
+    const { modelSteps } = await import("./usage.js");
+    expect(modelSteps("claude-x (extract), gpt-y (draft)")).toEqual([{ model: "claude-x", step: "extract" }, { model: "gpt-y", step: "draft" }]);
+    expect(modelSteps("demo/replay (extract)")).toEqual([{ model: "demo/replay", step: "extract" }]);
+    expect(modelSteps("plain-model")).toEqual([{ model: "plain-model", step: null }]);
+    expect(modelSteps(null)).toEqual([]);
+  });
+});
+

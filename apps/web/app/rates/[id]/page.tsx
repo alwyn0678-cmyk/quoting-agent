@@ -18,7 +18,7 @@ export default async function RateImportPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ b?: string | string[] }>;
+  searchParams: Promise<{ b?: string | string[]; rows?: string | string[] }>;
 }) {
   const [{ id }, sp] = await Promise.all([params, searchParams]);
   const supabase = await createSupabaseServerClient();
@@ -34,7 +34,7 @@ export default async function RateImportPage({
   return (
     <AppShell active="rates" userEmail={user.email ?? ""} role={role} title="Rate import" counts={counts} variant="review">
       {view ? (
-        <ImportReview view={view} role={role} filter={filter} />
+        <ImportReview view={view} role={role} filter={filter} all={param(sp.rows) === "all"} />
       ) : (
         <div className="state-page">
           <div className="state">
