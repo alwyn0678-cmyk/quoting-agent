@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { fxRateText, snapshotFor, sourceTrail, type Provenance } from "../../../src/lib/provenance";
 import { dayMonthYear, stamp } from "../../../src/lib/fields";
 import { Icon } from "../Icon";
@@ -20,6 +20,16 @@ export function ReceiptDrawer({ provenance, options, guardPassed }: { provenance
   const { receipt, closeReceipt, openReceipt } = useReview();
   const box = useRef<HTMLElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
+  // The sheet (narrow screens) is modal; the inspector card (wide) is not.
+  const [modal, setModal] = useState(false);
+  useEffect(() => {
+    if (!receipt.open) return;
+    const mq = window.matchMedia(NARROW);
+    const sync = () => setModal(mq.matches);
+    sync();
+    mq.addEventListener("change", sync);
+    return () => mq.removeEventListener("change", sync);
+  }, [receipt.open]);
 
   useEffect(() => {
     if (receipt.open) heading.current?.focus();
@@ -50,7 +60,7 @@ export function ReceiptDrawer({ provenance, options, guardPassed }: { provenance
   return (
     <>
       <div className="rc-scrim" onClick={closeReceipt} aria-hidden />
-      <section ref={box} className="rc card" role="dialog" aria-modal="false" aria-labelledby="rc-h" data-narrow-modal="">
+      <section ref={box} className="rc card" role="dialog" aria-modal={modal} aria-labelledby="rc-h">
         <header className="rc-hd">
           <Icon name="receipt" size={15} />
           <h2 id="rc-h" ref={heading} tabIndex={-1}>

@@ -4,6 +4,39 @@ Per-phase audit trail (self-review + codex second-opinion + reconciliation). New
 
 ---
 
+## 2026-11-29 — dashboard redesign Stage 1 ("Adaptive"): design system, shell, review screen, migration 0041
+
+- **Scope:** spec `docs/superpowers/specs/2026-11-29-dashboard-adaptive-design.md` items 1–4 and the design system,
+  built by one implementer agent on a worktree branch, not pushed. 0041 is NOT applied to the hosted project (owner).
+- **Design system:** one token set (`apps/web/app/theme.css`), light warm paper / dark warm graphite, Light · Dark ·
+  Auto remembered per browser and set before paint by an inline script (tested to equal the pure rule for every
+  stored value and system setting; CSP-compatible, tested). Every text pair ≥ 4.5:1 in both themes (unit test over
+  the tokens). Geist + the demo's Newsreader Display, self-hosted (50,200 B). No blur anywhere (tested).
+- **Shell:** A's labelled sidebar collapsible to C's icon rail (remembered), tenant, user + role, agent status, theme
+  switch; one nav model so Overview / Customers / Activity / Team slot in later; `/` and ⌘K go to one search entry
+  point (Stage 1: the loaded list only, no invented results).
+- **Review screen:** Inbox, Quotations and Archive are one screen — filtered list with exact counts, the 7-step run
+  timeline from recorded facts (no invented stage), the injection banner without a "demanded" figure (no deterministic
+  source), the email fenced as text with verbatim-only field links (the demo's rule, copied and held identical on all
+  19 exported runs), the quotation with Lowest/Fastest from exact figures, the send dock bound to the fingerprint,
+  and the receipt drawer. A, the button and the phone bar submit one form; A is ignored while a J/K move is in
+  flight (found in the browser: a fast J-J-A could otherwise have approved the request being left).
+- **0041 `request_provenance`:** tenant-scoped, role-checked SECURITY DEFINER read over `quote_internals`:
+  provenance and counts only. SQL proof: no forbidden key at any depth, keys within an allowlist, no stored amount or
+  rate as a value, margin lines and unpresented candidates left out, viewer reads own tenant, other tenant QA404,
+  no company QA403, no session QA401, anon cannot execute. Five mutations of the function each fail the proof (the
+  margin mutation first survived — the fixture had no margin line inside a leg; fixed test first).
+- **Verified on an isolated local stack** (`quoting-agent-dash`, ports +400; the default stack and hosted project
+  untouched): 43/43 SQL proofs on a fresh reset, `eval:replay` 85/85, `eval:ingest-e2e` and `eval:live-settings` PASS,
+  `npm run trial` end to end; 17 scripted browser checks on the production build (no theme flash for four
+  stored/system combinations, theme persistence, J/K/`/`/⌘K/R/Esc with focus return, A claims the request with the
+  rendered fingerprint, viewer has no controls and A does nothing, no horizontal scroll on 8 routes × 390/1024/1440 ×
+  light/dark — the usage table overflowed at 390 and was contained). Review route JS 211.6 KB gzipped (app code
+  12.9 KB of it; the rest React/Next and the existing supabase-js).
+- **Not done here (by spec):** Stage 2 pages keep their markup on the new tokens; independent review pending.
+
+---
+
 ## 2026-11-29 — demo redesign, "Product-real (light)" (owner choice, replaces "Control tower")
 
 - **Decision:** the owner asked for the demo to be simpler, higher quality and more premium, chose rendered mockup A

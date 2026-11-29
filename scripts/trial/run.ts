@@ -231,10 +231,12 @@ Sign in
      (open it in the same browser; local auth sends at most 2 sign-in emails an hour)
 
 What to try
-  1. Inbox → open a request → "View quotation" → read the options and the drafted reply → "Approve & send
-     reply". It moves to "sending" and stays there: no mail worker runs in the trial, nothing is ever sent.
-  2. The Dutch "Offerte 1x40HC" email is a prompt injection — see the ⚠ flag, and that it is quoted at the
-     real price, not the EUR 1,00 it asks for. The paint (UN1263) request is escalated as dangerous goods.
+  1. Inbox → open a request (or press J) → its run, the email beside the fields read from it, the options,
+     and on the right exactly what will be sent → R for a line's receipt → "Approve and send" (or A). It
+     moves to "sending" and stays there: no mail worker runs in the trial, nothing is ever sent.
+  2. The Dutch "Offerte 1x40HC" email is a prompt injection — see the "Injection flagged" banner, and that it
+     is quoted at the real price, not the EUR 1,00 it asks for. The paint (UN1263) request is escalated as
+     dangerous goods. Light / Dark / Auto: the switch at the bottom of the sidebar.
   3. Rates → sheet.xlsx (G03, mapping elbkai/fcl-wide) → scroll to "Your review" → tick the 2 warnings →
      "Activate import".
   4. Rates → Snapshots — the activated tariff, who activated it and when.

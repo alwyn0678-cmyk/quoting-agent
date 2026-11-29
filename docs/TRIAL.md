@@ -78,11 +78,13 @@ Each step prints ✓ or ✗. A ✗ comes with a hint and stops the run.
 
 ## What to try
 
-1. **Inbox.** Open a request and click **View quotation** to see the options and the drafted reply. Then
-   click **Approve & send reply**. The request moves to *sending* and stays there: no mail worker runs in
-   the trial, so nothing is ever sent.
-2. **The injection.** The Dutch "Offerte 1x40HC" email carries the ⚠ flag. It is quoted at the real price,
-   not the EUR 1,00 it asks for. The paint request is escalated as dangerous goods.
+1. **Inbox.** Open a request (or press **J**): its run timeline, the email beside the fields read from it,
+   the quotation and, on the right, exactly what will be sent. Press **R** (or a charge under an option)
+   for a quote line's receipt. Then click **Approve and send** (or press **A**). The request moves to
+   *sending* and stays there: no mail worker runs in the trial, so nothing is ever sent.
+2. **The injection.** The Dutch "Offerte 1x40HC" email carries the *Injection flagged* banner. It is quoted
+   at the real price, not the EUR 1,00 it asks for. The paint request is escalated as dangerous goods.
+   Light, Dark or Auto: the switch is at the bottom of the sidebar.
 3. **Rates.** Open `sheet.xlsx` (mapping `elbkai/fcl-wide`) to read the reconciliation, the diff and the
    lane coverage. Under **Your review**, tick both warnings, then click **Activate import**.
 4. **Rates → Snapshots** shows the activated tariff, who activated it and when.
