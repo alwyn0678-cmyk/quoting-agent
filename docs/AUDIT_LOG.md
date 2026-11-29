@@ -4,6 +4,33 @@ Per-phase audit trail (self-review + codex second-opinion + reconciliation). New
 
 ---
 
+## 2026-11-29 — dashboard Stage 1: independent review, 14 findings fixed (no blockers)
+
+- **0041 (not applied live; folded in):** an index `audit_log_run_by_request` serves the run lookup in order (proof:
+  it exists and the plan uses it without a sort); model steps count only the CURRENT run (a usage row at or after
+  `claimed_at`; a requeue clears it); a source reference comes back only in one of the two shapes the codebase writes
+  and naming no amount, else `source_ref: null, source_withheld: true` (new key — a contract change); an
+  unpriceable result's detail and the trace's exclusions never come back (proved). The proof's rule table runs
+  clause by clause; eight mutations of the function each fail it (one survived first — fixed test first). ASSUMPTIONS
+  Q1–Q5 (the option id is accepted as exposed, with the reasoning).
+- **Web:** the shell shows the last recorded run, never "Agent online"; Re-run / Archive / Restore reachable on
+  phones (role-gated); the A key is a pure decision (`reviewKeyAction`, tested: ignored while a J/K move is in
+  flight, with no approve form on screen, and on key repeat); the phone bar is a second SubmitButton of the one form
+  (disabled while pending); ⌘K and / never navigate away (⌘K in another field is that field's); modified clicks
+  keep the selection; per-option snapshots (no shared header when tariffs differ), notes, assumptions and cargo;
+  the rate import report's classes restyled on the tokens; the phone timeline kept for screen readers; forced-colours
+  borders on the selected quote row and brushed words; focus moves to the new row on J with the receipt open, and
+  returns synchronously on Esc. Brushing compares in NFC with combining marks as part of a word and drops blank
+  values, in the demo and the dashboard alike (one test runs both).
+- **Found by the browser checks while fixing:** the phone's approve bar had disappeared (it moved inside the form,
+  which a phone rule hid) — fixed with a CSS guard test; J/K walked the loaded order rather than the grouped one
+  (visible once requests moved groups) — fixed with a tested `displayOrder`.
+- **Gates (isolated stack, fresh reset):** 1,979 unit tests; three typechecks; web build; 43/43 SQL proofs; replay
+  85/85; `eval:ingest-e2e`, `eval:live-settings`, `npm run trial` PASS; 26/26 scripted browser checks on the production
+  build; demo build and render smoke.
+
+---
+
 ## 2026-11-29 — dashboard redesign Stage 1 ("Adaptive"): design system, shell, review screen, migration 0041
 
 - **Scope:** spec `docs/superpowers/specs/2026-11-29-dashboard-adaptive-design.md` items 1–4 and the design system,

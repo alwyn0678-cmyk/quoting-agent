@@ -19,7 +19,10 @@ export interface ProvenanceLine {
   destination: string;
   rate_line_id: string | null;
   charge_id: string;
+  /** null when the line has none — or when the database withheld it (`source_withheld`). */
   source_ref: string | null;
+  /** The line has a source reference, but not in a recognised format with no amount in it: not shown (0041). */
+  source_withheld: boolean;
   tariff_id: string;
   tariff_version: string;
   content_hash: string;
@@ -75,7 +78,7 @@ function pick<T>(x: unknown, keys: readonly string[], check: (o: Record<string, 
   return Object.fromEntries(keys.map((k) => [k, x[k] ?? null])) as T;
 }
 
-const LINE_KEYS = ["code", "description", "category", "equipment", "mode", "origin", "destination", "rate_line_id", "charge_id", "source_ref", "tariff_id", "tariff_version", "content_hash"] as const;
+const LINE_KEYS = ["code", "description", "category", "equipment", "mode", "origin", "destination", "rate_line_id", "charge_id", "source_ref", "source_withheld", "tariff_id", "tariff_version", "content_hash"] as const;
 const FX_KEYS = ["from", "to", "base", "rate_from", "rate_to", "source", "as_of"] as const;
 const SNAP_KEYS = ["tariff_id", "version", "valid_from", "valid_to", "status", "activated_by_email", "activated_at", "file_name"] as const;
 const RUN_KEYS = ["kind", "candidates", "presented", "lines_checked", "fx_checked", "pricing_date", "as_of"] as const;
@@ -83,7 +86,13 @@ const RUN_KEYS = ["kind", "candidates", "presented", "lines_checked", "fx_checke
 const line = (x: unknown) =>
   pick<ProvenanceLine>(x, LINE_KEYS, (o) =>
     ["code", "description", "category", "mode", "origin", "destination", "charge_id", "tariff_id", "tariff_version", "content_hash"].every((k) => isStr(o[k])) &&
-    strOrNull(o.equipment ?? null) && strOrNull(o.rate_line_id ?? null) && strOrNull(o.source_ref ?? null));
+    strOrNull(o.equipment ?? null) && strOrNull(o.rate_line_id ?? null) && strOrNull(o.source_ref ?? null) && (o.source_withheld === undefined || typeof o.source_withheld === "boolean"));
+const lineOf = (x: unknown): ProvenanceLine | null => {
+  const l = line(x);
+  if (!l) return null;
+  const withheld = l.source_withheld === true || (l.source_ref !== null && !sourceRefShown(l.source_ref));
+  return { ...l, source_ref: withheld ? null : l.source_ref, source_withheld: withheld };
+};
 const fx = (x: unknown) => pick<ProvenanceFx>(x, FX_KEYS, (o) => FX_KEYS.every((k) => isStr(o[k])));
 const snap = (x: unknown) =>
   pick<ProvenanceSnapshot>(x, SNAP_KEYS, (o) =>
@@ -99,7 +108,7 @@ export function parseProvenance(raw: unknown): Provenance | null {
   if (!isObj(raw) || !Array.isArray(raw.options)) return null;
   const options = kept(raw.options, (o): ProvenanceOption | null =>
     isObj(o) && isStr(o.option_id) && count(o.n) && isStr(o.carrier)
-      ? { option_id: o.option_id, n: o.n, carrier: o.carrier, lines: kept(o.lines, line), fx: kept(o.fx, fx) }
+      ? { option_id: o.option_id, n: o.n, carrier: o.carrier, lines: kept(o.lines, lineOf), fx: kept(o.fx, fx) }
       : null,
   );
   return { run: run(raw.run), model_calls: count(raw.model_calls) ? raw.model_calls : null, options, snapshots: kept(raw.snapshots, snap) };
@@ -123,9 +132,47 @@ export async function readProvenance(client: RpcReader, requestId: string, log: 
   return parseProvenance(data);
 }
 
-/** "file!table!carrier!equipment" as its parts (the drawer joins them with ›). */
+const STATIC_REF = /^[A-Za-z0-9][A-Za-z0-9._ -]{0,100}\.(xlsx|xlsm|xls|csv)(![^!·]{1,80}){1,4}$/;
+const IMPORT_REF = /^sha256:([0-9a-f]{64}) · ([^!·]{1,80}![A-Z]{1,3}[0-9]{1,7}) · ([A-Za-z0-9][A-Za-z0-9._:/-]{0,119})@([0-9]{1,6})$/;
+const CODES = "eur|usd|gbp|cny|rmb|sgd|zar|brl|hkd|inr|jpy|chf|aud|cad|nzd|sek|nok|dkk|pln|aed|try|mxn|krw";
+const AMOUNT = [
+  new RegExp(`(^|[^a-z])(${CODES})\\s*[0-9]`, "i"),
+  new RegExp(`[0-9]\\s*(${CODES})([^a-z]|$)`, "i"),
+  /[€$£¥₹]/,
+  /[0-9]{1,3}([.,][0-9]{3})+[.,][0-9]{1,2}([^0-9]|$)/,
+  /(rate|price|cost|buy|sell|margin|tarif|preis|kosten|prijs|pay|paid)[^0-9a-z]{0,3}[0-9]/i,
+];
+
+/**
+ * Whether a source reference may be shown — the mirror of the database's provenance_source_ref (0041; the same case
+ * table runs in both): one of the two shapes this codebase writes (a static tariff's "<file>.xlsx!<lane>!<carrier>…",
+ * the importer's "sha256:<hex> · <sheet>!<cell> · <mapping>@<version>") and no amount in it. The database decides;
+ * this only keeps the browser from showing what it would have withheld.
+ */
+export function sourceRefShown(ref: string): boolean {
+  return (STATIC_REF.test(ref) || IMPORT_REF.test(ref)) && !AMOUNT.some((r) => r.test(ref));
+}
+
+/** A source reference as its trail (the drawer joins it with ›): "file!table!carrier!equipment" as its parts; the
+ *  importer's reference as the file (its hash, shortened), the cell and the mapping version. */
 export function sourceTrail(ref: string | null): string[] {
-  return ref ? ref.split("!").map((s) => s.trim()).filter(Boolean) : [];
+  if (!ref) return [];
+  const m = IMPORT_REF.exec(ref);
+  if (m) return [`file ${m[1]!.slice(0, 12)}…`, m[2]!, `${m[3]} v${m[4]}`];
+  return ref.split("!").map((s) => s.trim()).filter(Boolean);
+}
+
+/** The tariff version(s) each option was priced from; `shared` only when every option names the same single one. */
+export function snapshotSummary(p: Provenance | null): { shared: string | null; perOption: Record<string, string> } {
+  if (!p) return { shared: null, perOption: {} };
+  const perOption: Record<string, string> = {};
+  for (const o of p.options) {
+    const versions = [...new Set(o.lines.map((l) => l.tariff_version))];
+    if (versions.length > 0) perOption[o.option_id] = versions.join(" + ");
+  }
+  const all = new Set(Object.values(perOption));
+  const single = Object.values(perOption).every((v) => !v.includes(" + "));
+  return { shared: all.size === 1 && single ? [...all][0]! : null, perOption };
 }
 
 /** The snapshot's rates are units per one base currency: "1 EUR = 1.1234 USD". */

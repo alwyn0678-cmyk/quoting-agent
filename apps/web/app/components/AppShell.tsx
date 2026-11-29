@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { cookies } from "next/headers";
 import type { ReactNode } from "react";
+import { agentActivity, readLastRunAt, type AgentActivity } from "../../src/lib/agent";
 import { FLASH_COOKIE } from "../../src/lib/flash";
 import { NAV, initials, navCount, type NavCountKey, type NavKey } from "../../src/lib/nav";
 import { ROLE_LABEL, ROLE_SUMMARY, readTenantName, type Role } from "../../src/lib/roles";
@@ -18,7 +19,8 @@ const ROLE_SHORT: Record<Role, string> = { owner: "can approve and edit settings
 /**
  * The app shell: a labelled sidebar (collapsible to an icon rail, remembered per browser), the tenant, the
  * search entry point, the navigation with counts (src/lib/nav.ts — one model for sidebar, rail and phone bar), the
- * agent status, the theme switch and the signed-in user with their role. `variant="review"` hands the whole content
+ * agent's last recorded run (src/lib/agent.ts — never a claim that it is "online"), the theme switch and the signed-in
+ * user with their role. `variant="review"` hands the whole content
  * area to the review screen (it renders its own list header); "page" gives a page title and a padded pane.
  */
 export async function AppShell({
@@ -45,12 +47,14 @@ export async function AppShell({
   children: ReactNode;
 }) {
   const flash = (await cookies()).get(FLASH_COOKIE)?.value ?? null;
-  let tenant: string | null = null;
-  try {
-    tenant = await readTenantName(await createSupabaseServerClient());
-  } catch (e) {
-    console.error("shell: could not read the tenant name", e);
-  }
+  const supabase = await createSupabaseServerClient();
+  const [tenant, activity] = await Promise.all([
+    readTenantName(supabase).catch((e: unknown) => (console.error("shell: could not read the tenant name", e), null)),
+    readLastRunAt(supabase).then(
+      (at): AgentActivity => agentActivity(at, new Date()),
+      (e: unknown): AgentActivity => (console.error("shell: could not read the agent's last run", e), { label: "Agent activity unavailable", tone: "none", title: "The agent's last run could not be read." }),
+    ),
+  ]);
   const roleLine = role ? `${ROLE_LABEL[role]} · ${ROLE_SHORT[role]}` : "No company role";
 
   return (
@@ -107,9 +111,9 @@ export async function AppShell({
           ))}
         </nav>
         <div className="side-foot">
-          <div className="agent" title="Agent online">
-            <span className="live-dot" aria-hidden />
-            <span className="agent-t">Agent online</span>
+          <div className="agent" title={activity.title}>
+            <span className={`live-dot ${activity.tone}`} aria-hidden />
+            <span className="agent-t">{activity.label}</span>
           </div>
           <ThemeSwitch />
           <div className="me">

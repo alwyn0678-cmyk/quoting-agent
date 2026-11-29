@@ -42,6 +42,10 @@ export interface OptionView {
   tags: string[];
   /** The charges the customer email names for this option. */
   included: string[];
+  /** The email's own lines under this option (e.g. a forward rate's "Rates apply to cargo ready from …"). */
+  notes: string[];
+  /** The tariff snapshot this option was priced from — only when the options do not share one. */
+  snapshot: string | null;
 }
 
 export interface ReceiptLineView {

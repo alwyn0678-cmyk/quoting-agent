@@ -6,8 +6,9 @@ import type { OptionView, ReceiptLineView } from "./types";
 
 /**
  * The quotation: every presented option with its transit, validity and all-in total (sell figures from the frozen
- * quote snapshot), Lowest/Fastest labels derived from those figures, and — for the option in focus — its charges as
- * receipt buttons (each opens that line's receipt). Without receipts (an older row) the charges are plain text.
+ * quote snapshot), Lowest/Fastest labels derived from those figures, each option's own notes from the email (and its
+ * snapshot when the options come from different tariffs), and — for the option in focus — its charges as receipt
+ * buttons (each opens that line's receipt). Without receipts (an older row) the charges are plain text.
  */
 export function QuoteTable({ options, receipts }: { options: OptionView[]; receipts: Record<string, ReceiptLineView[]> | null }) {
   const { option, setOption, openReceipt, hasReceipts } = useReview();
@@ -63,6 +64,20 @@ export function QuoteTable({ options, receipts }: { options: OptionView[]; recei
                   </span>
                 </td>
               </tr>,
+              o.notes.length > 0 || o.snapshot ? (
+                <tr key={`${o.option_id}-note`} className={`qnote${on ? " sel" : ""}`}>
+                  <td colSpan={5}>
+                    {o.snapshot ? (
+                      <span>
+                        Snapshot <span className="code">{o.snapshot}</span>
+                      </span>
+                    ) : null}
+                    {o.notes.map((n) => (
+                      <span key={n}>{n}</span>
+                    ))}
+                  </td>
+                </tr>
+              ) : null,
               on ? (
                 <tr key={`${o.option_id}-chg`} className="chg">
                   <td colSpan={5}>

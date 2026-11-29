@@ -102,7 +102,15 @@ export function ReceiptDrawer({ provenance, options, guardPassed }: { provenance
               </li>
               <li>
                 <div className="k">Source</div>
-                <div className="v mono-v">{trail.length > 0 ? trail.join(" › ") : <span className="mu">No source reference in the tariff</span>}</div>
+                <div className="v mono-v">
+                  {trail.length > 0 ? (
+                    trail.join(" › ")
+                  ) : line.source_withheld ? (
+                    <span className="mu">Withheld — not in a recognised format, or it names an amount</span>
+                  ) : (
+                    <span className="mu">No source reference in the tariff</span>
+                  )}
+                </div>
               </li>
               <li>
                 <div className="k">Snapshot</div>

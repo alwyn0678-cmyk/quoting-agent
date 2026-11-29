@@ -18,6 +18,10 @@ export interface Brush {
   spans: Span[];
 }
 
+/** Email text and field values are compared in Unicode NFC, so a decomposed "São" (S, a, U+0303, o) neither hides
+ *  a match nor yields one inside the word ("Sa"). Spans index the NFC text: render nfc(body), as pieces() does. */
+export const nfc = (s: string): string => s.normalize("NFC");
+
 function occurrences(body: string, value: string): Span[] {
   const out: Span[] = [];
   if (!value) return out;
@@ -25,7 +29,9 @@ function occurrences(body: string, value: string): Span[] {
   return out;
 }
 
-const LATIN = /[\p{Script=Latin}\p{Nd}]/u;
+/** A character that continues a Latin word: a Latin letter, a digit, or a combining mark (which belongs to the letter
+ *  before it). */
+const LATIN = /[\p{Script=Latin}\p{Nd}\p{M}]/u;
 
 /** Occurrences where the value stands as written: where it begins (or ends) with a Latin letter or a digit, the
  *  character before (or after) it must not be one. A neighbour in another script is no word boundary to Latin text. */
@@ -44,17 +50,20 @@ function standalone(body: string, value: string): Span[] {
 
 /** The marks for (key, as-written value) candidates, in candidate order; an empty or absent value is never marked. */
 export function brushFields(body: string, candidates: readonly (readonly [string, string | null])[]): Brush[] {
+  const text = nfc(body);
   const out: Brush[] = [];
-  for (const [key, value] of candidates) {
-    if (!value) continue;
-    const spans = standalone(body, value);
+  for (const [key, raw] of candidates) {
+    if (!raw || !raw.trim()) continue;
+    const value = nfc(raw);
+    const spans = standalone(text, value);
     if (spans.length > 0) out.push({ key, value, spans });
   }
   return out;
 }
 
 const isObj = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null && !Array.isArray(x);
-const str = (x: unknown): string | null => (typeof x === "string" ? x : null);
+/** A non-blank string (fields.ts's rule: a whitespace-only value is no value). */
+const str = (x: unknown): string | null => (typeof x === "string" && x.trim() ? x : null);
 
 /**
  * The as-written fields of a stored extraction (quote_requests.extraction, the pipeline's ShipmentRequest): origin
@@ -67,7 +76,9 @@ export function extractionFields(x: unknown): [string, string | null][] {
   return [
     ["origin", str(x.origin.raw)],
     ["destination", str(x.destination.raw)],
-    ...containers.map((c, i): [string, string | null] => [`container-${i}`, isObj(c) ? str(c.type_raw) : null]),
+    // a container line without a quantity is not shown (fields.ts) and so has no number to link; the index stays the
+    // line's own, as fields.ts numbers it
+    ...containers.flatMap((c, i): [string, string | null][] => (isObj(c) && typeof c.qty === "number" ? [[`container-${i}`, str(c.type_raw)]] : [])),
     ["incoterm", str(x.incoterm)],
     ["commodity", str(x.cargo.commodity)],
   ];
@@ -103,8 +114,9 @@ export const brushedKey = (s: BrushState): string | null => s.hover ?? s.focus;
  * inside the brushed field. The dashboard passes no injected passages (the flag is boolean until a deterministic
  * detector exists); the parameter keeps the demo's signature, so the two stay comparable.
  */
-export function pieces(body: string, injected: string[], brushed: Span[]): { text: string; inj: boolean; hl: boolean }[] {
-  const inj = injected.flatMap((s) => occurrences(body, s));
+export function pieces(raw: string, injected: string[], brushed: Span[]): { text: string; inj: boolean; hl: boolean }[] {
+  const body = nfc(raw);
+  const inj = injected.flatMap((s) => occurrences(body, nfc(s)));
   const cuts = new Set<number>([0, body.length]);
   for (const r of [...inj, ...brushed]) (cuts.add(r.start), cuts.add(r.end));
   const at = [...cuts].sort((a, b) => a - b);

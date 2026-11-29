@@ -94,6 +94,26 @@ describe("dashboard design tokens", () => {
     expect(allCss).toMatch(/font-variant-numeric:\s*tabular-nums/);
   });
 
+  it("forced colours: the selected quotation row, the selected list row and brushed words keep a visible border or outline", () => {
+    const block = allCss.slice(allCss.indexOf("@media (forced-colors: active)"));
+    expect(block.length).toBeGreaterThan(30);
+    for (const sel of [/\.qrow\.sel[^{]*\{[^}]*(border|outline)/, /mark\.mk\.on[^{]*\{[^}]*outline/, /mark\.mk[ ,{][^}]*border-bottom/, /\.rl-row\.sel/]) expect(block).toMatch(sel);
+  });
+
+  it("the rate import report's classes are styled on the tokens (header, title, status notes)", () => {
+    for (const c of [".dhdr", ".dsubj", ".sentinfo", ".sentinfo.real", ".sentinfo.sim", ".sentinfo .ic"]) expect(allCss, c).toContain(`${c} {`);
+  });
+
+  it("phones keep the run timeline for screen readers (visually hidden, never display: none) and the request's actions", () => {
+    const phone = allCss.slice(allCss.indexOf("@media (max-width: 759px)", allCss.indexOf("Phones: the list, or the request")));
+    expect(phone).not.toMatch(/\.run\s*\{\s*display:\s*none/);
+    expect(phone).toMatch(/\.run\s*\{[^}]*clip:\s*rect\(0,\s*0,\s*0,\s*0\)/);
+    expect(phone).toMatch(/\.rv-actions-m\s*\{[^}]*display:\s*flex/);
+    // the sticky approve bar lives inside the approve form: the form itself must never be hidden on phones
+    expect(phone).not.toMatch(/\.go\s*>\s*form[^{]*\{[^}]*display:\s*none/);
+    expect(phone).toMatch(/\.mbar\s*\{[^}]*display:\s*block/);
+  });
+
   it("one accent: the only hue tokens are the teal accent, danger, warning and the highlighter", () => {
     const hues = Object.keys(light).filter((k) => /^(acc|dng|wrn|hl|live|info|ok|brass|blue|purple)/.test(k)).map((k) => k.split("-")[0]);
     expect([...new Set(hues)].sort()).toEqual(["acc", "dng", "hl", "live", "wrn"]);

@@ -2,7 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
-import { APPROVE_FORM_ID, keyIntent, matchSearch, moveSelection } from "../../../src/lib/review";
+import { APPROVE_FORM_ID, displayOrder, reviewKeyAction } from "../../../src/lib/review";
 import type { RowView } from "./types";
 
 interface ReceiptState {
@@ -13,7 +13,7 @@ interface ReceiptState {
 
 interface ReviewCtx {
   rows: RowView[];
-  /** The rows the search leaves, in display order (J/K walk these). */
+  /** The rows the search leaves, grouped as the list shows them (J/K walk these). */
   visible: RowView[];
   query: string;
   setQuery(q: string): void;
@@ -85,7 +85,7 @@ export function ReviewProvider({
     setReceipt({ open: false, option: 0, line: 0 });
   }, [selectedId]);
 
-  const visible = useMemo(() => matchSearch(display(order, rows), query), [order, rows, query]);
+  const visible = useMemo(() => displayOrder(display(order, rows), query), [order, rows, query]);
 
   const openReceipt = useCallback((o: number, line: number) => {
     if (!hasReceipts) return;
@@ -95,11 +95,11 @@ export function ReviewProvider({
   }, [hasReceipts]);
 
   const closeReceipt = useCallback(() => {
-    setReceipt((r) => ({ ...r, open: false }));
+    // focus returns to what opened it — before the drawer (which holds focus) unmounts, never via the page body
     const back = opener.current;
     opener.current = null;
-    // focus returns to what opened it
-    if (back && document.contains(back)) requestAnimationFrame(() => back.focus());
+    if (back && document.contains(back)) back.focus();
+    setReceipt((r) => ({ ...r, open: false }));
   }, []);
 
   useEffect(() => {
@@ -107,43 +107,45 @@ export function ReviewProvider({
       if (e.defaultPrevented) return;
       const t = e.target as HTMLElement | null;
       const inEditable = !!t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
-      const approveForm = typeof document !== "undefined" ? document.getElementById(APPROVE_FORM_ID) : null;
-      const intent = keyIntent(
-        { key: e.key, metaKey: e.metaKey, ctrlKey: e.ctrlKey, altKey: e.altKey, shiftKey: e.shiftKey, inEditable, isComposing: e.isComposing },
-        { canApprove: canApprove && approveForm !== null, hasReceipts },
+      const action = reviewKeyAction(
+        { key: e.key, metaKey: e.metaKey, ctrlKey: e.ctrlKey, altKey: e.altKey, shiftKey: e.shiftKey, inEditable, repeat: e.repeat, isComposing: e.isComposing },
+        {
+          visibleIds: visible.map((r) => r.id),
+          activeId,
+          selectedId,
+          canApprove,
+          approveFormPresent: document.getElementById(APPROVE_FORM_ID) !== null,
+          hasReceipts,
+          receiptOpen: receipt.open,
+        },
       );
-      if (!intent || intent.kind === "search") return;
-      switch (intent.kind) {
-        case "move": {
-          const next = moveSelection(visible.map((r) => r.id), activeId, intent.delta);
-          const row = visible.find((r) => r.id === next);
-          if (row && row.id !== activeId) {
-            e.preventDefault();
-            select(row.id);
-            router.push(row.href, { scroll: false });
+      if (!action) return;
+      e.preventDefault();
+      switch (action.type) {
+        case "navigate": {
+          const row = visible.find((r) => r.id === action.id);
+          if (!row) return;
+          if (action.focusRow) {
+            // the drawer is about to close with the request it described: focus goes to the new row, not the void
+            setReceipt((r) => ({ ...r, open: false }));
+            opener.current = null;
+            document.querySelector<HTMLElement>(`.rl-row[data-id="${CSS.escape(row.id)}"]`)?.focus();
           }
+          select(row.id);
+          router.push(row.href, { scroll: false });
           return;
         }
-        case "approve": {
-          // Never while a move is in flight: the form on screen still belongs to the previous request.
-          if (activeId !== selectedId) return;
-          const form = document.getElementById(intent.formId);
-          if (form instanceof HTMLFormElement) {
-            e.preventDefault();
-            form.requestSubmit();
-          }
+        case "submit": {
+          const form = document.getElementById(action.formId);
+          if (form instanceof HTMLFormElement) form.requestSubmit();
           return;
         }
-        case "receipt":
-          e.preventDefault();
+        case "toggleReceipt":
           if (receipt.open) closeReceipt();
           else openReceipt(option, 0);
           return;
-        case "escape":
-          if (receipt.open) {
-            e.preventDefault();
-            closeReceipt();
-          }
+        case "closeReceipt":
+          closeReceipt();
           return;
       }
     };

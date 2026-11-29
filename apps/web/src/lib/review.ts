@@ -48,6 +48,10 @@ export interface KeyInput {
   shiftKey: boolean;
   /** Focus is in an input, textarea, select or contenteditable. */
   inEditable: boolean;
+  /** Focus is in the page's search box itself (⌘K there is the box's; in any other field it is that field's). */
+  inSearch?: boolean;
+  /** The key is held down (auto-repeat): never an approval, never a receipt toggle. */
+  repeat?: boolean;
   isComposing?: boolean;
 }
 
@@ -61,7 +65,7 @@ export interface KeyContext {
 export function keyIntent(e: KeyInput, ctx: KeyContext): Intent | null {
   if (e.isComposing) return null;
   const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
-  if ((e.metaKey || e.ctrlKey) && !e.altKey && key === "k") return { kind: "search" };
+  if ((e.metaKey || e.ctrlKey) && !e.altKey && key === "k") return e.inEditable && !e.inSearch ? null : { kind: "search" };
   if (key === "Escape") return { kind: "escape" };
   if (e.inEditable || e.metaKey || e.ctrlKey || e.altKey) return null;
   switch (key) {
@@ -72,12 +76,73 @@ export function keyIntent(e: KeyInput, ctx: KeyContext): Intent | null {
     case "/":
       return { kind: "search" };
     case "a":
-      return ctx.canApprove ? { kind: "approve", formId: APPROVE_FORM_ID } : null;
+      return ctx.canApprove && !e.repeat ? { kind: "approve", formId: APPROVE_FORM_ID } : null;
     case "r":
-      return ctx.hasReceipts ? { kind: "receipt" } : null;
+      return ctx.hasReceipts && !e.repeat ? { kind: "receipt" } : null;
     default:
       return null;
   }
+}
+
+/** What the review screen knows when a key arrives. */
+export interface ReviewKeyState {
+  /** Row ids in display order, after the search. */
+  visibleIds: readonly string[];
+  /** Where the selection is (moves at once on J/K). */
+  activeId: string | null;
+  /** The request the server rendered — whose approve form is on screen. */
+  selectedId: string | null;
+  /** The role may approve and the request is approvable. */
+  canApprove: boolean;
+  /** The approve form is in the document. */
+  approveFormPresent: boolean;
+  hasReceipts: boolean;
+  receiptOpen: boolean;
+}
+
+export type ReviewAction =
+  | { type: "navigate"; id: string; focusRow: boolean }
+  | { type: "submit"; formId: string }
+  | { type: "toggleReceipt" }
+  | { type: "closeReceipt" };
+
+/**
+ * What a key does on the review screen. A submits the approve form only when it is on screen AND belongs to the
+ * selection: after J/K the selection moves at once but the form is still the previous request's until the server's
+ * render arrives, so A then does nothing (never approves the request being left). J/K with the receipt open close it
+ * and move focus to the new row (the drawer's focus would otherwise be lost). / and ⌘K are the shell's.
+ */
+export function reviewKeyAction(e: KeyInput, s: ReviewKeyState): ReviewAction | null {
+  const intent = keyIntent(e, { canApprove: s.canApprove && s.approveFormPresent, hasReceipts: s.hasReceipts });
+  if (!intent) return null;
+  switch (intent.kind) {
+    case "move": {
+      const next = moveSelection(s.visibleIds, s.activeId, intent.delta);
+      return next !== null && next !== s.activeId ? { type: "navigate", id: next, focusRow: s.receiptOpen } : null;
+    }
+    case "approve":
+      return s.activeId === s.selectedId ? { type: "submit", formId: intent.formId } : null;
+    case "receipt":
+      return { type: "toggleReceipt" };
+    case "escape":
+      return s.receiptOpen ? { type: "closeReceipt" } : null;
+    case "search":
+      return null;
+  }
+}
+
+/** Approve only what the reviewer can see will be sent: the role may approve, the request awaits review, a readable
+ *  quote, a draft, a recipient and the fingerprint of this exact view (approve_request refuses it if anything changed). */
+export function approvable(
+  r: { status: string; quote: { version: 1 | 2 | "unreadable" } | null; draft: object | null; send_to: string | null; approval_fingerprint: string | null },
+  canReview: boolean,
+): boolean {
+  return canReview && r.status === "awaiting_review" && !!r.quote && r.quote.version !== "unreadable" && !!r.draft && !!r.send_to && !!r.approval_fingerprint;
+}
+
+/** A plain primary click (no modifier): it follows the link in place, so the selection may move with it. */
+export function isPlainClick(e: { button: number; metaKey: boolean; ctrlKey: boolean; shiftKey: boolean; altKey: boolean }): boolean {
+  return e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey;
 }
 
 /** The next selection in the visible order; stops at the ends. With nothing selected, J is the first, K the last. */
@@ -167,6 +232,12 @@ export function reviewHref(base: string, p: { sel?: string | null; f?: ListFilte
   if (p.page && p.page > 0) qs.set("page", String(p.page + 1));
   const s = qs.toString();
   return s ? `${base}?${s}` : base;
+}
+
+/** The rows as the list shows them — the search applied, then grouped — which is the order J/K walk and the
+ *  "N of M" counts in. */
+export function displayOrder<T extends ListRow>(rows: readonly T[], query: string): T[] {
+  return groupRows(matchSearch(rows, query)).flatMap((g) => g.rows);
 }
 
 /** The sender as people read it: the display name before "<…>", unquoted; else the bare address. */

@@ -7,8 +7,8 @@ import {
 } from "../../../src/lib/dashboard";
 import { dayMonthYear, extractionView, splitMoney, stamp } from "../../../src/lib/fields";
 import { reasonLabel } from "../../../src/lib/format";
-import { readProvenance, type Provenance } from "../../../src/lib/provenance";
-import { filterCounts, laneCodes, optionTags, parseFilter, reviewHref, senderName } from "../../../src/lib/review";
+import { readProvenance, snapshotSummary, type Provenance } from "../../../src/lib/provenance";
+import { approvable, filterCounts, laneCodes, optionTags, parseFilter, reviewHref, senderName } from "../../../src/lib/review";
 import { canReview, readRole } from "../../../src/lib/roles";
 import { CONFIDENCE_THRESHOLD, runTimeline } from "../../../src/lib/timeline";
 import { archiveAction, requeueAction, unarchiveAction } from "../../actions";
@@ -22,7 +22,7 @@ import { ReceiptDrawer } from "./ReceiptDrawer";
 import { DetailBar, ReviewList } from "./ReviewList";
 import { ReviewProvider } from "./ReviewProvider";
 import { RunTimeline } from "./RunTimeline";
-import { SendDock, approvable } from "./SendDock";
+import { SendDock } from "./SendDock";
 import type { OptionView, ReceiptLineView, RowView } from "./types";
 
 export type ReviewTab = "inbox" | "quotes" | "archive";
@@ -57,7 +57,7 @@ function rowOf(r: RequestView, href: string): RowView {
   };
 }
 
-function optionsOf(q: QuoteV2View): OptionView[] {
+function optionsOf(q: QuoteV2View, snapshots: Record<string, string>, shared: string | null): OptionView[] {
   const tags = optionTags(q.options);
   return q.options.map((o, i) => {
     const m = splitMoney(o.total);
@@ -72,6 +72,10 @@ function optionsOf(q: QuoteV2View): OptionView[] {
       amount: m.amount,
       tags: tags[i]!,
       included: o.lines.length > 0 ? o.lines.map((l) => l.label) : o.included,
+      // the email's own lines under the option (a forward rate's "Rates apply to cargo ready from …", rated weight)
+      notes: o.notes,
+      // its tariff snapshot, when the options were not all priced from one
+      snapshot: shared === null ? (snapshots[o.option_id] ?? null) : null,
     };
   });
 }
@@ -119,7 +123,8 @@ export async function ReviewScreen({ tab, searchParams }: { tab: ReviewTab; sear
 
   const r = selected;
   const q2 = r?.quote?.version === 2 ? r.quote : null;
-  const options = q2 ? optionsOf(q2) : [];
+  const snaps = snapshotSummary(provenance);
+  const options = q2 ? optionsOf(q2, snaps.perOption, snaps.shared) : [];
   const steps = r
     ? runTimeline({
         status: r.status,
@@ -137,21 +142,13 @@ export async function ReviewScreen({ tab, searchParams }: { tab: ReviewTab; sear
   const view = r ? extractionView(r.extraction) : null;
   const body = r?.body ?? "";
   const brushes = view ? brushFields(body, extractionFields(r!.extraction)) : [];
-  const snapshotVersion = provenance?.options[0]?.lines[0]?.tariff_version ?? null;
   const fxNote = q2 ? [...new Map(q2.options.flatMap((o) => o.fx_notes).map((n) => [`${n.from}${n.to}${n.source}${n.as_of}`, n])).values()] : [];
   const canAct = r && reviewer;
   const terminal = r && (r.status === "escalated" || r.status === "error");
-
-  return (
-    <AppShell active={tab} userEmail={user.email ?? ""} role={role} title={t.title} counts={counts} variant="review" detail={!!r}>
-      <ReviewProvider rows={rows} order={rows.map((x) => x.id)} selectedId={r?.id ?? selectedId} canApprove={!!r && approvable(r, reviewer)} hasReceipts={hasReceipts}>
-        <div className={`rv${r ? " has-sel" : ""}`}>
-          <ReviewList title={t.title} summary={summary} filters={filters} older={older} newer={newer} emptyText={filter === "all" ? t.empty : "Nothing matches this filter."} />
-
-          {r ? (
-            <>
-              <main className="rv-main" aria-labelledby="rv-title">
-                <DetailBar tabLabel={t.title} listHref={listHref}>
+  // Re-run / Archive / Restore, role-gated (the RPCs refuse a viewer anyway): in the bar on wide screens, below the
+  // request on phones (the phone bar has no room for them).
+  const actions = r ? (
+    <>
                   {canAct && terminal && !r.archived_at ? (
                     <form action={requeueAction}>
                       <input type="hidden" name="requestId" value={r.id} />
@@ -188,6 +185,21 @@ export async function ReviewScreen({ tab, searchParams }: { tab: ReviewTab; sear
                       </SubmitButton>
                     </form>
                   ) : null}
+    </>
+  ) : null;
+  const hasActions = !!canAct && (!!terminal || r?.status === "sent" || !!r?.archived_at);
+
+  return (
+    <AppShell active={tab} userEmail={user.email ?? ""} role={role} title={t.title} counts={counts} variant="review" detail={!!r}>
+      <ReviewProvider rows={rows} order={rows.map((x) => x.id)} selectedId={r?.id ?? selectedId} canApprove={!!r && approvable(r, reviewer)} hasReceipts={hasReceipts}>
+        <div className={`rv${r ? " has-sel" : ""}`}>
+          <ReviewList title={t.title} summary={summary} filters={filters} older={older} newer={newer} emptyText={filter === "all" ? t.empty : "Nothing matches this filter."} />
+
+          {r ? (
+            <>
+              <main className="rv-main" aria-labelledby="rv-title">
+                <DetailBar tabLabel={t.title} listHref={listHref}>
+                  {actions}
                 </DetailBar>
 
                 <div className="rv-body">
@@ -253,11 +265,12 @@ export async function ReviewScreen({ tab, searchParams }: { tab: ReviewTab; sear
                       <div className="lab">
                         <b id="qt-h">Quotation</b>
                         <span className="lab-t">
-                          {q2.option_count} option{q2.option_count === 1 ? "" : "s"} · valid until {dayMonthYear(q2.validity ?? "")} · priced by code
-                          {snapshotVersion ? (
+                          {q2.option_count} option{q2.option_count === 1 ? "" : "s"}
+                          {q2.cargo ? ` · ${q2.cargo}` : ""} · valid until {dayMonthYear(q2.validity ?? "")} · priced by code
+                          {snaps.shared ? (
                             <>
                               {" "}
-                              from snapshot <span className="code">{snapshotVersion}</span>
+                              from snapshot <span className="code">{snaps.shared}</span>
                             </>
                           ) : null}
                         </span>
@@ -271,6 +284,13 @@ export async function ReviewScreen({ tab, searchParams }: { tab: ReviewTab; sear
                         ))}
                         <span>Totals only · buy rates and margin never leave the server</span>
                       </p>
+                      {q2.assumptions.length > 0 ? (
+                        <ul className="qassume" aria-label="Assumptions the quote rests on">
+                          {q2.assumptions.map((a) => (
+                            <li key={a}>{a}</li>
+                          ))}
+                        </ul>
+                      ) : null}
                     </section>
                   ) : r.quote?.version === 1 ? (
                     <section className="qt">
@@ -288,6 +308,12 @@ export async function ReviewScreen({ tab, searchParams }: { tab: ReviewTab; sear
                       <p>
                         <b>{r.quote.headline}.</b> The stored quote snapshot could not be read, so this reply cannot be approved here — re-run the request or price it manually.
                       </p>
+                    </div>
+                  ) : null}
+
+                  {hasActions ? (
+                    <div className="rv-actions-m" role="group" aria-label="Actions on this request">
+                      {actions}
                     </div>
                   ) : null}
                 </div>

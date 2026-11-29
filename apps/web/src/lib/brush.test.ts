@@ -81,11 +81,46 @@ describe("review screen — field ↔ email brushing (the demo's rule, copied)",
     expect(run({ type: "enter", key: "origin" }, { type: "leave", key: "incoterm" })).toEqual({ hover: "origin", focus: null });
   });
 
+  it("a whitespace-only value is no value; a container line without a quantity has no link (fields.ts shows neither)", () => {
+    expect(extractionFields({ ...M22_STORED, origin: { ...M22_STORED.origin, raw: "   " } })[0]).toEqual(["origin", null]);
+    const x = { ...M22_STORED, cargo: { ...M22_STORED.cargo, containers: [{ type_raw: "20GP" }, { type_raw: "40HC", qty: 1 }] } };
+    expect(extractionFields(x).filter(([k]) => k.startsWith("container"))).toEqual([["container-1", "40HC"]]);
+  });
+
   it("the email is cut into pieces that rejoin to it exactly (rendered as text, never HTML)", () => {
     const body = "Hallo <b>x</b> FOB & Shanghai";
     const b = brushFields(body, [["incoterm", "FOB"]])[0]!;
     const ps = pieces(body, [], b.spans);
     expect(ps.map((p) => p.text).join("")).toBe(body);
     expect(ps.filter((p) => p.hl).map((p) => p.text)).toEqual(["FOB"]);
+  });
+});
+
+/** One table, both implementations: the demo's brushing and the dashboard's copy stay in lockstep. */
+describe.each([
+  ["dashboard", { brushFields, pieces }],
+  ["demo", { brushFields: demo.brushFields, pieces: demo.pieces }],
+] as const)("brushing (%s) — Unicode and blanks", (_, impl) => {
+  const nfd = (s: string) => s.normalize("NFD");
+
+  it("compares in NFC: a decomposed email still links its words, and never inside a decomposed word", () => {
+    const body = nfd("Cotação de São Paulo para Santos, FOB.");
+    expect(body).not.toBe(body.normalize("NFC"));
+    const marks = impl.brushFields(body, [["origin", "São Paulo"], ["destination", "Sa"], ["incoterm", "FOB"]]);
+    expect(marks.map((b) => b.key)).toEqual(["origin", "incoterm"]);
+    // spans index the NFC text, which is what is rendered
+    const shown = body.normalize("NFC");
+    for (const b of marks) for (const s of b.spans) expect(shown.slice(s.start, s.end)).toBe(b.value);
+    expect(impl.pieces(body, [], marks[0]!.spans).map((p) => p.text).join("")).toBe(shown);
+    // a decomposed value finds its composed words
+    expect(impl.brushFields("De São Paulo", [["origin", nfd("São Paulo")]]).map((b) => b.key)).toEqual(["origin"]);
+  });
+
+  it("a combining mark continues the word it follows: no link that ends inside one", () => {
+    expect(impl.brushFields("FOB⃝ terms", [["incoterm", "FOB"]])).toEqual([]);
+  });
+
+  it("a blank value is never linked", () => {
+    expect(impl.brushFields("a   b", [["commodity", "   "], ["origin", ""], ["destination", null]])).toEqual([]);
   });
 });

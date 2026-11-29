@@ -1,16 +1,10 @@
 import type { RequestView } from "../../../src/lib/dashboard";
 import { reasonLabel } from "../../../src/lib/format";
 import { stamp } from "../../../src/lib/fields";
-import { APPROVE_FORM_ID } from "../../../src/lib/review";
+import { APPROVE_FORM_ID, approvable } from "../../../src/lib/review";
 import { approveAction } from "../../actions";
 import { Icon } from "../Icon";
 import { SubmitButton } from "../SubmitButton";
-
-/** Approve only what the reviewer can see will be sent: a readable quote, a draft and a recipient, bound to this
- *  exact view by its fingerprint (approve_request refuses it if anything changed since the render). */
-export function approvable(r: RequestView, canReview: boolean): boolean {
-  return canReview && r.status === "awaiting_review" && !!r.quote && r.quote.version !== "unreadable" && !!r.draft && !!r.send_to && !!r.approval_fingerprint;
-}
 
 /**
  * The send dock: exactly what will be sent — the recipient the send worker uses (public.send_to, never the
@@ -103,20 +97,21 @@ export function SendDock({ r, canReview }: { r: RequestView; canReview: boolean 
               Approve and send
               <kbd aria-hidden>A</kbd>
             </SubmitButton>
+            {/* Phones: a second submit button of this same form, pinned to the bottom of the screen — disabled while
+                the form is pending, like the first. */}
+            <div className="mbar">
+              <SubmitButton className="primary">
+                <Icon name="send" size={16} />
+                Approve and send
+              </SubmitButton>
+              <p className="cap">
+                To <b>{r.send_to}</b> · bound to this draft
+              </p>
+            </div>
           </form>
           <p className="cap">
             Sends 1 email to <b>{r.send_to}</b>. Bound to this draft: any change voids the approval.
           </p>
-          {/* Phones: the same form's submit button, pinned to the bottom of the screen. */}
-          <div className="mbar">
-            <button type="submit" form={APPROVE_FORM_ID} className="primary">
-              <Icon name="send" size={16} />
-              Approve and send
-            </button>
-            <p className="cap">
-              To <b>{r.send_to}</b> · bound to this draft
-            </p>
-          </div>
         </div>
       ) : null}
 

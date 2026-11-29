@@ -126,6 +126,8 @@
 .lab .tg { margin-left: auto; }
 .lab-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lab b, .lab .tg, .lab svg.i { flex: none; }
+.qt .lab { align-items: baseline; }
+.qt .lab-t { white-space: normal; }
 .doc {
   border-radius: 12px; background: var(--s-inset); box-shadow: inset 0 0 0 1px var(--b-2); padding: 12px 16px;
   font-size: 12.5px; line-height: 1.6; color: var(--t-1); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 420px; overflow-y: auto;
@@ -192,6 +194,12 @@ button.fl-link:hover { background: var(--s-hover); }
 .cp:hover { color: var(--t-1); box-shadow: inset 0 0 0 1px var(--b-3); }
 .cp.on { color: var(--acc-text); font-weight: 550; box-shadow: inset 0 0 0 1.5px var(--acc); }
 .cp.static { cursor: default; }
+.qnote td { height: auto; padding: 0 16px 9px 50px; font-size: 11.5px; color: var(--t-2); }
+.qnote td span + span::before { content: " · "; color: var(--t-3); }
+.qnote.sel td { background: var(--acc-tint); box-shadow: inset 2px 0 0 var(--acc); }
+.qrow:has(+ .qnote) td { border-bottom: 0; }
+.qassume { margin: 6px 0 0; padding-left: 16px; font-size: 11.5px; line-height: 1.5; color: var(--t-3); }
+.rv-actions-m { display: none; }
 .qn { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 8px 0 0; font-size: 11.5px; color: var(--t-3); }
 .qn b { color: var(--t-2); font-weight: 550; }
 .qn .total { font: 400 18px/1 var(--f-serif); color: var(--t-1); }
@@ -289,7 +297,11 @@ button.fl-link:hover { background: var(--s-hover); }
   .rv-actions { display: none; }
   .rv-body { padding: 16px 16px 8px; }
   .rv-title { font-size: 26px; }
-  .run { display: none; }
+  /* the full timeline stays for screen readers; the dots below are its visual summary */
+  .run { position: absolute; width: 1px; height: 1px; margin: 0; padding: 0; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; }
+  .rv-actions-m { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--b-1); }
+  .rv-actions-m form { margin: 0; }
+  .rv-actions-m .btn { min-height: 40px; padding: 0 14px; }
   .mrun { display: flex; align-items: center; gap: 8px; margin: 12px 0 0; font-size: 12.5px; color: var(--t-3); }
   .mrun b { color: var(--acc-text); font-weight: 550; }
   .mrun-dots { display: flex; gap: 4px; }
@@ -320,7 +332,8 @@ button.fl-link:hover { background: var(--s-hover); }
   .rv-insp { display: block; padding: 4px 16px 168px; background: var(--s-main); }
   .dock { margin-top: 12px; }
   .ltr { max-height: 240px; }
-  .go > form, .go > .cap { display: none; }
+  /* the sticky bar is the second submit button of the same form: hide the dock's own button and caption, not the form */
+  .go > .cap, .go form > .approve { display: none; }
   .mbar { display: block; position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; padding: 12px 16px calc(14px + env(safe-area-inset-bottom)); background: var(--s-main); border-top: 1px solid var(--b-1); }
   .mbar .primary { min-height: 50px; border-radius: 12px; font-size: 15px; }
   .mbar .cap { text-align: center; font-size: 12px; margin-top: 8px; }

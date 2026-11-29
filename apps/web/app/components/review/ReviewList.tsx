@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useRef, type ReactNode } from "react";
-import { groupRows } from "../../../src/lib/review";
+import { groupRows, isPlainClick } from "../../../src/lib/review";
 import { Icon } from "../Icon";
 import { SEARCH_EVENT } from "../ShellControls";
 import { StatusBadge } from "../StatusBadge";
@@ -12,7 +12,7 @@ import type { FilterLink, RowView } from "./types";
 function Row({ r, selected, onPick }: { r: RowView; selected: boolean; onPick: (id: string) => void }) {
   return (
     <li>
-      <Link href={r.href} scroll={false} onClick={() => onPick(r.id)} className={`rl-row${selected ? " sel" : ""}`} aria-current={selected ? "true" : undefined} data-id={r.id}>
+      <Link href={r.href} scroll={false} onClick={(e) => isPlainClick(e) && onPick(r.id)} className={`rl-row${selected ? " sel" : ""}`} aria-current={selected ? "true" : undefined} data-id={r.id}>
         <span className="rl-a">
           <span className="rl-who">{r.sender}</span>
           {r.amount ? <span className="rl-amt num">{r.amount}</span> : <span className="rl-amt none">No quote</span>}
@@ -115,7 +115,7 @@ export function ReviewList({
         </label>
         <nav className="rl-filters" aria-label="Filter requests">
           {filters.map((f) => (
-            <Link key={f.key} href={f.href} onClick={() => select(null)} className={`rl-f${f.on ? " on" : ""}`} aria-current={f.on ? "page" : undefined} scroll={false}>
+            <Link key={f.key} href={f.href} onClick={(e) => isPlainClick(e) && select(null)} className={`rl-f${f.on ? " on" : ""}`} aria-current={f.on ? "page" : undefined} scroll={false}>
               {f.label}
               <span className="num">{f.count}</span>
             </Link>
@@ -176,7 +176,7 @@ export function DetailBar({ tabLabel, listHref, children }: { tabLabel: string; 
   const next = at >= 0 && at < visible.length - 1 ? visible[at + 1] : undefined;
   return (
     <div className="rv-bar">
-      <Link href={listHref} className="rv-back" scroll={false} onClick={() => select(null)}>
+      <Link href={listHref} className="rv-back" scroll={false} onClick={(e) => isPlainClick(e) && select(null)}>
         <Icon name="left" size={16} />
         {tabLabel}
       </Link>
@@ -187,7 +187,7 @@ export function DetailBar({ tabLabel, listHref, children }: { tabLabel: string; 
       </nav>
       <span className="rv-step">
         {prev ? (
-          <Link href={prev.href} scroll={false} onClick={() => select(prev.id)} className="icon-btn" aria-label="Previous request (K)" title="Previous (K)">
+          <Link href={prev.href} scroll={false} onClick={(e) => isPlainClick(e) && select(prev.id)} className="icon-btn" aria-label="Previous request (K)" title="Previous (K)">
             <Icon name="up" size={16} />
           </Link>
         ) : (
@@ -196,7 +196,7 @@ export function DetailBar({ tabLabel, listHref, children }: { tabLabel: string; 
           </span>
         )}
         {next ? (
-          <Link href={next.href} scroll={false} onClick={() => select(next.id)} className="icon-btn" aria-label="Next request (J)" title="Next (J)">
+          <Link href={next.href} scroll={false} onClick={(e) => isPlainClick(e) && select(next.id)} className="icon-btn" aria-label="Next request (J)" title="Next (J)">
             <Icon name="down" size={16} />
           </Link>
         ) : (

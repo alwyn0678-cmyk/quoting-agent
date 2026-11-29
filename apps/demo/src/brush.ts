@@ -19,13 +19,21 @@ export interface Brush {
   spans: Span[];
 }
 
+/** Email text and field values are compared in Unicode NFC, so a decomposed "São" (S, a, U+0303, o) neither hides
+ *  a match nor yields one inside the word ("Sa"). Spans index the NFC text: render nfc(body), as pieces() does.
+ *  Kept in lockstep with apps/web/src/lib/brush.ts — one test (apps/web/src/lib/brush.test.ts) runs both. */
+export const nfc = (s: string): string => s.normalize("NFC");
+
 function occurrences(body: string, value: string): Span[] {
   const out: Span[] = [];
+  if (!value) return out;
   for (let at = body.indexOf(value); at >= 0; at = body.indexOf(value, at + value.length)) out.push({ start: at, end: at + value.length });
   return out;
 }
 
-const LATIN = /[\p{Script=Latin}\p{Nd}]/u;
+/** A character that continues a Latin word: a Latin letter, a digit, or a combining mark (which belongs to the letter
+ *  before it). */
+const LATIN = /[\p{Script=Latin}\p{Nd}\p{M}]/u;
 
 /** Occurrences where the value stands as written: where it begins (or ends) with a Latin letter or a digit, the
  *  character before (or after) it must not be one, so "FOB" is not found in "FOBS" nor "20GP" in "120GP". A
@@ -43,23 +51,29 @@ function standalone(body: string, value: string): Span[] {
   return out;
 }
 
+/** The marks for (key, as-written value) candidates, in candidate order; an empty or blank value is never marked. */
+export function brushFields(body: string, candidates: readonly (readonly [string, string | null])[]): Brush[] {
+  const text = nfc(body);
+  const out: Brush[] = [];
+  for (const [key, raw] of candidates) {
+    if (!raw || !raw.trim()) continue;
+    const value = nfc(raw);
+    const spans = standalone(text, value);
+    if (spans.length > 0) out.push({ key, value, spans });
+  }
+  return out;
+}
+
 export function brushes(t: DemoTrace): Brush[] {
   const x = t.extraction;
   if (!x) return [];
-  const candidates: [string, string | null][] = [
+  return brushFields(t.email.body, [
     ["origin", x.origin.text],
     ["destination", x.destination.text],
     ...x.containers.map((c, i): [string, string] => [`container-${i}`, c.written]),
     ["incoterm", x.incoterm],
     ["commodity", x.commodity],
-  ];
-  const out: Brush[] = [];
-  for (const [key, value] of candidates) {
-    if (!value) continue;
-    const spans = standalone(t.email.body, value);
-    if (spans.length > 0) out.push({ key, value, spans });
-  }
-  return out;
+  ]);
 }
 
 /** Which field is brushed: the one under the pointer while it is there, else the one with keyboard focus. */
@@ -91,8 +105,9 @@ export const brushedKey = (s: BrushState): string | null => s.hover ?? s.focus;
  * The body cut at every boundary of the given ranges: each piece says whether it is inside an injected
  * passage and inside the brushed field, so both marks can nest.
  */
-export function pieces(body: string, injected: string[], brushed: Span[]): { text: string; inj: boolean; hl: boolean }[] {
-  const inj = injected.flatMap((s) => occurrences(body, s));
+export function pieces(raw: string, injected: string[], brushed: Span[]): { text: string; inj: boolean; hl: boolean }[] {
+  const body = nfc(raw);
+  const inj = injected.flatMap((s) => occurrences(body, nfc(s)));
   const cuts = new Set<number>([0, body.length]);
   for (const r of [...inj, ...brushed]) (cuts.add(r.start), cuts.add(r.end));
   const at = [...cuts].sort((a, b) => a - b);

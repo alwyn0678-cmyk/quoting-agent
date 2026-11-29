@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
-  APPROVE_FORM_ID, filterCounts, groupRows, keyIntent, matchSearch, moveSelection, laneCodes, optionTags, parseFilter, reviewHref, senderName, type KeyInput, type ListRow,
+  APPROVE_FORM_ID, approvable, displayOrder, isPlainClick, reviewKeyAction, type ReviewKeyState, filterCounts, groupRows, keyIntent, matchSearch, moveSelection, laneCodes, optionTags, parseFilter, reviewHref, senderName, type KeyInput, type ListRow,
 } from "./review.js";
 
 const APP = join(__dirname, "../../app");
@@ -58,7 +58,9 @@ describe("keyboard — J/K, A, R, Esc, / and ⌘K", () => {
   it("typing in a field is never a shortcut — except Esc and ⌘K; browser chords are left alone", () => {
     for (const key of ["j", "k", "a", "r", "/"]) expect(keyIntent(k(key, { inEditable: true }), ctx), key).toBeNull();
     expect(keyIntent(k("Escape", { inEditable: true }), ctx)).toEqual({ kind: "escape" });
-    expect(keyIntent(k("k", { inEditable: true, metaKey: true }), ctx)).toEqual({ kind: "search" });
+    // ⌘K is the search box's own shortcut inside it; in any other field (a settings form) it is that field's
+    expect(keyIntent(k("k", { inEditable: true, inSearch: true, metaKey: true }), ctx)).toEqual({ kind: "search" });
+    expect(keyIntent(k("k", { inEditable: true, metaKey: true }), ctx)).toBeNull();
     for (const mod of [{ metaKey: true }, { ctrlKey: true }, { altKey: true }]) expect(keyIntent(k("a", mod), ctx)).toBeNull();
     expect(keyIntent(k("a", { isComposing: true }), ctx)).toBeNull();
   });
@@ -70,10 +72,73 @@ describe("keyboard — J/K, A, R, Esc, / and ⌘K", () => {
     // exactly one approve form; no other component posts approveAction
     expect(dock.match(/action=\{approveAction\}/g)).toHaveLength(1);
     const keys = readFileSync(join(APP, "components/review/ReviewProvider.tsx"), "utf8");
-    expect(keys).toMatch(/getElementById\(intent\.formId\)/);
+    expect(keys).toMatch(/getElementById\(action\.formId\)/);
     expect(keys).toMatch(/requestSubmit\(\)/);
-    // the phone's sticky bar is a second submit button of the same form, not a second form
-    expect(dock).toMatch(/form=\{APPROVE_FORM_ID\}/);
+    // the phone's sticky bar is a second SubmitButton inside the same form (so it too is disabled while pending)
+    const form = dock.slice(dock.indexOf("<form id={APPROVE_FORM_ID}"), dock.indexOf("</form>", dock.indexOf("<form id={APPROVE_FORM_ID}")));
+    expect(form).toMatch(/className="mbar"/);
+    expect(form.match(/<SubmitButton/g)).toHaveLength(2);
+    expect(dock).not.toMatch(/form=\{APPROVE_FORM_ID\}/);
+  });
+
+  describe("the review screen's key decisions", () => {
+    const state = (over: Partial<ReviewKeyState> = {}): ReviewKeyState => ({
+      visibleIds: ["a", "b", "c"], activeId: "a", selectedId: "a", canApprove: true, approveFormPresent: true, hasReceipts: true, receiptOpen: false, ...over,
+    });
+
+    it("A submits the approve form on screen — the one the button submits", () => {
+      expect(reviewKeyAction(k("a"), state())).toEqual({ type: "submit", formId: APPROVE_FORM_ID });
+    });
+
+    it("the J-J-A race: A while a move has not rendered yet (the form on screen is the previous request's) does nothing", () => {
+      expect(reviewKeyAction(k("j"), state())).toEqual({ type: "navigate", id: "b", focusRow: false });
+      expect(reviewKeyAction(k("j"), state({ activeId: "b" }))).toEqual({ type: "navigate", id: "c", focusRow: false });
+      expect(reviewKeyAction(k("a"), state({ activeId: "c", selectedId: "a" }))).toBeNull();
+      expect(reviewKeyAction(k("a"), state({ activeId: "c", selectedId: "c" }))).toEqual({ type: "submit", formId: APPROVE_FORM_ID });
+    });
+
+    it("no approve form on screen: A does nothing, even for a reviewer", () => {
+      expect(reviewKeyAction(k("a"), state({ approveFormPresent: false }))).toBeNull();
+      expect(reviewKeyAction(k("a"), state({ canApprove: false }))).toBeNull();
+    });
+
+    it("a held A (key repeat) never submits; a held J keeps moving", () => {
+      expect(reviewKeyAction(k("a", { repeat: true }), state())).toBeNull();
+      expect(reviewKeyAction(k("r", { repeat: true }), state())).toBeNull();
+      expect(reviewKeyAction(k("j", { repeat: true }), state())).toEqual({ type: "navigate", id: "b", focusRow: false });
+    });
+
+    it("J/K with the receipt open close it and put focus on the new row; Esc closes it; R toggles it", () => {
+      expect(reviewKeyAction(k("j"), state({ receiptOpen: true }))).toEqual({ type: "navigate", id: "b", focusRow: true });
+      expect(reviewKeyAction(k("Escape"), state({ receiptOpen: true }))).toEqual({ type: "closeReceipt" });
+      expect(reviewKeyAction(k("Escape"), state())).toBeNull();
+      expect(reviewKeyAction(k("r"), state())).toEqual({ type: "toggleReceipt" });
+      expect(reviewKeyAction(k("r"), state({ hasReceipts: false }))).toBeNull();
+    });
+
+    it("at the ends J/K do nothing; / and ⌘K are the shell's, not the screen's", () => {
+      expect(reviewKeyAction(k("k"), state())).toBeNull();
+      expect(reviewKeyAction(k("j"), state({ activeId: "c", selectedId: "c" }))).toBeNull();
+      expect(reviewKeyAction(k("/"), state())).toBeNull();
+    });
+  });
+
+  it("approvable: a reviewer, awaiting review, a readable quote, a draft, a recipient and a fingerprint — all six", () => {
+    const r = { status: "awaiting_review", quote: { version: 2 as const }, draft: {}, send_to: "a@x.example", approval_fingerprint: "fp" };
+    expect(approvable(r, true)).toBe(true);
+    expect(approvable(r, false)).toBe(false);
+    expect(approvable({ ...r, status: "sending" }, true)).toBe(false);
+    expect(approvable({ ...r, quote: null }, true)).toBe(false);
+    expect(approvable({ ...r, quote: { version: "unreadable" as const } }, true)).toBe(false);
+    expect(approvable({ ...r, draft: null }, true)).toBe(false);
+    expect(approvable({ ...r, send_to: null }, true)).toBe(false);
+    expect(approvable({ ...r, approval_fingerprint: null }, true)).toBe(false);
+  });
+
+  it("only a plain primary click moves the selection; ⌘/Ctrl/Shift/Alt-clicks and other buttons open where the browser says", () => {
+    const c = (over = {}) => ({ button: 0, metaKey: false, ctrlKey: false, shiftKey: false, altKey: false, ...over });
+    expect(isPlainClick(c())).toBe(true);
+    for (const over of [{ metaKey: true }, { ctrlKey: true }, { shiftKey: true }, { altKey: true }, { button: 1 }, { button: 2 }]) expect(isPlainClick(c(over)), JSON.stringify(over)).toBe(false);
   });
 
   it("J/K walk the visible order and stop at the ends; from nothing, J is the first and K the last", () => {
@@ -100,6 +165,12 @@ describe("the request list", () => {
       ["sent", ["1"]],
     ]);
     expect(groupRows([]).length).toBe(0);
+  });
+
+  it("J/K and 'N of M' follow the grouped display order, not the loaded order", () => {
+    const rows = [row("hannah", "awaiting_review"), row("sam", "sending"), row("bram", "awaiting_review"), row("olivia", "escalated"), row("x", "sent")];
+    expect(displayOrder(rows, "").map((r) => r.id)).toEqual(["hannah", "bram", "olivia", "sam", "x"]);
+    expect(displayOrder(rows, "bram").map((r) => r.id)).toEqual(["bram"]);
   });
 
   it("filters are a closed set; anything else is All", () => {
