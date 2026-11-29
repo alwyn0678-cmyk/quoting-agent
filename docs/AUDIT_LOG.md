@@ -4,6 +4,33 @@ Per-phase audit trail (self-review + codex second-opinion + reconciliation). New
 
 ---
 
+## 2026-11-28/29 — live database to 0040, Vercel, GitHub launch kit, demo go-live, history clean-up (owner-approved)
+
+- **Live database:** row backup taken (kept outside the repo); migrations 0034–0040 applied one transaction each via
+  `scripts/db.sh`; the 0040 runbook checks all true; **42/42 SQL proofs pass on the live project**. Setting the first
+  owner role waits for the owner's explicit OK (the permission classifier stopped it — correctly).
+- **Vercel:** the old dashboard project no longer existed. New projects `quoteagent-demo` (root `apps/demo`,
+  `DEMO_BASE=/`) and `quoteagent-dashboard` (root `apps/web`), both git-connected (production = `main`), Vercel
+  Authentication on previews only. The demo is live at https://quoteagent-demo.vercel.app. The dashboard waits for the
+  Supabase anon key and the owner's Auth URL settings (owner actions).
+- **GitHub launch kit:** README rewrite (banner, live-demo link, a keyless quickstart pinned to replay, measured
+  figures), CONTRIBUTING, Code of Conduct, SECURITY (GitHub private reporting enabled; no email published), issue
+  forms, PR template, good first issues, social preview, repo description/topics/website applied, and a repo-hygiene
+  test that fails on any real email address in a tracked file.
+- **Demo redesign (Control tower + lane map):** the owner rejected the minimal "Instrument" look; three rendered
+  mockups were shown and the owner chose A + C's lane map. Built with the real dashboard as the hero product shot, the
+  m22 run played through the pipeline, an interactive map of the recorded lanes, the real CLI output in a terminal,
+  and the docs as on-site pages. Independent review: no blockers, 14 findings fixed test-first (hand-typed figures,
+  og:url on Vercel, a reduced-motion test that passed without its guard, infinite animations, shot contradictions,
+  the model's second fenced call made explicit, terminal spawn env tested). 1,860 unit tests at merge.
+- **History clean-up:** the repository was already public. All 407 commits on the three branches were rewritten with
+  `git filter-repo`: the owner's and a third party's email addresses, the owner's tenant domain and Vercel deployment
+  ids replaced with placeholders; author emails moved to the owner's GitHub noreply address. The HEAD tree and every
+  commit subject are unchanged; force-pushed. Old commits stay reachable by id until GitHub Support purges cached
+  views (owner action). Infrastructure ids were also redacted from this log.
+
+---
+
 ## 2026-11-28 — demo redesign, direction "Control tower" (owner choice, replaces "Instrument")
 
 The owner judged the Instrument build too document-like and chose mockup A ("Control tower": near-black navy, teal
