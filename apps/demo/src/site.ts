@@ -110,16 +110,18 @@ export function initialSelection(index: DemoIndex, search: string): string {
   return all.includes(HERO_EXAMPLE) ? HERO_EXAMPLE : all[0]!;
 }
 
-/** "What to look at": recorded runs by id (their titles come from the index) and the walkthrough. */
-export const TOUR: { kind: string; example: string | null; title?: string; look: string }[] = [
-  { kind: "Attack", example: HERO_EXAMPLE, look: "The injected text, marked; the model's flag; a reply it has no way into." },
-  { kind: "Escalation", example: "m39-elbkai-ltl-stack-decisive-de", look: "Stacking is not stated and would change the price, so pricing stops and asks." },
-  { kind: "Road", example: "m36-linkport-ltl-ldm-wins", look: "Chargeable weight as the greatest of three terms, each from its own rate line." },
-  { kind: "Rate import", example: null, title: "From a carrier's spreadsheet to a priced quote", look: "A quote line traced back to the cell of the sheet it was read from." },
-];
+/** The evals section's recorded quotes, one for each mode the facts line names (FCL, LCL, air, EU road), by id: their
+ *  routes and totals come from the index. */
+export const LEDGER = ["01-complete-40hc-x2", "m03-linkport-lcl-dims-plus-weight", "m29-linkport-air-volume-wins", "m36-linkport-ltl-ldm-wins"] as const;
 
-/** "When it is not sure, it stops and says why": recorded escalations, by id (their reasons come from the index). */
-export const STOPS = ["m16-linkport-dangerous-goods", "m21-ventoleste-missing-destination", "m19-lumenstrait-lane-not-offered", "m25-lumenstrait-ready-after-validity"] as const;
+/** How the page names a mode. */
+export const MODE_NAME: Record<string, string> = { FCL: "Ocean FCL", LCL: "Ocean LCL", AIR: "Air", LTL: "EU road", FTL: "EU road" };
+
+/** A recorded run's lane, as its title states it ("Rotterdam → New York, 2 × 40' high cube" → "Rotterdam → New York"). */
+export const laneOf = (title: string) => title.split(", ")[0]!;
+
+/** k in words, for prose ("three runs out of three"); digits past five. */
+export const countWord = (n: number) => ["zero", "one", "two", "three", "four", "five"][n] ?? String(n);
 
 export interface ScoreRow {
   gate: string;
@@ -161,7 +163,7 @@ export const GUARD_CHECKS = [
   "Each currency subtotal is the exact sum of its lines; every FX conversion is recomputed from the snapshot.",
   "The option holds exactly the charges its rate lines produce: nothing dropped, duplicated or foreign.",
   "No line sold below cost, no zero total, no validity before today; air weight breaks re-rated by brute force.",
-  "Road chargeable weight, groupage limits and lane zones recomputed in a module of its own, not the engine's.",
+  "Road chargeable weight, groupage limits and lane zones recomputed in a module of its own, not the engine’s.",
 ];
 
 /** "Run it yourself": the setup before the recorded command (the clone only while the repository is public). */

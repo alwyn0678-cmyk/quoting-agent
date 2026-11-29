@@ -2,8 +2,8 @@
   "version": 1,
   "id": "g03",
   "tab": "FCL buy sheet",
-  "title": "From a carrier's spreadsheet to a priced quote",
-  "hook": "A German forwarder's FCL buy sheet with a hidden column, two date formats, a GRI note and “incl.” cells — read by a saved mapping, checked, diffed, activated by a person, and priced, with every quote line traced back to its cell.",
+  "title": "From a carrier’s spreadsheet to a priced quote",
+  "hook": "A German forwarder’s FCL buy sheet with a hidden column, two date formats, a GRI note and “incl.” cells — read by a saved mapping, checked, diffed, activated by a person, and priced, with every quote line traced back to its cell.",
   "golden": {
     "id": "G03",
     "title": "Forwarder's wide FCL buy sheet, carriers per row",
@@ -801,7 +801,7 @@
       "n": 7,
       "catalogue": "M6",
       "title": "“incl.” instead of an amount",
-      "body": "On the Hanse rows the BAF cells say “incl.”: no BAF line is created, and the freight's receipt records BAF as included in it.",
+      "body": "On the Hanse rows the BAF cells say “incl.”: no BAF line is created, and the freight’s receipt records BAF as included in it.",
       "cells": [
         "FCL Q1!J9",
         "FCL Q1!L9",

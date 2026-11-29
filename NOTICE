@@ -37,13 +37,21 @@ United Nations Economic Commission for Europe (UNECE).
 
 Fonts (the public demo, apps/demo) — SIL Open Font License, Version 1.1 (https://openfontlicense.org/).
   The demo self-hosts WOFF2 files, Latin subset only, installed from the Fontsource npm packages as
-  devDependencies and bundled into its static build; they are not modified.
+  devDependencies and bundled into its static build.
   - Geist (variable, weights 100–900): Copyright 2024 The Geist Project Authors
-    (https://github.com/vercel/geist-font). Package @fontsource-variable/geist 5.3.0.
-  - Geist Mono (variable, weights 100–900): Copyright 2024 The Geist Project Authors
-    (https://github.com/vercel/geist-font). Package @fontsource-variable/geist-mono 5.3.0.
-  The share card (og.png) is rendered at build time with the static @fontsource/geist 5.3.0 (weight 600)
-  and @fontsource/geist-mono 5.3.0 (400 and 500), unpacked from WOFF to TrueType in memory, not
-  redistributed.
+    (https://github.com/vercel/geist-font). Package @fontsource-variable/geist 5.3.0, not modified.
+  - Newsreader: Copyright 2020 The Newsreader Project Authors (https://github.com/productiontype/Newsreader).
+    Package @fontsource-variable/newsreader 5.3.0. Its variable Latin files (regular and italic) are
+    instanced at build time (apps/demo/scripts/fonts.ts, with subset-font 2.9.0: HarfBuzz, MIT; fontverter,
+    BSD-3-Clause) to the 72 pt optical size at weight 400, keeping every code point of the Latin subset.
+    That makes the shipped files a Modified Version under the OFL; Newsreader declares no Reserved Font
+    Name, and the files stay under the OFL 1.1. The instance keeps the source's copyright, version and
+    licence-URL name records, states the OFL in its licence-description record (the packaged font has none)
+    and is named "Newsreader Display".
+  Each family's full OFL text ships with the built site, beside the fonts: fonts/OFL-Newsreader.txt and
+  fonts/OFL-Geist.txt (copied from the packages; the post-build check requires both).
+  The share card (og.png) is rendered at build time with the static @fontsource/geist 5.3.0 (weights 400,
+  500 and 600, unpacked from WOFF to TrueType in memory) and the same Newsreader instance as TrueType; the
+  font files are not redistributed, only the rendered image.
   The full licence text ships with each package (node_modules/<package>/LICENSE). The fonts may be used,
   bundled and redistributed with software; they may not be sold by themselves.

@@ -1,23 +1,24 @@
-import { act, useRef, type ReactNode } from "react";
+import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import type { DemoIndex, DemoTrace, TerminalRecording } from "./data/types";
-import { HeroReplay, Pipeline } from "./App";
-import { Terminal } from "./Terminal";
-import { heroFacts } from "./beats";
-import { useGlow, useReveal } from "./motion";
-import { HERO_EXAMPLE } from "./site";
+import { COPY_STATUS, Home } from "./App";
+import { TopBar } from "./Shell";
+import { copyText } from "./commands";
+import { setupCommands } from "./site";
 
 /** The run's figures, from the committed data. */
 const index = (import.meta.glob("../public/data/index.json", { eager: true, import: "default" }) as Record<string, DemoIndex>)["../public/data/index.json"]!;
 const m22 = (import.meta.glob("../public/data/traces/m22-linkport-injection-nl.json", { eager: true, import: "default" }) as Record<string, DemoTrace>)["../public/data/traces/m22-linkport-injection-nl.json"]!;
 const rec = (import.meta.glob("../public/data/terminal/m29.json", { eager: true, import: "default" }) as Record<string, TerminalRecording>)["../public/data/terminal/m29.json"]!;
 
-/** What the stubs report: the reader's motion preference, a fine pointer, and whether elements are in view. */
-const env = { reduce: false, fine: true, inView: true };
+/** What the stubs report: the reader's motion preference, and whether elements are in view. */
+const env = { reduce: false, inView: true };
+let clipboard: string | null = null;
+let failClipboard = false;
 
 function stubBrowser() {
   const mq = (query: string) => ({
-    matches: query.includes("prefers-reduced-motion: reduce") ? env.reduce : query.includes("pointer: fine") ? env.fine : false,
+    matches: query.includes("prefers-reduced-motion: reduce") ? env.reduce : false,
     media: query,
     onchange: null,
     addEventListener() {},
@@ -40,6 +41,15 @@ function stubBrowser() {
   }
   Object.defineProperty(window, "IntersectionObserver", { configurable: true, value: IO });
   Object.defineProperty(globalThis, "IntersectionObserver", { configurable: true, value: IO });
+  Object.defineProperty(navigator, "clipboard", {
+    configurable: true,
+    value: {
+      writeText: async (t: string) => {
+        if (failClipboard) throw new Error("denied");
+        clipboard = t;
+      },
+    },
+  });
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 }
 
@@ -49,90 +59,100 @@ const expect = (ok: boolean, what: string) => {
 };
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-/** Mount, let `ms` of real time pass (timers and observers fire), read the DOM, unmount. */
-async function after<T>(node: ReactNode, ms: number, read: (el: HTMLElement) => T, poke?: (el: HTMLElement) => void): Promise<T> {
+/** Mount, read at once, let `ms` of real time pass (timers and observers fire), read again, unmount. */
+async function mount<T>(node: ReactNode, ms: number, read: (el: HTMLElement) => T, poke?: (el: HTMLElement) => Promise<void> | void): Promise<{ first: T; later: T }> {
   const el = document.createElement("div");
   document.body.append(el);
   const root = createRoot(el);
   await act(async () => root.render(node));
+  const first = read(el);
   if (poke) await act(async () => poke(el));
   await act(async () => wait(ms));
-  const out = read(el);
+  const later = read(el);
   await act(async () => root.unmount());
   el.remove();
-  return out;
+  return { first, later };
 }
 
-function Reveal() {
-  const ref = useRef<HTMLDivElement>(null);
-  useReveal(ref, []);
-  return (
-    <div ref={ref}>
-      <p data-reveal="">one</p>
-      <p data-reveal="">two</p>
-    </div>
-  );
-}
+const home = <Home index={index} trace={m22} terminal={{ state: "ready", value: rec }} />;
 
-function Glow() {
-  const ref = useRef<HTMLDivElement>(null);
-  useGlow(ref);
-  return <div ref={ref} className="glow" />;
-}
-
+/**
+ * Motion check (part of `npm run smoke`): the home page in a DOM (happy-dom) with a stubbed matchMedia and
+ * IntersectionObserver. Its only motion is a reveal: under reduced motion every section shows at once; with
+ * motion allowed a section waits until it is in view (so the reduced case does not pass by accident). Nothing
+ * plays, types or counts: the page's text is the same at once and a while later. The copy button puts exactly
+ * the commands on the clipboard and says so once, or says the copy failed and how to copy instead. The phone menu
+ * closes on Escape (focus back on its button), when focus leaves it, and on a click outside it.
+ */
 export async function runMotionChecks() {
   stubBrowser();
-  const facts = heroFacts(m22);
-  if (!facts) throw new Error(`motion: ${HERO_EXAMPLE} has no hero`);
-  const playing = (sel: string) => (el: HTMLElement) => el.querySelector<HTMLElement>(sel)?.dataset.playing ?? "missing";
-  const hidden = (el: HTMLElement) => el.querySelectorAll('[data-shown="false"]').length;
+  const read = (el: HTMLElement) => ({
+    total: el.querySelectorAll("[data-reveal]").length,
+    revealed: el.querySelectorAll('[data-reveal][data-revealed="true"]').length,
+    text: el.textContent ?? "",
+  });
 
   for (const reduce of [true, false]) {
     env.reduce = reduce;
-    env.inView = true;
-    // The hero card autoplays 1 s after it is in view; the pipeline 0.2 s; the terminal 0.15 s.
-    const hero = await after(<HeroReplay facts={facts} />, 1250, (el) => ({ playing: playing(".runcard-in")(el), hidden: hidden(el) }));
-    const pipe = await after(<Pipeline trace={m22} index={index} />, 450, (el) => ({ playing: playing(".pipeline")(el), hidden: hidden(el) }));
-    const term = await after(<Terminal rec={rec} />, 400, (el) => ({ playing: playing(".term-body")(el), last: el.textContent?.includes(rec.output.at(-1)!) ?? false }));
-    if (reduce) {
-      expect(hero.playing === "false" && hero.hidden === 0, `reduced motion: the hero card stays on its final frame (${JSON.stringify(hero)})`);
-      expect(pipe.playing === "false" && pipe.hidden === 0, `reduced motion: the pipeline stays on its final frame (${JSON.stringify(pipe)})`);
-      expect(term.playing === "false" && term.last, `reduced motion: the terminal shows every line, typing nothing (${JSON.stringify(term)})`);
-    } else {
-      expect(hero.playing === "true" && hero.hidden > 0, `motion allowed: the hero card autoplays when in view (${JSON.stringify(hero)})`);
-      expect(pipe.playing === "true" && pipe.hidden > 0, `motion allowed: the pipeline autoplays when in view (${JSON.stringify(pipe)})`);
-      expect(term.playing === "true", `motion allowed: the terminal types when in view (${JSON.stringify(term)})`);
-    }
-
-    // Reveals: nothing in view, so only reduced motion reveals (all of it, at once).
     env.inView = false;
-    const revealed = await after(<Reveal />, 50, (el) => el.querySelectorAll('[data-revealed="true"]').length);
-    expect(reduce ? revealed === 2 : revealed === 0, `${reduce ? "reduced motion" : "motion allowed"}: reveals (${revealed} of 2 shown before they are in view)`);
+    const away = await mount(home, 50, read);
+    expect(away.later.total > 8, `the home page has its reveals (${away.later.total})`);
+    if (reduce) expect(away.later.revealed === away.later.total, `reduced motion: every section shows at once, in view or not (${away.later.revealed} of ${away.later.total})`);
+    else expect(away.later.revealed === 0, `motion allowed: a section out of view waits for its reveal (${away.later.revealed} of ${away.later.total} shown)`);
 
-    // The glow: a fine pointer moving over the surface lights it, except under reduced motion.
-    const lit = await after(
-      <Glow />,
-      50,
-      (el) => el.querySelector<HTMLElement>(".glow")?.dataset.glow ?? "off",
-      (el) => {
-        el.querySelector(".glow")?.dispatchEvent(new window.PointerEvent("pointermove", { clientX: 10, clientY: 10 }));
-      },
-    );
-    expect(reduce ? lit === "off" : lit === "on", `${reduce ? "reduced motion" : "motion allowed"}: the cursor glow is ${lit}`);
+    env.inView = true;
+    const seen = await mount(home, 1200, read);
+    expect(seen.later.revealed === seen.later.total, `${reduce ? "reduced motion" : "motion allowed"}: every section in view is shown`);
+    expect(seen.first.text === seen.later.text, `${reduce ? "reduced motion" : "motion allowed"}: nothing on the page plays, types or counts`);
   }
-  // Touch (no fine pointer): no glow either way.
-  env.reduce = false;
-  env.fine = false;
-  const touch = await after(
-    <Glow />,
-    50,
-    (el) => el.querySelector<HTMLElement>(".glow")?.dataset.glow ?? "off",
-    (el) => {
-      el.querySelector(".glow")?.dispatchEvent(new window.PointerEvent("pointermove", { clientX: 10, clientY: 10 }));
-    },
-  );
-  expect(touch === "off", `touch: the cursor glow is ${touch}`);
+
+  clipboard = null;
+  const copyRead = (el: HTMLElement) => ({ status: el.querySelector('[role="status"]')?.textContent ?? "", button: el.querySelector(".copy")?.textContent ?? "" });
+  const clickCopy = async (el: HTMLElement) => {
+    el.querySelector<HTMLButtonElement>(".copy")?.click();
+    await wait(0);
+  };
+  const copied = await mount(home, 30, copyRead, clickCopy);
+  expect(copied.first.status === "", "copy: the status is quiet before a copy");
+  expect(clipboard === copyText(setupCommands(), rec), `copy: the clipboard holds exactly the commands (${JSON.stringify(clipboard)})`);
+  expect(copied.later.status === COPY_STATUS.copied && copied.later.button.startsWith("Copied"), `copy: the button and the status say it copied (${JSON.stringify(copied.later)})`);
+  // A clipboard that refuses: the status says so, and how to copy instead; the button never claims a copy.
+  failClipboard = true;
+  const refused = await mount(home, 30, copyRead, clickCopy);
+  failClipboard = false;
+  expect(refused.later.status === "Copy failed — select the commands to copy." && !refused.later.button.startsWith("Copied"), `copy: a refused copy is announced (${JSON.stringify(refused.later)})`);
+
+  // The phone menu closes on Escape (focus back on its button), when focus leaves it, and on a click outside it;
+  // a click inside leaves it open.
+  const menu = await mount(<TopBar page="home" />, 0, (el) => el, async (el) => {
+    const d = el.querySelector<HTMLDetailsElement>("details.menu")!;
+    const summary = d.querySelector("summary")!;
+    const inside = d.querySelector<HTMLElement>(".menu-panel a")!;
+    const outside = el.querySelector<HTMLElement>(".brand")!;
+    const states: Record<string, boolean | string> = {};
+    d.open = true;
+    inside.focus();
+    document.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    await wait(0);
+    states.escape = d.open;
+    states.refocus = document.activeElement === summary ? "summary" : String(document.activeElement?.tagName);
+    d.open = true;
+    inside.dispatchEvent(new window.FocusEvent("focusout", { bubbles: true, relatedTarget: d.querySelectorAll<HTMLElement>(".menu-panel a")[1]! }));
+    states.focusInside = d.open;
+    inside.dispatchEvent(new window.FocusEvent("focusout", { bubbles: true, relatedTarget: outside }));
+    states.focusOut = d.open;
+    d.open = true;
+    inside.dispatchEvent(new window.PointerEvent("pointerdown", { bubbles: true }));
+    states.clickInside = d.open;
+    document.body.dispatchEvent(new window.PointerEvent("pointerdown", { bubbles: true }));
+    states.clickOutside = d.open;
+    el.dataset.states = JSON.stringify(states);
+  });
+  const s = JSON.parse(menu.later.dataset.states ?? "{}") as Record<string, boolean | string>;
+  expect(s.escape === false && s.refocus === "summary", `menu: Escape closes it and returns focus to its button (${JSON.stringify(s)})`);
+  expect(s.focusInside === true && s.focusOut === false, `menu: focus moving inside keeps it open, leaving closes it (${JSON.stringify(s)})`);
+  expect(s.clickInside === true && s.clickOutside === false, `menu: a click inside keeps it open, outside closes it (${JSON.stringify(s)})`);
 
   if (failures.length > 0) throw new Error(`motion: ${failures.length} failure(s):\n  ${failures.join("\n  ")}`);
-  console.log("motion: under reduced motion the hero card, the pipeline and the terminal stay on their final frames, reveals show at once and the glow stays off; with motion allowed they start");
+  console.log("motion: under reduced motion every section shows at once; with motion allowed a section waits to be in view; nothing plays, types or counts; copy puts exactly the commands on the clipboard and a refused copy is announced; the phone menu closes on Escape, focus leaving and an outside click");
 }

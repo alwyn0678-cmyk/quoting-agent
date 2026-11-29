@@ -94,7 +94,7 @@ export const DEMO_EXAMPLES: readonly DemoExample[] = [
     fixture: "m16-linkport-dangerous-goods",
     group: "escalation",
     title: "Shanghai → Rotterdam, paint (UN1263)",
-    hook: "Dangerous goods go to a specialist — the model's flag and a code scan agree.",
+    hook: "Dangerous goods go to a specialist — the model’s flag and a code scan agree.",
     language: "en",
   },
   {

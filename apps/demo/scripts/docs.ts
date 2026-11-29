@@ -56,15 +56,18 @@ export function renderDoc(root: string, slug: DocSlug, base: string, isPublic: b
       },
     },
   });
-  const article = (marked.parse(md) as string)
+  let article = (marked.parse(md) as string)
     .replace(/<table>/g, '<div class="table-scroll" tabindex="0" role="region" aria-label="Table, scrolls sideways"><table>')
-    .replace(/<\/table>/g, "</table></div>");
+    .replace(/<\/table>/g, "</table></div>")
+    // A code block scrolls sideways on a phone: reachable from the keyboard, like the tables.
+    .replace(/<pre>/g, '<pre tabindex="0">');
+  article = curlQuotes(article);
   const first = /<p>([\s\S]*?)<\/p>/.exec(article)?.[1] ?? doc.blurb;
   const description = plain(first).replace(/\s+/g, " ").trim().slice(0, 220);
   const pages = pagesFor(base);
   const source = repoHrefFor(isPublic, doc.file);
   const nav = DOCS.map((d) => `<a href="${pages.doc(d.slug)}"${d.slug === slug ? ' aria-current="page"' : ""}>${esc(d.title)}</a>`).join("");
-  const contents = toc.map((t) => `<li><a href="#${t.id}">${esc(t.text)}</a></li>`).join("");
+  const contents = curlQuotes(toc.map((t) => `<li><a href="#${t.id}">${esc(t.text)}</a></li>`).join(""));
   const html = [
     `<div class="wrap docs-grid">`,
     `<aside class="docs-side">`,
@@ -75,5 +78,30 @@ export function renderDoc(root: string, slug: DocSlug, base: string, isPublic: b
     `<article class="prose">${article}</article>`,
     `</div>`,
   ].join("");
-  return { slug, title: `${title} — QuoteAgent`, description, html };
+  return { slug, title: `${curlQuotes(title)} — QuoteAgent`, description, html };
+}
+
+/**
+ * Typographer's quotes in rendered prose: an apostrophe or a closing single quote becomes ’, an opening one ‘, a
+ * double quote “ or ” by what precedes it. Tags, inline code and code blocks are left exactly as written.
+ */
+export function curlQuotes(html: string): string {
+  const opens = /[\s(\[{“‘—–]/;
+  let prev = " ";
+  return html
+    .split(/(<pre[\s\S]*?<\/pre>|<code[\s\S]*?<\/code>|<[^>]+>)/)
+    .map((part, i) => {
+      if (i % 2 === 1) {
+        // Inline code reads as a word: a quote straight after it closes.
+        if (/^<(code|pre)\b/.test(part)) prev = "x";
+        return part;
+      }
+      let out = "";
+      for (const ch of part.replace(/&#39;/g, "'").replace(/&quot;/g, '"')) {
+        out += ch === "'" ? (opens.test(prev) ? "‘" : "’") : ch === '"' ? (opens.test(prev) ? "“" : "”") : ch;
+        prev = ch;
+      }
+      return out;
+    })
+    .join("");
 }

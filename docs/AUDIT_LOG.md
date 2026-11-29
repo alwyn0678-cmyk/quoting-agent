@@ -4,6 +4,41 @@ Per-phase audit trail (self-review + codex second-opinion + reconciliation). New
 
 ---
 
+## 2026-11-29 — demo redesign, "Product-real (light)" (owner choice, replaces "Control tower")
+
+- **Decision:** the owner asked for the demo to be simpler, higher quality and more premium, chose rendered mockup A
+  ("Product-real (light)") from three, and set it as the visual contract. Built by one implementer agent on a
+  worktree branch, not pushed. Independent review: no blockers; 15 findings fixed, test first where testable
+  (below).
+- **Home, five sections:** the hero (Newsreader display headline with an italic teal turn, the real m22 quote-desk
+  shot flat and full-resolution in a CSS laptop), how it works in three steps (each with what it did in the m22
+  run), the evals (scorecard, four recorded quotes from the index, the dated facts), the injection run (the demand
+  struck against code's quote, from the trace) and the way in (repository, run, and the real keyless commands with
+  a copy button and no output). Removed: lane map, terminal, pipeline and hero replays, scoreboard grid, gallery,
+  cursor glow, tilt, callouts, and their modules and tests. Motion: one soft reveal, once; none under reduced motion.
+- **Other pages** restyled to the same light tokens with behaviour unchanged (runs explorer, brushing, deep links and
+  redirects, the rate-import walkthrough with its sheet, the documents). The share card is redrawn in the light look,
+  its figures still the trace's.
+- **Fonts:** Newsreader's 72 pt optical size is instanced at build time from `@fontsource-variable/newsreader`
+  (`apps/demo/scripts/fonts.ts`, subset-font; an OFL Modified Version, see NOTICE); Geist stays; Geist Mono is
+  dropped. Fonts 71,872 B (budget 92,160).
+- **Review fixes:** the m22 sections are held to the m22 trace alone (a planted "16 lines" passed the whole-page
+  scan, since 16 occurs elsewhere in the data, and fails the new one); every index entry is checked against its
+  trace again; the phone menu closes on Escape, focus leaving and an outside click; skipped steps grey their text
+  with a colour, never opacity; the ledger is one quote each for FCL, LCL, air and EU road; a refused copy is
+  announced; the Newsreader instance keeps its licence name records, is named "Newsreader Display" (the share card
+  test reads its name table) and ships with both OFL texts (check-build requires them); unused hero fields and the
+  terminal's output are no longer shipped; curly apostrophes in all site copy and the documents (tested); the
+  commands never break mid-token; the inbox shot is cropped clean; the facts line and footer are one line each.
+- **Measured on the build:** JavaScript 102,428 B gzipped (was 109,662; ceiling now 107,000), fonts 72,240 B,
+  images 234,755 B (was 328,875; two gallery-only shots removed), og.png 82,997 B (was 180,926). Home height
+  5,072 px at 1440 (was 7,343) and 6,488 px at 390 (was 9,084). Every new light token pair at least 4.5:1 (tested,
+  over the band ground too); axe (WCAG 2.2 AA rules) clean on every page at 1440 and 390, a run with skipped steps
+  included; no page-level horizontal scroll, console error or other-origin request on any page at 390, 1024 or
+  1440, for both base paths. 1,855 unit tests, replay 85/85, demo data fresh.
+
+---
+
 ## 2026-11-28/29 — live database to 0040, Vercel, GitHub launch kit, demo go-live, history clean-up (owner-approved)
 
 - **Live database:** row backup taken (kept outside the repo); migrations 0034–0040 applied one transaction each via

@@ -6,6 +6,7 @@ import { DOCS, HERO_EXAMPLE, siteUrlFor, type DocSlug } from "./src/site.js";
 import { SHARE_SIZE, shareAlt, shareCard, shareDescription } from "./src/share.js";
 import { shareCardPng } from "./scripts/og.js";
 import { renderDoc } from "./scripts/docs.js";
+import { FONT_LICENCES, licenceText, writeDisplayFonts } from "./scripts/fonts.js";
 
 const DATA = fileURLToPath(new URL("./public/data", import.meta.url));
 const REPO_ROOT = fileURLToPath(new URL("../..", import.meta.url));
@@ -17,11 +18,34 @@ if (!/^\/([\w.-]+\/)*$/.test(BASE)) throw new Error(`DEMO_BASE must be "/" or "/
 /** Where the site is served, for og:url and og:image (absolute URLs): see siteUrlFor. */
 const SITE_URL = siteUrlFor(BASE, process.env);
 
-/** Preload the text face on every page, so it is fetched with the HTML instead of after the stylesheet. */
-function preloadTextFont(): Plugin {
+/** Where the display serif is written (scripts/fonts.ts): Newsreader pinned at its 72 pt size, weight 400. */
+const DISPLAY_FONTS = fileURLToPath(new URL("./node_modules/.cache/display-font", import.meta.url));
+
+/** The display serif's two WOFF2 files, written before anything resolves the stylesheet's @display-font/ URLs;
+ *  and, in the site's build, each font family's OFL text beside the fonts (dist/fonts/OFL-*.txt). */
+function displayFonts(): Plugin {
+  let ssr = false;
+  return {
+    name: "quoteagent-display-font",
+    async config(_c, env) {
+      ssr = !!env.isSsrBuild;
+      await writeDisplayFonts(DISPLAY_FONTS);
+      return { resolve: { alias: { "@display-font": DISPLAY_FONTS } } };
+    },
+    generateBundle() {
+      if (ssr) return;
+      for (const l of FONT_LICENCES) this.emitFile({ type: "asset", fileName: l.file, source: licenceText(l.from) });
+    },
+  };
+}
+
+/** Preload the faces a page sets above the fold, so they are fetched with the HTML instead of after the
+ *  stylesheet: the text face and the serif everywhere, and the serif's italic except on the documents (their
+ *  titles are plain). */
+function preloadFonts(): Plugin {
   let base = "/";
   return {
-    name: "quoteagent-preload-font",
+    name: "quoteagent-preload-fonts",
     apply: "build",
     configResolved(c) {
       base = c.base;
@@ -29,9 +53,12 @@ function preloadTextFont(): Plugin {
     transformIndexHtml: {
       order: "post",
       handler(_html, ctx) {
-        const font = Object.keys(ctx.bundle ?? {}).find((f) => /geist-latin-wght-normal-[\w-]+\.woff2$/.test(f));
-        if (!font) return [];
-        return [{ tag: "link", attrs: { rel: "preload", href: `${base}${font}`, as: "font", type: "font/woff2", crossorigin: "" }, injectTo: "head-prepend" }];
+        const files = Object.keys(ctx.bundle ?? {});
+        const want = [/geist-latin-wght-normal-[\w-]+\.woff2$/, /newsreader-display-normal-[\w-]+\.woff2$/, ...(ctx.path.startsWith("/docs/") ? [] : [/newsreader-display-italic-[\w-]+\.woff2$/])];
+        return want
+          .map((re) => files.find((f) => re.test(f)))
+          .filter((f): f is string => !!f)
+          .map((f): HtmlTagDescriptor => ({ tag: "link", attrs: { rel: "preload", href: `${base}${f}`, as: "font", type: "font/woff2", crossorigin: "" }, injectTo: "head-prepend" }));
       },
     },
   };
@@ -93,7 +120,7 @@ function docsPages(): Plugin {
 
 export default defineConfig({
   base: BASE,
-  plugins: [docsPages(), preloadTextFont(), shareCardImage()],
+  plugins: [displayFonts(), docsPages(), preloadFonts(), shareCardImage()],
   build: {
     target: "es2022",
     sourcemap: false,

@@ -4,9 +4,10 @@ import { fileURLToPath } from "node:url";
 import type { TerminalRecording } from "../../apps/demo/src/data/types.js";
 
 /**
- * The demo's "Run it yourself" terminal (apps/demo public/data/terminal/<id>.json): the CLI's real output for
- * one golden fixture, captured here at export time and committed as data — never typed by hand. It is what
- * `npm start` prints in replay mode (recorded model responses, the pinned mock world): the same entry point
+ * The demo's "Run it yourself" command (apps/demo public/data/terminal/<id>.json): one golden fixture through the
+ * CLI, run here at export time so the command the site shows is one that ran — never typed by hand. Its output is
+ * captured and checked (tests), but only the command record is shipped: the site shows no output. The run is what
+ * `npm start` does in replay mode (recorded model responses, the pinned mock world): the same entry point
  * (`node --import tsx apps/cli/src/main.ts`), run without the .env file, in an environment that holds only
  * PATH, HOME and the replay settings, so no key can reach it and nothing is spent.
  */
@@ -35,7 +36,13 @@ export function terminalEnv(from: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
 /** The capture's command line: the CLI's entry point under tsx, with no --env-file (npm start's .env never loads). */
 export const terminalArgs = (fixture: string): string[] => ["--import", "tsx", "apps/cli/src/main.ts", `evals/fixtures/${fixture}.json`];
 
-export function recordTerminal(fixture: string = TERMINAL_FIXTURE): TerminalRecording {
+/** A run of the command: the record the site ships, and the output it printed (kept for the tests, not shipped). */
+export type TerminalCapture = TerminalRecording & { output: string[] };
+
+/** The record the site ships: the capture without its output. */
+export const shippedRecording = ({ version, id, fixture, env, command }: TerminalCapture): TerminalRecording => ({ version, id, fixture, env, command });
+
+export function recordTerminal(fixture: string = TERMINAL_FIXTURE): TerminalCapture {
   const r = spawnSync(process.execPath, terminalArgs(fixture), {
     cwd: ROOT,
     env: terminalEnv(process.env),

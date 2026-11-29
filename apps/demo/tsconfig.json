@@ -16,5 +16,5 @@
     "allowImportingTsExtensions": false,
     "noEmit": true
   },
-  "include": ["src", "scripts/og.ts", "scripts/docs.ts", "vite.config.ts"]
+  "include": ["src", "scripts/og.ts", "scripts/docs.ts", "scripts/fonts.ts", "scripts/subset-font.d.ts", "vite.config.ts"]
 }

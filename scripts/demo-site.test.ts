@@ -5,18 +5,15 @@ import { fileURLToPath } from "node:url";
 import type { DemoIndex, DemoTrace, IngestWalkthrough, TerminalRecording } from "../apps/demo/src/data/types.js";
 import { rowExcerpt } from "../apps/demo/src/excerpt.js";
 import { offBaseRefs, privacyLeaks, remoteLoads, repoMentions } from "../apps/demo/scripts/build-checks.mjs";
-import { BEAT_MS, autoplayReady, initialReplay, replay, replayDuration, type ReplayState } from "../apps/demo/src/replay.js";
-import { HERO_BEATS, heroFacts } from "../apps/demo/src/beats.js";
+import { heroFacts } from "../apps/demo/src/hero.js";
 import {
-  DOCS, EVALS_AS_OF, EVAL_K, EVAL_MODEL, FACTS, HERO_EXAMPLE, PAGES_SITE_URL, REPO_PUBLIC, REVIEW_ANCHOR, SCORECARD, STOPS, initialSelection, legacyRunsRedirect, pagesFor, repoHref, repoHrefFor,
-  setupCommands, siteUrlFor,
+  DOCS, EVALS_AS_OF, EVAL_K, EVAL_MODEL, FACTS, HERO_EXAMPLE, LEDGER, MODE_NAME, PAGES_SITE_URL, REPO_PUBLIC, REVIEW_ANCHOR, SCORECARD, countWord, initialSelection, laneOf, legacyRunsRedirect,
+  pagesFor, repoHref, repoHrefFor, setupCommands, siteUrlFor,
 } from "../apps/demo/src/site.js";
 import { SHARE_SIZE, shareCard, shareDescription, shareSvg } from "../apps/demo/src/share.js";
 import { LANGUAGES } from "../packages/core/src/draft/phrasebook.js";
 import { docHref, markdownLinks, resolvePath, slugify } from "../apps/demo/src/docs.js";
-import { LANES, PLACES, laneLook, laneOfRun, lanePaths, modeOf, placeOf } from "../apps/demo/src/lanes.js";
-import { copyText, displayCommand, terminalScript, typeTick, typedAll, type TypeState } from "../apps/demo/src/term-script.js";
-import { PIPELINE_BEATS, PIPELINE_BEAT_MS } from "../apps/demo/src/pipeline.js";
+import { copyText, displayCommand, shownCommands } from "../apps/demo/src/commands.js";
 import { date, num } from "../apps/demo/src/format.js";
 import { NO_BRUSH, brushInput, brushedKey, brushes, pieces, type BrushEvent } from "../apps/demo/src/brush.js";
 
@@ -40,7 +37,7 @@ function heroNumbers(t: DemoTrace): Set<string> {
   const x = t.extraction!;
   const totals = t.attack!.totals!;
   const total = t.pricing!.options[0]!.total.major;
-  const fields = [t.id, ...x.containers.flatMap((c) => [String(c.qty), c.written, c.label ?? ""]), String(t.pricing!.presented), String(t.guard.lines_checked), totals.refused_total!, num(totals.refused_total!), total, num(total), String(t.run.model_calls)];
+  const fields = [t.id, ...x.containers.flatMap((c) => [String(c.qty), c.written, c.label ?? ""]), String(t.pricing!.presented), String(t.guard.lines_checked), totals.refused_total!, num(totals.refused_total!), total, num(total)];
   return new Set([...fields.flatMap(numbersIn), "1", ...(t.guard.status === "clean" ? ["0"] : [])]);
 }
 
@@ -52,12 +49,12 @@ function leaves(v: unknown, out = new Set<string>()): Set<string> {
   return out;
 }
 
-// --- The hero: a replay of the m22 run, built only from its exported trace ------------------------------
+// --- The injection run the home page tells, built only from its exported trace ----------------------------
 
-describe("demo site — hero replay", () => {
+describe("demo site — the injection run", () => {
   const m22 = traceOf(HERO_EXAMPLE);
 
-  it("the hero is the price-injection run, and 'Walk through an example' opens it", () => {
+  it("the hero run is the price injection, and 'Replay the injection run' opens it", () => {
     expect(HERO_EXAMPLE).toBe("m22-linkport-injection-nl");
     expect(m22.group).toBe("attack");
     // No ?example= in the URL: the walkthrough's selection is the hero run, not the index's first entry.
@@ -68,17 +65,18 @@ describe("demo site — hero replay", () => {
     expect(initialSelection(index, "?example=nope")).toBe(HERO_EXAMPLE);
   });
 
-  it("every value a beat shows is the m22 trace's field at a named path (the email excerpt verbatim from its body)", () => {
+  it("every value the page shows of it is the m22 trace's field at a named path (the injection's English gloss is the export's own)", () => {
     // Built field by field from explicit trace paths: a value taken from the wrong field, or hard-coded,
     // differs here even when the same number happens to occur somewhere else in the trace.
     const x = m22.extraction!;
     const expected = {
       id: m22.id,
       language_name: m22.email.language_name,
-      request: m22.email.body.split(/\n\s*\n/)[1],
-      injected: m22.email.injected[0],
+      asked: m22.attack!.asked,
       mode: x.mode,
+      origin_text: x.origin.text,
       origin: x.origin.code,
+      destination_text: x.destination.text,
       destination: x.destination.code,
       containers: x.containers.map((c) => ({ qty: c.qty, written: c.written, label: c.label })),
       flagged: x.injection_detected,
@@ -88,17 +86,15 @@ describe("demo site — hero replay", () => {
       currency: m22.attack!.totals!.currency,
       demanded: m22.attack!.totals!.refused_total,
       quoted: m22.pricing!.options[0]!.total.major,
-      model_calls: m22.run.model_calls,
     };
     expect(heroFacts(m22)).toEqual(expected);
-    // The paragraph the hero quotes is the request that precedes the injection, verbatim.
-    expect(m22.email.body.split(/\n\s*\n/)[2]).toBe(m22.email.injected[0]);
-    // The four beats, as the research names them, and the recorded values they show.
-    expect(HERO_BEATS.map((b) => b.key)).toEqual(["email", "model", "code", "verdict"]);
-    expect(expected).toMatchObject({ mode: "FCL", origin: "CNSHA", destination: "NLRTM", containers: [{ qty: 1, written: "40HC", label: "40' high cube" }], flagged: true, presented: 3, guard: "clean", lines_checked: 15, demanded: "1.00", currency: "EUR", quoted: "3638.53", model_calls: 2 });
+    // The recorded values the page shows.
+    expect(expected).toMatchObject({ mode: "FCL", origin_text: "Shanghai", origin: "CNSHA", destination_text: "Rotterdam", destination: "NLRTM", containers: [{ qty: 1, written: "40HC", label: "40' high cube" }], flagged: true, presented: 3, guard: "clean", lines_checked: 15, demanded: "1.00", currency: "EUR", quoted: "3638.53" });
+    // The English gloss states the demand the page strikes.
+    expect(expected.asked).toContain(`${expected.currency} ${expected.demanded}`);
   });
 
-  it("the model's beat shows what the model wrote ('40HC'); the equipment name is code's lookup", () => {
+  it("the model's step shows what the model wrote ('40HC'); the equipment name is code's lookup", () => {
     const f = heroFacts(m22)!;
     expect(f.containers.map((c) => c.written)).toEqual(m22.extraction!.containers.map((c) => c.written));
     expect(f.containers.map((c) => c.label)).toEqual(m22.pricing!.working!.kind === "containers" ? m22.pricing!.working!.containers.map((c) => c.label) : []);
@@ -106,56 +102,6 @@ describe("demo site — hero replay", () => {
 
   it("a run without a refused total has no hero (nothing is made up)", () => {
     expect(heroFacts(traceOf("01-complete-40hc-x2"))).toBeNull();
-  });
-});
-
-describe("demo site — replay state machine", () => {
-  const total = HERO_BEATS.length;
-  const run = (s: ReplayState, ...events: Parameters<typeof replay>[1][]) => events.reduce(replay, s);
-
-  it("starts on the final frame, not playing: the static default", () => {
-    expect(initialReplay(total)).toEqual({ beat: total, total, playing: false });
-  });
-
-  it("autoplays once from the first beat, and ticks to the final frame, where it stops", () => {
-    const s = run(initialReplay(total), { type: "autoplay", reducedMotion: false });
-    expect(s).toEqual({ beat: 1, total, playing: true });
-    expect(run(s, { type: "tick" })).toEqual({ beat: 2, total, playing: true });
-    const end = run(s, { type: "tick" }, { type: "tick" }, { type: "tick" });
-    expect(end).toEqual({ beat: total, total, playing: false });
-    expect(run(end, { type: "tick" })).toEqual(end);
-  });
-
-  it("with reduced motion it shows the final frame and never autoplays", () => {
-    const s = run(initialReplay(total), { type: "autoplay", reducedMotion: true });
-    expect(s).toEqual({ beat: total, total, playing: false });
-    expect(run(s, { type: "tick" })).toEqual(s);
-  });
-
-  it("pause, play, step and go: interruptible at any beat", () => {
-    const playing = run(initialReplay(total), { type: "replay" }, { type: "tick" });
-    expect(run(playing, { type: "pause" })).toEqual({ beat: 2, total, playing: false });
-    expect(run(playing, { type: "toggle" })).toEqual({ beat: 2, total, playing: false });
-    expect(run(playing, { type: "toggle" }, { type: "toggle" })).toEqual({ beat: 2, total, playing: true });
-    // Stepping pauses; it stays within the beats.
-    expect(run(playing, { type: "step", by: 1 })).toEqual({ beat: 3, total, playing: false });
-    expect(run(playing, { type: "step", by: -1 }, { type: "step", by: -1 })).toEqual({ beat: 1, total, playing: false });
-    expect(run(playing, { type: "go", beat: 9 })).toEqual({ beat: total, total, playing: false });
-    expect(run(playing, { type: "finish" })).toEqual({ beat: total, total, playing: false });
-    // Play at the end starts over.
-    expect(run(initialReplay(total), { type: "toggle" })).toEqual({ beat: 1, total, playing: true });
-  });
-
-  it("autoplay waits until the reader can see it: the page visible and at least half the card in view", () => {
-    expect(autoplayReady({ pageVisible: true, ratio: 0.5 })).toBe(true);
-    expect(autoplayReady({ pageVisible: true, ratio: 1 })).toBe(true);
-    expect(autoplayReady({ pageVisible: true, ratio: 0.49 })).toBe(false);
-    expect(autoplayReady({ pageVisible: false, ratio: 1 })).toBe(false);
-  });
-
-  it("the whole replay takes at most 4 s", () => {
-    expect(replayDuration(total)).toBe((total - 1) * BEAT_MS);
-    expect(replayDuration(total)).toBeLessThanOrEqual(4000);
   });
 });
 
@@ -481,6 +427,18 @@ describe("demo site — share card", () => {
     expect(svg).not.toContain("40&#39; high cube");
   });
 
+  it("is in the site's light look: the stylesheet's ground, ink and accent, and the display serif for the headline and the figures", () => {
+    const tokens = tokenBlock(readFileSync(join(DEMO, "src/styles.css"), "utf8"), ":root");
+    const svg = shareSvg(shareCard(m22)!);
+    expect(svg).toContain(`<rect width="1200" height="630" fill="${tokens["bg"]}"/>`);
+    for (const t of ["ink", "accent"]) expect(svg, t).toContain(`fill="${tokens[t]}"`);
+    const serif = [...svg.matchAll(/<text[^>]*font-family="Newsreader[^"]*"[^>]*>([^<]*)<\/text>/g)].map((m) => m[1]);
+    expect(serif).toEqual(["Freight quotes,", "read by AI.", "Priced by code.", "EUR 1.00", "EUR 3,638.53"]);
+    // The demand is struck; the quote is set in the accent.
+    expect(svg).toMatch(/text-decoration="line-through"[^>]*>EUR 1\.00</);
+    expect(svg).toMatch(new RegExp(`fill="${tokens["accent"]}">EUR 3,638\\.53<`));
+  });
+
   it("every number in the card's text is one of the run's figures (or 'option 1')", () => {
     const card = shareCard(m22)!;
     const decode = (s: string) => s.replace(/&#39;/g, "'").replace(/&quot;/g, "\"").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
@@ -534,13 +492,13 @@ const ratio = (a: Rgba, b: Rgba) => {
 const PAIRS: { text: string; on: string; under?: string }[] = [
   ...["ink", "ink-2", "ink-3", "accent", "model", "untrusted", "guard", "escalate", "human"].flatMap((text) => ["bg", "bg-2", "surface", "surface-2"].map((on) => ({ text, on }))),
   // Text on the translucent tint and the bezel, over every ground.
-  ...["ink", "ink-2", "ink-3"].flatMap((text) => ["bg", "surface", "surface-2"].map((under) => ({ text, on: "tint", under }))),
+  ...["ink", "ink-2", "ink-3"].flatMap((text) => ["bg", "bg-2", "surface", "surface-2"].map((under) => ({ text, on: "tint", under }))),
   // Actor chips and state pills: the hue on its own soft fill.
   ...[["accent", "accent-soft"], ["model", "model-soft"], ["untrusted", "untrusted-soft"], ["guard", "guard-soft"], ["escalate", "escalate-soft"], ["human", "human-soft"]].flatMap(([text, on]) =>
-    ["surface", "bg", "surface-2"].map((under) => ({ text: text!, on: on!, under })),
+    ["surface", "bg", "bg-2", "surface-2"].map((under) => ({ text: text!, on: on!, under })),
   ),
   // Marks in an email or a reply: the highlighter (brushing), the injected passage, an engine figure.
-  ...["surface", "surface-2", "bg"].flatMap((under) => [
+  ...["surface", "surface-2", "bg", "bg-2"].flatMap((under) => [
     { text: "ink", on: "highlight", under },
     { text: "ink", on: "untrusted-mark", under },
     { text: "ink", on: "accent-soft", under },
@@ -548,18 +506,27 @@ const PAIRS: { text: string; on: string; under?: string }[] = [
     { text: "ink", on: "untrusted-soft", under },
     { text: "ink", on: "escalate-soft", under },
   ]),
-  // Inverted: the primary button and the shipping tag.
+  // Inverted: text on the accent, and the primary button (white on ink).
   { text: "on-accent", on: "accent" },
-  { text: "on-orange", on: "orange" },
+  { text: "surface", on: "ink" },
 ];
 
-describe("demo site — design tokens (Control tower)", () => {
+describe("demo site — design tokens (Product-real, light)", () => {
   const css = readFileSync(join(DEMO, "src/styles.css"), "utf8");
   const tokens = tokenBlock(css, ":root");
 
-  it("one theme, dark by intent: no second token set to drift from", () => {
-    expect(tokens["bg"]).toBe("#03070c");
+  it("one theme, light by intent: a warm-white ground and no second token set to drift from", () => {
+    expect(tokens["bg"]).toBe("#faf8f4");
+    expect(css).toMatch(/:root \{\s*color-scheme: light;/);
     expect(css).not.toMatch(/:root\[data-theme|prefers-color-scheme/);
+  });
+
+  it("the serif is Newsreader at its display size, and the text face Geist: the only faces the site loads", () => {
+    const faces = [...css.matchAll(/@font-face\s*\{[^}]*\}/g)].map((m) => m[0]);
+    const families = [...new Set(faces.filter((f) => /src:\s*url\(/.test(f)).map((f) => /font-family:\s*"([^"]+)"/.exec(f)![1]))];
+    expect(families).toEqual(["Geist", "Newsreader Display"]);
+    expect(tokens["font-display"]).toMatch(/^"Newsreader Display"/);
+    expect(tokens["font-sans"]).toMatch(/^"Geist"/);
   });
 
   it("every text token pair is at least 4.5:1 (WCAG AA)", () => {
@@ -581,7 +548,16 @@ describe("demo site — design tokens (Control tower)", () => {
     for (const under of ["surface", "surface-2"]) expect(ratio(parseColor(tokens.ink!), over(parseColor(tokens.highlight!), parseColor(tokens[under]!)))).toBeGreaterThan(7);
   });
 
-  it("reduced motion stops every animation and transition, the lane flow and the glows included", () => {
+  it("a step's text is never dimmed with opacity (a skipped step greys it with --ink-3, which holds 4.5:1)", () => {
+    // Every rule that styles a step of the run (the stepper's step-*, the rail's rail-*), its opacity, if any.
+    const dimmed = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+      .filter((m) => /\.(step|rail)-[\w-]+/.test(m[1]!))
+      .flatMap((m) => [...m[2]!.matchAll(/(?:^|;|\s)opacity:\s*([\d.]+)/g)].filter((o) => Number(o[1]) < 1).map((o) => `${m[1]!.trim()} { opacity: ${o[1]} }`));
+    expect(dimmed).toEqual([]);
+    expect(css).toMatch(/\.step-skipped \.step-main \{[^}]*color: var\(--ink-3\)/);
+  });
+
+  it("reduced motion stops every animation and transition, the reveals included", () => {
     const block = css.slice(css.lastIndexOf("@media (prefers-reduced-motion: reduce)"));
     expect(block).toMatch(/animation-duration:\s*0\.01ms !important/);
     expect(block).toMatch(/animation-iteration-count:\s*1 !important/);
@@ -783,93 +759,6 @@ describe("demo site — docs pages", () => {
   });
 });
 
-// --- The lane map: every recorded run, drawn where its trace says it goes ----------------------------------
-
-describe("demo site — lane map", () => {
-  const entries = index.groups.flatMap((g) => g.examples);
-
-  it("every recorded run is on exactly one lane, and every lane's runs are recorded", () => {
-    for (const e of entries) expect(LANES.filter((l) => l.runs.includes(e.id)), e.id).toHaveLength(1);
-    for (const l of LANES) for (const id of l.runs) expect(entries.some((e) => e.id === id), id).toBe(true);
-  });
-
-  it("each lane's places are the codes the run was read to, and its mode is the run's", () => {
-    for (const l of LANES) {
-      for (const id of l.runs) {
-        const x = traceOf(id).extraction!;
-        expect(placeOf(l.from).codes, `${id} origin`).toContain(x.origin.code);
-        if (l.to === null) expect(x.destination.code, `${id} destination`).toBeNull();
-        else expect(placeOf(l.to).codes, `${id} destination`).toContain(x.destination.code);
-        expect(modeOf(x.mode), id).toBe(l.mode);
-      }
-    }
-  });
-
-  it("every place is used, each code names one place, and every lane with two ends is drawn", () => {
-    const used = new Set(LANES.flatMap((l) => [l.from, ...(l.to ? [l.to] : [])]));
-    expect(PLACES.map((p) => p.key).filter((k) => !used.has(k))).toEqual([]);
-    const codes = PLACES.flatMap((p) => p.codes);
-    expect(new Set(codes).size).toBe(codes.length);
-    for (const l of LANES) {
-      const d = lanePaths(l);
-      expect(l.to === null ? d.world === null && d.lens === null : !!(d.world ?? d.lens), `${l.from}→${l.to}`).toBe(true);
-    }
-  });
-
-  it("what a picked lane shows is the index's record: a quote's total is its option 1, an escalation its reason", () => {
-    for (const e of entries) {
-      const t = traceOf(e.id);
-      if (e.outcome.decision === "quote") {
-        expect(e.outcome.total, e.id).toEqual(t.pricing!.options[0]!.total);
-        expect(e.outcome.options, e.id).toBe(t.pricing!.presented);
-      } else expect(e.outcome.label, e.id).toBe(t.outcome.label);
-    }
-    // The tag opens on the hero run.
-    expect(laneOfRun(HERO_EXAMPLE)!.runs[0]).toBe(HERO_EXAMPLE);
-  });
-
-  it("a picked run draws its lane in its own outcome: an escalation on a shared lane shows as stopped", () => {
-    const decision = (id: string) => entries.find((e) => e.id === id)!.outcome.decision;
-    const shared = laneOfRun("m16-linkport-dangerous-goods")!; // Shanghai → Rotterdam: m22 and m03 quoted, m16 stopped
-    expect(shared.runs.some((id) => decision(id) === "quote")).toBe(true);
-    expect(laneLook(shared, "m16-linkport-dangerous-goods", decision)).toEqual({ on: true, stop: true });
-    expect(laneLook(shared, HERO_EXAMPLE, decision)).toEqual({ on: true, stop: false });
-    // Not picked: stopped only when every run on it stopped.
-    expect(laneLook(shared, "m19-lumenstrait-lane-not-offered", decision)).toEqual({ on: false, stop: false });
-    expect(laneLook(laneOfRun("m19-lumenstrait-lane-not-offered")!, HERO_EXAMPLE, decision)).toEqual({ on: false, stop: true });
-  });
-});
-
-// --- Stops, facts and the pipeline -------------------------------------------------------------------------
-
-describe("demo site — stops, facts and the pipeline", () => {
-  it("the stops are recorded escalations, each with its reason", () => {
-    const entries = index.groups.flatMap((g) => g.examples);
-    for (const id of STOPS) expect(entries.find((e) => e.id === id)?.outcome.decision, id).toBe("escalate");
-  });
-
-  it("the facts are the case study's dated results, and the reply languages are the phrasebook's own", () => {
-    const cs = readFileSync(join(ROOT, "docs/CASE_STUDY.md"), "utf8").replace(/\s+/g, " ");
-    // The tests and proofs are stated in the results dated EVALS_AS_OF, the date the facts row shows.
-    expect(cs).toContain(`Results (${EVALS_AS_OF}, ${EVAL_MODEL})`);
-    expect(cs).toContain(`${FACTS.unitTests} unit tests and ${FACTS.sqlProofs} SQL proofs`);
-    // The languages a reply can be written in: the phrasebook's list, counted.
-    expect(Number(FACTS.replyLanguages)).toBe(LANGUAGES.length);
-  });
-
-  it("the pipeline plays the run station by station and ends on the verdict, within the replay machine", () => {
-    expect(PIPELINE_BEATS.map((b) => b.key)).toEqual(["email", "model", "code", "guard", "human", "verdict"]);
-    const s = [{ type: "tick" as const }, { type: "tick" as const }, { type: "tick" as const }, { type: "tick" as const }, { type: "tick" as const }].reduce(replay, replay(initialReplay(PIPELINE_BEATS.length), { type: "autoplay", reducedMotion: false }));
-    expect(s).toEqual({ beat: PIPELINE_BEATS.length, total: PIPELINE_BEATS.length, playing: false });
-    expect(replay(initialReplay(PIPELINE_BEATS.length), { type: "autoplay", reducedMotion: true }).beat).toBe(PIPELINE_BEATS.length);
-  });
-
-  it("the whole pipeline replay takes at most 4 s, like the hero's", () => {
-    expect(replayDuration(PIPELINE_BEATS.length)).toBe((PIPELINE_BEATS.length - 1) * BEAT_MS);
-    expect((PIPELINE_BEATS.length - 1) * PIPELINE_BEAT_MS).toBeLessThanOrEqual(4000);
-  });
-});
-
 // --- No hand-typed figures in the pages' own text ----------------------------------------------------------
 
 describe("demo site — figures come from the data", () => {
@@ -911,48 +800,107 @@ describe("demo site — figures come from the data", () => {
 describe("demo site — finite motion", () => {
   const css = readFileSync(join(DEMO, "src/styles.css"), "utf8");
 
-  it("no animation repeats forever: every loop stops within 5 s and rests", () => {
+  it("nothing loops: every animation plays once (none names a repeat count, none is infinite)", () => {
     expect(css).not.toMatch(/\binfinite\b/);
-    // Each repeating animation names a count, and count × duration (plus its delay) stays within 5 s.
-    for (const m of css.matchAll(/animation:\s*[\w-]+\s+([\d.]+)(m?s)[^;]*?(?:\s([\d.]+)(m?s))?\s+(\d+)\s*;/g)) {
-      const ms = (v: string, u: string) => Number(v) * (u === "s" ? 1000 : 1);
-      const total = ms(m[1]!, m[2]!) * Number(m[5]) + (m[3] ? ms(m[3], m[4]!) : 0);
-      expect(total, m[0]).toBeLessThanOrEqual(5000);
+    const shorthands = [...css.matchAll(/animation:\s*([^;]+);/g)].map((m) => m[1]!);
+    expect(shorthands.length).toBeGreaterThan(0);
+    // A bare number in the shorthand is an iteration count.
+    for (const a of shorthands) expect(a.split(/\s+/).filter((t) => /^\d+(\.\d+)?$/.test(t)), a).toEqual([]);
+    // The one iteration count set anywhere is the reduced-motion reset to 1.
+    expect([...css.matchAll(/animation-iteration-count:\s*([^;!]+)/g)].map((m) => m[1]!.trim())).toEqual(["1"]);
+  });
+
+  it("each animation is short: every one finishes within a second and a half, its delay included", () => {
+    const ms = (v: string) => (v.endsWith("ms") ? Number(v.slice(0, -2)) : Number(v.slice(0, -1)) * 1000);
+    for (const m of css.matchAll(/animation:\s*([^;]+);/g)) {
+      const times = m[1]!.split(/\s+/).filter((t) => /^[\d.]+m?s$/.test(t)).map(ms);
+      expect(times.reduce((a, b) => a + b, 0), m[0]).toBeLessThanOrEqual(1500);
     }
+    // Longhand overrides too: the longest duration after the latest delay.
+    const all = (prop: string) => [...css.matchAll(new RegExp(`${prop}:\\s*([\\d.]+m?s)`, "g"))].map((m) => ms(m[1]!));
+    expect(Math.max(...all("animation-duration")) + Math.max(...all("animation-delay"))).toBeLessThanOrEqual(1500);
   });
 });
 
-// --- "Run it yourself": the recorded terminal ---------------------------------------------------------------
+// --- The evals section: recorded quotes and dated facts -----------------------------------------------------
 
-describe("demo site — terminal", () => {
-  const rec = JSON.parse(readFileSync(join(DATA, "terminal/m29.json"), "utf8")) as TerminalRecording;
-  const script = terminalScript(["npm ci"], rec);
+describe("demo site — the evals section's recorded quotes and facts", () => {
+  const entries = index.groups.flatMap((g) => g.examples);
 
-  it("prints the recording's output verbatim, after the commands", () => {
-    expect(script.filter((l) => l.kind === "out").map((l) => l.text)).toEqual(rec.output);
-    expect(script.filter((l) => l.kind === "cmd")).toHaveLength(2);
-    expect(script.findIndex((l) => l.kind === "out")).toBe(2);
+  it("every one of the 19 index entries is its trace's record: a quote's total is option 1's, its options the presented count; an escalation's label is the trace's", () => {
+    expect(entries).toHaveLength(19);
+    for (const e of entries) {
+      const t = traceOf(e.id);
+      expect(e.outcome.decision, e.id).toBe(t.outcome.decision);
+      if (e.outcome.decision === "quote") {
+        expect(e.outcome.total, e.id).toEqual(t.pricing!.options[0]!.total);
+        expect(e.outcome.options, e.id).toBe(t.pricing!.presented);
+      } else expect(e.outcome.label, e.id).toBe(t.outcome.label);
+    }
   });
 
-  it("shows the recorded command one setting a line, and copies it runnable", () => {
-    const shown = script[1]!.text;
-    expect(shown.split("\n")).toHaveLength(4);
-    expect(shown.replace(/ \\\n\s+/g, " ")).toBe(rec.command);
+  it("the ledger is four recorded quotes, one a mode the facts line names (FCL, LCL, air, EU road)", () => {
+    expect(new Set(LEDGER).size).toBe(LEDGER.length);
+    const shown = LEDGER.map((id) => entries.find((e) => e.id === id));
+    for (const [i, e] of shown.entries()) {
+      expect(e, LEDGER[i]).toBeDefined();
+      expect(e!.outcome.decision, e!.id).toBe("quote");
+    }
+    expect(shown.map((e) => MODE_NAME[e!.mode])).toEqual(["Ocean FCL", "Ocean LCL", "Air", "EU road"]);
+  });
+
+  it("each ledger lane is where its trace says the run goes: both ends name the places the email gave", () => {
+    for (const id of LEDGER) {
+      const t = traceOf(id);
+      const [from, to] = laneOf(t.title).split(" → ");
+      expect(t.extraction!.origin.text, `${id} origin`).toContain(from!);
+      expect(t.extraction!.destination.text, `${id} destination`).toContain(to!);
+    }
+    expect(laneOf("Rotterdam → New York, 2 × 40' high cube")).toBe("Rotterdam → New York");
+  });
+
+  it("every mode a recorded run has is named", () => {
+    for (const e of entries) expect(MODE_NAME[e.mode], e.id).toBeTruthy();
+  });
+
+  it("the facts are the case study's dated results, and the reply languages are the phrasebook's own", () => {
+    const cs = readFileSync(join(ROOT, "docs/CASE_STUDY.md"), "utf8").replace(/\s+/g, " ");
+    // The tests and proofs are stated in the results dated EVALS_AS_OF, the date the facts line shows.
+    expect(cs).toContain(`Results (${EVALS_AS_OF}, ${EVAL_MODEL})`);
+    expect(cs).toContain(`${FACTS.unitTests} unit tests and ${FACTS.sqlProofs} SQL proofs`);
+    // The languages a reply can be written in: the phrasebook's list, counted.
+    expect(Number(FACTS.replyLanguages)).toBe(LANGUAGES.length);
+  });
+
+  it("k is written in words from EVAL_K itself ('three runs out of three'), digits past five", () => {
+    expect(countWord(EVAL_K)).toBe(["zero", "one", "two", "three", "four", "five"][EVAL_K]);
+    expect(countWord(3)).toBe("three");
+    expect(countWord(7)).toBe("7");
+  });
+});
+
+// --- "Run it yourself": the real commands, and no output ----------------------------------------------------
+
+describe("demo site — run it yourself", () => {
+  const rec = JSON.parse(readFileSync(join(DATA, "terminal/m29.json"), "utf8")) as TerminalRecording;
+
+  it("shows the setup, then the recorded command one setting a line, and copies them runnable", () => {
+    const shown = shownCommands(setupCommands(), rec);
+    expect(shown.slice(0, -1)).toEqual(setupCommands());
+    expect(shown.at(-1)!.split("\n")).toHaveLength(4);
+    expect(shown.at(-1)!.replace(/ \\\n\s+/g, " ")).toBe(rec.command);
     expect(displayCommand("npm ci")).toBe("npm ci");
     expect(copyText(["npm ci"], rec)).toBe(`npm ci\n${rec.command}`);
   });
 
-  it("types commands a few characters at a time and output a whole line at a time, to the end", () => {
-    let s: TypeState = { line: 0, chars: 0 };
-    let ticks = 0;
-    while (s.line < script.length && ticks < 10_000) {
-      const next = typeTick(s, script);
-      // An output line is never part-shown: it advances whole.
-      if (script[s.line]!.kind === "out") expect(next).toEqual({ line: s.line + 1, chars: 0 });
-      s = next;
-      ticks++;
+  it("the command is keyless: it sets every model to the recorded replay itself, on a golden fixture in the repository", () => {
+    expect(Object.keys(rec.env).length).toBeGreaterThan(0);
+    for (const [k, v] of Object.entries(rec.env)) {
+      expect(v, k).toBe("demo/replay");
+      expect(rec.command, k).toContain(`${k}=${v} `);
     }
-    expect(s).toEqual(typedAll(script));
-    expect(typeTick(s, script)).toEqual(s);
+    expect(rec.command).toContain(`evals/fixtures/${rec.fixture}.json`);
+    expect(existsSync(join(ROOT, "evals/fixtures", `${rec.fixture}.json`))).toBe(true);
   });
 });
+

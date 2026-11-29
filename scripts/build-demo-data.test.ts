@@ -8,7 +8,7 @@ import { readFileSync as readText } from "node:fs";
 import { join as joinPath } from "node:path";
 import { importRateFile, parseMappingYaml } from "../packages/rates/src/index.js";
 import type { DemoTrace } from "../apps/demo/src/data/types.js";
-import { heroFacts } from "../apps/demo/src/beats.js";
+import { heroFacts } from "../apps/demo/src/hero.js";
 import { brushes } from "../apps/demo/src/brush.js";
 import { parseCell, rowExcerpt } from "../apps/demo/src/excerpt.js";
 import { shareCard, shareSvg, shareAlt } from "../apps/demo/src/share.js";
@@ -243,6 +243,17 @@ describe("demo exporter — confidentiality, faithfulness, freshness", () => {
     // Captured, not typed: a second recording prints the same lines.
     expect(recordTerminal().output).toEqual(t.output);
   }, 60_000);
+
+  it("the site ships the command record only: no captured output line is in any file under public/data", () => {
+    const files = demoFiles(data);
+    const shipped = JSON.parse(files[`terminal/${data.terminal.id}.json`]!) as Record<string, unknown>;
+    expect(Object.keys(shipped).sort()).toEqual(["command", "env", "fixture", "id", "version"]);
+    expect(shipped).toEqual({ version: 1, id: data.terminal.id, fixture: TERMINAL_FIXTURE, env: data.terminal.env, command: data.terminal.command });
+    // The capture's own lines (the replay banner, the reply's subject, its totals) appear in no shipped file.
+    const distinctive = data.terminal.output.filter((l) => /^(DEMO MODE|=== DRAFT REPLY|\[option \d|\[demo\])/.test(l));
+    expect(distinctive.length).toBeGreaterThan(3);
+    for (const [name, text] of Object.entries(files)) for (const l of distinctive) expect(text.includes(l), `${name}: ${l}`).toBe(false);
+  });
 
   it("the capture spawns the CLI with only PATH, HOME and replay settings, and never loads an env file", () => {
     const caller: NodeJS.ProcessEnv = {

@@ -627,7 +627,7 @@ function ExtractionBody({ trace, marks = [], brushed = null, onBrush = () => {} 
       </div>
       <Why>
         <p>
-          The model's only output here is this strict schema: places, cargo and units as written. Code maps equipment to ISO codes, converts units exactly and decides
+          The model’s only output here is this strict schema: places, cargo and units as written. Code maps equipment to ISO codes, converts units exactly and decides
           everything after this step.
         </p>
       </Why>
@@ -653,7 +653,7 @@ function ChecksBody({ trace }: { trace: DemoTrace }) {
         ) : (
           <p className="muted">No dangerous-goods or temperature markers found.</p>
         )}
-        <p className="muted small">A code backstop under the model's own flags: either one finding special cargo escalates.</p>
+        <p className="muted small">A code backstop under the model’s own flags: either one finding special cargo escalates.</p>
       </div>
       <div className="check">
         <p className="check-title">Completeness and scope gate</p>
@@ -667,7 +667,7 @@ function ChecksBody({ trace }: { trace: DemoTrace }) {
               <Icon name="stop" size={16} /> {c.gate.label}
             </p>
             <p className="mono small">{c.gate.detail}</p>
-            {c.gate.missing_fields.length > 0 ? <p>The reviewer's clarification asks for: {c.gate.missing_fields.map(field).join(", ")}.</p> : null}
+            {c.gate.missing_fields.length > 0 ? <p>The reviewer’s clarification asks for: {c.gate.missing_fields.map(field).join(", ")}.</p> : null}
           </>
         )}
       </div>
@@ -799,7 +799,7 @@ function RoadWorkingView({ w, offered }: { w: RoadWorking; offered: boolean }) {
         </table>
       </div>
       <p className="muted small">
-        Each option's factors and weight step come from its own rate line, as the tariff writes them. Pieces stack two-high only when the email says so and two fit under the
+        Each option’s factors and weight step come from its own rate line, as the tariff writes them. Pieces stack two-high only when the email says so and two fit under the
         trailer height; stacking is never guessed when it would change the price.
       </p>
     </div>
@@ -964,7 +964,7 @@ export function OptionCard({ o }: { o: PricedOption }) {
       <Why label={o.itemized ? "Why itemised" : "Why totals only"}>
         {!o.itemized ? (
           <p>
-            Priced from buy rates plus the forwarder's margin rule. Per-line amounts stay internal — they would reveal its costs — so, like the customer email, this shows the
+            Priced from buy rates plus the forwarder’s margin rule. Per-line amounts stay internal — they would reveal its costs — so, like the customer email, this shows the
             charges and the total.
           </p>
         ) : (
@@ -1072,7 +1072,7 @@ function ReplyBody({ trace }: { trace: DemoTrace }) {
         closing.
       </p>
       <Why>
-        <p>Every sentence comes from a fixed six-language phrasebook or the forwarder's own settings; every figure is filled in by the engine and checked to be present.</p>
+        <p>Every sentence comes from a fixed six-language phrasebook or the forwarder’s own settings; every figure is filled in by the engine and checked to be present.</p>
       </Why>
     </div>
   );

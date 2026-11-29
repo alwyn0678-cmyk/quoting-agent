@@ -38,27 +38,6 @@ export function useIndex(): Loaded<DemoIndex> {
   return s;
 }
 
-/** One static JSON file under the site's base (not the data directory), e.g. shots/manifest.json. */
-export function useAsset<T>(path: string): Loaded<T> {
-  const [s, set] = useState<Loaded<T>>({ state: "loading" });
-  useEffect(() => {
-    let live = true;
-    fetch(`${import.meta.env.BASE_URL}${path}`)
-      .then((res) => {
-        if (!res.ok) throw new Error(`could not load ${path} (${res.status})`);
-        return res.json() as Promise<T>;
-      })
-      .then(
-        (value) => live && set({ state: "ready", value }),
-        (e: unknown) => live && set({ state: "error", message: e instanceof Error ? e.message : String(e) }),
-      );
-    return () => {
-      live = false;
-    };
-  }, [path]);
-  return s;
-}
-
 /** One static JSON file of the data directory, loaded once per path. */
 export function useJson<T>(path: string | null): Loaded<T> {
   const [s, set] = useState<Loaded<T>>({ state: "loading" });

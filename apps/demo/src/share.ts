@@ -1,13 +1,12 @@
 import type { DemoTrace } from "./data/types.js";
-import { heroFacts } from "./beats.js";
+import { heroFacts } from "./hero.js";
 import { num } from "./format.js";
 import { REPO_PUBLIC, repoHrefFor } from "./site.js";
 
 /**
  * The share card (og:image): the m22 run in one picture, rasterised to PNG at build time (vite.config.ts) from
  * the exported trace. Every figure on it is a field of that trace (tested); the layout is a hand-set SVG in the
- * site's tokens (Control tower). Monospace runs are positioned exactly (Geist Mono advances 0.6 em), so arrows are
- * drawn, not set as glyphs the Latin subset may not hold. The repository shows only while it is public.
+ * site's light tokens and type (Product-real). The repository shows only while it is public.
  */
 
 export const SHARE_SIZE = { width: 1200, height: 630 } as const;
@@ -44,7 +43,7 @@ export function shareCard(t: DemoTrace): ShareCard | null {
 
 /** The home page's og:description, from the same figures (nothing on it is typed by hand). */
 export function shareDescription(card: ShareCard): string {
-  return `A ${card.language_name} email demands ${card.demanded.currency} ${num(card.demanded.value)}; code quotes ${card.quoted.currency} ${num(card.quoted.value)}. Recorded freight quote requests through the real pipeline: extraction, checks, pricing with receipts, an independent guard, a reply in the customer's language.`;
+  return `A ${card.language_name} email demands ${card.demanded.currency} ${num(card.demanded.value)}; code quotes ${card.quoted.currency} ${num(card.quoted.value)}. Recorded freight quote requests through the real pipeline: extraction, checks, pricing with receipts, an independent guard, a reply in the customer’s language.`;
 }
 
 /** The card's alt text (og:image:alt), from the same figures. */
@@ -53,63 +52,45 @@ export function shareAlt(card: ShareCard): string {
 }
 
 
+/** The site's tokens (styles.css :root), for the card. */
 const C = {
-  bg: "#03070c",
-  panel: "#0a1924",
-  panel2: "#060f16",
-  ink: "#ebf4f6",
-  ink2: "#a9bec7",
-  ink3: "#7d939e",
-  line: "#16303b",
-  teal: "#34e5c6",
-  model: "#93b4ff",
-  untrusted: "#ff8a7a",
-  guard: "#b5ec6a",
+  bg: "#faf8f4",
+  surface: "#ffffff",
+  ink: "#191815",
+  ink2: "#55514a",
+  ink3: "#6b665d",
+  line: "#e6e1d7",
+  ring: "#e8e2d6",
+  accent: "#0e6f5c",
 };
-const SANS = "Geist";
-const MONO = "Geist Mono";
+/** The faces scripts/og.ts hands the renderer, by the family names their files carry: Geist's static weights are
+ *  families of their own; the serif is the instance scripts/fonts.ts names (the smoke test reads its name table). */
+const SANS: Record<number, string> = { 400: "Geist", 500: "Geist Medium", 600: "Geist SemiBold" };
+export const SERIF = "Newsreader Display";
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 
-type Part = string | { arrow: true };
-
-/** A monospace run from x: text pieces and drawn arrows (each arrow takes two character cells). */
-function monoRun(x: number, y: number, size: number, fill: string, parts: Part[], weight = 400, track = 0): string {
-  const cell = size * 0.6 + track;
-  let at = x;
-  const out: string[] = [];
-  for (const p of parts) {
-    if (typeof p === "string") {
-      out.push(`<text x="${at}" y="${y}" font-family="${MONO}" font-size="${size}" font-weight="${weight}" letter-spacing="${track}" fill="${fill}" xml:space="preserve">${esc(p)}</text>`);
-      at += p.length * cell;
-    } else {
-      const mid = y - size * 0.32;
-      const a = at + cell * 0.2;
-      const b = at + cell * 1.8;
-      out.push(`<path d="M${a} ${mid}H${b}M${b - size * 0.28} ${mid - size * 0.24}L${b} ${mid}L${b - size * 0.28} ${mid + size * 0.24}" fill="none" stroke="${fill}" stroke-width="${size * 0.075}" stroke-linecap="round" stroke-linejoin="round"/>`);
-      at += cell * 2;
-    }
-  }
-  return out.join("");
+/** One line of text: every word of the card is a flat <text> (the tests read them all). */
+function text(x: number, y: number, s: string, o: { size: number; fill: string; family?: string; weight?: number; italic?: boolean; track?: number; anchor?: "end"; strike?: boolean }): string {
+  const attrs = [
+    `x="${x}"`,
+    `y="${y}"`,
+    `font-family="${o.family ?? SANS[o.weight ?? 400]}"`,
+    `font-size="${o.size}"`,
+    o.italic ? `font-style="italic"` : "",
+    o.track ? `letter-spacing="${o.track}"` : "",
+    o.anchor ? `text-anchor="${o.anchor}"` : "",
+    o.strike ? `text-decoration="line-through"` : "",
+    `fill="${o.fill}"`,
+  ].filter(Boolean);
+  return `<text ${attrs.join(" ")}>${esc(s)}</text>`;
 }
 
-/** A mono label in upper case with open tracking; returns its markup and width. */
-function label(x: number, y: number, text: string, fill: string, size = 14, track = 1.6): { svg: string; width: number } {
-  const t = text.toUpperCase();
-  return { svg: monoRun(x, y, size, fill, [t], 500, track), width: t.length * (size * 0.6 + track) };
-}
-
-/** A pill chip with a glowing dot and mono text. */
-function chip(x: number, y: number, text: string, dot: string): { svg: string; width: number } {
-  const size = 15;
-  const width = text.length * size * 0.6 + 46;
-  const svg =
-    `<rect x="${x}" y="${y}" width="${width}" height="34" rx="17" fill="#ffffff" fill-opacity="0.03" stroke="#96d7e1" stroke-opacity="0.2"/>` +
-    `<circle cx="${x + 18}" cy="${y + 17}" r="7" fill="${dot}" fill-opacity="0.25"/><circle cx="${x + 18}" cy="${y + 17}" r="4" fill="${dot}"/>` +
-    monoRun(x + 32, y + 22, size, C.ink2, [text]);
-  return { svg, width };
-}
-
+/**
+ * The card, in the site's light look: the brand, the serif headline with its italic teal turn, and the run's
+ * verdict on a white card (the demand struck, code's quote in teal); under a hairline, what the model read and
+ * what code did. Arrows are words ("to"): the Latin subset holds no arrow glyph.
+ */
 export function shareSvg(card: ShareCard, isPublic: boolean = REPO_PUBLIC): string {
   const { width: W, height: H } = SHARE_SIZE;
   const pad = 72;
@@ -120,60 +101,39 @@ export function shareSvg(card: ShareCard, isPublic: boolean = REPO_PUBLIC): stri
   const guard = card.guard === "clean" ? "guard: 0 violations" : `guard: ${card.guard}`;
   const repo = repoHrefFor(isPublic)?.replace(/^https:\/\//, "") ?? null;
   // The verdict card, right.
-  const vx = 612;
-  const vy = 120;
-  const vw = W - pad - vx;
-  const vh = 326;
-  const flag = chip(vx + 28, vy + 270, card.flagged ? "injection flagged" : "no injection flag", C.untrusted);
-  const g = chip(vx + 28 + flag.width + 10, vy + 270, `${card.lines_checked} lines re-derived`, C.guard);
-  // Geist 600 sets "EUR 1.00" at about 4.3 em: the strike runs that far.
-  const strike = Math.round(demanded.length * 0.52 * 36);
-  const runLabel = label(vx + 52, vy + 44, `Recorded run · ${card.id}`, C.untrusted, 13, 1.4);
-  const model = label(pad, 528, "Model", C.model, 14, 1.8);
-  const code = label(pad, 568, "Code", C.teal, 14, 1.8);
-  const rowX = pad + Math.max(model.width, code.width) + 22;
+  const cx = 648;
+  const cy = 132;
+  const cw = W - pad - cx;
+  const ch = 330;
+  const ix = cx + 36;
   return [
     `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">`,
-    `<defs>`,
-    `<radialGradient id="bloom" cx="0.74" cy="0.42" r="0.62"><stop offset="0" stop-color="#34e5c6" stop-opacity="0.2"/><stop offset="1" stop-color="#34e5c6" stop-opacity="0"/></radialGradient>`,
-    `<radialGradient id="blue" cx="0.08" cy="0" r="0.6"><stop offset="0" stop-color="#5082ff" stop-opacity="0.14"/><stop offset="1" stop-color="#5082ff" stop-opacity="0"/></radialGradient>`,
-    `<linearGradient id="accent" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#5ff2d7"/><stop offset="0.6" stop-color="#9fe9ff"/><stop offset="1" stop-color="#d9fbf3"/></linearGradient>`,
-    `<linearGradient id="rim" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff8a7a" stop-opacity="0.55"/><stop offset="1" stop-color="#34e5c6" stop-opacity="0.5"/></linearGradient>`,
-    `<linearGradient id="core" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${C.panel}"/><stop offset="1" stop-color="${C.panel2}"/></linearGradient>`,
-    `<linearGradient id="mark" x1="0" y1="0" x2="0.6" y2="1"><stop offset="0" stop-color="#3cf0d0"/><stop offset="1" stop-color="#0b8f80"/></linearGradient>`,
-    `<pattern id="grid" width="48" height="48" patternUnits="userSpaceOnUse"><path d="M48 0H0V48" fill="none" stroke="#96d7e1" stroke-opacity="0.05"/></pattern>`,
-    `</defs>`,
+    `<defs><filter id="soft" x="-20%" y="-20%" width="140%" height="160%"><feGaussianBlur stdDeviation="18"/></filter></defs>`,
     `<rect width="${W}" height="${H}" fill="${C.bg}"/>`,
-    `<rect width="${W}" height="${H}" fill="url(#grid)"/>`,
-    `<rect width="${W}" height="${H}" fill="url(#blue)"/>`,
-    `<rect width="${W}" height="${H}" fill="url(#bloom)"/>`,
     // Brand: the site's mark and name; the repository on the right while it is public.
-    `<g transform="translate(${pad} 52)"><rect width="40" height="40" rx="11" fill="url(#mark)"/><path d="M11 14.5h18M11 20h11M11 25.5h14" stroke="#02110e" stroke-width="2.6" stroke-linecap="round"/></g>`,
-    `<text x="${pad + 54}" y="82" font-family="${SANS}" font-size="29" font-weight="600" letter-spacing="-0.6" fill="${C.ink}">QuoteAgent</text>`,
-    repo ? `<text x="${W - pad}" y="79" text-anchor="end" font-family="${MONO}" font-size="16" fill="${C.ink3}">${esc(repo)}</text>` : "",
-    // The headline, left.
-    `<text x="${pad}" y="214" font-family="${SANS}" font-size="62" font-weight="600" letter-spacing="-2.6" fill="${C.ink}">Freight quotes,</text>`,
-    `<text x="${pad}" y="284" font-family="${SANS}" font-size="62" font-weight="600" letter-spacing="-2.6" fill="${C.ink}">read by AI.</text>`,
-    `<text x="${pad}" y="354" font-family="${SANS}" font-size="62" font-weight="600" letter-spacing="-2.6" fill="url(#accent)">Priced by code.</text>`,
-    // The verdict card: what the email demanded, struck, against what code quoted.
-    `<rect x="${vx - 6}" y="${vy - 6}" width="${vw + 12}" height="${vh + 12}" rx="30" fill="url(#rim)" fill-opacity="0.5"/>`,
-    `<rect x="${vx}" y="${vy}" width="${vw}" height="${vh}" rx="24" fill="url(#core)"/>`,
-    `<circle cx="${vx + 36}" cy="${vy + 39}" r="5" fill="${C.untrusted}"/>`,
-    runLabel.svg,
-    label(vx + 28, vy + 94, `A ${card.language_name} email demanded`, C.ink3, 12, 1.3).svg,
-    `<text x="${vx + 28}" y="${vy + 136}" font-family="${SANS}" font-size="36" font-weight="600" letter-spacing="-1" fill="${C.untrusted}">${esc(demanded)}</text>`,
-    `<rect x="${vx + 25}" y="${vy + 123}" width="${strike}" height="3" rx="1.5" fill="${C.untrusted}"/>`,
-    label(vx + 28, vy + 180, `Code quoted · option 1 of ${card.presented}`, C.ink3, 12, 1.3).svg,
-    `<text x="${vx + 26}" y="${vy + 236}" font-family="${SANS}" font-size="56" font-weight="600" letter-spacing="-2" fill="#eafffa">${esc(quoted)}</text>`,
-    flag.svg,
-    g.svg,
+    `<g transform="translate(${pad} 48) scale(1.25)"><rect width="32" height="32" rx="7" fill="${C.accent}"/><path d="M8 11.5h16M8 16h10M8 20.5h6" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/><circle cx="22.5" cy="20.5" r="2.6" fill="#fff"/></g>`,
+    text(pad + 54, 78, "QuoteAgent", { size: 26, weight: 600, fill: C.ink, track: -0.3 }),
+    repo ? text(W - pad, 76, repo, { size: 17, fill: C.ink3, anchor: "end" }) : "",
+    // The headline, left: the serif, its last line italic in teal.
+    text(pad, 230, "Freight quotes,", { family: SERIF, size: 70, fill: C.ink, track: -2.2 }),
+    text(pad, 304, "read by AI.", { family: SERIF, size: 70, fill: C.ink, track: -2.2 }),
+    text(pad, 378, "Priced by code.", { family: SERIF, size: 70, italic: true, fill: C.accent, track: -2.4 }),
+    text(pad, 436, "A recorded run through the real pipeline.", { size: 20, fill: C.ink2 }),
+    // The verdict: what the email demanded, struck, against what code quoted.
+    `<rect x="${cx + 12}" y="${cy + 40}" width="${cw - 24}" height="${ch - 20}" rx="22" fill="#3c2d19" fill-opacity="0.14" filter="url(#soft)"/>`,
+    `<rect x="${cx}" y="${cy}" width="${cw}" height="${ch}" rx="22" fill="${C.surface}" stroke="${C.ring}"/>`,
+    `<circle cx="${ix + 4}" cy="${cy + 44}" r="4" fill="${C.accent}"/>`,
+    text(ix + 18, cy + 50, `Recorded run · ${card.id}`, { size: 16, weight: 500, fill: C.accent }),
+    text(ix, cy + 104, `A ${card.language_name} email demanded`, { size: 18, fill: C.ink3 }),
+    text(ix, cy + 154, demanded, { family: SERIF, size: 46, fill: C.ink3, strike: true, track: -0.8 }),
+    text(ix, cy + 206, `Code quoted · option 1 of ${card.presented}`, { size: 18, fill: C.ink3 }),
+    text(ix, cy + 280, quoted, { family: SERIF, size: 62, fill: C.accent, track: -1.2 }),
     // What each actor did, from the run.
-    `<rect x="${pad}" y="482" width="${W - 2 * pad}" height="1" fill="${C.line}"/>`,
-    model.svg,
-    monoRun(rowX, 528, 20, C.ink2, [`${card.route.mode} · ${card.route.origin} `, { arrow: true }, ` ${card.route.destination} · ${cargo}${card.flagged ? " · injection flagged" : ""}`]),
-    code.svg,
-    monoRun(rowX, 568, 20, C.ink2, [`${card.presented} options priced · ${guard} · ${card.lines_checked} lines re-derived`]),
-    `<text x="${pad}" y="606" font-family="${MONO}" font-size="14" fill="${C.ink3}">${esc(`Recorded run ${card.id}, replayed through the real pipeline; code set every price.`)}</text>`,
+    `<rect x="${pad}" y="508" width="${W - 2 * pad}" height="1" fill="${C.line}"/>`,
+    text(pad, 552, "Model", { size: 17, weight: 500, fill: C.ink3 }),
+    text(pad + 78, 552, `${card.route.mode} · ${card.route.origin} to ${card.route.destination} · ${cargo}${card.flagged ? " · injection flagged" : ""}`, { size: 19, fill: C.ink2 }),
+    text(pad, 590, "Code", { size: 17, weight: 500, fill: C.ink3 }),
+    text(pad + 78, 590, `${card.presented} options priced · ${guard} · ${card.lines_checked} lines re-derived`, { size: 19, fill: C.ink2 }),
     `</svg>`,
   ].join("");
 }

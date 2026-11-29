@@ -486,7 +486,8 @@ export interface IngestIndex {
 
 // --- The "Run it yourself" terminal (public/data/terminal/<id>.json, scripts/demo/terminal.ts) ----------
 
-/** One real CLI run in replay mode, captured at export time: the command a reader types, and its output verbatim. */
+/** One real CLI run in replay mode: the command a reader types, as it ran at export time (scripts/demo/terminal.ts
+ *  runs it and checks its output; the output itself is not shipped, since the site shows only the command). */
 export interface TerminalRecording {
   version: 1;
   /** Short id of the run ("m29"). */
@@ -497,8 +498,6 @@ export interface TerminalRecording {
   env: Record<string, string>;
   /** The command, as a reader runs it in a clone. */
   command: string;
-  /** Standard output, line by line, exactly as printed. */
-  output: string[];
 }
 
 // --- The product shots (public/shots/manifest.json) -------------------------------------------------------
