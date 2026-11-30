@@ -75,7 +75,10 @@ select t.tenant_id,
                                  when k0.kind in ('role', 'settings', 'invite') then '1e450000-0000-4000-8000-0000000000f1'::uuid
                                  else ('1e450000-0000-4000-8000-0000000000f' || (2 + g % 4))::uuid end
                   end as person) k;
+-- both tables the feed reads carry statistics, as autovacuum keeps them in production: on a freshly started stack an
+-- unanalyzed quote_requests makes each item's request lookup walk the company's index (~1.5 ms an item, ~75 ms a page)
 analyze public.audit_log;
+analyze public.quote_requests;
 
 -- the cursor of a row 30,000 activity rows deep (the slow way)
 create temp table perf_deep on commit drop as

@@ -111,10 +111,7 @@ begin
     ('search_snippet',           false, false, false),
     ('search_hit',               false, false, false),
     -- (0045) the team, invitations, alerts and activity — the owner's acts and every member's reads, for the caller's own
-    -- company: SECURITY DEFINER, role-checked inside (dash_members_invitations.sql, dash_alerts_activity.sql). begin / resend
-    -- run AS THE OWNER (the invite-member Edge Function calls them with the owner's JWT), never as the service role.
-    ('begin_invitation',         false, true,  false),
-    ('resend_invitation',        false, true,  false),
+    -- company: SECURITY DEFINER, role-checked inside (dash_members_invitations.sql, dash_alerts_activity.sql).
     ('revoke_invitation',        false, true,  false),
     ('set_member_role',          false, true,  false),
     ('remove_member',            false, true,  false),
@@ -131,7 +128,6 @@ begin
     ('invitation_send_allowed',  false, false, false),
     ('team_member',              false, false, false),
     ('other_owners',             false, false, false),
-    ('link_invited_user',        false, false, false),
     ('accept_invited_user',      false, false, false),
     ('audit_profile_access_change', false, false, false),
     ('dashboard_alerts_at',      false, false, false),
@@ -140,6 +136,15 @@ begin
     ('activity_member',          false, false, false),
     ('activity_detail',          false, false, false),
     ('company_settings_problems_0043', false, false, false),
+    ('team_owner_of',            false, false, false),
+    ('invitation_account',       false, false, false),
+    ('invitation_kill_link',     false, false, false),
+    ('display_text',             false, false, false),
+    -- (0045) creating, renewing and recording an invitation: ONLY the invite-member Edge Function (service_role), with the
+    -- uid Auth confirmed for the owner's token — never a browser role, so no invitation exists without its email.
+    ('begin_invitation_as',      false, false, true),
+    ('resend_invitation_as',     false, false, true),
+    ('invitation_sent_as',       false, false, true),
     -- trusted worker RPCs (service_role only).
     ('persist_run_outcome',      false, false, true),
     ('advance_poll_cursor',      false, false, true),

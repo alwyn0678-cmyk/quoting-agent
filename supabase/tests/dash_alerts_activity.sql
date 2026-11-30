@@ -21,7 +21,10 @@
 --   * keyset paging on (time, seq): pages of 3 walk the whole timeline exactly once, ties on time included; filters by
 --     kind, by person (a member, or the system) and by the company's local days; bad input is 22023;
 --   * an invitee's address comes from the caller's company's invitation (never from the audit row's detail), for owners;
---   * every guard has teeth: each is mutated away in turn and the check above it must then fail — 22 runs.
+--   * Realtime isolation: audit_log (in the supabase_realtime publication; postgres_changes are filtered by the
+--     subscriber's RLS) has RLS on and exactly one read policy, tenant_id = auth_tenant_id(); a member reads their own
+--     company's rows and never another's, by direct read;
+--   * every guard has teeth: each is mutated away in turn and the check above it must then fail — 24 runs.
 -- Failures are collected and raised together. Rolls back.
 begin;
 
@@ -463,6 +466,36 @@ select pg_temp.check(not has_function_privilege('anon', 'public.activity_feed(te
                      'activity_feed is anon-callable, or not SECURITY DEFINER / STABLE / pinned');
 select pg_temp.check(exists (select 1 from pg_publication_tables where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = 'audit_log'),
                      'audit_log is not in the Realtime publication');
+-- Realtime isolation: the dashboard's live updates are postgres_changes INSERTs on audit_log, which Realtime delivers to a
+-- subscriber only when the subscriber's own RLS lets them select the row. So audit_log keeps RLS on with its one policy
+-- scoped to the caller's company — proven by direct reads as a member of each company (and the structure behind them).
+create function pg_temp.audit_rls() returns text language plpgsql as $f$
+begin
+  if (pg_temp.as_user('1e450000-0000-4000-8000-0000000000c3', 'select to_jsonb((select count(*) from public.audit_log where tenant_id <> ''0e450000-0000-4000-8000-0000000000c1''))'))::int <> 0 then
+    return 'a member of company A reads another company''s audit rows (Realtime would deliver them)';
+  end if;
+  if (pg_temp.as_user('1e450000-0000-4000-8000-0000000000d1', 'select to_jsonb((select count(*) from public.audit_log where tenant_id = ''0e450000-0000-4000-8000-0000000000c1''))'))::int <> 0 then
+    return 'company B''s owner reads company A''s audit rows';
+  end if;
+  if (pg_temp.as_user('1e450000-0000-4000-8000-0000000000c3', 'select to_jsonb((select count(*) from public.audit_log where tenant_id = ''0e450000-0000-4000-8000-0000000000c1''))'))::int = 0 then
+    return 'a member reads none of their own company''s audit rows';
+  end if;
+  if not (select relrowsecurity from pg_class where oid = 'public.audit_log'::regclass) then
+    return 'audit_log has RLS off';
+  end if;
+  if (select array_agg(pg_get_expr(polqual, polrelid) order by polname) from pg_policy
+       where polrelid = 'public.audit_log'::regclass and polcmd in ('r', '*') and polpermissive) is distinct from array['(tenant_id = auth_tenant_id())'] then
+    return 'audit_log''s read policies are not exactly one: tenant_id = auth_tenant_id()';
+  end if;
+  return null;
+end $f$;
+-- (a structural change, then the check: used by the two mutation runs in §6)
+create function pg_temp.audit_rls_after(p_ddl text) returns text language plpgsql as $f$
+begin
+  execute p_ddl;
+  return pg_temp.audit_rls();
+end $f$;
+select pg_temp.fail(m) from (select pg_temp.audit_rls() as m) t where m is not null;
 
 -- ── 6. every guard has teeth ──
 create function pg_temp.mutate(p_fn regprocedure, p_from text, p_to text) returns void language plpgsql as $f$
@@ -486,7 +519,12 @@ begin
     raise exception 'undo' using errcode = 'QAUND';
   exception
     when sqlstate 'QAUND' then null;
-    when others then r := true;
+    when others then
+      -- a broken check (syntax, unknown function or column: class 42 other than 42501) is a failure, never a catch
+      if sqlstate like '42%' and sqlstate <> '42501' then
+        insert into aa_failures values (format('a mutation check is broken (%s %s): %s', sqlstate, sqlerrm, left(p_check, 160)));
+      end if;
+      r := true;
   end;
   return r;
 end $f$;
@@ -568,12 +606,17 @@ select pg_temp.restore('public.activity_detail(uuid, text, jsonb, boolean)');
 select pg_temp.mutate('public.activity_detail(uuid, text, jsonb, boolean)', 'where k = any (c_keys)', 'where true');
 insert into mut_runs select 'settings names', pg_temp.caught($q$select pg_temp.feed_shape(pg_temp.feed('1e450000-0000-4000-8000-0000000000c1', null, null, 100))$q$);
 select pg_temp.restore('public.activity_detail(uuid, text, jsonb, boolean)');
+-- audit_log's row security (Realtime isolation): the policy opened, or RLS switched off, must be seen by the direct reads
+-- (each DDL runs inside caught's subtransaction and is rolled back with it)
+insert into mut_runs select 'audit_log policy', pg_temp.caught($q$select pg_temp.audit_rls_after('alter policy audit_log_by_tenant on public.audit_log using (true)')$q$);
+insert into mut_runs select 'audit_log rls', pg_temp.caught($q$select pg_temp.audit_rls_after('alter table public.audit_log disable row level security')$q$);
+select pg_temp.check(pg_temp.audit_rls() is null, 'audit_log''s row security was not restored after its mutation runs');
 
 do $$
 begin
   insert into aa_failures select format('mutation "%s" survived: its check did not catch the guard''s removal', guard) from mut_runs where not caught;
-  if (select count(*) from mut_runs) <> 22 then
-    insert into aa_failures values (format('expected 22 mutation runs, got %s', (select count(*) from mut_runs)));
+  if (select count(*) from mut_runs) <> 24 then
+    insert into aa_failures values (format('expected 24 mutation runs, got %s', (select count(*) from mut_runs)));
   end if;
   if exists (select 1 from mut_orig) then
     insert into aa_failures values ('a mutated function was not restored');

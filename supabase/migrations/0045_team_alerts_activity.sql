@@ -31,58 +31,71 @@
 --
 -- ── 3. Invitations ───────────────────────────────────────────────────────────────────────────────────────────────────
 --   member_invitations  one row per invitation: company, address (normalised), role, state (pending | accepted | revoked |
---     expired), who invited (uid + address snapshot), created / expires (7 days) / last sent, sends, the Auth account it
---     created (user_id), accepted / revoked. At most ONE open (pending) invitation per address across all companies (a
---     unique index): an address is never invited by two companies at once, so an account can never be bound to a company
---     other than the one whose invitation created it. No API role reads or writes it (RLS on, no policy): only the RPCs.
+--     expired | superseded), who invited (uid + address snapshot), created / expires (7 days) / last sent, sends, and — once
+--     the email is out — the Auth account it went to (user_id) and when Auth issued that email's token (token_issued_at).
+--     At most one open invitation per (company, address); companies do not block each other (an owner cannot hold an
+--     address against other companies). No API role reads or writes the table (RLS on, no policy): only the functions.
 --   invitation_email(text)  the one address rule (apps/web src/lib/team.ts mirrors it; a shared case table proves they
 --     agree): surrounding whitespace trimmed, ASCII only (an international domain is given in its xn-- form), a local part
 --     of the RFC 5322 atom characters and single dots, one @, a domain of two or more DNS labels whose last starts with a
 --     letter and has at least two characters; 6–254 characters; lowercased. Anything else → 22023.
---   begin_invitation(p_email, p_role) → jsonb   called by invite-member AS THE OWNER (their JWT):
---     the caller must be an owner (QA403); the address and role must be valid (22023). One address at a time across
---     companies (an advisory lock on the address). Stale pending invitations of the address become expired. Then:
+--   Creating, renewing and recording an invitation is the invite-member Edge Function's alone (service_role; no browser
+--   role may call them), with the uid Auth confirmed for the owner's token — the function re-derives nothing from the
+--   request: every invitation comes with its email.
+--   begin_invitation_as(p_uid, p_email, p_role) → jsonb   p_uid must be an owner (team_owner_of: QA401 / QA403, the company's
+--     lock taken before the role is read); the address and role valid (22023). One address at a time across companies (an
+--     advisory lock). Stale pending invitations of the address become expired. Then:
 --       a member of the caller's company          → QA409 hint already_member (removed: hint removed_member)
---       a member of ANOTHER company, an account that signed in without a company, or an address another company has an
---       open invitation for                        → QA422 hint not_invitable — ONE generic refusal for all of them, so
---                                                    nothing tells which (no cross-company enumeration beyond that)
+--       a member of ANOTHER company, or an account that signed in without a company
+--                                                  → QA422 hint not_invitable — ONE generic refusal for both, naming no
+--                                                    company (the address being known somewhere is all it tells)
 --       the caller's company's open invitation:    another role → QA409 hint invitation_pending; the same role → that
 --                                                    same invitation, resent (idempotent per company and address)
 --       otherwise                                  → a new invitation (state pending)
+--     When the address's account exists (Auth created it for an earlier invite, never confirmed), its emailed link is
+--     killed at once (invitation_kill_link: Auth's one confirmation token cleared) — the email the function then sends
+--     carries the only live one — and its id is returned (account_id) so the function can set the email's display data.
+--     A resend also forgets the invitation's recorded token: until invitation_sent_as records the new email's, nothing
+--     binds (not even an account confirmed some other way in between).
 --     Rate limits: one send per invitation per 60 s (QA429 hint cooldown), 20 sends per company per rolling hour (QA429 hint
 --     tenant_hourly), 50 open invitations per company (QA429 hint too_many_pending). Each send is an audit row
 --     (member_invited / invitation_resent) naming the invitation and the role — never the invitee's address: every member
 --     reads audit_log directly (as before 0045); owners read the address through the invitation. A resend renews the 7
 --     days. Returns invitation_result: invitation_id, email (normalised — the only address invite-member ever invites),
---     role, state, expires_at, created, and for the email's words company (the tenant's name when it is plain text) and
---     invited_by (the owner's address) — display only.
---   resend_invitation(p_invitation_id) → jsonb   the owner's; not the company's (or unknown) → QA404; accepted / revoked /
---     expired → QA410 hint accepted | revoked | expired; the same cooldown and hourly cap.
---   revoke_invitation(p_invitation_id) → jsonb   the owner's; QA404 as above; accepted or expired → QA410; revoking a revoked
---     invitation returns it unchanged (idempotent). It kills the emailed link: the account Auth created for the invite —
---     never confirmed, in no company — is deleted with its one-time token, so a late click signs nobody in and the address
---     stays invitable (link_revoked in the result and the audit row; false only if this database refused the delete).
---   Every team act takes one advisory lock on the company before reading the caller's role (team_owner): two owners
---   demoting each other, or an owner acting while being demoted, cannot both pass; the invitation caps count every send.
---   Binding (database-side, never by client input), two triggers on auth.users (SECURITY DEFINER; they never raise — a
---   failure is a WARNING and the account simply gets no company: fail closed, and Auth's own write always succeeds):
---     link_invited_user      AFTER INSERT OR UPDATE OF invited_at (Auth inserts the account, then sets invited_at): an
---                            account marked invited (invited_at — Auth sets it only for invites) is linked to the open
---                            invitation of its address (invitation.user_id). An account
---                            created any other way (a sign-up, should sign-ups ever be opened; an admin createUser) is
---                            never linked. begin_invitation links an existing, never-confirmed invited account the same way.
---     accept_invited_user    AFTER UPDATE OF email_confirmed_at, on the FIRST confirmation (the invitee opened the emailed
---                            link — proof they hold the mailbox): the invitation LINKED to this account that is still
---                            pending, unexpired, for the same address → a profile with the invitation's company and role,
---                            the invitation accepted, an audit row (invitation_accepted). user_metadata is never read.
---   Signups stay disabled (config.toml enable_signup = false; hosted: Authentication → Providers). That is what keeps an
---   attacker from creating an account with an invited address at all; the linking rules above keep such an account from
---   ever being bound even if signups were opened.
+--     role, state, expires_at, created, account_id, and for the email's words company (the tenant's name when it is plain
+--     text) and invited_by (the owner's address) — display only.
+--   resend_invitation_as(p_uid, p_invitation_id) → jsonb   the owner's; not the company's (or unknown) → QA404; superseded
+--     (the address joined through another invitation) → the generic QA422; accepted / revoked / expired → QA410 hint
+--     accepted | revoked | expired; the same cooldown and hourly cap; the account's old link killed as above.
+--   invitation_sent_as(p_uid, p_invitation_id, p_user_id, p_invited_at) → jsonb   the function reports, after Auth sent the
+--     email, the account and the invited_at Auth returned. Recorded (user_id, token_issued_at) only if the account has the
+--     invitation's address, was never confirmed, has no company and its invited_at is that one (within 1 ms); QA409 hint
+--     token_mismatch otherwise — and then the link cannot bind (the owner resends).
+--   revoke_invitation(p_invitation_id) → jsonb   the owner's dashboard act (authenticated); QA404 as above; accepted or
+--     expired → QA410; revoking a revoked invitation returns it unchanged (idempotent). When the account's live token is
+--     this invitation's, it is cleared (link_revoked in the result and the audit row; false only if this database refused
+--     the write). A revoked invitation never binds. No account is ever deleted.
+--   Every team act takes one advisory lock on the company before reading the caller's role: two owners demoting each
+--   other, or an owner acting while being demoted, cannot both pass; the invitation caps count every send.
+--   Binding, database-side and never from client input: one trigger on auth.users, accept_invited_user, AFTER UPDATE OF
+--   email_confirmed_at, on an account's FIRST confirmation. It binds only when (1) the confirmation consumed the invite's
+--   one-time token — an invite verify deletes it before it confirms; an auto-confirmed sign-up on the same address leaves
+--   it (both observed on GoTrue v2.197) — (2) the account's invited_at is the token_issued_at recorded for the invitation
+--   (Auth issued that token for THIS invitation's email, not before the invitation existed), (3) the invitation is pending,
+--   unexpired, for the same address and account, and (4) the account has an email identity only (no OAuth / SSO). Then: a
+--   profile with the invitation's company and role, the invitation accepted, the address's other open invitations (other
+--   companies') superseded, an audit row (invitation_accepted). user_metadata is never read. The trigger never raises — a
+--   failure is a WARNING and the account simply gets no company (fail closed; Auth's own write always succeeds).
+--   What the database cannot see: an account confirmed by anything but the invite link. The project's Auth settings are
+--   therefore REQUIRED, not optional (docs/setup/dashboard-stage5-deploy.md, verified read-only by
+--   scripts/check-auth-config.sh): sign-ups disabled, email confirmation on (no autoconfirm), and no OAuth / SSO provider
+--   enabled without re-reviewing this binding. With sign-ups open and autoconfirm on, Auth itself hands an attacker a
+--   session for an invited address (reproduced on the local stack); rule (1) keeps that session out of the company.
 --   team_overview() → jsonb   any role: the company's members (user_id, email, name — user_metadata full_name / name, at
---     most 80 characters, control characters removed: the member's own words, shown as text — role, joined_at,
---     joined_known, last_sign_in_at, removed_at, you), the active owner count; owners also get the removed members and the
---     open and expired invitations (id, email, role, state, invited_by_email, created_at, expires_at, last_sent_at,
---     send_count) and the limits. Reviewers and viewers get invitations = null. Allowlisted keys only.
+--     most 80 characters, control and format (bidi) characters removed: the member's own words, shown as text — role,
+--     joined_at, joined_known, last_sign_in_at, removed_at, you), the active owner count; owners also get the removed
+--     members and the open and expired invitations (id, email, role, state, invited_by_email, created_at, expires_at,
+--     last_sent_at, send_count) and the limits. Reviewers and viewers get invitations = null. Allowlisted keys only.
 --
 -- ── 4. Alert settings (versioned like every setting) ─────────────────────────────────────────────────────────────────
 --   company_settings.alert_snapshot_days (1–90, default 14) and alert_escalation_hours (1–168, default 4) are the 14th and
@@ -127,11 +140,13 @@
 --   audit_log joins the supabase_realtime publication (quote_requests and drafts are in it since 0012), so the dashboard
 --   hears a request's transitions as they are written. Realtime checks every change against each subscriber's RLS
 --   (audit_log_by_tenant: tenant_id = auth_tenant_id()), so a member hears their own company only and a removed member
---   nothing. The dashboard subscribes to INSERT and UPDATE only: Realtime does not RLS-check DELETE events, and none of
---   these tables' rows is deleted by the product (audit_log is append-only).
+--   nothing. That isolation rests on audit_log keeping RLS on with that one read policy — dash_alerts_activity.sql proves
+--   both and reads across companies directly. The dashboard subscribes to INSERT and UPDATE only: Realtime does not
+--   RLS-check DELETE events, and none of these tables' rows is deleted by the product (audit_log is append-only).
 --
--- Indexes: member_invitations (open address — unique; company; linked account); audit_log activity rows by company and
--- time, by company + kind and by company + person (partial: activity rows only); escalated unarchived requests.
+-- Indexes: member_invitations (open per company and address — unique; open by address; company; linked account);
+-- audit_log activity rows by company and time, by company + kind and by company + person (partial: activity rows only);
+-- escalated unarchived requests.
 -- activity_kind is IMMUTABLE and the three activity indexes are built on it: a later change to it must REINDEX them.
 -- Proofs: supabase/tests/dash_members_invitations.sql, dash_alerts_activity.sql (mutation runs on every guard),
 -- dash_activity_perf.sql (100,000 audit rows); matrices hardening_function_privileges.sql, hardening_table_privileges.sql;
@@ -190,21 +205,26 @@ create table if not exists public.member_invitations (
   tenant_id         uuid not null references public.tenants(id),
   email             text not null check (email = lower(email) and length(email) between 6 and 254),
   role              public.tenant_role not null,
-  state             text not null default 'pending' check (state in ('pending', 'accepted', 'revoked', 'expired')),
+  state             text not null default 'pending' check (state in ('pending', 'accepted', 'revoked', 'expired', 'superseded')),
   invited_by        uuid,
   invited_by_email  text,
   created_at        timestamptz not null default now(),
   expires_at        timestamptz not null,
   last_sent_at      timestamptz not null,
   send_count        int not null default 1 check (send_count >= 1),
+  -- the account Auth's last invite email for THIS invitation went to, and when Auth issued that email's token (its
+  -- invited_at): recorded by invitation_sent_as once the email is out. Only that token can bind (accept_invited_user)
   user_id           uuid,
+  token_issued_at   timestamptz,
   accepted_at       timestamptz,
   revoked_at        timestamptz,
   revoked_by        uuid,
   constraint member_invitations_accepted check ((state = 'accepted') = (accepted_at is not null)),
   constraint member_invitations_revoked check ((state = 'revoked') = (revoked_at is not null))
 );
-create unique index if not exists member_invitations_open_email on public.member_invitations (email) where state = 'pending';
+-- one open invitation per (company, address); companies do not block each other
+create unique index if not exists member_invitations_open on public.member_invitations (tenant_id, email) where state = 'pending';
+create index if not exists member_invitations_by_email on public.member_invitations (email) where state = 'pending';
 create index if not exists member_invitations_by_tenant on public.member_invitations (tenant_id, created_at desc);
 create index if not exists member_invitations_by_user on public.member_invitations (user_id) where user_id is not null;
 alter table public.member_invitations enable row level security;
@@ -252,12 +272,13 @@ as $$
     'invited_by', p_email)
 $$;
 
--- The caller as an owner: their uid, company and address. QA401 / QA403 otherwise. (Internal: it runs inside the RPCs
--- below, as their owner.) Every team act of a company — roles, removals, invitations — is serialised by ONE advisory lock
--- on the company, taken here BEFORE the caller's role is read: an owner demoted, or removed, by an act that committed
--- while this one waited is seen as such (VOLATILE, so the role is read after the lock, not from the call's snapshot), and
--- the invitation caps count every send of the company.
-create or replace function public.team_owner(p_fn text, out uid uuid, out tenant uuid, out email text)
+-- The owner check for a given account: their uid, company and address; QA401 without one, QA403 for anyone who is not an
+-- owner of a company (no profile, a removed one, another role). Every team act of a company — roles, removals,
+-- invitations — is serialised by ONE advisory lock on the company, taken here BEFORE the role is read: an owner demoted, or
+-- removed, by an act that committed while this one waited is seen as such (VOLATILE, so the role is read after the lock,
+-- not from the call's snapshot), and the invitation caps count every send of the company. (Internal: it runs inside the
+-- functions below, as their owner.)
+create or replace function public.team_owner_of(p_fn text, p_uid uuid, out uid uuid, out tenant uuid, out email text)
 returns record
 language plpgsql
 volatile
@@ -265,21 +286,31 @@ set search_path = public
 as $$
 declare v_role public.tenant_role;
 begin
-  uid := auth.uid();
+  uid := p_uid;
   if uid is null then
     raise exception '%: sign in as an owner of your company', p_fn using errcode = 'QA401';
   end if;
-  tenant := public.auth_tenant_id();
+  tenant := (select p.tenant_id from public.profiles p where p.user_id = uid and p.removed_at is null);
   if tenant is not null then
     perform pg_advisory_xact_lock(hashtextextended('quoteagent.team:' || tenant::text, 0));
   end if;
-  v_role := public.auth_role();
+  v_role := (select p.role from public.profiles p where p.user_id = uid and p.removed_at is null);
   -- no company role (no profile, or a removed one) is no owner either
   if v_role is distinct from 'owner' then
     raise exception '%: only an owner of your company can manage the team (your role: %)', p_fn, coalesce(v_role::text, 'none') using errcode = 'QA403';
   end if;
   email := (select u.email from auth.users u where u.id = uid);
 end;
+$$;
+
+-- The signed-in caller as an owner (the dashboard's RPCs).
+create or replace function public.team_owner(p_fn text, out uid uuid, out tenant uuid, out email text)
+returns record
+language sql
+volatile
+set search_path = public
+as $$
+  select * from public.team_owner_of(p_fn, auth.uid())
 $$;
 
 -- One send of an invitation: the per-invitation cooldown and the company's hourly cap.
@@ -302,22 +333,56 @@ begin
 end;
 $$;
 
-create or replace function public.begin_invitation(p_email text, p_role text)
+-- The address's account Auth created for an invite and nobody ever confirmed — the one a new invite email will go to.
+create or replace function public.invitation_account(p_email text)
+returns uuid
+language sql
+stable
+set search_path = public
+as $$
+  select u.id from auth.users u
+   where lower(u.email) = p_email and u.email_confirmed_at is null and u.invited_at is not null
+     and not exists (select 1 from public.profiles p where p.user_id = u.id)
+   order by u.created_at limit 1
+$$;
+
+-- Kill an account's live invite link: Auth keeps one confirmation token per account, in users.confirmation_token and in
+-- one_time_tokens (GoTrue v2.197, verified on the local stack: a cleared token is refused). Returns false when this
+-- database refuses the write (the binding's own checks still hold; the caller says so).
+create or replace function public.invitation_kill_link(p_user_id uuid)
+returns boolean
+language plpgsql
+volatile
+set search_path = public
+as $$
+begin
+  update auth.users u set confirmation_token = '' where u.id = p_user_id and u.email_confirmed_at is null;
+  delete from auth.one_time_tokens t where t.user_id = p_user_id and t.token_type = 'confirmation_token';
+  return true;
+exception when others then
+  raise warning 'invitation_kill_link: the invite link of account % may still sign in (%: %)', p_user_id, sqlstate, sqlerrm;
+  return false;
+end;
+$$;
+
+-- begin_invitation_as(p_uid, p_email, p_role): called ONLY by the invite-member Edge Function (service_role), with the uid
+-- Auth confirmed for the caller's token — never from the browser, so no invitation exists without its email being sent.
+create or replace function public.begin_invitation_as(p_uid uuid, p_email text, p_role text)
 returns jsonb
 language plpgsql
 security definer
 set search_path = public
 as $$
 declare
-  v_me    record;
-  v_email text := public.invitation_email(p_email);
-  v_user  record;
-  v_prof  public.profiles;
-  v_open  public.member_invitations;
-  v_inv   public.member_invitations;
-  v_link  uuid;
+  v_me      record;
+  v_email   text := public.invitation_email(p_email);
+  v_user    record;
+  v_prof    public.profiles;
+  v_open    public.member_invitations;
+  v_inv     public.member_invitations;
+  v_account uuid;
 begin
-  select * into v_me from public.team_owner('begin_invitation');
+  select * into v_me from public.team_owner_of('begin_invitation', p_uid);
   if v_email is null then
     raise exception 'begin_invitation: that is not an email address an invitation can go to' using errcode = '22023';
   end if;
@@ -345,56 +410,58 @@ begin
     if v_user.email_confirmed_at is not null or v_user.invited_at is null then
       raise exception 'begin_invitation: that address cannot be invited' using errcode = 'QA422', hint = 'not_invitable';
     end if;
-    v_link := v_user.id;
+    v_account := v_user.id;
   end if;
 
-  -- an open invitation for the address
-  select * into v_open from public.member_invitations i where i.email = v_email and i.state = 'pending' for update;
+  select * into v_open from public.member_invitations i where i.tenant_id = v_me.tenant and i.email = v_email and i.state = 'pending' for update;
+  if found and v_open.role::text <> p_role then
+    raise exception 'begin_invitation: that address has a pending invitation as %', v_open.role using errcode = 'QA409', hint = 'invitation_pending';
+  end if;
   if found then
-    if v_open.tenant_id <> v_me.tenant then
-      raise exception 'begin_invitation: that address cannot be invited' using errcode = 'QA422', hint = 'not_invitable';
-    end if;
-    if v_open.role::text <> p_role then
-      raise exception 'begin_invitation: that address has a pending invitation as %', v_open.role using errcode = 'QA409', hint = 'invitation_pending';
-    end if;
-    -- the same invitation again: resent
+    -- the same invitation again: resent (its old token is dead below; until the new email's is recorded, none binds)
     perform public.invitation_send_allowed(v_me.tenant, v_open.last_sent_at);
     update public.member_invitations i
-       set last_sent_at = now(), send_count = i.send_count + 1, expires_at = now() + interval '7 days', user_id = coalesce(i.user_id, v_link)
+       set last_sent_at = now(), send_count = i.send_count + 1, expires_at = now() + interval '7 days', token_issued_at = null
      where i.id = v_open.id
     returning * into v_inv;
     insert into public.audit_log (tenant_id, request_id, event, actor_id, actor_type, actor_uid, actor_email, detail)
     values (v_me.tenant, null, 'invitation_resent', v_me.uid, 'user', v_me.uid, v_me.email,
             jsonb_build_object('invitation_id', v_inv.id, 'role', v_inv.role, 'send_count', v_inv.send_count));
-    return public.invitation_result(v_inv, false) || public.invitation_sender(v_me.tenant, v_me.email);
+  else
+    perform public.invitation_send_allowed(v_me.tenant, null);
+    if (select count(*) from public.member_invitations i where i.tenant_id = v_me.tenant and i.state = 'pending') >= 50 then
+      raise exception 'begin_invitation: this company has 50 open invitations' using errcode = 'QA429', hint = 'too_many_pending';
+    end if;
+    insert into public.member_invitations (tenant_id, email, role, invited_by, invited_by_email, expires_at, last_sent_at)
+    values (v_me.tenant, v_email, p_role::public.tenant_role, v_me.uid, v_me.email, now() + interval '7 days', now())
+    returning * into v_inv;
+    insert into public.audit_log (tenant_id, request_id, event, actor_id, actor_type, actor_uid, actor_email, detail)
+    values (v_me.tenant, null, 'member_invited', v_me.uid, 'user', v_me.uid, v_me.email,
+            jsonb_build_object('invitation_id', v_inv.id, 'role', v_inv.role));
   end if;
-
-  perform public.invitation_send_allowed(v_me.tenant, null);
-  if (select count(*) from public.member_invitations i where i.tenant_id = v_me.tenant and i.state = 'pending') >= 50 then
-    raise exception 'begin_invitation: this company has 50 open invitations' using errcode = 'QA429', hint = 'too_many_pending';
+  -- an account an earlier invite created (this company's, or another's): its emailed link dies now; the email the
+  -- function is about to send carries the only live one
+  if v_account is not null then
+    perform public.invitation_kill_link(v_account);
   end if;
-  insert into public.member_invitations (tenant_id, email, role, invited_by, invited_by_email, expires_at, last_sent_at, user_id)
-  values (v_me.tenant, v_email, p_role::public.tenant_role, v_me.uid, v_me.email, now() + interval '7 days', now(), v_link)
-  returning * into v_inv;
-  insert into public.audit_log (tenant_id, request_id, event, actor_id, actor_type, actor_uid, actor_email, detail)
-  values (v_me.tenant, null, 'member_invited', v_me.uid, 'user', v_me.uid, v_me.email,
-          jsonb_build_object('invitation_id', v_inv.id, 'role', v_inv.role));
-  return public.invitation_result(v_inv, true) || public.invitation_sender(v_me.tenant, v_me.email);
+  return public.invitation_result(v_inv, v_open.id is null) || public.invitation_sender(v_me.tenant, v_me.email)
+         || jsonb_build_object('account_id', v_account);
 end;
 $$;
 
-create or replace function public.resend_invitation(p_invitation_id uuid)
+create or replace function public.resend_invitation_as(p_uid uuid, p_invitation_id uuid)
 returns jsonb
 language plpgsql
 security definer
 set search_path = public
 as $$
 declare
-  v_me    record;
-  v_email text;
-  v_inv   public.member_invitations;
+  v_me      record;
+  v_email   text;
+  v_inv     public.member_invitations;
+  v_account uuid;
 begin
-  select * into v_me from public.team_owner('resend_invitation');
+  select * into v_me from public.team_owner_of('resend_invitation', p_uid);
   select i.email into v_email from public.member_invitations i where i.id = p_invitation_id and i.tenant_id = v_me.tenant;
   if not found then
     raise exception 'resend_invitation: no such invitation in your company' using errcode = 'QA404';
@@ -404,18 +471,63 @@ begin
   if v_inv.state = 'pending' and v_inv.expires_at <= now() then
     v_inv.state := 'expired';
   end if;
+  -- the address joined a company through another invitation: the same generic answer as begin's
+  if v_inv.state = 'superseded' then
+    raise exception 'resend_invitation: that address cannot be invited' using errcode = 'QA422', hint = 'not_invitable';
+  end if;
   if v_inv.state <> 'pending' then
     raise exception 'resend_invitation: that invitation is %', v_inv.state using errcode = 'QA410', hint = v_inv.state;
   end if;
   perform public.invitation_send_allowed(v_me.tenant, v_inv.last_sent_at);
   update public.member_invitations i
-     set last_sent_at = now(), send_count = i.send_count + 1, expires_at = now() + interval '7 days'
+     set last_sent_at = now(), send_count = i.send_count + 1, expires_at = now() + interval '7 days', token_issued_at = null
    where i.id = v_inv.id
   returning * into v_inv;
   insert into public.audit_log (tenant_id, request_id, event, actor_id, actor_type, actor_uid, actor_email, detail)
   values (v_me.tenant, null, 'invitation_resent', v_me.uid, 'user', v_me.uid, v_me.email,
           jsonb_build_object('invitation_id', v_inv.id, 'role', v_inv.role, 'send_count', v_inv.send_count));
-  return public.invitation_result(v_inv, false) || public.invitation_sender(v_me.tenant, v_me.email);
+  v_account := public.invitation_account(v_inv.email);
+  if v_account is not null then
+    perform public.invitation_kill_link(v_account);
+  end if;
+  return public.invitation_result(v_inv, false) || public.invitation_sender(v_me.tenant, v_me.email)
+         || jsonb_build_object('account_id', v_account);
+end;
+$$;
+
+-- invitation_sent_as(p_uid, p_invitation_id, p_user_id, p_invited_at): the Edge Function reports, once Auth sent the email,
+-- which account it went to and when Auth issued its token (the invited_at Auth returned). Recorded only if the database
+-- agrees: the account has the invitation's address, was never confirmed, belongs to no company, and its invited_at is that
+-- token's (within a millisecond). Only that token can then bind (accept_invited_user). QA409 hint token_mismatch otherwise.
+create or replace function public.invitation_sent_as(p_uid uuid, p_invitation_id uuid, p_user_id uuid, p_invited_at timestamptz)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_me  record;
+  v_inv public.member_invitations;
+  v_at  timestamptz;
+begin
+  select * into v_me from public.team_owner_of('invitation_sent', p_uid);
+  select * into v_inv from public.member_invitations i where i.id = p_invitation_id and i.tenant_id = v_me.tenant for update;
+  if not found then
+    raise exception 'invitation_sent: no such invitation in your company' using errcode = 'QA404';
+  end if;
+  if v_inv.state <> 'pending' then
+    raise exception 'invitation_sent: that invitation is %', v_inv.state using errcode = 'QA410', hint = v_inv.state;
+  end if;
+  select u.invited_at into v_at from auth.users u
+   where u.id = p_user_id and lower(u.email) = v_inv.email and u.email_confirmed_at is null
+     and abs(extract(epoch from (u.invited_at - p_invited_at))) < 0.001
+     and u.invited_at >= v_inv.last_sent_at - interval '5 seconds'
+     and not exists (select 1 from public.profiles p where p.user_id = u.id);
+  if not found then
+    raise exception 'invitation_sent: the account or its token does not match this invitation' using errcode = 'QA409', hint = 'token_mismatch';
+  end if;
+  update public.member_invitations i set user_id = p_user_id, token_issued_at = v_at where i.id = v_inv.id;
+  return jsonb_build_object('invitation_id', v_inv.id, 'recorded', true);
 end;
 $$;
 
@@ -443,22 +555,12 @@ begin
   end if;
   update public.member_invitations i set state = 'revoked', revoked_at = now(), revoked_by = v_me.uid where i.id = v_inv.id
   returning * into v_inv;
-  -- the emailed link stops working: the account Auth created for this invite, never confirmed and in no company, is
-  -- deleted (its one-time token with it), so a late click signs nobody in and the address stays invitable. An account
-  -- that confirmed, or that belongs to a company, is never touched. If this database refuses it, the revoke still stands
-  -- (the binding needs a pending invitation) and the result says the link may still sign in.
-  begin
-    delete from auth.users u
-     where u.email_confirmed_at is null and u.invited_at is not null
-       and (u.id = v_inv.user_id or (v_inv.user_id is null and lower(u.email) = v_inv.email))
-       and not exists (select 1 from public.profiles p where p.user_id = u.id);
-    v_dead := not exists (select 1 from auth.users u
-                           where u.email_confirmed_at is null and u.invited_at is not null
-                             and (u.id = v_inv.user_id or (v_inv.user_id is null and lower(u.email) = v_inv.email)));
-  exception when others then
-    v_dead := false;
-    raise warning 'revoke_invitation: the invite link of % may still sign in (%: %)', v_inv.id, sqlstate, sqlerrm;
-  end;
+  -- the emailed link stops working: when the account's live token is this invitation's (no later invite replaced it), it
+  -- is cleared. A revoked invitation never binds anyway (accept needs it pending); the account is never deleted.
+  if exists (select 1 from auth.users u
+              where u.id = v_inv.user_id and abs(extract(epoch from (u.invited_at - v_inv.token_issued_at))) < 0.001) then
+    v_dead := public.invitation_kill_link(v_inv.user_id);
+  end if;
   insert into public.audit_log (tenant_id, request_id, event, actor_id, actor_type, actor_uid, actor_email, detail)
   values (v_me.tenant, null, 'invitation_revoked', v_me.uid, 'user', v_me.uid, v_me.email,
           jsonb_build_object('invitation_id', v_inv.id, 'role', v_inv.role, 'link_revoked', v_dead));
@@ -467,25 +569,16 @@ end;
 $$;
 
 -- ── 3. binding: the invited account gets its company and role from the invitation, database-side ─────────────────────
-create or replace function public.link_invited_user()
-returns trigger
-language plpgsql
-security definer
-set search_path = public
-as $$
-begin
-  begin
-    if new.invited_at is not null and new.email is not null then
-      update public.member_invitations i set user_id = new.id
-       where i.email = lower(new.email) and i.state = 'pending' and i.user_id is null and i.expires_at > now();
-    end if;
-  exception when others then
-    raise warning 'link_invited_user: account % was not linked to an invitation (%: %)', new.id, sqlstate, sqlerrm;
-  end;
-  return null;
-end;
-$$;
-
+-- On an account's FIRST email confirmation. Binds only when all of these hold — never from anything a client sends:
+--   * the confirmation consumed the invite's one-time token: an invite verify deletes it before it confirms the account;
+--     an auto-confirmed sign-up on the same address (sign-ups on, confirmations off) leaves it in place (both observed
+--     on GoTrue v2.197 on the local stack) — so a sign-up never binds;
+--   * the token is the one Auth issued for THIS invitation's last email: the account's invited_at is the invitation's
+--     recorded token_issued_at (within a millisecond) and not earlier than the invitation itself;
+--   * the invitation is pending and unexpired, for the account's address, linked to this account;
+--   * the account has a password-free email identity only (no OAuth / SSO identity linked to it).
+-- Then: a profile with the invitation's company and role, the invitation accepted, the address's other open invitations
+-- (other companies') superseded, an audit row. A failure is a WARNING and the account simply has no company.
 create or replace function public.accept_invited_user()
 returns trigger
 language plpgsql
@@ -495,12 +588,24 @@ as $$
 declare v_inv public.member_invitations;
 begin
   begin
+    if exists (select 1 from auth.one_time_tokens t where t.user_id = new.id and t.token_type = 'confirmation_token') then
+      return null;
+    end if;
+    if exists (select 1 from auth.identities d where d.user_id = new.id and d.provider <> 'email') then
+      return null;
+    end if;
     select * into v_inv from public.member_invitations i
      where i.user_id = new.id and i.state = 'pending' and i.expires_at > now() and i.email = lower(new.email)
+       and abs(extract(epoch from (new.invited_at - i.token_issued_at))) < 0.001
+       and new.invited_at >= i.created_at - interval '5 seconds'
+     order by i.token_issued_at desc
+     limit 1
      for update;
-    if found and not exists (select 1 from public.profiles p where p.user_id = new.id) then
+    -- (an account that already has a company — owner SQL — hits the profile's key: a WARNING, nothing changes)
+    if found then
       insert into public.profiles (user_id, tenant_id, role, joined_at) values (new.id, v_inv.tenant_id, v_inv.role, now());
       update public.member_invitations i set state = 'accepted', accepted_at = now() where i.id = v_inv.id;
+      update public.member_invitations i set state = 'superseded' where i.email = v_inv.email and i.state = 'pending' and i.id <> v_inv.id;
       insert into public.audit_log (tenant_id, request_id, event, actor_id, actor_type, actor_uid, actor_email, detail)
       values (v_inv.tenant_id, null, 'invitation_accepted', new.id, 'user', new.id, new.email,
               jsonb_build_object('invitation_id', v_inv.id, 'role', v_inv.role, 'user_id', new.id));
@@ -512,16 +617,27 @@ begin
 end;
 $$;
 
--- Auth inserts an invited account and then sets invited_at in a second statement (its own order, seen on the local
--- stack): the link follows both
 drop trigger if exists quoteagent_link_invited_user on auth.users;
-create trigger quoteagent_link_invited_user
-  after insert or update of invited_at on auth.users
-  for each row execute function public.link_invited_user();
+drop function if exists public.link_invited_user();
 drop trigger if exists quoteagent_accept_invited_user on auth.users;
 create trigger quoteagent_accept_invited_user
   after update of email_confirmed_at on auth.users
   for each row when (old.email_confirmed_at is null and new.email_confirmed_at is not null) execute function public.accept_invited_user();
+
+-- Text a person typed, for display: control characters (Cc) become a space, format characters (Cf: bidi overrides such as
+-- U+202E, zero-width and tag characters) are removed — the class below is Unicode 15's Cf, written as escapes so this file
+-- holds no invisible character (apps/web team.ts displayText mirrors it; a test compares both with Unicode's \p{Cf}) —
+-- surrounding space trimmed, cut to p_max; null when nothing is left.
+create or replace function public.display_text(p text, p_max int)
+returns text
+language sql
+immutable
+set search_path = public
+as $$
+  select nullif(left(btrim(regexp_replace(regexp_replace(coalesce(p, ''), '[[:cntrl:]]', ' ', 'g'),
+    '[\u00ad\u0600-\u0605\u061c\u06dd\u070f\u0890-\u0891\u08e2\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u206f\ufeff\ufff9-\ufffb\U000110bd\U000110cd\U00013430-\U0001343f\U0001bca0-\U0001bca3\U0001d173-\U0001d17a\U000e0001\U000e0020-\U000e007f]',
+    '', 'g')), p_max), '')
+$$;
 
 -- ── 4. roles and removal ──────────────────────────────────────────────────────────────────────────────────────────────
 -- The member (of the caller's company) and the company's team lock; QA404 for anyone else.
@@ -657,7 +773,7 @@ begin
   v_owner := v_role = 'owner';
   select coalesce(jsonb_agg(jsonb_build_object(
            'user_id', p.user_id, 'email', u.email,
-           'name', nullif(left(btrim(regexp_replace(coalesce(u.raw_user_meta_data ->> 'full_name', u.raw_user_meta_data ->> 'name', ''), '[[:cntrl:]]', '', 'g')), 80), ''),
+           'name', public.display_text(coalesce(u.raw_user_meta_data ->> 'full_name', u.raw_user_meta_data ->> 'name'), 80),
            'role', p.role, 'joined_at', coalesce(p.joined_at, u.created_at), 'joined_known', p.joined_at is not null,
            'last_sign_in_at', u.last_sign_in_at, 'removed_at', p.removed_at, 'you', p.user_id = v_uid)
          order by p.removed_at is not null, array_position(array['owner', 'reviewer', 'viewer']::public.tenant_role[], p.role), lower(u.email)), '[]'::jsonb)
@@ -976,8 +1092,7 @@ begin
       'mapping_id', case when d ->> 'mapping_id' ~ c_id then d ->> 'mapping_id' end)
       || case when p_kind = 'rate_import_activated'
               then jsonb_build_object('snapshots', case when jsonb_typeof(d -> 'snapshots') = 'array' then jsonb_array_length(d -> 'snapshots') end)
-              else jsonb_build_object('reason', case when jsonb_typeof(d -> 'reason') = 'string'
-                                                     then nullif(left(btrim(regexp_replace(d ->> 'reason', '[[:cntrl:]]', ' ', 'g')), 200), '') end) end
+              else jsonb_build_object('reason', case when jsonb_typeof(d -> 'reason') = 'string' then public.display_text(d ->> 'reason', 200) end) end
     when p_kind = 'settings_updated' then jsonb_build_object(
       'version_from', case when jsonb_typeof(d -> 'version_from') = 'number' then (d ->> 'version_from')::numeric::bigint end,
       'version_to', case when jsonb_typeof(d -> 'version_to') = 'number' then (d ->> 'version_to')::numeric::bigint end,
@@ -1098,8 +1213,6 @@ end $$;
 
 -- ── 10. access ────────────────────────────────────────────────────────────────────────────────────────────────────────
 -- the browser's reads and the owner's acts: authenticated only (each checks the session, the company and the role)
-revoke all on function public.begin_invitation(text, text) from public, anon, service_role;
-revoke all on function public.resend_invitation(uuid) from public, anon, service_role;
 revoke all on function public.revoke_invitation(uuid) from public, anon, service_role;
 revoke all on function public.set_member_role(uuid, text) from public, anon, service_role;
 revoke all on function public.remove_member(uuid) from public, anon, service_role;
@@ -1107,8 +1220,14 @@ revoke all on function public.restore_member(uuid) from public, anon, service_ro
 revoke all on function public.team_overview() from public, anon, service_role;
 revoke all on function public.dashboard_alerts() from public, anon, service_role;
 revoke all on function public.activity_feed(text[], text, date, date, timestamptz, bigint, int) from public, anon, service_role;
-grant execute on function public.begin_invitation(text, text) to authenticated;
-grant execute on function public.resend_invitation(uuid) to authenticated;
+-- creating, renewing and recording an invitation: ONLY the invite-member Edge Function (service_role), with the uid Auth
+-- confirmed — never the browser, so every invitation comes with its email
+revoke all on function public.begin_invitation_as(uuid, text, text) from public, anon, authenticated, service_role;
+revoke all on function public.resend_invitation_as(uuid, uuid) from public, anon, authenticated, service_role;
+revoke all on function public.invitation_sent_as(uuid, uuid, uuid, timestamptz) from public, anon, authenticated, service_role;
+grant execute on function public.begin_invitation_as(uuid, text, text) to service_role;
+grant execute on function public.resend_invitation_as(uuid, uuid) to service_role;
+grant execute on function public.invitation_sent_as(uuid, uuid, uuid, timestamptz) to service_role;
 grant execute on function public.revoke_invitation(uuid) to authenticated;
 grant execute on function public.set_member_role(uuid, text) to authenticated;
 grant execute on function public.remove_member(uuid) to authenticated;
@@ -1122,7 +1241,10 @@ revoke all on function public.invitation_result(public.member_invitations, boole
 revoke all on function public.team_owner(text) from public, anon, authenticated, service_role;
 revoke all on function public.invitation_sender(uuid, text) from public, anon, authenticated, service_role;
 revoke all on function public.invitation_send_allowed(uuid, timestamptz) from public, anon, authenticated, service_role;
-revoke all on function public.link_invited_user() from public, anon, authenticated, service_role;
+revoke all on function public.team_owner_of(text, uuid) from public, anon, authenticated, service_role;
+revoke all on function public.invitation_account(text) from public, anon, authenticated, service_role;
+revoke all on function public.invitation_kill_link(uuid) from public, anon, authenticated, service_role;
+revoke all on function public.display_text(text, int) from public, anon, authenticated, service_role;
 revoke all on function public.accept_invited_user() from public, anon, authenticated, service_role;
 revoke all on function public.audit_profile_access_change() from public, anon, authenticated, service_role;
 revoke all on function public.team_member(text, uuid, uuid) from public, anon, authenticated, service_role;

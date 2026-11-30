@@ -50,9 +50,9 @@ insert into expected_tbl values
   -- written only by the settings trigger; its own trigger refuses update/delete/truncate for every role.
   ('company_settings',         '', 'r', 'r'),
   ('company_settings_history', '', 'r', ''),
-  -- 0045: invitations — one per (company, address), at most one open per address — written by begin / resend /
-  -- revoke_invitation and the auth.users triggers (as their owner) and read only by team_overview (SECURITY DEFINER):
-  -- no API role reads or writes it; the service role neither (invite-member records through the owner's own RPC).
+  -- 0045: invitations — at most one open per (company, address) — written by begin_invitation_as / resend_invitation_as /
+  -- invitation_sent_as / revoke_invitation and the auth.users trigger (as their owner) and read only by team_overview
+  -- (SECURITY DEFINER): no API role reads or writes it; the service role neither (invite-member goes through the _as RPCs).
   ('member_invitations',       '', '', '');
 
 create temp table priv_failures (msg text) on commit drop;
