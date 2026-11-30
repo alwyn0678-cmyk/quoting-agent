@@ -26,7 +26,7 @@
 .tm-h p { margin: 4px 0 0; font-size: 12.5px; line-height: 1.5; color: var(--t-3); }
 .tm-invite { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px 14px; }
 .tm-invite .tm-field:not(.grow) { flex: 0 1 160px; }
-.tm-send { min-height: 36px; padding: 0 14px; }
+.btn.primary.tm-send { width: auto; flex: none; min-height: 36px; padding: 0 16px; }
 .tm-hint { flex-basis: 100%; margin: 0; font-size: 12px; line-height: 1.5; color: var(--t-3); }
 .tm-hint b { color: var(--t-2); font-weight: 600; }
 .tm-invite .tm-out { flex-basis: 100%; }
@@ -40,7 +40,7 @@
 .tm-when { white-space: nowrap; color: var(--t-2); }
 .tm-when small { display: block; font-size: 11px; color: var(--t-3); }
 .tm-role { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
-.tm-role select { min-height: 30px; min-width: 112px; }
+.tm-role select { width: auto; min-height: 30px; min-width: 112px; }
 .tm-role .tm-out { flex-basis: 100%; }
 .tm-acts { text-align: right; }
 .tm-acts > * + * { margin-left: 6px; }
@@ -55,9 +55,11 @@
 .tm-removed .cu-id b { color: var(--t-2); }
 .tm .readonlynote { margin: 0; }
 @container (max-width: 900px) {
-  .tm-acts { justify-content: flex-end; }
+  .cu-t td.tm-acts { justify-content: flex-end; gap: 6px; }
+  .tm-acts > * + * { margin-left: 0; }
   .tm-t td.tm-acts::before { content: none; }
   .tm-role { justify-content: flex-end; }
+  .tm-role select { flex: 1 1 auto; }
 }
 
 /* ── Activity ── */
@@ -146,6 +148,18 @@
 .al-tx small { font-size: 11.5px; line-height: 1.4; color: var(--t-3); }
 .al-quiet { display: flex; align-items: flex-start; gap: 8px; margin: 0 0 14px; font-size: 12.5px; line-height: 1.5; color: var(--t-3); }
 .al-quiet svg.i { margin-top: 2px; color: var(--acc); }
+
+/* the Team page's one status region: the outcome of the last act, even when its row moved away (removed, restored,
+   revoked); one polite region for the page, the forms' inline outcomes are visual only */
+.tm-status:empty { display: none; }
+.tm-status {
+  position: fixed; left: 50%; bottom: 20px; z-index: 60; transform: translateX(-50%); display: flex; align-items: flex-start; gap: 8px;
+  max-width: min(560px, calc(100vw - 32px)); padding: 10px 14px; border-radius: 10px; background: var(--s-raised); color: var(--t-1);
+  font-size: 13px; line-height: 1.45; box-shadow: var(--shadow-pop), inset 3px 0 0 var(--acc);
+}
+.tm-status.refused { box-shadow: var(--shadow-pop), inset 3px 0 0 var(--dng); }
+.tm-status svg.i { margin-top: 2px; flex: none; color: var(--acc); }
+.tm-status.refused svg.i { color: var(--dng); }
 
 /* the bell in the rail and on phones (40 px targets, as the rest of the bar) */
 @media (min-width: 760px) and (max-width: 1279px) { .side-head .bell { margin: 0; width: 40px; height: 40px; } }

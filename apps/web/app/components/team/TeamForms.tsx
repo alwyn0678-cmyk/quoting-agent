@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useId, useState } from "react";
+import { createContext, useContext, useEffect, useId, useState, type ReactNode } from "react";
 import { inviteAction, teamAction, type TeamFormState } from "../../actions";
 import { ROLE_LABEL, ROLE_SUMMARY, ROLES, type Role } from "../../../src/lib/roles";
 import { BLOCKED_REASON, type MemberActions } from "../../../src/lib/team";
@@ -8,12 +8,53 @@ import { Icon } from "../Icon";
 import { SubmitButton } from "../SubmitButton";
 
 const IDLE: TeamFormState = { status: "idle" };
+type Report = (s: TeamFormState) => void;
+const TeamReport = createContext<Report>(() => {});
 
-/** One sentence after an act, beside the form that did it (polite; a refusal is the same region, marked). */
-function Outcome({ state, id }: { state: TeamFormState; id?: string }) {
-  if (state.status === "idle") return <span id={id} className="tm-out" role="status" />;
+/**
+ * The Team page's one status region (role=status, polite): the outcome of the last act, kept here — above the tables —
+ * so it survives the act's own row moving away (a removed member moves to "Removed", a revoked invitation leaves the
+ * list). It clears after 8 s. The forms' inline outcomes are visual only, so nothing is announced twice.
+ */
+export function TeamStatus({ children }: { children: ReactNode }) {
+  const [s, setS] = useState<TeamFormState>(IDLE);
+  useEffect(() => {
+    if (s.status === "idle") return;
+    const t = setTimeout(() => setS(IDLE), 8_000);
+    return () => clearTimeout(t);
+  }, [s]);
   return (
-    <span id={id} key={state.at} className={`tm-out ${state.status}`} role="status">
+    <TeamReport.Provider value={setS}>
+      {children}
+      <div className={`tm-status${s.status === "refused" ? " refused" : ""}`} role="status" aria-live="polite">
+        {s.status === "idle" ? null : (
+          <>
+            <Icon name={s.status === "ok" ? "check" : "alert"} size={14} />
+            <span>{s.message}</span>
+          </>
+        )}
+      </div>
+    </TeamReport.Provider>
+  );
+}
+
+/** Run a team server action, keep its outcome beside the form and in the page's status region. */
+function useTeamAct(act: (prev: TeamFormState, fd: FormData) => Promise<TeamFormState>) {
+  const report = useContext(TeamReport);
+  const [state, setState] = useState<TeamFormState>(IDLE);
+  const run = async (fd: FormData) => {
+    const r = await act(IDLE, fd);
+    setState(r);
+    report(r);
+  };
+  return [state, run] as const;
+}
+
+/** One sentence after an act, beside the form that did it (visual: the page's status region announces it). */
+function Outcome({ state, id }: { state: TeamFormState; id?: string }) {
+  if (state.status === "idle") return null;
+  return (
+    <span id={id} key={state.at} className={`tm-out ${state.status}`}>
       <Icon name={state.status === "ok" ? "check" : "alert"} size={13} />
       {state.message}
     </span>
@@ -25,15 +66,15 @@ function Outcome({ state, id }: { state: TeamFormState; id?: string }) {
  * calls the invite-member Edge Function with the owner's own session; the address is judged by the database.
  */
 export function InviteForm({ expiryDays }: { expiryDays: number }) {
-  const [state, action] = useActionState(inviteAction, IDLE);
+  const [state, run] = useTeamAct(inviteAction);
   const [role, setRole] = useState<Role>("reviewer");
   const ids = { email: useId(), role: useId(), out: useId(), hint: useId() };
   return (
-    <form action={action} className="tm-invite" aria-describedby={ids.hint}>
+    <form action={run} className="tm-invite" aria-describedby={ids.hint}>
       <div className="tm-field grow">
         <label htmlFor={ids.email}>Work email</label>
         <input id={ids.email} name="email" type="email" required maxLength={254} autoComplete="off" spellCheck={false} placeholder="name@yourcompany.com"
-               aria-describedby={ids.out} aria-invalid={state.status === "refused" ? true : undefined} />
+               aria-describedby={state.status === "idle" ? undefined : ids.out} aria-invalid={state.status === "refused" ? true : undefined} />
       </div>
       <div className="tm-field">
         <label htmlFor={ids.role}>Role</label>
@@ -59,12 +100,12 @@ export function InviteForm({ expiryDays }: { expiryDays: number }) {
 
 /** A member's role: the three roles, each disabled with the database's reason when it would be refused. */
 export function RoleForm({ userId, email, current, actions }: { userId: string; email: string; current: Role; actions: MemberActions }) {
-  const [state, action] = useActionState(teamAction, IDLE);
+  const [state, run] = useTeamAct(teamAction);
   const [role, setRole] = useState<Role>(current);
   const id = useId();
   const blocked = actions.roles.find((r) => r.disabled === "last_owner") ? BLOCKED_REASON.last_owner : null;
   return (
-    <form action={action} className="tm-role">
+    <form action={run} className="tm-role">
       <input type="hidden" name="op" value="role" />
       <input type="hidden" name="id" value={userId} />
       <label htmlFor={id} className="sr-only">
@@ -78,10 +119,7 @@ export function RoleForm({ userId, email, current, actions }: { userId: string; 
           </option>
         ))}
       </select>
-      {role !== current ? (
-        <SubmitButton className="btn small primary">Save</SubmitButton>
-      ) : null}
-      {blocked && role === current ? <span className="tm-why">Only owner</span> : null}
+      {role !== current ? <SubmitButton className="btn small primary">Save</SubmitButton> : null}
       <Outcome state={state} />
     </form>
   );
@@ -96,10 +134,10 @@ export function TeamActionButton({ op, id, label, confirmText, tone = "plain", d
   tone?: "plain" | "danger";
   disabledReason?: string | null;
 }) {
-  const [state, action] = useActionState(teamAction, IDLE);
+  const [state, run] = useTeamAct(teamAction);
   return (
     <form
-      action={action}
+      action={run}
       className="tm-act"
       onSubmit={(e) => {
         if (confirmText && !window.confirm(confirmText)) e.preventDefault();
