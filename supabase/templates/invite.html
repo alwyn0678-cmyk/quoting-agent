@@ -1,9 +1,10 @@
 <!--
   QuoteAgent's invite email (dashboard Stage 5, migration 0045). The link carries a one-time token hash to the dashboard's
-  own /auth/callback, which sends the invitee to an accept page; the token is verified server-side only when they press
-  Accept (a same-origin POST — a mail scanner's GET never uses it up), and the session goes into cookies: no access token
-  ever travels in a URL. The host is the project's Site URL, never a caller's redirect. The company and the inviter are
-  display data the invite-member function passes from the database (plain text only); nothing reads them back.
+  own /auth/callback, which moves it into a short-lived httpOnly cookie and sends the invitee to an accept page whose URL
+  carries no token; the token is verified server-side only when they press Accept (a same-origin POST — a mail scanner's
+  GET never uses it up), and the session goes into cookies: no access token ever travels in a URL. The host is the
+  project's Site URL, never a caller's redirect. The company and the inviter are display data the invite-member function
+  sets from the database (plain text only); nothing reads them back for a decision.
   Local: supabase/config.toml [auth.email.template.invite]. Hosted: paste this into Authentication → Email Templates →
   Invite user (docs/setup/dashboard-stage5-deploy.md).
 -->

@@ -1,21 +1,24 @@
 import Link from "next/link";
+import { cookies } from "next/headers";
 import { createSupabaseServerClient } from "../../../lib/supabase/server";
 import { INVITE_TOKEN } from "../../../src/lib/team";
+import { INVITE_COOKIE } from "../../../src/lib/invite-cookie";
 import { Icon, Logo } from "../../components/Icon";
 
 export const dynamic = "force-dynamic";
 
-type Params = { token_hash?: string | string[]; signed_in?: string | string[] };
+type Params = { signed_in?: string | string[] };
 const first = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
 
 /**
- * The invitation's landing (dashboard Stage 5): the emailed link brings the invitee here, and nothing is used up until they
- * press Accept — a same-origin POST to /auth/accept/confirm verifies the one-time token. A browser already signed in is
- * asked to sign out first (it is never switched to another account silently).
+ * The invitation's landing (dashboard Stage 5): /auth/callback brings the invitee here with the emailed link's token in a
+ * short-lived httpOnly cookie (this URL carries none), and nothing is used up until they press Accept — a same-origin POST
+ * to /auth/accept/confirm verifies the token from that cookie. A browser already signed in is asked to sign out first (it
+ * is never switched to another account silently).
  */
 export default async function AcceptPage({ searchParams }: { searchParams: Promise<Params> }) {
   const params = await searchParams;
-  const tokenHash = first(params.token_hash) ?? "";
+  const tokenHash = (await cookies()).get(INVITE_COOKIE)?.value ?? "";
   const supabase = await createSupabaseServerClient();
   const {
     data: { user },
@@ -52,7 +55,6 @@ export default async function AcceptPage({ searchParams }: { searchParams: Promi
             <h1 className="state-title">Join your team on QuoteAgent</h1>
             <p>You were invited to your company&apos;s quote desk. Accept to sign in — your company and role come from the invitation.</p>
             <form action="/auth/accept/confirm" method="post" className="state-acts">
-              <input type="hidden" name="token_hash" value={tokenHash} />
               <button type="submit" className="btn primary">
                 <Icon name="check" size={14} />
                 Accept the invitation
