@@ -3,61 +3,90 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { LANGUAGES, phrase } from "../../../../packages/core/src/draft/phrasebook.js";
 import {
-  customerAddress, customerKey, customerMailbox, customerName, customersHref, draftLanguage, historyHref, parseCustomerList, parseCustomerPage,
-  senderSpelling, sinceLabel,
+  customerAddress, customerAddressFromSendTo, customerKey, customerKeyFromSendTo, customerMailbox, customerName, customersHref, draftLanguage, historyHref,
+  parseCustomerList, parseCustomerPage, PG_SPACE, senderSpelling, sinceLabel,
 } from "./customers.js";
 
 const MIGRATION_0044 = readFileSync(join(__dirname, "../../../../supabase/migrations/0044_customers_search.sql"), "utf8");
 
-describe("customers — the sender rule (the database's, mirrored)", () => {
-  /** The same table as supabase/tests/dash_customers_search.sql §1: [header, address, spelling, name]. */
-  const SENDER_CASES: [string, string | null, string | null, string | null][] = [
-    ["Jane Doe <Jane.Doe@Acme.example>", "jane.doe@acme.example", "Jane.Doe@Acme.example", "Jane Doe"],
-    ["jane.doe@acme.example", "jane.doe@acme.example", "jane.doe@acme.example", null],
-    ['"Doe, Jane" <JANE.DOE@ACME.EXAMPLE>', "jane.doe@acme.example", "JANE.DOE@ACME.EXAMPLE", "Doe, Jane"],
-    ["  Jane   Doe   <  jane.doe@acme.example  >  ", "jane.doe@acme.example", "jane.doe@acme.example", "Jane Doe"],
-    ["Jane Doe <jane.doe+quotes@acme.example>", "jane.doe+quotes@acme.example", "jane.doe+quotes@acme.example", "Jane Doe"],
-    ["Zoë Müller <zoe@muller.example>", "zoe@muller.example", "zoe@muller.example", "Zoë Müller"],
-    ["ZOË@MÜLLER.EXAMPLE", "zoË@mÜller.example", "ZOË@MÜLLER.EXAMPLE", null],
-    ["zoë@müller.example", "zoë@müller.example", "zoë@müller.example", null],
-    ["Mr. X <x@Sub.Domain.EXAMPLE>", "x@sub.domain.example", "x@Sub.Domain.EXAMPLE", "Mr. X"],
-    ["Two <a@x.example> <b@y.example>", "b@y.example", "b@y.example", "Two <a@x.example>"],
-    ["a@x.example <b@y.example> trailing>", null, null, null],
-    ["not an address", null, null, null],
-    ["Jane <jane@acme>", null, null, null],
-    ["<>", null, null, null],
-    ["", null, null, null],
-  ];
+const PROOF = readFileSync(join(__dirname, "../../../../supabase/tests/dash_customers_search.sql"), "utf8");
+/** A JSON document the SQL proof holds between $tag$ markers — ONE source for the database's proof and this test. */
+const fromProof = <T,>(tag: string): T => JSON.parse(new RegExp(`\\$${tag}\\$\\n([\\s\\S]*?)\\n\\$${tag}\\$`).exec(PROOF)![1]!) as T;
 
-  it("display names, case and surrounding space never split a customer; plus tags, non-ASCII case and bad headers never merge one", () => {
-    for (const [raw, address, spelling, name] of SENDER_CASES) {
-      expect(customerAddress(raw), raw).toBe(address);
-      expect(senderSpelling(raw), raw).toBe(spelling);
-      expect(customerName(raw), raw).toBe(name);
+interface SenderCase {
+  raw?: string;
+  pre?: string;
+  rep?: string;
+  times?: number;
+  post?: string;
+  address: string | null;
+  spelling: string | null;
+  name: string | null;
+  key: string | null;
+}
+const CASES = fromProof<SenderCase[]>("cases").map((c) => {
+  const header = c.raw ?? `${c.pre ?? ""}${(c.rep ?? "").repeat(c.times ?? 0)}${c.post ?? ""}`;
+  // the proof writes a 320-octet address as "…(320 octets)" and its spelling as "same": the header, lowercased / as is
+  const address = c.address?.endsWith("(320 octets)") ? header.replace(/[A-Z]/g, (x) => x.toLowerCase()) : c.address;
+  const spelling = c.spelling === "same" ? header : c.spelling;
+  return { header, address, spelling, name: c.name, key: c.key };
+});
+const short = (s: string) => (s.length > 40 ? `${s.slice(0, 20)}…(${s.length})` : JSON.stringify(s));
+
+describe("customers — the sender rule: the database's case table, read from its proof", () => {
+  it("the proof's table is the one case table (it holds the edge cases: U+FEFF, U+00A0, U+0085, U+001C, 320 octets)", () => {
+    expect(CASES.length).toBeGreaterThanOrEqual(24);
+    const headers = CASES.map((c) => c.header);
+    expect(headers.some((h) => h.startsWith(String.fromCodePoint(0xfeff)))).toBe(true);
+    expect(headers.some((h) => h.includes(String.fromCodePoint(0x1c)))).toBe(true);
+    expect(CASES.some((c) => c.address !== null && new TextEncoder().encode(c.address).length === 320)).toBe(true);
+  });
+
+  it("the whitespace the parse trims and refuses is the database's \\s, exactly (the proof checks it on the database)", () => {
+    expect([...PG_SPACE]).toEqual(fromProof<number[]>("spaces"));
+  });
+
+  it("every case: the address, how it was written, the display name and the key — as the database derives them", async () => {
+    for (const c of CASES) {
+      expect(customerAddress(c.header), short(c.header)).toBe(c.address);
+      expect(senderSpelling(c.header), short(c.header)).toBe(c.spelling);
+      expect(customerName(c.header), short(c.header)).toBe(c.name);
+      expect(c.address === null ? null : await customerKey(c.address), short(c.header)).toBe(c.key);
     }
     expect(customerAddress(null)).toBeNull();
     expect(customerName(null)).toBeNull();
   });
 
+  it("an address over 320 octets is no customer, counted in octets (a 107-character CJK address is 321)", () => {
+    const cjk = (n: number) => `${"漢".repeat(n)}@x.example`;
+    expect(customerAddress(cjk(103))).not.toBeNull(); // 309 + 10 octets
+    expect(customerAddress(cjk(104))).toBeNull(); // 312 + 10 = 322
+  });
+
+  it("the review screen's link: the database's send_to, A–Z lowercased — a leading U+FEFF stays (JavaScript's trim would drop it)", async () => {
+    const bom = String.fromCodePoint(0xfeff);
+    const row = CASES.find((c) => c.header.startsWith(bom))!;
+    expect(row.key).not.toBeNull();
+    // what the database stores for this sender's request: send_to keeps the U+FEFF (not whitespace to Postgres)
+    expect(customerAddressFromSendTo(`${bom}Jane.Doe@Acme.example`)).toBe(`${bom}jane.doe@acme.example`);
+    expect(await customerKeyFromSendTo(`${bom}Jane.Doe@Acme.example`)).toBe(row.key);
+    expect(`${bom}Jane.Doe@Acme.example`.trim()).toBe("Jane.Doe@Acme.example"); // the trap: JS trim removes it
+    expect(await customerKeyFromSendTo(null)).toBeNull();
+    expect(await customerKeyFromSendTo(`${"a".repeat(311)}@x.example`)).toBeNull();
+  });
+});
+
+describe("customers — the rule beyond the table", () => {
   it("only the ASCII letters A–Z are lowercased (the same in the database whatever its collation)", () => {
     expect(customerAddress("ÅSA@ÖRESUND.EXAMPLE")).toBe("Åsa@Öresund.example");
     expect(customerAddress("İ@EXAMPLE.COM")).toBe("İ@example.com");
   });
-
   it("a display name is collapsed, unquoted and cut at 120 characters (code points, as the database counts them)", () => {
     expect(customerName('"  Doe,\n\tJane  " <j@d.example>')).toBe("Doe, Jane");
     const long = "😀".repeat(130);
     expect([...customerName(`${long} <j@d.example>`)!].length).toBe(120);
     expect(customerName(" <j@d.example>")).toBeNull();
   });
-
-  it("the key: the first 32 hex of the address's SHA-256 — the database's keys, character for character", async () => {
-    expect(await customerKey("jane.doe@acme.example")).toBe("7f0da4d2d19e78ed57e07f9f61e86546");
-    expect(await customerKey("jane.doe+quotes@acme.example")).toBe("b6bb7468fc86fd8f6b232269d2b4c4c0");
-    expect(await customerKey("zoe@muller.example")).toBe("260b8ce431ad7f81c07e50496e66ef2f");
-    expect(await customerKey("zoë@müller.example")).toBe("c14558b13d303a3117ad53c6e9d8eab4");
-  });
-
   it("the plus-addressed mailbox is a hint, never the identity", () => {
     expect(customerMailbox("jane.doe+quotes@acme.example")).toBe("jane.doe@acme.example");
     expect(customerMailbox("jane.doe@acme.example")).toBe("jane.doe@acme.example");
@@ -126,6 +155,16 @@ describe("customers — the payloads keep exactly the keys this page knows (fail
     expect(page.history.items[0]!.quote).toEqual({ total_minor: "98050", currency: "USD", options: 1, valid_until: "2026-12-06" });
     expect(page.history.items[1]!.subject).toBe("<b>LCL</b>"); // text, rendered as text
     expect(JSON.stringify(page)).not.toMatch(/buy|margin/);
+  });
+
+  it("no customer the database lists is dropped: every case-table address parses (U+FEFF, 320 octets of é); 321 octets does not", () => {
+    const listed = [...new Set(CASES.flatMap((c) => (c.address === null ? [] : [c.address])))];
+    const items = listed.map((address, i) => summary({ address, key: i.toString(16).padStart(32, "0") }));
+    const list = parseCustomerList({ total: items.length, unreadable: 0, offset: 0, limit: 50, items })!;
+    expect(list.items.map((x) => x.address)).toEqual(listed);
+    expect(listed.some((a) => a.startsWith(String.fromCodePoint(0xfeff)))).toBe(true);
+    const over = parseCustomerList({ total: 1, unreadable: 0, offset: 0, limit: 50, items: [summary({ address: `${"é".repeat(156)}@x.example` })] })!;
+    expect(over.items).toEqual([]);
   });
 
   it("a malformed total or currency drops that history row, never the page", () => {

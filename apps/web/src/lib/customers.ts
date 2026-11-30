@@ -6,26 +6,61 @@
  * row is dropped, never the page). customers.test.ts runs the database's own case table.
  *
  * The sender rule — one customer per ADDRESS:
- *   - the address is the one a reply goes to (send_to, 0031; sendRecipient here): the last <…> group, else the bare header;
+ *   - the address is the one a reply goes to (the database's send_to, 0031): the last <…> group, else the bare header,
+ *     trimmed of the database's own whitespace (PG_SPACE — not JavaScript's \s, which differs);
  *   - its ASCII letters A–Z are lowercased: "Jane.Doe@Acme.example" and "jane.doe@acme.example" are one customer;
  *   - nothing else is merged: a plus tag (jane+quotes@) is another address (shown as "possibly the same mailbox"), dots stay,
  *     a non-ASCII letter keeps its case, and the display name is never part of the identity;
- *   - a header with no readable address is no customer: those requests are counted, not listed.
- * The page's key is the first 32 hex of the address's SHA-256, so addresses stay out of URLs and logs.
+ *   - a header with no readable address — or one over 320 octets — is no customer: those requests are counted, not listed.
+ * The page's key is the first 32 hex of the address's SHA-256, so addresses stay out of URLs and logs. The review screen
+ * builds it from the database's own send_to (customerKeyFromSendTo), never from this mirror.
  */
-import { sendRecipient } from "./dashboard";
 import { dayMonthYear } from "./fields";
 import { LANGUAGES, type Language } from "./settings";
 
+/** Postgres's \s on the database's ctype: the code points the address parse trims and refuses. JavaScript's \s is not
+ *  this set (it has U+FEFF; it lacks U+001C–U+001F and U+0085). The proof checks this list against the database, and
+ *  customers.test.ts checks it against the proof. */
+export const PG_SPACE: readonly number[] = [
+  9, 10, 11, 12, 13, 28, 29, 30, 31, 32, 133, 160, 5760, 8192, 8193, 8194, 8195, 8196, 8197, 8198, 8199, 8200, 8201, 8202, 8232, 8233, 8239, 8287, 12288,
+];
+const SP = PG_SPACE.map((c) => `\\u{${c.toString(16)}}`).join("");
+const TRIM = new RegExp(`^[${SP}]+|[${SP}]+$`, "gu");
+const ADDRESS = new RegExp(`^[^@${SP}<>]+@[^@${SP}<>]+\\.[^@${SP}<>]+$`, "u");
+/** The longest address that is a customer, in UTF-8 octets (the database's bound). */
+export const ADDRESS_MAX_OCTETS = 320;
+const octets = (s: string) => new TextEncoder().encode(s).length;
+
 /** How the sender wrote the address (case kept), or null when the header holds none. The database's sender_spelling. */
 export function senderSpelling(from: string | null): string | null {
-  return sendRecipient(from);
+  if (from === null) return null;
+  const m = /^(.*)<([^<>]*)>([^<>]*)$/su.exec(from);
+  let a: string;
+  if (m) a = m[2]!.replace(TRIM, "");
+  else if (/[<>]/.test(from)) return null;
+  else a = from.replace(TRIM, "");
+  return ADDRESS.test(a) && octets(a) <= ADDRESS_MAX_OCTETS ? a : null;
 }
+
+const lowerAscii = (s: string) => s.replace(/[A-Z]/g, (c) => c.toLowerCase());
 
 /** The customer's identity: the address with A–Z lowercased (only ASCII, as the database does). */
 export function customerAddress(from: string | null): string | null {
   const a = senderSpelling(from);
-  return a === null ? null : a.replace(/[A-Z]/g, (c) => c.toLowerCase());
+  return a === null ? null : lowerAscii(a);
+}
+
+/** The customer from the database's own parse of a request's sender (its send_to column): A–Z lowercased, at most 320
+ *  octets — so the review screen links to exactly the customer the database lists, whatever the header holds. */
+export function customerAddressFromSendTo(sendTo: string | null): string | null {
+  if (sendTo === null) return null;
+  return octets(sendTo) <= ADDRESS_MAX_OCTETS ? lowerAscii(sendTo) : null;
+}
+
+/** The key of a request's customer, from the database's send_to (null when it is no customer). */
+export async function customerKeyFromSendTo(sendTo: string | null): Promise<string | null> {
+  const a = customerAddressFromSendTo(sendTo);
+  return a === null ? null : customerKey(a);
 }
 
 const spaces = (s: string) => s.replace(/[\t\n\v\f\r ]+/g, " ").replace(/^ +| +$/g, "");
@@ -117,7 +152,7 @@ export const KEY = /^[0-9a-f]{32}$/;
 const key = (x: unknown): string => (typeof x === "string" && KEY.test(x) ? x : fail());
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const uuid = (x: unknown): string => (typeof x === "string" && UUID.test(x) ? x : fail());
-const address = (x: unknown): string => (typeof x === "string" && x.length <= 320 && /^[^@\s<>]+@[^@\s<>]+\.[^@\s<>]+$/.test(x) ? x : fail());
+const address = (x: unknown): string => (typeof x === "string" && ADDRESS.test(x) && octets(x) <= ADDRESS_MAX_OCTETS ? x : fail());
 const mode = (x: unknown): string => (typeof x === "string" && /^[A-Z]{2,10}$/.test(x) ? x : fail());
 const modeOrNull = (x: unknown): string | null => (x === null ? null : mode(x));
 const language = (x: unknown): Language => ((LANGUAGES as readonly unknown[]).includes(x) ? (x as Language) : fail());

@@ -2,7 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { createSupabaseServerClient } from "../../../lib/supabase/server";
 import { brushFields, extractionFields } from "../../../src/lib/brush";
-import { customerAddress, customerHref, customerKey } from "../../../src/lib/customers";
+import { customerHref, customerKeyFromSendTo } from "../../../src/lib/customers";
 import {
   getRequestForTenant, listRequestsForTenant, navCountsForTenant, pageIndex, pageSummary, param, tabCountsForTenant,
   type ListOptions, type QuoteV2View, type RequestView,
@@ -124,9 +124,9 @@ export async function ReviewScreen({ tab, searchParams }: { tab: ReviewTab; sear
   const summary = `${pageSummary(page, t.noun === "active" ? "active request" : `${t.noun} request`)}${tab !== "archive" ? ` · ${tabCounts.awaiting} awaiting` : ""}`;
 
   const r = selected;
-  // the sender's customer page (the database's key for the same address — customers.ts mirrors 0044's rule)
-  const senderAddress = r ? customerAddress(r.from_email) : null;
-  const senderKey = senderAddress ? await customerKey(senderAddress) : null;
+  // the sender's customer page, keyed from the database's own parse of the sender (send_to — what 0044's sender_spelling
+  // is), never from a JavaScript re-parse: a header with a U+FEFF would otherwise link to a customer that does not exist
+  const senderKey = r ? await customerKeyFromSendTo(r.send_to) : null;
   const q2 = r?.quote?.version === 2 ? r.quote : null;
   const snaps = snapshotSummary(provenance);
   const options = q2 ? optionsOf(q2, snaps.perOption, snaps.shared) : [];
