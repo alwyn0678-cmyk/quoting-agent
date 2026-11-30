@@ -133,7 +133,7 @@
 -- Indexes: member_invitations (open address — unique; company; linked account); audit_log activity rows by company and
 -- time, by company + kind and by company + person (partial: activity rows only); escalated unarchived requests.
 -- activity_kind is IMMUTABLE and the three activity indexes are built on it: a later change to it must REINDEX them.
--- Proofs: supabase/tests/dash_team_invitations.sql, dash_alerts_activity.sql (mutation runs on every guard),
+-- Proofs: supabase/tests/dash_members_invitations.sql, dash_alerts_activity.sql (mutation runs on every guard),
 -- dash_activity_perf.sql (100,000 audit rows); matrices hardening_function_privileges.sql, hardening_table_privileges.sql;
 -- the two settings: dash_alerts_activity.sql §1. ASSUMPTIONS Q23–Q30.
 

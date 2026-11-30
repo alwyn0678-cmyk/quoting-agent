@@ -111,7 +111,7 @@ begin
     ('search_snippet',           false, false, false),
     ('search_hit',               false, false, false),
     -- (0045) the team, invitations, alerts and activity — the owner's acts and every member's reads, for the caller's own
-    -- company: SECURITY DEFINER, role-checked inside (dash_team_invitations.sql, dash_alerts_activity.sql). begin / resend
+    -- company: SECURITY DEFINER, role-checked inside (dash_members_invitations.sql, dash_alerts_activity.sql). begin / resend
     -- run AS THE OWNER (the invite-member Edge Function calls them with the owner's JWT), never as the service role.
     ('begin_invitation',         false, true,  false),
     ('resend_invitation',        false, true,  false),

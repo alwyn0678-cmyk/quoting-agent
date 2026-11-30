@@ -8,7 +8,7 @@ import {
 
 const ROOT = join(__dirname, "../../../..");
 const MIGRATION_0045 = readFileSync(join(ROOT, "supabase/migrations/0045_team_alerts_activity.sql"), "utf8");
-const PROOF = readFileSync(join(ROOT, "supabase/tests/dash_team_invitations.sql"), "utf8");
+const PROOF = readFileSync(join(ROOT, "supabase/tests/dash_members_invitations.sql"), "utf8");
 const HANDLER = readFileSync(join(ROOT, "supabase/functions/invite-member/handler.ts"), "utf8");
 
 /** A SQL literal from the proof's case table: '' is a quote; E'…' knows \t and \n. */

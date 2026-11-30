@@ -4,6 +4,123 @@ Per-phase audit trail (self-review + codex second-opinion + reconciliation). New
 
 ---
 
+## 2026-11-30 — dashboard Stage 5: Team, invitations (Edge Function), live updates, alerts and activity (migration 0045, not yet applied anywhere but a local stack)
+
+Built on a fresh branch in an isolated worktree on an isolated local stack (`quoting-agent-dash5`, every port +1300),
+supervised; not pushed. Each step was written test first and shown red. An independent review ran before the final gates;
+its findings are folded in below.
+
+**0045.** All new acts and reads are role-checked SECURITY DEFINER functions with a pinned `search_path`, for the caller's
+own company (`QA401` / `QA403` / `QA404` / `22023`; reasons as the error's hint).
+- **Members.**
+  - `set_member_role`, `remove_member`, `restore_member` are owner-only. The last active owner is never demoted or
+    removed (`QA409 last_owner`).
+  - Removal is reversible and immediate: a `profiles.removed_at` flag that `auth_tenant_id()` / `auth_role()` honour,
+    plus the member's `auth.sessions` deleted.
+- **Invitations.**
+  - `begin_invitation` / `resend_invitation` / `revoke_invitation`: one invitation per (company, address), at most one
+    open per address across companies.
+  - Limits: a 60 s cooldown, 20 sends per company per hour, 50 open.
+  - One generic `QA422` for another company's member, an account without a company, or another company's open
+    invitation.
+  - Binding happens in the database: triggers on `auth.users` link an account Auth marks invited, and bind it to its
+    invitation's company and role on its first confirmation. User metadata is never read.
+- **Alerts and activity.**
+  - `dashboard_alerts`: snapshots ending within N days in the company's days, and escalations waiting H hours. N and H
+    are two new versioned settings.
+  - `activity_feed`: allowlisted, keyset-paged on (time, seq), filtered by kind, person and local days, built from fixed
+    SQL fragments with every value bound.
+  - `audit_log` joins the Realtime publication.
+
+**invite-member.** The dashboard's server action calls it with the owner's own session token. The function:
+- needs a Bearer token, which Auth confirms (`getUser`);
+- runs the RPC as that owner;
+- only then uses the platform's service role for `inviteUserByEmail`, to the address the database returned, with the
+  company and inviter as display data;
+- answers in fixed sentences, and fails closed (`503`) on anything unknown.
+
+No secret is added.
+
+**Dashboard.**
+- `/team`: invite; change roles (only what the database would accept); remove and restore; resend and revoke.
+- `/activity`: one sentence per kind; filters in the URL; Older pages.
+- The shell's live centre replaces LiveRefresh:
+  - one Realtime channel on INSERT / UPDATE only;
+  - batched notifications: a toast and one polite live region at most every 10 s;
+  - an opt-in desktop notification with counts only;
+  - a polling fallback that says so.
+- Alerts on the Overview and in the bell; the two thresholds on Settings.
+- The invite link opens an accept page. A same-origin POST verifies the token.
+
+**Red first.**
+- `dash_members_invitations.sql` failed on a stack without 0045.
+- `dash_alerts_activity.sql` failed with its functions dropped.
+- The 14 → 16 Deno tests were shown to have teeth by 11 of 11 handler mutations.
+- Every web library test failed before its module existed: team, alerts, activity, notify, settings, roles, nav, the
+  auth routes, modal.
+
+**Found by the browser run on the real build.**
+- **Auth inserts an invited account first and sets `invited_at` in a second statement.** The insert-only link never
+  linked it, so the invitee signed in with no company. That was fail closed, but not working. The link now follows
+  `UPDATE OF invited_at`, proved by a case in Auth's order that failed red.
+- **The outcome of a remove or revoke vanished:** the row moved away and unmounted its form. The shell's flash note
+  clears itself through a server action, which refreshes the page at once, so it could not be reused. The Team page now
+  has its own single status region.
+
+**Independent review** (9 findings, none blocking). Each fix was written red first:
+- **Revoking left the emailed link working,** and a late click would strand the address. Revoke now deletes the
+  never-confirmed account Auth created, never a confirmed one or a member's (mutations M24–M26).
+- **The owner check ran before the company lock.** One lock is now taken in `team_owner` before the role is read
+  (VOLATILE); this also serialises the caps (a static check and M23).
+- **The invitee's address sat in audit rows,** which every member reads. Audit rows now name the invitation; owners
+  resolve the address through it (a mutation on its company scope).
+- **The invite link's GET used the token** (scanner prefetch, login CSRF). It now goes through an accept page and a
+  same-origin POST, and never replaces another signed-in session.
+- **The "7 days" copy outlived the link's ≤ 24 h.** The copy is honest now, with a "resend" cue.
+- **The removal message ignored `sessions_revoked`.** Messages now say what the database reported.
+- **Auth's own 429** is now mapped to the rate limit.
+- **The live region turned inert under the bell's panel.** It is portalled, and `inertOutside` leaves live regions
+  alone.
+- **The gateway's `verify_jwt` with asymmetric keys** is a deploy note.
+- Not changed: members reading `audit_log` directly (pre-existing; ASSUMPTIONS Q28).
+
+**Perf** (`dash_activity_perf.sql`, 100,000 audit rows plus 50,000 for another company). Every page answers in ≤ 6.2 ms
+(first page 2.7 ms, 30,000 rows deep 2.4 ms, a rare kind 5.7 ms), through the partial activity indexes.
+
+**Bytes.** Measured as every script and stylesheet a signed-in page loads, against the merged Stage 4 build:
+- JS about +10.7 KB raw / +3.2 KB gzip per route (`/` 256.7 → 259.9 KB gzip, `/inbox` 262.3 → 265.5);
+- CSS +10.2 KB raw / +2.6 KB gzip;
+- `/team` 260.7 KB and `/activity` 259.0 KB gzip.
+
+**Gates** (fresh isolated stack). All passed:
+- root vitest 2,201 tests, run after `git add`;
+- `typecheck`, `typecheck:trigger`, web tsc, and the production build with CI placeholders;
+- **52/52** SQL proofs;
+- `deno test` 16/16 and `deno check`;
+- `eval:replay` 85/85, `eval:ingest` 22/22, and `eval:ingest-e2e` / `eval:live-settings` the CI way;
+- `npm run trial` end to end (45 migrations);
+- **114/114** browser checks in our own headless Chromium. They cover:
+  - the invite through Mailpit, opened in a second browser;
+  - the role change on the next page;
+  - the last-owner refusal forced past the page;
+  - a revoked link that signs nobody in;
+  - a live request and an escalation in the other browser, and Realtime isolation between two companies;
+  - alerts;
+  - Activity's pages and filters;
+  - removal (signed out at once) and restore;
+  - no horizontal scroll at 390 / 1024 / 1440 in light and dark;
+  - no console error.
+
+For screenshots only, the seeded Dutch injection fixture was deleted from the local stack (another branch replaces it).
+
+**CI.** A `functions` job runs `deno test` and `deno check` (setup-deno v2.0.5, SHA-pinned). The root vitest never
+collects `supabase/functions`.
+
+**Not done here.** 0045, the function and the Auth settings on the hosted project are the owner's step
+(`docs/setup/dashboard-stage5-deploy.md`); so are stale FX / fuel alerts (P3a-2/3).
+
+---
+
 ## 2026-11-30 — dashboard Stage 4: independent review (1 blocker, 1 important, 6 more) — folded into 0044 before any live apply
 
 Each fix was written test first and shown red against the code as it stood.
