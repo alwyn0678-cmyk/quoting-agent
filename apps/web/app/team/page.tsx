@@ -5,7 +5,7 @@ import { navCountsForTenant } from "../../src/lib/dashboard";
 import { dayMonthYear } from "../../src/lib/fields";
 import { initials } from "../../src/lib/nav";
 import { canManageTeam, readRole, ROLE_LABEL, ROLE_SUMMARY, ROLES } from "../../src/lib/roles";
-import { BLOCKED_REASON, memberActions, readTeam, type Team } from "../../src/lib/team";
+import { BLOCKED_REASON, linkExpired, memberActions, readTeam, type Team } from "../../src/lib/team";
 import { AppShell } from "../components/AppShell";
 import { Icon } from "../components/Icon";
 import { InviteForm, RoleForm, TeamActionButton, TeamStatus } from "../components/team/TeamForms";
@@ -196,7 +196,14 @@ export default async function TeamPage() {
                               </td>
                               <td data-label="Invited by" className="tm-when">{i.invited_by_email ?? <span className="muted">Not recorded</span>}</td>
                               <td data-label="Expires" className="tm-when">
-                                {i.state === "expired" ? <span className="tg wrn">Expired</span> : dayMonthYear(i.expires_at)}
+                                {i.state === "expired" ? (
+                                  <span className="tg wrn">Expired</span>
+                                ) : (
+                                  <>
+                                    {dayMonthYear(i.expires_at)}
+                                    {linkExpired(i.last_sent_at, now) ? <small className="tm-stale">Emailed link expired — resend</small> : null}
+                                  </>
+                                )}
                               </td>
                               <td data-label="" className="tm-acts">
                                 {i.state === "pending" ? <TeamActionButton op="resend" id={i.id} label="Resend" /> : null}

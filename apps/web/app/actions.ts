@@ -9,8 +9,8 @@ import { createSupabaseServerClient } from "../lib/supabase/server";
 import { approveRequest, archiveRequest, unarchiveRequest, requeueRequest, type RpcCaller } from "../src/lib/approve";
 import { activateRateImport, activationState, getRateImport, rejectRateImport, rejectionReason } from "../src/lib/rates";
 import { describeSettingsError, docFromDraft, draftFromJson, updateCompanySettings, type SettingsFormState } from "../src/lib/settings";
-import { callInviteMember, describeTeamRefusal, readInviteForm, type InviteCall, type InviteResult } from "../src/lib/team";
-import { ROLES, ROLE_LABEL, type Role } from "../src/lib/roles";
+import { callInviteMember, describeTeamRefusal, readInviteForm, teamActMessage, type InviteCall, type InviteResult } from "../src/lib/team";
+import { ROLES, type Role } from "../src/lib/roles";
 
 /** Re-render every view a mutation can affect. */
 function revalidateAll(): void {
@@ -242,11 +242,5 @@ export async function teamAction(_prev: TeamFormState, formData: FormData): Prom
     console.error(`team ${op}: refused`, error.code, error.hint);
     return done("refused", describeTeamRefusal(error));
   }
-  const changed = (data as { changed?: unknown } | null)?.changed !== false;
-  const message =
-    op === "revoke" ? "Invitation revoked. The link in that email no longer gives access."
-    : op === "role" ? (changed ? `Role changed to ${ROLE_LABEL[role as Role]}. It applies from their next page.` : "That is already their role.")
-    : op === "remove" ? (changed ? "Member removed. They lost access at once and their sessions were ended." : "That member was already removed.")
-    : changed ? "Member restored. They can sign in again with their email." : "That member already has access.";
-  return done("ok", message);
+  return done("ok", teamActMessage(op, data, isRole(role) ? role : null));
 }

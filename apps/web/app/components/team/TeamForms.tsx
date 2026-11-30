@@ -73,7 +73,7 @@ export function InviteForm({ expiryDays }: { expiryDays: number }) {
     <form action={run} className="tm-invite" aria-describedby={ids.hint}>
       <div className="tm-field grow">
         <label htmlFor={ids.email}>Work email</label>
-        <input id={ids.email} name="email" type="email" required maxLength={254} autoComplete="off" spellCheck={false} placeholder="name@yourcompany.com"
+        <input id={ids.email} name="email" type="email" required maxLength={254} autoComplete="off" spellCheck={false} placeholder="name@company.example"
                aria-describedby={state.status === "idle" ? undefined : ids.out} aria-invalid={state.status === "refused" ? true : undefined} />
       </div>
       <div className="tm-field">
@@ -91,7 +91,8 @@ export function InviteForm({ expiryDays }: { expiryDays: number }) {
         Send invitation
       </SubmitButton>
       <p className="tm-hint" id={ids.hint}>
-        <b>{ROLE_LABEL[role]}:</b> {ROLE_SUMMARY[role].toLowerCase()}. The email&apos;s link works once; the invitation expires after {expiryDays} days.
+        <b>{ROLE_LABEL[role]}:</b> {ROLE_SUMMARY[role].toLowerCase()}. The email&apos;s link works once and expires within a day; Resend sends a
+        fresh one while the invitation is open ({expiryDays} days).
       </p>
       <Outcome state={state} id={ids.out} />
     </form>

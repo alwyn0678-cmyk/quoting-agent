@@ -31,13 +31,15 @@ export interface InertNode {
 
 /**
  * Makes everything outside `el` inert, up to `body`: at each level, the other children of el's ancestors (scripts and
- * styles are left alone, and so is anything already inert). Returns the undo, which removes only the marks it added.
+ * styles are left alone, and so is anything already inert — and a live region, which holds nothing to focus or click and
+ * must keep announcing: the shell's one polite region is portalled to <body> for this). Returns the undo, which removes
+ * only the marks it added.
  */
 export function inertOutside(el: InertNode, body: InertNode): () => void {
   const marked: InertNode[] = [];
   for (let node: InertNode = el; node !== body && node.parentElement; node = node.parentElement) {
     for (const sibling of Array.from(node.parentElement.children)) {
-      if (sibling === node || /^(SCRIPT|STYLE|LINK|TEMPLATE)$/.test(sibling.tagName) || sibling.hasAttribute("inert")) continue;
+      if (sibling === node || /^(SCRIPT|STYLE|LINK|TEMPLATE)$/.test(sibling.tagName) || sibling.hasAttribute("inert") || sibling.hasAttribute("aria-live")) continue;
       sibling.setAttribute("inert", "");
       marked.push(sibling);
     }

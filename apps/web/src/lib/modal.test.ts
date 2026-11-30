@@ -80,4 +80,18 @@ describe("modals — everything outside the open dialog is inert, and only what 
     undo();
     expect(t.app.hasAttribute("inert")).toBe(false);
   });
+  it("a live region beside the dialog (the shell's one polite region, portalled to <body>) stays announceable", () => {
+    const t = tree();
+    const attrs: Record<string, string> = { "aria-live": "polite" };
+    const live = {
+      tagName: "DIV", parentElement: t.body, children: [], hasAttribute: (n: string) => n in attrs,
+      setAttribute: (n: string, v: string) => void (attrs[n] = v), removeAttribute: (n: string) => void delete attrs[n],
+    } as InertNode;
+    const dialog = { tagName: "DIV", parentElement: t.body, children: [], hasAttribute: () => false, setAttribute() {}, removeAttribute() {} } as InertNode;
+    (t.body.children as InertNode[]).push(live, dialog);
+    const undo = inertOutside(dialog, t.body);
+    expect(t.app.hasAttribute("inert")).toBe(true);
+    expect(live.hasAttribute("inert")).toBe(false);
+    undo();
+  });
 });

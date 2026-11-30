@@ -63,8 +63,10 @@ export function LiveCenter({ mode = "instant", alerts }: { mode?: keyof typeof L
   const bell = useRef<HTMLButtonElement>(null);
   const uid = useId().replace(/:/g, "");
 
+  const [mounted, setMounted] = useState(false);
   // per-browser memory: when the bell was last opened, which alerts were seen, the desktop opt-in
   useEffect(() => {
+    setMounted(true);
     setSeenAt(store.get(SEEN_AT));
     try {
       setSeenAlerts(new Set(JSON.parse(store.get(SEEN_ALERTS) ?? "[]") as string[]));
@@ -274,10 +276,16 @@ export function LiveCenter({ mode = "instant", alerts }: { mode?: keyof typeof L
         ) : null}
         <span className={`bell-dot ${status}`} aria-hidden />
       </button>
-      {/* the one polite live region: a batch summary at most every 10 s */}
-      <div className="sr-only" aria-live="polite" aria-atomic="true">
-        {spoken}
-      </div>
+      {/* the one polite live region: a batch summary at most every 10 s. Portalled to <body>, beside any dialog, so it keeps
+          announcing while the bell's panel (or the palette) makes the page inert (modal.ts leaves live regions alone). */}
+      {mounted
+        ? createPortal(
+            <div className="sr-only" aria-live="polite" aria-atomic="true" data-live="notifications">
+              {spoken}
+            </div>,
+            document.body,
+          )
+        : null}
       {toast && !open ? (
         <div className="toast" key={toast.key}>
           <Icon name="bell" size={15} />

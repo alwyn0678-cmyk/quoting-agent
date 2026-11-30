@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
-  INVITE_EMAIL_PATTERN, INVITE_MESSAGES, callInviteMember, describeTeamRefusal, inviteAnswer, memberActions, normaliseInviteEmail, parseTeam, readInviteForm,
+  INVITE_EMAIL_PATTERN, INVITE_LINK_HOURS, INVITE_MESSAGES, INVITE_TOKEN, callInviteMember, describeTeamRefusal, inviteAnswer, linkExpired, memberActions, normaliseInviteEmail, parseTeam, readInviteForm, teamActMessage,
   type Team,
 } from "./team.js";
 
@@ -147,6 +147,25 @@ describe("the owner's forms and answers", () => {
     const down = async () => { throw new TypeError("fetch failed: ECONNREFUSED 10.0.0.1"); };
     expect(await callInviteMember(down, { url: "http://x", anonKey: "k", token: "t" }, { action: "resend", invitation_id: "5e450000-0000-4000-8000-0000000000a1" }))
       .toEqual({ ok: false, message: INVITE_MESSAGES.unavailable });
+  });
+  it("an invite link's token hash by shape; the emailed link's lifetime (24 h) is not the invitation's (7 days)", () => {
+    for (const ok of ["pkce_abc123", "5f0e9c1a2b", "a.b-c_d"]) expect(INVITE_TOKEN.test(ok), ok).toBe(true);
+    for (const bad of ["", "a b", "a<b>", "x".repeat(513), "a&type=recovery"]) expect(INVITE_TOKEN.test(bad), bad).toBe(false);
+    const now = new Date("2026-11-30T12:00:00Z");
+    expect(linkExpired("2026-11-29T12:00:00Z", now)).toBe(false);
+    expect(linkExpired("2026-11-29T11:59:59Z", now)).toBe(true);
+    expect(INVITE_LINK_HOURS).toBe(24);
+  });
+  it("an act's outcome says only what the database reported (the link killed, the sessions ended — or not)", () => {
+    expect(teamActMessage("revoke", { link_revoked: true }, null)).toBe("Invitation revoked. The link in that email no longer works.");
+    expect(teamActMessage("revoke", { link_revoked: false }, null)).toMatch(/may still sign them in.*no company/);
+    expect(teamActMessage("remove", { changed: true, sessions_revoked: true }, null)).toBe("Member removed. They lost access at once and were signed out everywhere.");
+    expect(teamActMessage("remove", { changed: true, sessions_revoked: false }, null)).toMatch(/lost access at once; .*within an hour/);
+    expect(teamActMessage("remove", { changed: false }, null)).toBe("That member was already removed.");
+    expect(teamActMessage("role", { changed: true }, "viewer")).toBe("Role changed to Viewer. It applies from their next page.");
+    expect(teamActMessage("role", { changed: false }, "viewer")).toBe("That is already their role.");
+    expect(teamActMessage("restore", { changed: true }, null)).toBe("Member restored. They can sign in again with their email.");
+    expect(teamActMessage("restore", null, null)).toBe("Member restored. They can sign in again with their email.");
   });
   it("the team RPCs' refusals in plain English, by code and hint", () => {
     expect(describeTeamRefusal({ code: "QA409", hint: "last_owner" })).toMatch(/at least one owner/);

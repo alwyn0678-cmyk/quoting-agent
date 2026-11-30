@@ -149,6 +149,17 @@
 .al-quiet { display: flex; align-items: flex-start; gap: 8px; margin: 0 0 14px; font-size: 12.5px; line-height: 1.5; color: var(--t-3); }
 .al-quiet svg.i { margin-top: 2px; color: var(--acc); }
 
+.tm-stale { display: block; font-size: 11px; color: var(--wrn); }
+
+/* the invitation's accept page (a same-origin POST verifies the emailed token) */
+.state.accept { max-width: 440px; }
+.accept-mark { margin-bottom: 6px; }
+.accept-mark .logo { border-radius: 8px; }
+.state.accept p b { color: var(--t-1); font-weight: 600; overflow-wrap: anywhere; }
+.state.accept .btn { min-height: 38px; padding: 0 16px; }
+.state.accept .btn.primary { width: auto; }
+.accept-note { font-size: 12px !important; }
+
 /* the Team page's one status region: the outcome of the last act, even when its row moved away (removed, restored,
    revoked); one polite region for the page, the forms' inline outcomes are visual only */
 .tm-status:empty { display: none; }

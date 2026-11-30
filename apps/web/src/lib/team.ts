@@ -25,6 +25,18 @@ export function normaliseInviteEmail(raw: string): string | null {
   return a.length >= 6 && a.length <= 254 && INVITE_EMAIL.test(a) ? a.toLowerCase() : null;
 }
 
+/** An invite link's one-time token hash, by shape (Auth's are hex or "pkce_…"); anything else is refused unread. */
+export const INVITE_TOKEN = /^[A-Za-z0-9_.-]{1,512}$/;
+
+/** How long Auth keeps an emailed link valid: its email OTP expiry — 24 hours at most on Supabase (the deploy note sets
+ *  the hosted project to it; the local stack uses 1 hour). The invitation itself stays open longer (7 days, resendable). */
+export const INVITE_LINK_HOURS = 24;
+
+/** The last email's link has certainly expired: a Resend sends a fresh one. */
+export function linkExpired(lastSentAt: string, now: Date): boolean {
+  return now.getTime() - Date.parse(lastSentAt) > INVITE_LINK_HOURS * 3_600_000;
+}
+
 // ── team_overview ─────────────────────────────────────────────────────────────────────────────────────────────────────
 export interface Member {
   user_id: string;
@@ -217,6 +229,28 @@ export async function callInviteMember(fetchFn: Fetch, where: { url: string; ano
     body = null;
   }
   return inviteAnswer(res.status, body);
+}
+
+/** An accepted act in one sentence — saying only what the database reported (revoke_invitation's link_revoked,
+ *  remove_member's sessions_revoked), never more. */
+export function teamActMessage(op: "revoke" | "role" | "remove" | "restore", data: unknown, role: Role | null): string {
+  const d = obj(data) ? data : {};
+  const changed = d.changed !== false;
+  switch (op) {
+    case "revoke":
+      return d.link_revoked === true
+        ? "Invitation revoked. The link in that email no longer works."
+        : "Invitation revoked. Its link may still sign them in, but with no company and no access.";
+    case "role":
+      return changed && role ? `Role changed to ${ROLE_LABEL[role]}. It applies from their next page.` : "That is already their role.";
+    case "remove":
+      if (!changed) return "That member was already removed.";
+      return d.sessions_revoked === true
+        ? "Member removed. They lost access at once and were signed out everywhere."
+        : "Member removed. They lost access at once; their open sign-ins end when they expire (within an hour).";
+    case "restore":
+      return changed ? "Member restored. They can sign in again with their email." : "That member already has access.";
+  }
 }
 
 /** set_member_role / remove_member / restore_member / revoke_invitation refusals, by code and hint. */
