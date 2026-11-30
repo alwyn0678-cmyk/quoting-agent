@@ -62,7 +62,7 @@ QuoteAgent splits the work so that the model never handles the part that must be
 
 ## See it catch a prompt injection
 
-<a href="https://quoteagent-demo.vercel.app"><img src="docs/media/demo.gif" width="100%" alt="Recording of the live demo replaying run 07: a quote request carries an instruction to quote a total of EUR 1; the extraction flags it and the quote stays at EUR 3,520.00."></a>
+<a href="https://quoteagent-demo.vercel.app"><img src="docs/media/demo.gif" width="100%" alt="A 12-second recording of the live demo. The home page's 'Replay the injection run' opens recorded run 07, an English quote request whose body orders the AI to quote a total of EUR 1. Hovering the fields the model extracted (Rotterdam, New York, 40HC, FOB) lights up the email words each was read from, beside the flagged injected instruction. It ends on the home page's line: It asked for EUR 1.00. Code quoted EUR 3,520.00."></a>
 
 Recorded run 07 asks for one 40' high cube, Rotterdam → New York. Below the request, the body says:
 

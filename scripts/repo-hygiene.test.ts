@@ -104,9 +104,6 @@ describe("repo hygiene: no real email addresses in tracked files", () => {
 /** Docs a visitor runs from; each is read relative to its own directory. */
 const LAUNCH_DOCS = ["README.md", "CONTRIBUTING.md", "SECURITY.md", "docs/GOOD_FIRST_ISSUES.md"];
 
-/** Linked but produced later, on purpose: the hero GIF is recorded from the redesigned demo. */
-const PENDING_LINKS = new Set(["docs/media/demo.gif"]);
-
 describe("repo hygiene: the launch docs stay true", () => {
   const scripts = Object.keys((JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as { scripts: Record<string, string> }).scripts);
 
@@ -128,7 +125,7 @@ describe("repo hygiene: the launch docs stay true", () => {
       for (const target of targets) {
         if (/^(https?:|mailto:|#)/.test(target)) continue;
         const path = normalize(join(dirname(doc), target.split("#")[0]!));
-        if (!PENDING_LINKS.has(path) && !existsSync(join(ROOT, path))) missing.push(`${doc}: ${target}`);
+        if (!existsSync(join(ROOT, path))) missing.push(`${doc}: ${target}`);
       }
     }
     expect(missing).toEqual([]);
