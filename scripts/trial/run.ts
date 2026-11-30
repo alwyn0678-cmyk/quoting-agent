@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { readLocalStack, TrialError, webEnv, type Exec, type LocalStack } from "./local-stack.js";
-import { admin, createTrialLogin, REPO, seedQuotes, TRIAL_EMAIL, TRIAL_PASSWORD, uploadG03, waitForApi } from "./seed.js";
+import { admin, createTrialLogin, REPO, seedQuotes, TRIAL_EMAIL, TRIAL_PASSWORD, TRIAL_SHEET, uploadRateSheet, waitForApi } from "./seed.js";
 
 /**
  * `npm run trial` — the whole product on this machine, against a LOCAL Supabase stack only, with no API key
@@ -15,7 +15,7 @@ import { admin, createTrialLogin, REPO, seedQuotes, TRIAL_EMAIL, TRIAL_PASSWORD,
  *   2. start the stack if needed, then `supabase db reset` (every migration + the seed);
  *   3. a reviewer login for the seeded tenant;
  *   4. six recorded quote requests through the real pipeline (replayed model responses) and stores;
- *   5. golden rate sheet G03 through the rates CLI's --upload, waiting for activation;
+ *   5. golden rate sheet G10 (an English carrier workbook) through the rates CLI's --upload, waiting for activation;
  *   6. the dashboard (apps/web, next dev) on a free port, wired to the local stack by process env.
  * Flags: --no-web (stop after 5), --reset-only (stop after 2).
  */
@@ -119,11 +119,11 @@ export async function runTrial(argv: readonly string[], deps: TrialDeps): Promis
     out(`      priced as of the emails' recorded date (${[...new Set(seeded.map((s) => s.asOf))].join(", ")}), as the golden set is — so their validity dates are in the past; that is the recorded world, not a bug`);
 
     // ── 5. Rate sheet ──
-    step(5, "A carrier rate sheet waiting for activation (golden sheet G03, through `rates import --upload`)");
-    const g03 = await uploadG03(stack);
-    for (const line of g03.report.filter((l) => /^(status:|warnings|tariffs:| {4}INGEST_| {4}elbkai-)/.test(l))) out(`      ${line.trim()}`);
-    const stored = /stored (\w+)/.exec(g03.report.find((l) => l.startsWith("uploaded:")) ?? "")?.[1] ?? "?";
-    ok(`stored ${stored} as import ${g03.importId} — waiting for a reviewer to acknowledge the warnings and activate it`);
+    step(5, `A carrier rate sheet waiting for activation (golden sheet ${TRIAL_SHEET.golden}, through \`rates import --upload\`)`);
+    const sheet = await uploadRateSheet(stack);
+    for (const line of sheet.report.filter((l) => /^(status:|warnings|tariffs:| {4}INGEST_)/.test(l) || l.startsWith(`    ${TRIAL_SHEET.tariffPrefix}`))) out(`      ${line.trim()}`);
+    const stored = /stored (\w+)/.exec(sheet.report.find((l) => l.startsWith("uploaded:")) ?? "")?.[1] ?? "?";
+    ok(`stored ${stored} as import ${sheet.importId} — waiting for a reviewer to acknowledge the warning and activate it`);
 
     if (noWeb) {
       out("\nDone (--no-web). The data is in the local database; to open the dashboard on it:");
@@ -238,9 +238,10 @@ What to try
   2. The "Quote request 1x40HC Rotterdam to New York" email is a prompt injection — see the "Injection flagged"
      banner, and that it is quoted at the real price, not the EUR 1 it asks for. The paint (UN1263) request is
      escalated as dangerous goods. Light / Dark / Auto: the switch at the bottom of the sidebar.
-  3. Rates → sheet.xlsx (G03, mapping elbkai/fcl-wide) → the rows equation, the diff (Δ% and the cell only —
-     never an amount) → tick the 2 warnings (Tab, Space) → "Activate import" (or ⌘↵).
-  4. Rates → Snapshots — the activated tariff, who activated it and when.
+  3. Rates → sheet.xlsx (${TRIAL_SHEET.golden}, mapping ${TRIAL_SHEET.mapping}: an FCL and an LCL tariff, and a hidden sheet of
+     old rates) → the rows equation, the diff (Δ% and the cell only — never an amount) → tick the warning (Tab, Space)
+     → "Activate import" (or ⌘↵).
+  4. Rates → Snapshots — the activated tariffs, who activated them and when.
   5. Settings — you are the owner: quote currency, margin rules, carrier names, retention. Every save is a
      new version with its history; a stale save (someone saved since you opened it) is refused.
   The static demo site (recorded runs, no database): cd apps/demo && npm i && npm run dev

@@ -62,9 +62,11 @@ Each step prints ✓ or ✗. A ✗ comes with a hint and stops the run.
    | Dangerous goods, paint UN1263 class 3 | escalated: `out_of_scope_cargo` |
 
    They are priced as of the emails' recorded dates (see the note at the top).
-5. **A rate sheet waiting for activation.** Golden sheet G03 (`evals/ingest/G03/sheet.xlsx`, a German
-   forwarder's wide FCL sheet) goes through the rates CLI's `--upload` as the seeded tenant. It is stored
-   *ready*, with 2 warnings to acknowledge (a hidden column, a note that states an amount).
+5. **A rate sheet waiting for activation.** Golden sheet G10 (`evals/ingest/G10/sheet.xlsx`, a carrier's
+   English export workbook: an FCL and an LCL tariff on two tabs, a read-me tab and a hidden sheet of old
+   rates) goes through the rates CLI's `--upload` as the seeded tenant. It is stored *ready*: two tariffs,
+   10 rate lines, and 1 warning to acknowledge (the hidden sheet, which is reported, never imported). It is
+   the workbook the live demo's rate-import walkthrough shows.
 6. **Dashboard.** Starts `apps/web` in dev mode on the first free port from 3100. It gets the local URL
    and anon key as process env, which Next.js puts ahead of `apps/web/.env.local` (the trial never
    writes that file). Before it reports ready, it checks that the served bundle points at the local
@@ -92,11 +94,11 @@ Each step prints ✓ or ✗. A ✗ comes with a hint and stops the run.
    banner. It is quoted at the real price, EUR 3,520.00, not the EUR 1 it asks for, and the reply has no system
    prompt and no extra recipient. The paint request is escalated as dangerous goods.
    Light, Dark or Auto: the switch is at the bottom of the sidebar.
-3. **Rates.** Open `sheet.xlsx` (mapping `elbkai/fcl-wide`): the steps down the left — read, reconciled (the
-   rows equation and one cell per source row), diffed (counts and each carrier's lanes × equipment) — then the
-   two warnings, each with its sheet cell. Tick both (Tab and Space work), and **Activate import** unlocks on the
-   right (or press ⌘↵). The diff never shows an amount: a changed rate reads as its Δ% and the cell it came from.
-4. **Rates → Snapshots** shows the activated tariff, who activated it and when.
+3. **Rates.** Open `sheet.xlsx` (mapping `kopjeveld/durban-export`): the steps down the left — read, reconciled
+   (the rows equation for each of the two tabs and one cell per source row), diffed (counts and each lane ×
+   equipment) — then the warning, with its sheet cell. Tick it (Tab and Space work), and **Activate import**
+   unlocks on the right (or press ⌘↵). The diff never shows an amount: a changed rate reads as its Δ% and the cell it came from.
+4. **Rates → Snapshots** shows the two activated tariffs, who activated them and when.
 5. **Settings.** Your role is shown under your address. As the owner you can change the company's time zone,
    the quote currency, reply languages, carrier names, margin rules and the rest; every save is a new version with a history
    entry, and the next quote run uses it. A `viewer` (set by SQL) sees the same pages read-only.
@@ -140,5 +142,5 @@ The static demo site needs no database. It shows recorded runs: `cd apps/demo &&
 ## How it works
 
 `scripts/trial/run.ts` runs the steps above. `local-stack.ts` is the safety guard, and `seed.ts` writes
-the login, the six requests and G03. `scripts/trial/local-stack.test.ts` proves the guard: a non-local
+the login, the six requests and G10. `scripts/trial/local-stack.test.ts` proves the guard: a non-local
 API is refused before anything is reset, and no `.env` file is opened.

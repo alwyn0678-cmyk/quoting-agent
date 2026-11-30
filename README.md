@@ -227,7 +227,7 @@ Prerequisites (Node, Docker or Colima, Supabase CLI) and a walkthrough: [docs/TR
 ## Bring your rates
 
 ```bash
-npm run rates -- import evals/ingest/G03/sheet.xlsx --mapping evals/ingest/G03/mapping.yaml --tenant elbkai --as-of 2026-11-27
+npm run rates -- import evals/ingest/G10/sheet.xlsx --mapping evals/ingest/G10/mapping.yaml --tenant kopjeveld --as-of 2026-11-27
 ```
 
 A rate sheet (`.xlsx` or `.csv`) and its saved mapping become canonical tariffs. This runs offline, with no model.
@@ -238,8 +238,9 @@ The report shows:
 - the row reconciliation
 - the diff, and what it was computed against
 
-G03 above is a German forwarder's wide FCL sheet, with a hidden column, a GRI note and mixed date formats. It
-imports as 25 lines, with two warnings to acknowledge.
+G10 above is a carrier's export workbook: an FCL and an LCL tariff on two tabs, currencies only in the headers,
+Excel dates beside typed ones, a read-me tab and a hidden sheet of old rates. It imports as two tariffs with 10 rate
+lines in all, and one warning to acknowledge: the hidden sheet, which is reported and never imported.
 
 `--upload` stores the import, diffed against the tenant's active snapshots of that mapping. A reviewer activates
 it in the dashboard, and from then on it prices quotes.

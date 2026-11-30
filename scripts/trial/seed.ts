@@ -14,7 +14,7 @@ import { TrialError, type LocalStack } from "./local-stack.js";
 
 /**
  * What the trial writes to the LOCAL database (scripts/trial/run.ts): a reviewer login, six recorded quote
- * requests run through the real pipeline and stores, and golden sheet G03 uploaded through the rates CLI.
+ * requests run through the real pipeline and stores, and golden sheet G10 uploaded through the rates CLI.
  */
 
 export const REPO = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
@@ -167,12 +167,18 @@ export async function seedQuotes(db: SupabaseClient): Promise<SeededRequest[]> {
   return out.reverse();
 }
 
-/** Golden sheet G03 through the rates CLI's --upload, as the seeded tenant: stored for a reviewer to activate. */
-export async function uploadG03(stack: LocalStack): Promise<{ importId: string; report: string[] }> {
+/**
+ * The trial's sample rate sheet: golden sheet G10, an English carrier workbook (an FCL and an LCL tariff on two tabs,
+ * a read-me tab and a hidden sheet of old rates) — the one the demo's rate-import walkthrough shows.
+ */
+export const TRIAL_SHEET = { golden: "G10", mapping: "kopjeveld/durban-export", tariffPrefix: "kopjeveld-" } as const;
+
+/** The trial's sample sheet through the rates CLI's --upload, as the seeded tenant: stored for a reviewer to activate. */
+export async function uploadRateSheet(stack: LocalStack): Promise<{ importId: string; report: string[] }> {
   const lines: string[] = [];
-  const g03 = (f: string) => join("evals", "ingest", "G03", f);
+  const golden = (f: string) => join("evals", "ingest", TRIAL_SHEET.golden, f);
   const code = await runRatesCli(
-    ["import", g03("sheet.xlsx"), "--mapping", g03("mapping.yaml"), "--tenant", TENANT, "--as-of", "2026-11-27", "--upload"],
+    ["import", golden("sheet.xlsx"), "--mapping", golden("mapping.yaml"), "--tenant", TENANT, "--as-of", "2026-11-27", "--upload"],
     {
       ...realDeps(),
       readFile: (p) => new Uint8Array(readFileSync(resolve(REPO, p))),
@@ -182,7 +188,7 @@ export async function uploadG03(stack: LocalStack): Promise<{ importId: string; 
   );
   const importId = /uploaded: import ([0-9a-f-]{36})/.exec(lines.join("\n"))?.[1];
   if (code !== 0 || !importId) {
-    throw new TrialError(`the G03 upload failed (exit ${code}): ${lines.slice(-3).join(" / ")}`);
+    throw new TrialError(`the ${TRIAL_SHEET.golden} upload failed (exit ${code}): ${lines.slice(-3).join(" / ")}`);
   }
   return { importId, report: lines };
 }
