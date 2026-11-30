@@ -1,0 +1,42 @@
+import { describe, expect, it } from "vitest";
+import { authConfigProblems } from "./check-auth-config.js";
+
+// The hosted project's Auth settings that 0045's invitation binding REQUIRES (docs/setup/dashboard-stage5-deploy.md),
+// judged from the Management API's GET /v1/projects/{ref}/config/auth — or from GoTrue's own public /settings.
+const REQUIRED = { disable_signup: true, mailer_autoconfirm: false, external_anonymous_users_enabled: false, external_email_enabled: true, saml_enabled: false };
+
+describe("check-auth-config — the settings invitations require", () => {
+  it("the required settings: no problem", () => {
+    expect(authConfigProblems({ ...REQUIRED, external_google_enabled: false, external_phone_enabled: false, smtp_pass: "never-read" })).toEqual([]);
+  });
+  it("sign-ups open, or email confirmation off (autoconfirm): each is a problem — the proven hijack's two halves", () => {
+    expect(authConfigProblems({ ...REQUIRED, disable_signup: false })).toEqual(["Allow new users to sign up is ON (disable_signup is not true) — turn it off"]);
+    expect(authConfigProblems({ ...REQUIRED, mailer_autoconfirm: true })).toEqual(["Confirm email is OFF (mailer_autoconfirm is true) — turn it on"]);
+  });
+  it("anonymous sign-ins, any OAuth provider or SAML SSO enabled: a problem each (re-review the invitation binding first)", () => {
+    expect(authConfigProblems({ ...REQUIRED, external_anonymous_users_enabled: true })).toEqual(["Anonymous sign-ins are ON — turn them off"]);
+    expect(authConfigProblems({ ...REQUIRED, external_google_enabled: true, external_azure_enabled: true })).toEqual([
+      "OAuth provider azure is enabled — do not enable one without re-reviewing invitation binding",
+      "OAuth provider google is enabled — do not enable one without re-reviewing invitation binding",
+    ]);
+    expect(authConfigProblems({ ...REQUIRED, saml_enabled: true })).toEqual(["SAML SSO is enabled — do not enable it without re-reviewing invitation binding"]);
+  });
+  it("email and phone sign-in are not OAuth / SSO", () => {
+    expect(authConfigProblems({ ...REQUIRED, external_phone_enabled: true })).toEqual([]);
+  });
+  it("fail closed: a missing or non-boolean required setting, or a body that is not settings, is a problem", () => {
+    expect(authConfigProblems({ mailer_autoconfirm: false })).toEqual(["disable_signup could not be read — turn sign-ups off and check again"]);
+    expect(authConfigProblems({ disable_signup: "true", mailer_autoconfirm: false })).toEqual(["disable_signup could not be read — turn sign-ups off and check again"]);
+    expect(authConfigProblems({ disable_signup: true })).toEqual(["mailer_autoconfirm could not be read — turn Confirm email on and check again"]);
+    for (const bad of [null, [], "x", 3]) expect(authConfigProblems(bad).length, JSON.stringify(bad)).toBeGreaterThan(0);
+  });
+  it("GoTrue's public /settings shape (external: { provider: boolean }) is judged the same way", () => {
+    expect(authConfigProblems({ disable_signup: true, mailer_autoconfirm: false, saml_enabled: false, external: { email: true, phone: false, google: false, anonymous_users: false } })).toEqual([]);
+    expect(authConfigProblems({ disable_signup: false, mailer_autoconfirm: true, external: { email: true, github: true, anonymous_users: true } })).toEqual([
+      "Allow new users to sign up is ON (disable_signup is not true) — turn it off",
+      "Confirm email is OFF (mailer_autoconfirm is true) — turn it on",
+      "Anonymous sign-ins are ON — turn them off",
+      "OAuth provider github is enabled — do not enable one without re-reviewing invitation binding",
+    ]);
+  });
+});

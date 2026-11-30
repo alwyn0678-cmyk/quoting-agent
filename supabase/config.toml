@@ -232,7 +232,10 @@ enable_signup = true
 # addresses. If disabled, only the new email is required to confirm.
 double_confirm_changes = true
 # If enabled, users need to confirm their email address before signing in.
-enable_confirmations = false
+# On (no autoconfirm), and REQUIRED on the hosted project (docs/setup/dashboard-stage5-deploy.md): with autoconfirm, a
+# sign-up on an invited address gets a session from Auth itself. Every local account is created confirmed
+# (createUser email_confirm: true — seed_demo_login, the trial, the evals), so nothing here relies on autoconfirm.
+enable_confirmations = true
 # If enabled, users will need to reauthenticate or have logged in recently to change their password.
 secure_password_change = false
 # Controls the minimum amount of time that must pass before sending another signup confirmation or password reset email.
