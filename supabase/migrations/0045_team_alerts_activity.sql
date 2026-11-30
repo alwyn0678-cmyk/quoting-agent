@@ -59,8 +59,9 @@
 --     invitation returns it unchanged (idempotent). An account the invitation created stays without a company.
 --   Binding (database-side, never by client input), two triggers on auth.users (SECURITY DEFINER; they never raise — a
 --   failure is a WARNING and the account simply gets no company: fail closed, and Auth's own write always succeeds):
---     link_invited_user      AFTER INSERT: an account created BY AN INVITE (invited_at set — Auth sets it only for
---                            invites) is linked to the open invitation of its address (invitation.user_id). An account
+--     link_invited_user      AFTER INSERT OR UPDATE OF invited_at (Auth inserts the account, then sets invited_at): an
+--                            account marked invited (invited_at — Auth sets it only for invites) is linked to the open
+--                            invitation of its address (invitation.user_id). An account
 --                            created any other way (a sign-up, should sign-ups ever be opened; an admin createUser) is
 --                            never linked. begin_invitation links an existing, never-confirmed invited account the same way.
 --     accept_invited_user    AFTER UPDATE OF email_confirmed_at, on the FIRST confirmation (the invitee opened the emailed
@@ -466,9 +467,11 @@ begin
 end;
 $$;
 
+-- Auth inserts an invited account and then sets invited_at in a second statement (its own order, seen on the local
+-- stack): the link follows both
 drop trigger if exists quoteagent_link_invited_user on auth.users;
 create trigger quoteagent_link_invited_user
-  after insert on auth.users
+  after insert or update of invited_at on auth.users
   for each row execute function public.link_invited_user();
 drop trigger if exists quoteagent_accept_invited_user on auth.users;
 create trigger quoteagent_accept_invited_user

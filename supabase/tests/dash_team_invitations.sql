@@ -378,6 +378,18 @@ select pg_temp.fail(m) from (values
 update auth.users set email_confirmed_at = now() + interval '1 minute' where id = '1e450000-0000-4000-8000-0000000000e1';
 select pg_temp.check((select count(*) from public.profiles where user_id = '1e450000-0000-4000-8000-0000000000e1') = 1, 'a second profile');
 
+-- Auth's own order (observed on the local stack): the invite INSERTs the account first and sets invited_at in a
+-- following UPDATE — the link must follow that update too
+select pg_temp.as_user('1e450000-0000-4000-8000-0000000000a1', 'select public.begin_invitation(''two-step@new.example'', ''viewer'')');
+insert into auth.users (instance_id, id, aud, role, email, created_at, updated_at) values
+  ('00000000-0000-0000-0000-000000000000', '1e450000-0000-4000-8000-0000000000e2', 'authenticated', 'authenticated', 'two-step@new.example', now(), now());
+select pg_temp.check((select user_id from public.member_invitations where email = 'two-step@new.example') is null, 'linked before Auth marked the account invited');
+update auth.users set invited_at = now() where id = '1e450000-0000-4000-8000-0000000000e2';
+select pg_temp.check((select user_id from public.member_invitations where email = 'two-step@new.example') = '1e450000-0000-4000-8000-0000000000e2',
+                     'an account Auth marks invited after inserting it (its own order) was not linked');
+update auth.users set email_confirmed_at = now() where id = '1e450000-0000-4000-8000-0000000000e2';
+select pg_temp.check((select role from public.profiles where user_id = '1e450000-0000-4000-8000-0000000000e2') = 'viewer', 'the two-step invitee was not bound');
+
 -- hijack 1: A invites target@new.example; an account with that address created WITHOUT an invite (a sign-up, an admin
 -- createUser) — confirmed at once — is never linked and never bound
 select pg_temp.as_user('1e450000-0000-4000-8000-0000000000a1', 'select public.begin_invitation(''target@new.example'', ''owner'')');
