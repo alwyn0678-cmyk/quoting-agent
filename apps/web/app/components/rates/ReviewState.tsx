@@ -2,6 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { activationState, type ActivationFacts, type ActivationState } from "../../../src/lib/rates";
+import { modalOpen } from "../../../src/lib/modal";
 import { activateOnKey, focusPlace } from "../../../src/lib/rate-keys";
 
 /**
@@ -58,17 +59,19 @@ export function ReviewStateProvider({ facts, canAct, order, children }: { facts:
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null;
       const typing = !!t && (t.isContentEditable || /^(TEXTAREA|SELECT)$/.test(t.tagName) || (t.tagName === "INPUT" && !/^(checkbox|radio)$/.test((t as HTMLInputElement).type)));
+      // the ⌘K palette (any modal) owns the keyboard: neither ⌘↵ nor J/K acts behind it
+      const modal = modalOpen();
       if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
         const go = activateOnKey(
           { key: e.key, metaKey: e.metaKey, ctrlKey: e.ctrlKey, altKey: e.altKey, repeat: e.repeat },
-          { canAct, allowed: state.allowed, pending, focus: focusPlace(t, ACTIVATE_FORM_ID) },
+          { canAct, allowed: state.allowed, pending, focus: focusPlace(t, ACTIVATE_FORM_ID), modalOpen: modal },
         );
         if (!go) return;
         e.preventDefault();
         (document.getElementById(ACTIVATE_FORM_ID) as HTMLFormElement | null)?.requestSubmit();
         return;
       }
-      if (typing || e.metaKey || e.ctrlKey || e.altKey || order.length === 0) return;
+      if (modal || typing || e.metaKey || e.ctrlKey || e.altKey || order.length === 0) return;
       const delta = e.key === "j" || e.key === "ArrowDown" ? 1 : e.key === "k" || e.key === "ArrowUp" ? -1 : 0;
       if (delta === 0) return;
       // arrows scroll the page unless a review row has focus

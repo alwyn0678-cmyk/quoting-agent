@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
+import { modalOpen } from "../../../src/lib/modal";
 
 /**
  * The interaction layer of a column chart (server-rendered points as children, each `[data-point]`):
@@ -26,6 +27,7 @@ export function PointNav({ label, className, children }: { label: string; classN
   // Escape while a tooltip shows from hover, with focus elsewhere on the page
   useEffect(() => {
     const onKey = (e: globalThis.KeyboardEvent) => {
+      if (modalOpen()) return; // a modal (the ⌘K palette) owns Escape
       if (e.key === "Escape" && ref.current?.querySelector("[data-active]")) tips(false);
     };
     window.addEventListener("keydown", onKey);

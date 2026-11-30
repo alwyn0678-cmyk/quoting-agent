@@ -10,8 +10,8 @@ const APP = join(__dirname, "../../app");
 describe("shell — the navigation model", () => {
   const items = NAV.flatMap((s) => s.items);
 
-  it("Overview · Inbox · Quotations · Archive · Rates · Usage · Settings, each key and route once, every section non-empty", () => {
-    expect(items.map((i) => i.label)).toEqual(["Overview", "Inbox", "Quotations", "Archive", "Rates", "Usage", "Settings"]);
+  it("Overview · Inbox · Quotations · Archive · Customers · Rates · Usage · Settings, each key and route once, every section non-empty", () => {
+    expect(items.map((i) => i.label)).toEqual(["Overview", "Inbox", "Quotations", "Archive", "Customers", "Rates", "Usage", "Settings"]);
     expect(new Set(items.map((i) => i.key)).size).toBe(items.length);
     expect(new Set(items.map((i) => i.href)).size).toBe(items.length);
     expect(NAV.every((s) => s.items.length > 0)).toBe(true);
@@ -37,6 +37,13 @@ describe("shell — the navigation model", () => {
       const page = join(APP, i.href === "/" ? "" : i.href.slice(1), "page.tsx");
       expect(existsSync(page), i.href).toBe(true);
     }
+  });
+
+  it("Customers sits with the quote desk, after the review screen's three tabs, and keeps no count (its badge would read as work waiting)", () => {
+    const desk = NAV.find((s) => s.label === "Quote desk")!.items.map((i) => i.key);
+    expect(desk).toEqual(["overview", "inbox", "quotes", "archive", "customers"]);
+    expect(items.find((i) => i.key === "customers")).toMatchObject({ href: "/customers", label: "Customers", icon: "users" });
+    expect(items.find((i) => i.key === "customers")!.count).toBeUndefined();
   });
 
   it("shows a count only where one is kept, and only when there is something to count", () => {

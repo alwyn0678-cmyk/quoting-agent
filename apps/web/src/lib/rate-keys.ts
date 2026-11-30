@@ -22,10 +22,13 @@ export interface ActivateContext {
   /** An activation is already being submitted. */
   pending: boolean;
   focus: FocusPlace;
+  /** A modal dialog owns the keyboard (modal.ts — the ⌘K palette): nothing activates behind it. */
+  modalOpen: boolean;
 }
 
 /** Whether ⌘↵ / Ctrl+↵ activates. */
 export function activateOnKey(e: KeyEvent, ctx: ActivateContext): boolean {
+  if (ctx.modalOpen) return false;
   if (e.key !== "Enter" || !(e.metaKey || e.ctrlKey) || e.altKey || e.repeat) return false;
   if (ctx.focus === "other-form") return false;
   return ctx.canAct && ctx.allowed && !ctx.pending;

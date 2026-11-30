@@ -4,7 +4,6 @@ import Link from "next/link";
 import { useEffect, useRef, type ReactNode } from "react";
 import { groupRows, isPlainClick } from "../../../src/lib/review";
 import { Icon } from "../Icon";
-import { SEARCH_EVENT } from "../ShellControls";
 import { StatusBadge } from "../StatusBadge";
 import { useReview } from "./ReviewProvider";
 import type { FilterLink, RowView } from "./types";
@@ -39,8 +38,8 @@ function Row({ r, selected, onPick }: { r: RowView; selected: boolean; onPick: (
 }
 
 /**
- * The request list: title and count, the search box (the shell's / and ⌘K land here; Stage 1 searches the loaded
- * list only), the filters with exact counts, and the rows grouped by what they need. Rows are links, so the list
+ * The request list: title and count, a filter over the rows loaded here (the company-wide search is the shell's ⌘K / /
+ * palette, Stage 4), the filters with exact counts, and the rows grouped by what they need. Rows are links, so the list
  * works without scripts; J/K (ReviewProvider) walk the same order.
  */
 export function ReviewList({
@@ -62,20 +61,6 @@ export function ReviewList({
   const input = useRef<HTMLInputElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    const onSearch = (e: Event) => {
-      e.preventDefault();
-      input.current?.focus();
-      input.current?.select();
-    };
-    window.addEventListener(SEARCH_EVENT, onSearch);
-    if (window.location.hash === "#search") {
-      input.current?.focus();
-      history.replaceState(null, "", window.location.pathname + window.location.search);
-    }
-    return () => window.removeEventListener(SEARCH_EVENT, onSearch);
-  }, []);
-
   // Keep the selected row in view as J/K move.
   useEffect(() => {
     if (!selectedId) return;
@@ -93,11 +78,11 @@ export function ReviewList({
         </div>
         <label className="rl-search">
           <Icon name="search" size={14} />
-          <span className="sr-only">Search this list</span>
+          <span className="sr-only">Filter this list</span>
           <input
             ref={input}
             type="search"
-            placeholder="Search requests"
+            placeholder="Filter this list"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={(e) => {
@@ -107,11 +92,9 @@ export function ReviewList({
                 e.preventDefault();
               }
             }}
-            aria-keyshortcuts="/ Meta+K Control+K"
             autoComplete="off"
             spellCheck={false}
           />
-          <kbd aria-hidden>/</kbd>
         </label>
         <nav className="rl-filters" aria-label="Filter requests">
           {filters.map((f) => (
@@ -126,7 +109,7 @@ export function ReviewList({
         {rows.length === 0 ? <p className="rl-empty">{emptyText}</p> : null}
         {rows.length > 0 && visible.length === 0 ? (
           <p className="rl-empty" role="status">
-            No request in this list matches “{query}”. Search covers the {rows.length} loaded here.
+            No request in this list matches “{query}”. The filter covers the {rows.length} loaded here; <kbd>⌘K</kbd> searches every request.
           </p>
         ) : null}
         {groups.map((g) => (

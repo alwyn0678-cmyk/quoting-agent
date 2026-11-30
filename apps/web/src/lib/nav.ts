@@ -1,12 +1,12 @@
 /**
  * The sidebar's navigation model: sections of items, each with its route, label, icon and (optionally) the exact
- * count it shows. One list drives the labelled sidebar, the collapsed icon rail and the phone bar, so a later stage
- * adds a page by adding an entry here (Customers, Activity, Team) — no shell markup changes. Overview (Stage 3) is the
+ * count it shows. One list drives the labelled sidebar, the collapsed icon rail, the phone bar and the ⌘K palette's Go to
+ * commands, so a later stage adds a page by adding an entry here (Activity, Team) — no shell markup changes. Overview (Stage 3) is the
  * first item and the landing page after sign-in ("/"); the inbox is one click away at /inbox.
  */
 
-export type NavKey = "overview" | "inbox" | "quotes" | "archive" | "rates" | "usage" | "settings";
-export type NavIcon = "home" | "inbox" | "doc" | "box" | "grid" | "bars" | "sliders";
+export type NavKey = "overview" | "inbox" | "quotes" | "archive" | "customers" | "rates" | "usage" | "settings";
+export type NavIcon = "home" | "inbox" | "doc" | "box" | "users" | "grid" | "bars" | "sliders";
 /** Counts the shell can show (dashboard.ts NavCounts; rates: imports awaiting a decision, rate_imports_pending 0042). */
 export type NavCountKey = "inbox" | "quotes" | "archive" | "rates";
 
@@ -31,6 +31,8 @@ export const NAV: readonly NavSection[] = [
       { key: "inbox", href: "/inbox", label: "Inbox", icon: "inbox", count: "inbox" },
       { key: "quotes", href: "/quotes", label: "Quotations", icon: "doc", count: "quotes" },
       { key: "archive", href: "/archive", label: "Archive", icon: "box" },
+      // Stage 4: every sender and their history. No count: the shell's counts are work waiting, and a customer total is not.
+      { key: "customers", href: "/customers", label: "Customers", icon: "users" },
     ],
   },
   {

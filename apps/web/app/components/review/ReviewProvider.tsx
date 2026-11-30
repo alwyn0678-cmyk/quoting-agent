@@ -2,6 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
+import { modalOpen } from "../../../src/lib/modal";
 import { APPROVE_FORM_ID, displayOrder, reviewKeyAction } from "../../../src/lib/review";
 import type { RowView } from "./types";
 
@@ -42,7 +43,7 @@ const display = (order: string[], rows: RowView[]) => order.map((id) => rows.fin
 /**
  * The review screen's shared state and keyboard: J/K move through the visible list, A submits the approve form
  * (the very form the button submits — same server action, same fingerprint), R opens or closes the receipt, Esc
- * closes it. / and ⌘K are the shell's (GlobalKeys); the list's search box answers them.
+ * closes it. / and ⌘K are the shell's (the command palette).
  */
 export function ReviewProvider({
   rows,
@@ -117,6 +118,8 @@ export function ReviewProvider({
           approveFormPresent: document.getElementById(APPROVE_FORM_ID) !== null,
           hasReceipts,
           receiptOpen: receipt.open,
+          // the ⌘K palette or the receipt sheet owns the keyboard: no page key acts (the sheet handles its own Esc)
+          modalOpen: modalOpen(),
         },
       );
       if (!action) return;

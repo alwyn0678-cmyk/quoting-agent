@@ -48,7 +48,7 @@ export interface KeyInput {
   shiftKey: boolean;
   /** Focus is in an input, textarea, select or contenteditable. */
   inEditable: boolean;
-  /** Focus is in the page's search box itself (⌘K there is the box's; in any other field it is that field's). */
+  /** Focus is in the command palette's own input (⌘K there is the palette's; in any other field it is that field's). */
   inSearch?: boolean;
   /** The key is held down (auto-repeat): never an approval, never a receipt toggle. */
   repeat?: boolean;
@@ -98,6 +98,8 @@ export interface ReviewKeyState {
   approveFormPresent: boolean;
   hasReceipts: boolean;
   receiptOpen: boolean;
+  /** A modal dialog owns the keyboard (modal.ts: the ⌘K palette, the receipt sheet): no page key acts. */
+  modalOpen: boolean;
 }
 
 export type ReviewAction =
@@ -113,6 +115,7 @@ export type ReviewAction =
  * and move focus to the new row (the drawer's focus would otherwise be lost). / and ⌘K are the shell's.
  */
 export function reviewKeyAction(e: KeyInput, s: ReviewKeyState): ReviewAction | null {
+  if (s.modalOpen) return null;
   const intent = keyIntent(e, { canApprove: s.canApprove && s.approveFormPresent, hasReceipts: s.hasReceipts });
   if (!intent) return null;
   switch (intent.kind) {

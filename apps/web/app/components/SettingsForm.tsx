@@ -1,13 +1,15 @@
 "use client";
 
-import { startTransition, useActionState, useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { startTransition, useActionState, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import {
   baseAfterSave, blankCarrierLabel, blankFuelSource, staleNotice, blankMarginRule, MAX_CARRIER_LABELS, CATEGORIES, CATEGORY_LABEL, CATEGORY_SHORT, KIND_HINT, CURRENCIES, docFromDraft, draftFromDoc, FUEL_SOURCE_LABEL, FUEL_SOURCES,
   KIND_LABEL, KINDS, LANGUAGE_LABEL, LANGUAGES, MAX_FUEL_SERIES, MAX_MARGIN_RULES, MODES, TERMS_MAX,
   type CompanySettingsDoc, type FieldErrors, type MarginRuleDraft, type SettingsDraft, type SettingsFormState,
 } from "../../src/lib/settings";
 import { clockIn, COMMON_TIME_ZONES, isTimeZone } from "../../src/lib/time-zone";
+import { isDirty, savedAfter } from "../../src/lib/unsaved";
 import { saveSettingsAction } from "../actions";
+import { useUnsavedGuard } from "./UnsavedGuard";
 
 const has = (k: string): k is (typeof KINDS)[number] => (KINDS as readonly string[]).includes(k);
 
@@ -30,6 +32,11 @@ export function SettingsForm({ doc, version, editable, zones }: { doc: CompanySe
   const [local, setLocal] = useState<FieldErrors | null>(null);
   const errors: FieldErrors = local ?? (state.status === "invalid" ? state.errors : {});
   const message = local ? "Fix the fields marked in red — nothing was saved." : state.status === "idle" ? null : state.message;
+  // unsaved edits: the palette, a link elsewhere and closing the tab all ask first (UnsavedGuard)
+  const [saved, setSaved] = useState(() => JSON.stringify(draftFromDoc(doc)));
+  const submitted = useRef<string | null>(null);
+  useEffect(() => setSaved((s) => savedAfter(s, state, submitted.current)), [state]);
+  useUnsavedGuard("settings", isDirty(JSON.stringify(draft), saved, editable));
 
   const set = <K extends keyof SettingsDraft>(key: K, value: SettingsDraft[K]) => setDraft((d) => ({ ...d, [key]: value }));
   const setRule = (i: number, patch: Partial<MarginRuleDraft>) =>
@@ -46,7 +53,8 @@ export function SettingsForm({ doc, version, editable, zones }: { doc: CompanySe
     }
     setLocal(null);
     const fd = new FormData();
-    fd.set("draft", JSON.stringify(draft));
+    submitted.current = JSON.stringify(draft);
+    fd.set("draft", submitted.current);
     fd.set("expected_version", String(current));
     startTransition(() => dispatch(fd));
   };

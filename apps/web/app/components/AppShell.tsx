@@ -7,10 +7,12 @@ import { countPendingImports } from "../../src/lib/rates";
 import { NAV, initials, navCount, type NavCountKey, type NavKey } from "../../src/lib/nav";
 import { ROLE_LABEL, ROLE_SUMMARY, readTenantName, type Role } from "../../src/lib/roles";
 import { createSupabaseServerClient } from "../../lib/supabase/server";
+import { CommandPalette } from "./CommandPalette";
 import { FlashNote } from "./FlashNote";
 import { Icon, Logo } from "./Icon";
 import { LiveRefresh } from "./LiveRefresh";
-import { GlobalKeys, RailToggle, SearchButton, ThemeSwitch } from "./ShellControls";
+import { RailToggle, ThemeSwitch } from "./ShellControls";
+import { UnsavedLinkGuard } from "./UnsavedGuard";
 
 export type Tab = NavKey;
 
@@ -30,6 +32,7 @@ export async function AppShell({
   role,
   title,
   subtitle,
+  crumb,
   counts,
   variant = "page",
   detail = false,
@@ -42,6 +45,8 @@ export async function AppShell({
   role: Role | null;
   title: string;
   subtitle?: string;
+  /** A way back above the title (a customer's page → Customers). */
+  crumb?: { href: string; label: string };
   counts?: Partial<Record<NavCountKey, number>>;
   variant?: "page" | "review";
   /** The review screen has a request open (phones show the detail, not the list). */
@@ -67,7 +72,7 @@ export async function AppShell({
   return (
     <div className={`app app-${variant}`} data-detail={detail ? "" : undefined}>
       <LiveRefresh mode={live} />
-      <GlobalKeys />
+      <UnsavedLinkGuard />
       <a className="skip" href="#content">
         Skip to content
       </a>
@@ -90,7 +95,7 @@ export async function AppShell({
             </span>
           </div>
         ) : null}
-        <SearchButton />
+        <CommandPalette />
         <nav className="nav" aria-label="Main">
           {NAV.map((section) => (
             <div className="nav-sec" key={section.label}>
@@ -144,6 +149,12 @@ export async function AppShell({
       <div className="app-main" id="content">
         {variant === "page" ? (
           <header className="page-head">
+            {crumb ? (
+              <Link href={crumb.href} className="page-crumb">
+                <Icon name="left" size={14} />
+                {crumb.label}
+              </Link>
+            ) : null}
             <h1 className="page-title">{title}</h1>
             {subtitle ? <p className="page-sub">{subtitle}</p> : null}
           </header>

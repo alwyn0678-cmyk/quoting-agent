@@ -4,6 +4,160 @@ Per-phase audit trail (self-review + codex second-opinion + reconciliation). New
 
 ---
 
+## 2026-11-30 — dashboard Stage 4: independent review (1 blocker, 1 important, 6 more) — folded into 0044 before any live apply
+
+Each fix was written test first and shown red against the code as it stood.
+- **Blocker: keys reached the page behind the palette.** The review screen's A / J / K / R / Esc, the rate review's ⌘↵
+  and J / K, and the Overview's Esc listen on `window` and still fired. A click on a quiet part of the palette, then A,
+  approved the request behind it.
+  - Fix: `modal.ts` `modalOpen()` is the one answer to "does a dialog own the keyboard?" (any `aria-modal="true"`), and
+    every page handler asks it first. The palette is portalled to `<body>`; a capture-phase keydown keeps every key
+    inside it (Esc closes, anything else refocuses its input). `inertOutside` makes the rest of the page inert while the
+    palette or the narrow-screen receipt sheet is open.
+  - Red:
+    - `review.test.ts`: a modal open, A still returned `{ type: 'submit' }`;
+    - `rate-keys.test.ts`: ⌘↵ still activated;
+    - `modal.test.ts`: a lint (every `keydown` listener under `app/` calls `modalOpen(`) failed on a handler that
+      did not.
+  - Browser (new):
+    - ⌘K, Tab, A: the request stays `awaiting_review`, and the shell is inert;
+    - a click on the palette's status line, then A J K R: nothing fires;
+    - ⌘↵ behind the palette does not activate the import;
+    - the receipt sheet at 1024: modal, the rest inert, A does nothing, Esc closes it.
+- **Important: the trigger could refuse a request write.** A sender of ~3,000 incompressible bytes made the address
+  index row exceed Postgres's btree limit, so the request insert itself failed (`54000 index row size 3040 exceeds
+  btree version 4 maximum 2704`). Fixes:
+  - an address over 320 octets is unreadable, in SQL and in `customers.ts`;
+  - every indexed or searched column is bounded;
+  - `request_search_put` catches any failure: it keeps a minimal row (counted, not searchable) and raises a `WARNING`
+    naming the request. The trigger and the backfill both go through it, so the backfill cannot abort.
+
+  Red (`dash_customers_search.sql`): the blocked write; a 321-octet address accepted as a customer; the
+  functions check missing `request_search_put`. The proof now writes, as a reviewer of a third company:
+  - a 3,000-character ASCII sender and a 990-character CJK sender;
+  - a 100 KB subject;
+  - two malformed extractions;
+  - a forced failure inside the derivation;
+  - a legacy row backfilled with the trigger off.
+
+  Each must land and stay readable. New mutations M19 (no safety net) and M20 (no octet bound) are caught.
+- **A late answer to an older keystroke.** The debounced search read the ticket when it fired, not when it was typed.
+  Now `onChange` takes the ticket and passes it to the debounced call, and `searchReducer` accepts an answer only for
+  the current ticket. Enter acts only on fresh results; an older list is shown dimmed, `aria-hidden`, unclickable.
+  - Red: `searchReducer is not a function`.
+  - Browser: "rotterdam"'s answer is held back 2.5 s while " zzzz" is typed. It is never shown, and Enter opens
+    nothing.
+- **Back left unsaved Settings.** A guard history entry is now pushed, keeping Next's `history.state`. Back asks:
+  Cancel re-arms the guard, OK goes back.
+  - Red: `armAction is not a function`.
+  - Browser: Cancel stays with the edit; OK leaves.
+  - TRIAL.md step 6 names the two paths that cannot ask: a multi-step jump from the history menu, and one extra Back
+    after a save or undo.
+- **The review screen's Customer link** now keys from the database's `send_to`, with A–Z lowercased.
+  - Red: `customers.test.ts`, `expected 'jane.doe@acme.example' to be '﻿jane.doe@acme.example'`. JavaScript's
+    `trim` and `\s` drop U+FEFF; Postgres's `\s` keeps it but includes U+001C–001F and U+0085.
+  - `PG_SPACE` now mirrors the database's set exactly.
+  - Browser: a U+FEFF sender's link is the database's key and opens their page.
+- **A Hangul snippet fell outside its match.** NFD splits each syllable into jamo, so a folded position ran past the
+  original text. `search_snippet` now maps folded positions back character by character. Proof: a Hangul subject's
+  snippet holds the match and starts with "…". Mutation M21 is caught.
+- **The deploy check** adds `accents_fold` (`search_fold('São ZÜRICH') = 'sao zurich'`) and `whitespace_mirrored` (an md5
+  of the database's `\s` set). Either false means stop and do not promote.
+- **One sender case table.** The SQL proof holds it (`$cases$`, plus the `$spaces$` set checked against the database),
+  and `customers.test.ts` reads the same text. It now covers U+FEFF, NBSP, U+0085, U+001C, 320 / 321 octets (ASCII and
+  2-byte), 3,000 ASCII and 990 CJK.
+  - Red: 4 of 16 in `customers.test.ts` (the whitespace set, the table, the octet bound, the FEFF link).
+- **Gates (isolated stack `quoting-agent-dash4`, fresh reset).** All passed:
+  - root vitest 2,133 tests, run after `git add`;
+  - the three typechecks, web tsc, and the production build with CI placeholders;
+  - **49/49** SQL proofs (22 mutation runs in 0044's);
+  - perf at 50,000 requests: every search ≤ ~40 ms (eight words 4.7 ms), the first customers page 146 ms, the biggest
+    customer's page 9.4 ms;
+  - `eval:replay` 85/85, `eval:ingest` 22/22, and `eval:ingest-e2e` / `eval:live-settings` the CI way;
+  - `npm run trial` end to end;
+  - browser checks **62/62**: the 51 before, plus 11 for the review.
+- **Bytes.** About +1 KB gzip per route for the review (`/inbox` 99 → 100 KB gzip, `/` 93 → 94 KB).
+- **Commits:** `d5fa759` (0044), `fd099b1` (sender rule and link), `21994f8` (modals, stale answers, Back), and this
+  entry.
+
+---
+
+## 2026-11-29 — dashboard Stage 4: Customers and the ⌘K search (migration 0044, not yet applied anywhere but a local stack)
+
+Built on a fresh branch in an isolated worktree on an isolated local stack, supervised; not pushed. Each step was written
+test first and shown red.
+- **0044, three role-checked reads.** `customer_list`, `customer_detail` and `dashboard_search`:
+  - SECURITY DEFINER, any role of the caller's own company (`QA401` / `QA403`); out-of-range input `22023`; another
+    company's key `QA404`.
+  - Allowlisted keys only. The one figure is a quote's customer-facing total.
+  - They read **`request_search`**: one derived row per request, written by an AFTER trigger and backfilled.
+- **Why a side table.** The first cut added generated columns to `quote_requests`, and the full SQL suite caught a real
+  regression: 0028's send-state trigger compares whole rows in a BEFORE trigger, where generated values are not yet
+  computed, so archiving a sent request was refused. The side table leaves `quote_requests` and every existing trigger
+  untouched (`review_r2_send_state.sql` green again).
+- **The sender rule** is `send_to`'s parse on text, with A–Z lowercased. Plus tags, dots and non-ASCII case are never
+  merged; a plus-address is shown as "possibly the same mailbox". The key is a SHA-256 prefix. One case table runs in
+  SQL and in `customers.test.ts`.
+- **Proof `dash_customers_search.sql`**, red first because the functions were absent:
+  - the case table; the side table agrees with the rules for every row and follows inserts by the worker's role, edits
+    and requeues;
+  - allowlist and canary scan (no body, drafted reply, buy amount, margin, snapshot line or another company's text);
+  - the fixture's list, page and history;
+  - 25 searches, with `%` `_` `\` each matched literally against a twin, and quotes and a statement terminator as text;
+  - limits; a viewer reads the same; another company reads only its own; no company, no session and anon refused;
+  - **19 mutation runs**, all caught.
+- **Perf, `dash_customers_search_perf.sql`** (50,000 requests). The first runs exposed three costs, each fixed and
+  re-timed:
+  - a row-valued call expanded with `.*` ran 14× per row, and the 70k-row load was OOM-killed;
+  - SQL helpers calling helpers paid executor start-up per call (≈80 µs → 19 µs; now plpgsql);
+  - only the longest word used the index (eight words: 150 ms, 222 ms under load). Every word is now its own condition
+    on the trigram index, in dynamic SQL holding only numbered placeholders with the words bound as parameters: eight
+    words in 5 ms, every search ≤ ~40 ms. The first customers page takes ~105–130 ms, the biggest customer's page 9 ms.
+  - The fixture's "ten heavy senders" were in fact two (`g % 10` over multiples of 5), now fixed.
+- **Web, test first.**
+  - `customers.ts`: the rule, the key, the reply language from the phrasebook's subject word (compared with core and
+    0044), and the parsers.
+  - `search.ts`: the fold and query rule (`SEARCH_MAX` = the SQL bound), the allowlist parser, verbatim text-only
+    highlighting (accents folded as the database folds them, astral-safe), the snippet window, debounce and
+    latest-answer-only.
+  - `palette.ts`: open keys never taken from another text field; ↑ ↓ wrap, Enter, Esc; Go to from the nav model.
+  - `unsaved.ts`: the registry, `isDirty` / `savedAfter`, which link clicks leave.
+- **UI.**
+  - The ⌘K / `/` command palette on every page replaces Stage 1's list-only search; the list's box is now "Filter this
+    list".
+  - `/customers` and `/customers/[key]`. Customers sits in the quote desk, with no count: the shell's counts are work
+    waiting.
+  - The review screen links a sender to their page.
+  - Settings asks before unsaved edits are left: through the palette, a link, or closing the tab.
+- **Browser review**, on the real production build against the isolated stack, magic-link sign-in through its Mailpit,
+  in our own headless Chromium.
+  - The palette shared `.cp` with the receipt's chip pills, which squeezed its input. Renamed to `.pal-*`.
+  - A customer's long typed place was clipped without an ellipsis; on a phone the matched word could be the part cut
+    off. Both fixed.
+  - 51/51 scripted checks pass:
+    - the palette by keyboard on all ten pages;
+    - Enter, Go to, and `/` typed into the list filter;
+    - ⌘K in a Settings field is the field's;
+    - the unsaved-edit prompt: Cancel stays, OK leaves;
+    - the sender link and the history links;
+    - an unknown key reads as missing;
+    - no horizontal scroll at 390 / 1024 / 1440 in light and dark, and no console error.
+- **Bytes.**
+  - Client JS per route: about +26 KB raw / +10 KB gzip (`/` 84 → 93 KB gzip, `/inbox` 89 → 99 KB).
+  - CSS: +12 KB raw / +1.9 KB gzip.
+  - Payloads on the fixture: a 7-result search 2.8 KB, a 14-customer page 6.6 KB, a customer's page 2.7 KB.
+- **Gates (isolated stack `quoting-agent-dash4`, fresh reset).** All passed:
+  - root vitest 2,118 tests, run after `git add`;
+  - the three typechecks, plus web tsc and the production build with CI placeholders;
+  - **49/49** SQL proofs;
+  - `eval:replay` 85/85, `eval:ingest` 22/22, and `eval:ingest-e2e` / `eval:live-settings` the CI way;
+  - `npm run trial` end to end, twice; its six pipeline requests' `request_search` rows agree with the rules;
+  - browser checks 51/51.
+- **Not done here.** 0044 on the hosted project (the owner's step; `docs/setup/dashboard-stage4-deploy.md`); merging
+  aliases (ASSUMPTIONS Q18, an owner decision); storing the customer's own language (Q19).
+
+---
+
 ## 2026-11-29 — dashboard Stage 3: independent review (1 blocker, 3 important, 8 more) and the company time zone — folded into 0043 before any live apply
 
 Each fix was written test first and shown red against the code as it stood:

@@ -1,6 +1,8 @@
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { createSupabaseServerClient } from "../../../lib/supabase/server";
 import { brushFields, extractionFields } from "../../../src/lib/brush";
+import { customerHref, customerKeyFromSendTo } from "../../../src/lib/customers";
 import {
   getRequestForTenant, listRequestsForTenant, navCountsForTenant, pageIndex, pageSummary, param, tabCountsForTenant,
   type ListOptions, type QuoteV2View, type RequestView,
@@ -122,6 +124,9 @@ export async function ReviewScreen({ tab, searchParams }: { tab: ReviewTab; sear
   const summary = `${pageSummary(page, t.noun === "active" ? "active request" : `${t.noun} request`)}${tab !== "archive" ? ` · ${tabCounts.awaiting} awaiting` : ""}`;
 
   const r = selected;
+  // the sender's customer page, keyed from the database's own parse of the sender (send_to — what 0044's sender_spelling
+  // is), never from a JavaScript re-parse: a header with a U+FEFF would otherwise link to a customer that does not exist
+  const senderKey = r ? await customerKeyFromSendTo(r.send_to) : null;
   const q2 = r?.quote?.version === 2 ? r.quote : null;
   const snaps = snapshotSummary(provenance);
   const options = q2 ? optionsOf(q2, snaps.perOption, snaps.shared) : [];
@@ -217,7 +222,17 @@ export async function ReviewScreen({ tab, searchParams }: { tab: ReviewTab; sear
                     {r.subject ?? "(no subject)"}
                   </h2>
                   <p className="rv-meta">
-                    From <b>{r.from_email ?? "(unknown sender)"}</b> · {stamp(r.created_at)}
+                    From <b>{r.from_email ?? "(unknown sender)"}</b>
+                    {senderKey ? (
+                      <>
+                        {" "}
+                        <Link href={customerHref(senderKey)} className="rv-cust" title="This sender's customer page: every request and quote">
+                          <Icon name="users" size={12} />
+                          Customer
+                        </Link>
+                      </>
+                    ) : null}{" "}
+                    · {stamp(r.created_at)}
                     {provenance?.model_calls ? ` · ${provenance.model_calls} model call${provenance.model_calls === 1 ? "" : "s"}` : ""}
                   </p>
 

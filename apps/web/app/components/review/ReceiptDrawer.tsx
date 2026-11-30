@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { fxRateText, snapshotFor, sourceTrail, type Provenance } from "../../../src/lib/provenance";
 import { dayMonthYear, stamp } from "../../../src/lib/fields";
+import { inertOutside, modalOpen } from "../../../src/lib/modal";
 import { Icon } from "../Icon";
 import { useReview } from "./ReviewProvider";
 import type { OptionView } from "./types";
@@ -20,6 +21,7 @@ export function ReceiptDrawer({ provenance, options, guardPassed }: { provenance
   const { receipt, closeReceipt, openReceipt } = useReview();
   const box = useRef<HTMLElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
+  const wrap = useRef<HTMLDivElement>(null);
   // The sheet (narrow screens) is modal; the inspector card (wide) is not.
   const [modal, setModal] = useState(false);
   useEffect(() => {
@@ -35,10 +37,32 @@ export function ReceiptDrawer({ provenance, options, guardPassed }: { provenance
     if (receipt.open) heading.current?.focus();
   }, [receipt.open, receipt.option, receipt.line]);
 
-  // Narrow screens: a modal sheet — Tab stays inside it.
+  // Narrow screens: a modal sheet — everything outside it is inert (modal.ts), Esc closes it here (the page's keys stand
+  // down while a modal is open), and Tab stays inside it.
+  const undoInert = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    if (!receipt.open || !modal || !wrap.current) return;
+    undoInert.current = inertOutside(wrap.current, document.body);
+    return () => {
+      undoInert.current?.();
+      undoInert.current = null;
+    };
+  }, [receipt.open, modal]);
+  // closing lifts the inert first, so focus can return to what opened the sheet
+  const close = useCallback(() => {
+    undoInert.current?.();
+    undoInert.current = null;
+    closeReceipt();
+  }, [closeReceipt]);
   useEffect(() => {
     if (!receipt.open) return;
     const onKey = (e: KeyboardEvent) => {
+      if (modalOpen(null, box.current)) return; // another modal (the ⌘K palette) owns the keyboard
+      if (e.key === "Escape" && box.current?.getAttribute("aria-modal") === "true" && !e.defaultPrevented) {
+        e.preventDefault();
+        close();
+        return;
+      }
       if (e.key !== "Tab" || !box.current || !window.matchMedia(NARROW).matches) return;
       const f = [...box.current.querySelectorAll<HTMLElement>("button, [href], [tabindex]:not([tabindex='-1'])")];
       if (f.length === 0) return;
@@ -48,7 +72,7 @@ export function ReceiptDrawer({ provenance, options, guardPassed }: { provenance
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [receipt.open]);
+  }, [receipt.open, close]);
 
   if (!receipt.open) return null;
   const option = options[receipt.option];
@@ -58,8 +82,8 @@ export function ReceiptDrawer({ provenance, options, guardPassed }: { provenance
   const trail = sourceTrail(line?.source_ref ?? null);
 
   return (
-    <>
-      <div className="rc-scrim" onClick={closeReceipt} aria-hidden />
+    <div className="rc-modal" ref={wrap}>
+      <div className="rc-scrim" onClick={close} aria-hidden />
       <section ref={box} className="rc card" role="dialog" aria-modal={modal} aria-labelledby="rc-h">
         <header className="rc-hd">
           <Icon name="receipt" size={15} />
@@ -67,7 +91,7 @@ export function ReceiptDrawer({ provenance, options, guardPassed }: { provenance
             One quote line’s receipt
           </h2>
           <kbd aria-hidden>Esc</kbd>
-          <button type="button" className="icon-btn" onClick={closeReceipt} aria-label="Close receipt (Esc)">
+          <button type="button" className="icon-btn" onClick={close} aria-label="Close receipt (Esc)">
             <Icon name="x" size={14} />
           </button>
         </header>
@@ -171,6 +195,6 @@ export function ReceiptDrawer({ provenance, options, guardPassed }: { provenance
           </>
         )}
       </section>
-    </>
+    </div>
   );
 }

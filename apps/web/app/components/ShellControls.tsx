@@ -1,16 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
 import { nextThemePref, parseRail, parseThemePref, resolveTheme, RAIL_KEY, THEME_KEY, THEME_PREFS, type ThemePref } from "../../src/lib/theme";
-import { keyIntent } from "../../src/lib/review";
 import { Icon } from "./Icon";
-
-/** The search entry point's event: whoever owns a search box (the review list, later a ⌘K palette backed by an
- *  RPC) listens for it and calls preventDefault() to say it took focus. */
-export const SEARCH_EVENT = "qa:search";
-/** The search box that answers it (the review list's). */
-export const SEARCH_INPUT = ".rl-search input";
 
 const root = () => document.documentElement;
 const systemDark = () => {
@@ -116,42 +108,4 @@ export function RailToggle() {
       <Icon name="panel" size={16} />
     </button>
   );
-}
-
-/** Ask the page's search box for focus; true when one took it. */
-function requestSearch(): boolean {
-  return !window.dispatchEvent(new CustomEvent(SEARCH_EVENT, { cancelable: true }));
-}
-
-export function SearchButton() {
-  const router = useRouter();
-  return (
-    <button type="button" className="side-search" onClick={() => requestSearch() || router.push("/inbox#search")} aria-keyshortcuts="/ Meta+K Control+K" title="Search requests (/ or ⌘K)">
-      <Icon name="search" size={15} />
-      <span className="side-search-t">Search requests</span>
-      <kbd>⌘K</kbd>
-    </button>
-  );
-}
-
-/** / and ⌘K: focus the page's search box. A page without one ignores them — a key never navigates away (an
- *  unsaved settings edit is never lost to a shortcut); ⌘K inside another field is that field's. The sidebar's
- *  search button, a deliberate click, opens the inbox's search instead. */
-export function GlobalKeys() {
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      const t = e.target as HTMLElement | null;
-      const inEditable = !!t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
-      const inSearch = !!t && t.matches(SEARCH_INPUT);
-      const intent = keyIntent(
-        { key: e.key, metaKey: e.metaKey, ctrlKey: e.ctrlKey, altKey: e.altKey, shiftKey: e.shiftKey, inEditable, inSearch, isComposing: e.isComposing },
-        { canApprove: false, hasReceipts: false },
-      );
-      if (intent?.kind !== "search") return;
-      if (requestSearch()) e.preventDefault();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
-  return null;
 }

@@ -2,7 +2,14 @@ import { describe, it, expect } from "vitest";
 import { activateOnKey, activateButton, focusPlace, type ActivateContext, type KeyEvent } from "./rate-keys.js";
 
 const cmdEnter: KeyEvent = { key: "Enter", metaKey: true, ctrlKey: false, altKey: false, repeat: false };
-const ready: ActivateContext = { canAct: true, allowed: true, pending: false, focus: "page" };
+const ready: ActivateContext = { canAct: true, allowed: true, pending: false, focus: "page", modalOpen: false };
+
+describe("Stage 4 review fix — ⌘↵ never acts behind a modal", () => {
+  it("with the ⌘K palette (any aria-modal dialog) open, ⌘↵ does not activate", () => {
+    expect(activateOnKey(cmdEnter, { ...ready, modalOpen: true })).toBe(false);
+    expect(activateOnKey(cmdEnter, { ...ready, modalOpen: true, focus: "activate-form" })).toBe(false);
+  });
+});
 
 describe("Stage 2 review fix — ⌘↵ activates only from the review, once", () => {
   it("activates from the page or from inside the activate form", () => {

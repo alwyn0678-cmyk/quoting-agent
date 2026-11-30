@@ -5,6 +5,8 @@ import "./review.css";
 import "./rates.css";
 import "./pages.css";
 import "./overview.css";
+import "./customers.css";
+import "./palette.css";
 import type { ReactNode } from "react";
 import localFont from "next/font/local";
 import { THEME_SCRIPT } from "../src/lib/theme";
