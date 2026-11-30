@@ -110,6 +110,35 @@ begin
     ('search_like',              false, false, false),
     ('search_snippet',           false, false, false),
     ('search_hit',               false, false, false),
+    -- (0045) the team, invitations, alerts and activity — the owner's acts and every member's reads, for the caller's own
+    -- company: SECURITY DEFINER, role-checked inside (dash_team_invitations.sql, dash_alerts_activity.sql). begin / resend
+    -- run AS THE OWNER (the invite-member Edge Function calls them with the owner's JWT), never as the service role.
+    ('begin_invitation',         false, true,  false),
+    ('resend_invitation',        false, true,  false),
+    ('revoke_invitation',        false, true,  false),
+    ('set_member_role',          false, true,  false),
+    ('remove_member',            false, true,  false),
+    ('restore_member',           false, true,  false),
+    ('team_overview',            false, true,  false),
+    ('dashboard_alerts',         false, true,  false),
+    ('activity_feed',            false, true,  false),
+    -- (0045) internal: the rules and helpers inside those RPCs, the alerts' body (it takes any company), the triggers that
+    -- bind an invited account and audit a removal (they run as their owner), and 0043's settings check kept by name.
+    ('invitation_email',         false, false, false),
+    ('invitation_result',        false, false, false),
+    ('team_owner',               false, false, false),
+    ('invitation_send_allowed',  false, false, false),
+    ('team_member',              false, false, false),
+    ('other_owners',             false, false, false),
+    ('link_invited_user',        false, false, false),
+    ('accept_invited_user',      false, false, false),
+    ('audit_profile_access_change', false, false, false),
+    ('dashboard_alerts_at',      false, false, false),
+    ('activity_kinds',           false, false, false),
+    ('activity_kind',            false, false, false),
+    ('activity_member',          false, false, false),
+    ('activity_detail',          false, false, false),
+    ('company_settings_problems_0043', false, false, false),
     -- trusted worker RPCs (service_role only).
     ('persist_run_outcome',      false, false, true),
     ('advance_poll_cursor',      false, false, true),
