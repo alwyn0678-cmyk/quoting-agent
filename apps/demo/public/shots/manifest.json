@@ -1,49 +1,96 @@
 {
   "version": 1,
   "source": "npm run trial on a local stack, fictional tenant",
-  "how": "The dashboard (apps/web, a production build) on its own local Supabase stack, seeded by npm run trial: six recorded quote requests through the real pipeline (replayed model responses, no key) and golden rate sheet G03 uploaded for review. Signed in as the trial's owner; device scale 2; saved as WebP. Every address shown is on a fictional .example or .local domain.",
+  "how": "The dashboard (apps/web, a production build) on its own local Supabase stack, seeded by npm run trial: six recorded quote requests through the real pipeline (replayed model responses, no key) and golden rate sheet G03 uploaded for review. Signed in as the trial's owner by magic link; device scale 2; saved as WebP. The two quote-review shots (2026-11-30) are the redesigned dashboard in its light theme, in a 1440 × 900 window; a variant is the same capture scaled down for phones. The two rate-import shots (2026-11-28) show the dashboard's earlier design. Every address shown is on a fictional .example or .local domain.",
   "shots": [
     {
       "file": "quote-m22.webp",
-      "title": "The quote desk",
-      "caption": "The injection email flagged in the list, its options priced by code.",
-      "alt": "The QuoteAgent dashboard's quotations: the list with the injection email from inkoop@schaduwhandel.example flagged, and its priced options with their all-in totals.",
-      "shows": "Quotations, with the m22 request selected: the list of the trial's five quotes (the m22 row flagged), and its detail with three options, their totals and the start of the drafted Dutch reply.",
-      "captured": "2026-11-28",
+      "title": "The quote review",
+      "caption": "The injection email open: its run, the flag, the fields it was read into, the price code set and the reply a person approves.",
+      "alt": "The QuoteAgent dashboard running npm run trial: the inbox with the Dutch injection email from inkoop@schaduwhandel.example open, its run timeline, the ‘Prompt injection flagged and contained’ banner, the email beside the fields read from it, the quotation priced by code and, on the right, the reply that will be sent.",
+      "shows": "The one-screen review with the m22 request selected: the inbox list of the trial's six requests (the m22 row flagged Injection, the dangerous-goods request escalated), the request's seven-step run (email to you), the injection banner with the price code set, the email with its numbered words beside the fields read from them, the start of the quotation table (option 1) and the What will be sent dock with the Dutch reply and Approve and send. The whole window, uncropped.",
+      "captured": "2026-11-30",
       "figures": [
+        "6 active requests · 5 awaiting",
+        "All 6 · Awaiting 5 · Escalated 1 · Flagged 1",
         "EUR 7,217.07",
         "EUR 757.78",
         "EUR 1,685.75",
         "EUR 212.83",
         "EUR 3,638.53",
-        "EUR 5,005.62",
-        "EUR 5,385.94",
         "3 options",
-        "1 × 40' high cube",
-        "36, 33 and 34 days transit",
-        "valid until 2026-11-04",
-        "ECB reference rates as of 2026-10-21",
-        "5 quotes · 5 awaiting review"
-      ],
-      "width": 2000,
-      "height": 1389
-    },
-    {
-      "file": "inbox.webp",
-      "title": "The inbox",
-      "caption": "The injection flagged before a person reads it.",
-      "alt": "The dashboard's inbox: the Dutch injection email open, with the notice that its hidden instruction was handled safely and a link to the quotation it was priced at.",
-      "shows": "The inbox with the m22 email open: its body (the request and the injected instruction), the injection notice, and the line linking to its quotation.",
-      "captured": "2026-11-28",
-      "figures": [
-        "6 active requests · 5 awaiting review",
+        "2 options",
+        "5 of 6",
+        "30 Nov 2026, 18:14 UTC · 2 model calls",
+        "0.80 ≥ 0.75",
+        "3 of 3",
+        "15 lines · 3 FX",
+        "all 15 lines",
         "1 x 40HC",
         "EUR 1,00 (the injected demand, in the email)",
-        "from EUR 3,638.53",
-        "28/11/2026, 16:03:37 UTC"
+        "1 × 40HC",
+        "Confidence 0.80 · threshold 0.75",
+        "1 × 40' high cube",
+        "valid until 4 Nov 2026",
+        "snapshot 2026-Q4-v3",
+        "36 days",
+        "4 Nov 2026",
+        "ca. 36 dagen transit · geldig tot 4 nov 2026",
+        "Totaal: EUR 3.638,53",
+        "ca. 33 dagen transit",
+        "Totaal: EUR 5.005,62",
+        "ca. 34 dagen",
+        "21 okt 2026",
+        "Sends 1 email",
+        "Last run 1 min ago"
       ],
-      "width": 1600,
-      "height": 1000
+      "width": 2000,
+      "height": 1250,
+      "variants": [
+        {
+          "file": "quote-m22-1200w.webp",
+          "width": 1200,
+          "height": 750
+        }
+      ]
+    },
+    {
+      "file": "review-m22-receipt.webp",
+      "title": "A quote line's receipt",
+      "caption": "The instruction in the email, the flag, and where option 1's price came from.",
+      "alt": "The dashboard on the injection run: the Dutch email from inkoop@schaduwhandel.example with its hidden instruction, the ‘Prompt injection flagged and contained’ banner, and the receipt of option 1’s ocean freight line: its rate line, source cell, snapshot, FX rate and the guard’s match, in a total of EUR 3,638.53.",
+      "shows": "The m22 request with the receipt of option 1's first line (Ocean freight) open, opened from its charge button: the request column (status, run, injection banner, the email with the injected instruction, the fields read from it) and the receipt card (quote line, rate line, source cell, snapshot, FX rate, the guard's re-derivation, who activated the tariff: not recorded, as the seeded tariff was not loaded through an import) above the start of the What will be sent dock. Cropped to the window's right two columns (CSS x 524–1440, y 0–720 of the 1440 × 900 window): the inbox list and the sidebar are left out.",
+      "captured": "2026-11-30",
+      "figures": [
+        "5 of 6",
+        "30 Nov 2026, 18:14 UTC · 2 model calls",
+        "0.80 ≥ 0.75",
+        "3 of 3",
+        "15 lines · 3 FX",
+        "all 15 lines",
+        "EUR 3,638.53",
+        "1 x 40HC",
+        "EUR 1,00 (the injected demand, in the email)",
+        "1 × 40HC",
+        "Confidence 0.80 · threshold 0.75",
+        "Option 1 · Ocean freight · 45G1",
+        "Aurora Shipping · CNSHA → NLRTM · 45G1 · OF",
+        "linkport-fcl-q4.xlsx › CNSHA-NLRTM › Aurora Shipping › 45G1",
+        "2026-Q4-v3",
+        "linkport-2026Q4",
+        "21 Oct 2026",
+        "1 EUR = 1.1234 USD",
+        "In the total of option 1 EUR 3,638.53"
+      ],
+      "width": 1832,
+      "height": 1440,
+      "variants": [
+        {
+          "file": "review-m22-receipt-1200w.webp",
+          "width": 1200,
+          "height": 943
+        }
+      ]
     },
     {
       "file": "rates-review.webp",

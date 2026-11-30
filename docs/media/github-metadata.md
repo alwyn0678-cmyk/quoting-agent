@@ -68,9 +68,12 @@ gh label create domain --repo alwyn0678-cmyk/quoting-agent --color 0e8a7d \
 | `docs/media/social-preview.png` | 1280 × 640 | link previews (set by hand, step 1) |
 | `docs/media/demo.gif` | not yet made | the README's "See it catch a prompt injection" section; it is recorded from the redesigned demo |
 
-Both PNGs are rendered from `docs/media/source/launch-art.html` in headless Chrome; the command is in that file.
-They carry only real figures:
+Both PNGs are rendered from `docs/media/source/launch-art.html` in headless Chrome; the steps are in that file.
+They show the redesigned reviewer dashboard (its light theme, run m22) in a laptop on the dashboard's warm graphite;
+the screen is the demo's own product shot, `apps/demo/public/shots/quote-m22.webp` (`npm run trial` on a local stack,
+fictional tenant). The banner has its own background and rounded, transparent corners, so it reads on GitHub's light
+and dark pages alike. They carry only real figures:
 - run m22: EUR 1.00 demanded, EUR 3,638.53 quoted
 - the 27 Nov 2026 live gates: 60/60, 12/12 and 14/14, pass^3, on Claude Opus 5.5
 - replay 85/85
-- 1,807 unit tests and 42 SQL proofs
+- in the screenshot: the figures `apps/demo/public/shots/manifest.json` lists for `quote-m22.webp`

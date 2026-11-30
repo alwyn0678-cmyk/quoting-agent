@@ -783,9 +783,10 @@ describe("demo site — figures come from the data", () => {
 
   it("every product shot has a manifest entry (what it shows, when, from where, the figures in it), and every entry a shot", () => {
     const dir = join(DEMO, "public/shots");
-    const manifest = JSON.parse(readFileSync(join(dir, "manifest.json"), "utf8")) as { source: string; shots: { file: string; shows: string; captured: string; figures: string[] }[] };
+    const manifest = JSON.parse(readFileSync(join(dir, "manifest.json"), "utf8")) as { source: string; shots: { file: string; shows: string; captured: string; figures: string[]; variants?: { file: string }[] }[] };
     const files = readdirSync(dir).filter((f) => f.endsWith(".webp")).sort();
-    expect(manifest.shots.map((s) => s.file).sort()).toEqual(files);
+    // A shot's variants (the same capture scaled down for phones) are listed under it.
+    expect(manifest.shots.flatMap((s) => [s.file, ...(s.variants ?? []).map((v) => v.file)]).sort()).toEqual(files);
     expect(manifest.source).toBe("npm run trial on a local stack, fictional tenant");
     for (const s of manifest.shots) {
       expect(s.shows.length, s.file).toBeGreaterThan(20);
