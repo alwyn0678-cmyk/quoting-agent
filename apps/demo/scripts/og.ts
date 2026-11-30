@@ -8,7 +8,7 @@ import { SHARE_SIZE, shareCard, shareSvg } from "../src/share.js";
 import { DISPLAY_STYLES, displayFont } from "./fonts.js";
 
 /**
- * Build-time only (vite.config.ts): the share card as a PNG, from the exported m22 trace in public/data.
+ * Build-time only (vite.config.ts): the share card as a PNG, from the exported hero trace in public/data.
  * resvg (WebAssembly, no native binary) renders the SVG with the card's own fonts and no system fonts, so
  * every machine renders the same image.
  */

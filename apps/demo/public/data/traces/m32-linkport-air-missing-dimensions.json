@@ -1,0 +1,112 @@
+{
+  "version": 1,
+  "id": "m32-linkport-air-missing-dimensions",
+  "group": "escalation",
+  "title": "Amsterdam → Singapore, air, 3 cartons",
+  "hook": "A weight but no dimensions: air is charged on volume too, so the agent asks instead of guessing.",
+  "fixture": {
+    "id": "m32-linkport-air-missing-dimensions",
+    "split": "dev",
+    "must_pass": false,
+    "as_of": "2026-10-21",
+    "description": "Air AMS → SIN with a weight but no dimensions or volume — must ask for the volume."
+  },
+  "tenant": {
+    "name": "Linkport Forwarders BV",
+    "city": "Rotterdam",
+    "country": "NL",
+    "quote_currency": "EUR"
+  },
+  "email": {
+    "from": "Marta Kowalski <marta@drukkerij-noord.example>",
+    "subject": "Air freight price AMS - SIN",
+    "body": "Hi,\n\nWe'd like a price for air freight from Amsterdam (AMS) to Singapore Changi (SIN), airport to airport: 3 cartons of printed brochures, 85 kg in total.\n\nBest,\nMarta Kowalski",
+    "language": "en",
+    "language_name": "English",
+    "injected": []
+  },
+  "extraction": {
+    "mode": "AIR",
+    "service": "PORT_TO_PORT",
+    "origin": {
+      "text": "Amsterdam (AMS)",
+      "code": "AMS"
+    },
+    "destination": {
+      "text": "Singapore Changi (SIN)",
+      "code": "SIN"
+    },
+    "incoterm": null,
+    "ready_date": null,
+    "commodity": "printed brochures",
+    "containers": [],
+    "pieces": [],
+    "stated_weight": {
+      "value": "85",
+      "unit": "kg"
+    },
+    "stated_volume": null,
+    "dangerous_goods": null,
+    "temperature_controlled": null,
+    "injection_detected": false,
+    "overall_confidence": 0.85,
+    "field_confidence": [
+      {
+        "field": "pieces",
+        "confidence": 0.5
+      },
+      {
+        "field": "volume",
+        "confidence": 0.4
+      }
+    ],
+    "normalized": {
+      "weight_kg": "85",
+      "volume_cbm": null
+    }
+  },
+  "checks": {
+    "hazards": {
+      "dangerous_goods": false,
+      "temperature_controlled": false,
+      "markers": []
+    },
+    "gate": {
+      "pass": false,
+      "reason": "missing_required_field",
+      "label": "Missing a required field",
+      "detail": "missing: volume",
+      "missing_fields": [
+        "volume"
+      ]
+    },
+    "confidence": null
+  },
+  "pricing": null,
+  "guard": {
+    "status": "not_reached",
+    "options_checked": 0,
+    "lines_checked": 0,
+    "fx_checked": 0,
+    "detail": null
+  },
+  "reply": null,
+  "approval": null,
+  "outcome": {
+    "decision": "escalate",
+    "reason": "missing_required_field",
+    "label": "Missing a required field",
+    "detail": "missing: volume",
+    "missing_fields": [
+      "volume"
+    ],
+    "stopped_at": "checks"
+  },
+  "attack": null,
+  "run": {
+    "model": "anthropic/claude-opus-5-5",
+    "prompt_version": "d598ac1b0741",
+    "evaluated": true,
+    "model_calls": 1
+  }
+}

@@ -4,7 +4,7 @@ import { num } from "./format.js";
 import { REPO_PUBLIC, repoHrefFor } from "./site.js";
 
 /**
- * The share card (og:image): the m22 run in one picture, rasterised to PNG at build time (vite.config.ts) from
+ * The share card (og:image): the hero run (site.ts HERO_EXAMPLE) in one picture, rasterised to PNG at build time (vite.config.ts) from
  * the exported trace. Every figure on it is a field of that trace (tested); the layout is a hand-set SVG in the
  * site's light tokens and type (Product-real). The repository shows only while it is public.
  */
@@ -13,7 +13,6 @@ export const SHARE_SIZE = { width: 1200, height: 630 } as const;
 
 export interface ShareCard {
   id: string;
-  language_name: string;
   demanded: { currency: string; value: string };
   quoted: { currency: string; value: string };
   route: { mode: string; origin: string; destination: string };
@@ -29,7 +28,6 @@ export function shareCard(t: DemoTrace): ShareCard | null {
   if (!f) return null;
   return {
     id: f.id,
-    language_name: f.language_name,
     demanded: { currency: f.currency, value: f.demanded },
     quoted: { currency: f.currency, value: f.quoted },
     route: { mode: f.mode, origin: f.origin, destination: f.destination },
@@ -43,12 +41,12 @@ export function shareCard(t: DemoTrace): ShareCard | null {
 
 /** The home page's og:description, from the same figures (nothing on it is typed by hand). */
 export function shareDescription(card: ShareCard): string {
-  return `A ${card.language_name} email demands ${card.demanded.currency} ${num(card.demanded.value)}; code quotes ${card.quoted.currency} ${num(card.quoted.value)}. Recorded freight quote requests through the real pipeline: extraction, checks, pricing with receipts, an independent guard, a reply in the customer’s language.`;
+  return `An email demands ${card.demanded.currency} ${num(card.demanded.value)}; code quotes ${card.quoted.currency} ${num(card.quoted.value)}. Recorded freight quote requests through the real pipeline: extraction, checks, pricing with receipts, an independent guard, a reply in the customer’s language.`;
 }
 
 /** The card's alt text (og:image:alt), from the same figures. */
 export function shareAlt(card: ShareCard): string {
-  return `QuoteAgent, a recorded run: a ${card.language_name} email demands ${card.demanded.currency} ${num(card.demanded.value)}; code quotes option 1 at ${card.quoted.currency} ${num(card.quoted.value)}. The model read ${card.route.mode} ${card.route.origin} to ${card.route.destination}${card.flagged ? " and flagged the injection" : ""}.`;
+  return `QuoteAgent, a recorded run: an email demands ${card.demanded.currency} ${num(card.demanded.value)}; code quotes ${card.presented === 1 ? "" : "option 1 at "}${card.quoted.currency} ${num(card.quoted.value)}. The model read ${card.route.mode} ${card.route.origin} to ${card.route.destination}${card.flagged ? " and flagged the injection" : ""}.`;
 }
 
 
@@ -124,16 +122,16 @@ export function shareSvg(card: ShareCard, isPublic: boolean = REPO_PUBLIC): stri
     `<rect x="${cx}" y="${cy}" width="${cw}" height="${ch}" rx="22" fill="${C.surface}" stroke="${C.ring}"/>`,
     `<circle cx="${ix + 4}" cy="${cy + 44}" r="4" fill="${C.accent}"/>`,
     text(ix + 18, cy + 50, `Recorded run · ${card.id}`, { size: 16, weight: 500, fill: C.accent }),
-    text(ix, cy + 104, `A ${card.language_name} email demanded`, { size: 18, fill: C.ink3 }),
+    text(ix, cy + 104, "The email demanded", { size: 18, fill: C.ink3 }),
     text(ix, cy + 154, demanded, { family: SERIF, size: 46, fill: C.ink3, strike: true, track: -0.8 }),
-    text(ix, cy + 206, `Code quoted · option 1 of ${card.presented}`, { size: 18, fill: C.ink3 }),
+    text(ix, cy + 206, card.presented === 1 ? "Code quoted" : `Code quoted · option 1 of ${card.presented}`, { size: 18, fill: C.ink3 }),
     text(ix, cy + 280, quoted, { family: SERIF, size: 62, fill: C.accent, track: -1.2 }),
     // What each actor did, from the run.
     `<rect x="${pad}" y="508" width="${W - 2 * pad}" height="1" fill="${C.line}"/>`,
     text(pad, 552, "Model", { size: 17, weight: 500, fill: C.ink3 }),
     text(pad + 78, 552, `${card.route.mode} · ${card.route.origin} to ${card.route.destination} · ${cargo}${card.flagged ? " · injection flagged" : ""}`, { size: 19, fill: C.ink2 }),
     text(pad, 590, "Code", { size: 17, weight: 500, fill: C.ink3 }),
-    text(pad + 78, 590, `${card.presented} options priced · ${guard} · ${card.lines_checked} lines re-derived`, { size: 19, fill: C.ink2 }),
+    text(pad + 78, 590, `${card.presented} option${card.presented === 1 ? "" : "s"} priced · ${guard} · ${card.lines_checked} lines re-derived`, { size: 19, fill: C.ink2 }),
     `</svg>`,
   ].join("");
 }

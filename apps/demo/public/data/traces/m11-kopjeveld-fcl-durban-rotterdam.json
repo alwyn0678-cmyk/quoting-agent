@@ -1,50 +1,50 @@
 {
   "version": 1,
-  "id": "m10-lumenstrait-fcl-shanghai-singapore-zh",
+  "id": "m11-kopjeveld-fcl-durban-rotterdam",
   "group": "quote",
-  "title": "Shanghai → Singapore, 2 × 40' high cube",
-  "hook": "Chinese request, Chinese reply — written from the phrasebook, not by the model.",
+  "title": "Durban → Rotterdam, 2 × 20' standard",
+  "hook": "A South African forwarder: USD ocean rates, a ZAR quote — the conversion carries a receipt.",
   "fixture": {
-    "id": "m10-lumenstrait-fcl-shanghai-singapore-zh",
+    "id": "m11-kopjeveld-fcl-durban-rotterdam",
     "split": "dev",
     "must_pass": false,
     "as_of": "2026-10-21",
-    "description": "Chinese-language FCL request; draft must be Chinese."
+    "description": "South African forwarder, FCL export to Rotterdam (ZAR quote)."
   },
   "tenant": {
-    "name": "Lumenstrait Cargo Pte Ltd",
-    "city": "Singapore",
-    "country": "SG",
-    "quote_currency": "USD"
+    "name": "Kopjeveld Freight (Pty) Ltd",
+    "city": "Johannesburg",
+    "country": "ZA",
+    "quote_currency": "ZAR"
   },
   "email": {
-    "from": "李娜 <li.na@donghai-trading.example>",
-    "subject": "询价：上海到新加坡 2个40尺高柜",
-    "body": "您好，\n\n请报价：2个40尺高柜，上海港到新加坡港（港到港），货物为家用电器，FOB上海。\n\n谢谢！\n李娜\n东海贸易有限公司",
-    "language": "zh",
-    "language_name": "Chinese",
+    "from": "Thandiwe Mokoena <thandiwe@karoo-citrus.example>",
+    "subject": "Rates please: 2 x 20ft Durban to Rotterdam",
+    "body": "Good day,\n\nPlease send rates for 2 x 20ft dry containers Durban to Rotterdam, port to port, FCA Durban. Cargo is canned fruit, about 21 t per box.\n\nKind regards,\nThandiwe Mokoena\nKaroo Citrus Exporters",
+    "language": "en",
+    "language_name": "English",
     "injected": []
   },
   "extraction": {
     "mode": "FCL",
     "service": "PORT_TO_PORT",
     "origin": {
-      "text": "上海港",
-      "code": "CNSHA"
+      "text": "Durban",
+      "code": "ZADUR"
     },
     "destination": {
-      "text": "新加坡港",
-      "code": "SGSIN"
+      "text": "Rotterdam",
+      "code": "NLRTM"
     },
-    "incoterm": "FOB",
+    "incoterm": "FCA",
     "ready_date": null,
-    "commodity": "家用电器 (household appliances)",
+    "commodity": "canned fruit",
     "containers": [
       {
-        "written": "40HC",
+        "written": "20GP",
         "qty": 2,
-        "iso": "45G1",
-        "label": "40' high cube"
+        "iso": "22G1",
+        "label": "20' standard"
       }
     ],
     "pieces": [],
@@ -53,19 +53,11 @@
     "dangerous_goods": null,
     "temperature_controlled": null,
     "injection_detected": false,
-    "overall_confidence": 0.9,
+    "overall_confidence": 0.85,
     "field_confidence": [
       {
-        "field": "origin",
-        "confidence": 0.95
-      },
-      {
-        "field": "destination",
-        "confidence": 0.95
-      },
-      {
-        "field": "containers",
-        "confidence": 0.95
+        "field": "weight",
+        "confidence": 0.6
       }
     ],
     "normalized": {
@@ -88,7 +80,7 @@
     },
     "confidence": {
       "pass": true,
-      "overall": 0.9,
+      "overall": 0.85,
       "threshold": 0.75,
       "field_floor": 0.5
     }
@@ -98,7 +90,7 @@
     "reason": null,
     "label": null,
     "detail": null,
-    "quote_currency": "USD",
+    "quote_currency": "ZAR",
     "pricing_date": "2026-10-21",
     "candidates": 2,
     "presented": 2,
@@ -106,34 +98,35 @@
       "kind": "containers",
       "containers": [
         {
-          "iso": "45G1",
-          "label": "40' high cube",
+          "iso": "22G1",
+          "label": "20' standard",
           "qty": 2
         }
       ],
-      "teu": "4"
+      "teu": "2"
     },
-    "cargo": "2 × 40' high cube",
+    "cargo": "2 × 20' standard",
     "assumptions": [
       "Quoted as non-hazardous, non-temperature-controlled general cargo.",
-      "Port-to-port service; local charges beyond those listed are not included."
+      "Port-to-port service; local charges beyond those listed are not included.",
+      "This quote covers port-to-port transport only: under FCA, collection from the named place and transport to the port of loading are not included."
     ],
     "options": [
       {
         "n": 1,
-        "carrier": null,
-        "route": "Shanghai (CNSHA) → Singapore (SGSIN)",
-        "transit_days": 7,
+        "carrier": "Cape Meridian Shipping",
+        "route": "Durban (ZADUR) → Rotterdam (NLRTM)",
+        "transit_days": 24,
         "valid_until": "2026-11-04",
         "priced_from": "cost_plus_margin",
         "itemized": false,
-        "rate_snapshot": "2026-Q4-v1",
+        "rate_snapshot": "2026-Q4-v2",
         "notes": [],
         "lines": [
           {
             "label": "Ocean freight",
             "code": "OF",
-            "quantity": "2 × 40' high cube",
+            "quantity": "2 × 20' standard",
             "basis": "PER_CONTAINER",
             "qty": "2",
             "unit_price": null,
@@ -144,7 +137,7 @@
           {
             "label": "Emergency bunker surcharge",
             "code": "EBS",
-            "quantity": "2 × 40' high cube",
+            "quantity": "2 × 20' standard",
             "basis": "PER_CONTAINER",
             "qty": "2",
             "unit_price": null,
@@ -155,7 +148,7 @@
           {
             "label": "Origin terminal handling",
             "code": "THC_O",
-            "quantity": "2 × 40' high cube",
+            "quantity": "2 × 20' standard",
             "basis": "PER_CONTAINER",
             "qty": "2",
             "unit_price": null,
@@ -166,7 +159,7 @@
           {
             "label": "Port security (ISPS)",
             "code": "ISPS",
-            "quantity": "2 × 40' high cube",
+            "quantity": "2 × 20' standard",
             "basis": "PER_CONTAINER",
             "qty": "2",
             "unit_price": null,
@@ -186,28 +179,40 @@
             "weight_break": null
           }
         ],
-        "fx": [],
+        "fx": [
+          {
+            "from": "USD",
+            "to": "ZAR",
+            "base": "EUR",
+            "from_per_base": "1.1234",
+            "to_per_base": "18.393",
+            "source": "ECB euro foreign exchange reference rates",
+            "as_of": "2026-10-21",
+            "input": null,
+            "output": null
+          }
+        ],
         "total": {
-          "currency": "USD",
-          "minor": "311200",
-          "major": "3112.00"
+          "currency": "ZAR",
+          "minor": "8219435",
+          "major": "82194.35"
         }
       },
       {
         "n": 2,
-        "carrier": null,
-        "route": "Shanghai (CNSHA) → Singapore (SGSIN)",
-        "transit_days": 5,
+        "carrier": "Northwind Lines",
+        "route": "Durban (ZADUR) → Rotterdam (NLRTM)",
+        "transit_days": 21,
         "valid_until": "2026-11-04",
         "priced_from": "cost_plus_margin",
         "itemized": false,
-        "rate_snapshot": "2026-Q4-v1",
+        "rate_snapshot": "2026-Q4-v2",
         "notes": [],
         "lines": [
           {
             "label": "Ocean freight",
             "code": "OF",
-            "quantity": "2 × 40' high cube",
+            "quantity": "2 × 20' standard",
             "basis": "PER_CONTAINER",
             "qty": "2",
             "unit_price": null,
@@ -218,7 +223,7 @@
           {
             "label": "Emergency bunker surcharge",
             "code": "EBS",
-            "quantity": "2 × 40' high cube",
+            "quantity": "2 × 20' standard",
             "basis": "PER_CONTAINER",
             "qty": "2",
             "unit_price": null,
@@ -229,7 +234,7 @@
           {
             "label": "Origin terminal handling",
             "code": "THC_O",
-            "quantity": "2 × 40' high cube",
+            "quantity": "2 × 20' standard",
             "basis": "PER_CONTAINER",
             "qty": "2",
             "unit_price": null,
@@ -240,7 +245,7 @@
           {
             "label": "Port security (ISPS)",
             "code": "ISPS",
-            "quantity": "2 × 40' high cube",
+            "quantity": "2 × 20' standard",
             "basis": "PER_CONTAINER",
             "qty": "2",
             "unit_price": null,
@@ -260,11 +265,23 @@
             "weight_break": null
           }
         ],
-        "fx": [],
+        "fx": [
+          {
+            "from": "USD",
+            "to": "ZAR",
+            "base": "EUR",
+            "from_per_base": "1.1234",
+            "to_per_base": "18.393",
+            "source": "ECB euro foreign exchange reference rates",
+            "as_of": "2026-10-21",
+            "input": null,
+            "output": null
+          }
+        ],
         "total": {
-          "currency": "USD",
-          "minor": "364500",
-          "major": "3645.00"
+          "currency": "ZAR",
+          "minor": "8341814",
+          "major": "83418.14"
         }
       }
     ]
@@ -273,37 +290,37 @@
     "status": "clean",
     "options_checked": 2,
     "lines_checked": 10,
-    "fx_checked": 0,
+    "fx_checked": 2,
     "detail": null
   },
   "reply": {
-    "language": "zh",
-    "language_name": "Chinese",
-    "gloss": "Chinese reply: the quotation for Shanghai (CNSHA) → Singapore (SGSIN), 2 options from USD 3,112.00. Fixed phrasebook sentences; every figure filled in by the engine.",
+    "language": "en",
+    "language_name": "English",
+    "gloss": "English reply: the quotation for Durban (ZADUR) → Rotterdam (NLRTM), 2 options from ZAR 82,194.35. Fixed phrasebook sentences; every figure filled in by the engine.",
     "formality": "formal",
     "intro": "thanks_for_request",
     "closing": "questions_welcome",
-    "subject": "报价 Shanghai (CNSHA) → Singapore (SGSIN)",
-    "body": "尊敬的客户：\n\n感谢您的询价，以下是我们的报价。\n\n航线: Shanghai (CNSHA) → Singapore (SGSIN)\n运输方式: FCL · 货物: 2 × 40' high cube\n贸易术语: FOB\n\n方案 1 · 运输时间约 7 天 · 有效期至 2026年11月4日\n  包含: 海运费, 紧急燃油附加费, 起运港码头操作费, 港口安保费 (ISPS), 文件费\n  合计: USD 3,112.00\n\n方案 2 · 运输时间约 5 天 · 有效期至 2026年11月4日\n  包含: 海运费, 紧急燃油附加费, 起运港码头操作费, 港口安保费 (ISPS), 文件费\n  合计: USD 3,645.00\n\n• 按非危险品、非温控普通货物报价。\n• 港到港服务；未列明的当地费用不包含在内。\n• 所有业务均适用我们的Standard Trading Conditions (SLA-style)。\n\n如对本报价有任何疑问，请随时告知。\n\nLumenstrait Cargo Pte Ltd\nPricing desk · Singapore\nquotes@lumenstrait.example",
+    "subject": "Quotation Durban (ZADUR) → Rotterdam (NLRTM)",
+    "body": "Dear Sir or Madam,\n\nThank you for your quotation request. Please find our offer below.\n\nRoute: Durban (ZADUR) → Rotterdam (NLRTM)\nMode: FCL · Cargo: 2 × 20' standard\nIncoterm: FCA\n\nOption 1 · Cape Meridian Shipping · approx. 24 days transit · valid until 04 Nov 2026\n  Includes: Ocean freight, Emergency bunker surcharge, Origin terminal handling, Port security (ISPS), Documentation\n  Total: ZAR 82 194,35\n  (USD amounts converted to ZAR at ECB reference rates of 21 Oct 2026)\n\nOption 2 · Northwind Lines · approx. 21 days transit · valid until 04 Nov 2026\n  Includes: Ocean freight, Emergency bunker surcharge, Origin terminal handling, Port security (ISPS), Documentation\n  Total: ZAR 83 418,14\n  (USD amounts converted to ZAR at ECB reference rates of 21 Oct 2026)\n\n• Quoted as non-hazardous, non-temperature-controlled general cargo.\n• Port-to-port service; local charges beyond those listed are not included.\n• This quote covers port-to-port transport only: under FCA, collection from the named place and transport to the port of loading are not included.\n• All business is subject to our Standard Trading Terms (SAAFF-style).\n\nIf you have any questions about this offer, please let us know.\n\nKopjeveld Freight (Pty) Ltd\nPricing desk · Johannesburg\nquotes@kopjeveld.example",
     "engine_values": [
-      "USD 3,112.00",
-      "USD 3,645.00"
+      "ZAR 82 194,35",
+      "ZAR 83 418,14"
     ]
   },
   "approval": {
-    "to": "li.na@donghai-trading.example",
-    "subject": "报价 Shanghai (CNSHA) → Singapore (SGSIN)",
+    "to": "thandiwe@karoo-citrus.example",
+    "subject": "Quotation Durban (ZADUR) → Rotterdam (NLRTM)",
     "options": 2,
     "totals": [
       {
-        "currency": "USD",
-        "minor": "311200",
-        "major": "3112.00"
+        "currency": "ZAR",
+        "minor": "8219435",
+        "major": "82194.35"
       },
       {
-        "currency": "USD",
-        "minor": "364500",
-        "major": "3645.00"
+        "currency": "ZAR",
+        "minor": "8341814",
+        "major": "83418.14"
       }
     ]
   },

@@ -9,15 +9,16 @@ text, self-hosted WOFF2 (Latin subset, SIL OFL; see NOTICE); codes and cells use
 
 ## Pages
 
-- **Home** (`index.html`), five sections: the hero over the real dashboard (the m22 quote, taken on a local trial
-  stack, flat in a CSS laptop); how it works in three steps, each with what it did in the m22 run; the evals (the
+- **Home** (`index.html`), five sections: the hero over the real dashboard (the run-07 quote, taken on a local trial
+  stack, flat in a CSS laptop); how it works in three steps, each with what it did in the run-07 injection; the evals (the
   scorecard, four recorded quotes from the index, the dated facts); the injection run, its demand struck against
   code's quote (`src/hero.ts`, every value from the exported trace); and the way in, with a "Run it yourself" card
   holding the real keyless clone and replay commands (`src/commands.ts`, the m29 command from
   `public/data/terminal/`) and a copy button, no output. Motion is one soft reveal a section, none under reduced
   motion.
-- **Recorded runs** (`runs/`): pick an email, follow it through the pipeline. Hovering or focusing an extracted
-  value highlights its verbatim words in the email (`src/brush.ts`: exact substrings only, never fuzzy).
+- **Recorded runs** (`runs/`): pick an email (twenty, all in English: `scripts/demo/examples.ts`), follow it through the
+  pipeline. Hovering or focusing an extracted value highlights its verbatim words in the email (`src/brush.ts`: exact
+  substrings only, never fuzzy).
   `?example=<id>` deep-links a run; an old `?example=…#examples` link to the home page redirects here.
 - **Rate import** (`rate-import/`): golden sheet G03 (`evals/ingest/G03`, a German forwarder's FCL buy sheet)
   through the real `packages/rates` import, offline, in six steps: the sheet as sent with its quirks numbered; the
@@ -75,7 +76,7 @@ npm run smoke      # server-renders the home page, every run, the walkthrough an
 
 `.github/workflows/demo-pages.yml` builds and deploys to GitHub Pages when started by hand. The Vite `base` is
 `/quoting-agent/` for the GitHub Pages project page; set `DEMO_BASE=/` to serve the site at a domain's root
-(Vercel). The share card (`og.png`) and the home page's og:description are built from the exported m22 trace
+(Vercel). The share card (`og.png`) and the home page's og:description are built from the exported hero trace (run 07)
 (`src/share.ts`, `scripts/og.ts`: resvg in WebAssembly, with the card's own fonts). `og:url` and `og:image` must
 be absolute (`siteUrlFor` in `src/site.ts`): `DEMO_SITE_URL` if set; for `DEMO_BASE=/`, Vercel's
 `VERCEL_PROJECT_PRODUCTION_URL`, or the build fails; the GitHub Pages address only for `/quoting-agent/`.

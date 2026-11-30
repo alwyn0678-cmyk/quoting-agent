@@ -81,7 +81,7 @@ function shareCardImage(): Plugin {
     transformIndexHtml(_html, ctx) {
       const page = new URL(ctx.path.replace(/index\.html$/, "").replace(/^\//, ""), SITE_URL).href;
       return [
-        // The home page's description states the m22 figures: built from the trace, like the card.
+        // The home page’s description states the hero run’s figures: built from the trace, like the card.
         ...(ctx.path === "/index.html" ? [meta("property", "og:description", shareDescription(card))] : []),
         meta("property", "og:url", page),
         meta("property", "og:image", image),

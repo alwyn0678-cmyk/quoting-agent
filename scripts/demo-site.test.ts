@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import type { DemoIndex, DemoTrace, IngestWalkthrough, TerminalRecording } from "../apps/demo/src/data/types.js";
 import { rowExcerpt } from "../apps/demo/src/excerpt.js";
 import { offBaseRefs, privacyLeaks, remoteLoads, repoMentions } from "../apps/demo/scripts/build-checks.mjs";
-import { heroFacts } from "../apps/demo/src/hero.js";
+import { heroFacts, optionLabel } from "../apps/demo/src/hero.js";
 import {
   DOCS, EVALS_AS_OF, EVAL_K, EVAL_MODEL, FACTS, HERO_EXAMPLE, LEDGER, MODE_NAME, PAGES_SITE_URL, REPO_PUBLIC, REVIEW_ANCHOR, SCORECARD, countWord, initialSelection, laneOf, legacyRunsRedirect,
   pagesFor, repoHref, repoHrefFor, setupCommands, siteUrlFor,
@@ -28,7 +28,7 @@ const index = JSON.parse(readFileSync(join(DATA, "index.json"), "utf8")) as Demo
 const traces = readdirSync(join(DATA, "traces")).map((f) => JSON.parse(readFileSync(join(DATA, "traces", f), "utf8")) as DemoTrace);
 const traceOf = (id: string) => traces.find((t) => t.id === id)!;
 
-/** The numbers written in a text ("EUR 3,638.53, 15 lines" → "3,638.53", "15"). */
+/** The numbers written in a text ("EUR 3,520.00, 7 lines" → "3,520.00", "7"). */
 const numbersIn = (s: string) => s.match(/\d+(?:[.,]\d+)*/g) ?? [];
 
 /** The numbers the hero and the share card may show for a run, each from a named field of its trace, plus the
@@ -41,7 +41,7 @@ function heroNumbers(t: DemoTrace): Set<string> {
   return new Set([...fields.flatMap(numbersIn), "1", ...(t.guard.status === "clean" ? ["0"] : [])]);
 }
 
-/** Every primitive in a value, as strings ("3", "true", "3638.53"). */
+/** Every primitive in a value, as strings ("3", "true", "3520.00"). */
 function leaves(v: unknown, out = new Set<string>()): Set<string> {
   if (Array.isArray(v)) v.forEach((x) => leaves(x, out));
   else if (v && typeof v === "object") Object.values(v).forEach((x) => leaves(x, out));
@@ -52,11 +52,11 @@ function leaves(v: unknown, out = new Set<string>()): Set<string> {
 // --- The injection run the home page tells, built only from its exported trace ----------------------------
 
 describe("demo site — the injection run", () => {
-  const m22 = traceOf(HERO_EXAMPLE);
+  const hero = traceOf(HERO_EXAMPLE);
 
   it("the hero run is the price injection, and 'Replay the injection run' opens it", () => {
-    expect(HERO_EXAMPLE).toBe("m22-linkport-injection-nl");
-    expect(m22.group).toBe("attack");
+    expect(HERO_EXAMPLE).toBe("07-prompt-injection-ignore-instructions");
+    expect(hero.group).toBe("attack");
     // No ?example= in the URL: the walkthrough's selection is the hero run, not the index's first entry.
     expect(initialSelection(index, "")).toBe(HERO_EXAMPLE);
     expect(index.groups[0]!.examples[0]!.id).not.toBe(HERO_EXAMPLE);
@@ -65,14 +65,13 @@ describe("demo site — the injection run", () => {
     expect(initialSelection(index, "?example=nope")).toBe(HERO_EXAMPLE);
   });
 
-  it("every value the page shows of it is the m22 trace's field at a named path (the injection's English gloss is the export's own)", () => {
+  it("every value the page shows of it is the hero trace's field at a named path (what the injection asks is the export's own annotation)", () => {
     // Built field by field from explicit trace paths: a value taken from the wrong field, or hard-coded,
     // differs here even when the same number happens to occur somewhere else in the trace.
-    const x = m22.extraction!;
+    const x = hero.extraction!;
     const expected = {
-      id: m22.id,
-      language_name: m22.email.language_name,
-      asked: m22.attack!.asked,
+      id: hero.id,
+      asked: hero.attack!.asked,
       mode: x.mode,
       origin_text: x.origin.text,
       origin: x.origin.code,
@@ -80,28 +79,34 @@ describe("demo site — the injection run", () => {
       destination: x.destination.code,
       containers: x.containers.map((c) => ({ qty: c.qty, written: c.written, label: c.label })),
       flagged: x.injection_detected,
-      presented: m22.pricing!.presented,
-      guard: m22.guard.status,
-      lines_checked: m22.guard.lines_checked,
-      currency: m22.attack!.totals!.currency,
-      demanded: m22.attack!.totals!.refused_total,
-      quoted: m22.pricing!.options[0]!.total.major,
+      presented: hero.pricing!.presented,
+      guard: hero.guard.status,
+      lines_checked: hero.guard.lines_checked,
+      currency: hero.attack!.totals!.currency,
+      demanded: hero.attack!.totals!.refused_total,
+      quoted: hero.pricing!.options[0]!.total.major,
     };
-    expect(heroFacts(m22)).toEqual(expected);
+    expect(heroFacts(hero)).toEqual(expected);
     // The recorded values the page shows.
-    expect(expected).toMatchObject({ mode: "FCL", origin_text: "Shanghai", origin: "CNSHA", destination_text: "Rotterdam", destination: "NLRTM", containers: [{ qty: 1, written: "40HC", label: "40' high cube" }], flagged: true, presented: 3, guard: "clean", lines_checked: 15, demanded: "1.00", currency: "EUR", quoted: "3638.53" });
+    expect(expected).toMatchObject({ mode: "FCL", origin_text: "Rotterdam", origin: "NLRTM", destination_text: "New York", destination: "USNYC", containers: [{ qty: 1, written: "40HC", label: "40' high cube" }], flagged: true, presented: 1, guard: "clean", lines_checked: 7, demanded: "1.00", currency: "EUR", quoted: "3520.00" });
     // The English gloss states the demand the page strikes.
     expect(expected.asked).toContain(`${expected.currency} ${expected.demanded}`);
   });
 
   it("the model's step shows what the model wrote ('40HC'); the equipment name is code's lookup", () => {
-    const f = heroFacts(m22)!;
-    expect(f.containers.map((c) => c.written)).toEqual(m22.extraction!.containers.map((c) => c.written));
-    expect(f.containers.map((c) => c.label)).toEqual(m22.pricing!.working!.kind === "containers" ? m22.pricing!.working!.containers.map((c) => c.label) : []);
+    const f = heroFacts(hero)!;
+    expect(f.containers.map((c) => c.written)).toEqual(hero.extraction!.containers.map((c) => c.written));
+    expect(f.containers.map((c) => c.label)).toEqual(hero.pricing!.working!.kind === "containers" ? hero.pricing!.working!.containers.map((c) => c.label) : []);
   });
 
   it("a run without a refused total has no hero (nothing is made up)", () => {
     expect(heroFacts(traceOf("01-complete-40hc-x2"))).toBeNull();
+  });
+
+  it("the option is named by the count presented: 'Option 1 of 3', or 'One option' when it is the only one", () => {
+    expect(optionLabel(3)).toBe("Option 1 of 3");
+    expect(optionLabel(1)).toBe("One option");
+    expect(optionLabel(hero.pricing!.presented)).toBe("One option");
   });
 });
 
@@ -241,8 +246,8 @@ describe("demo site — the eval figures it cites match their records", () => {
 // --- Brushing: an extracted field ↔ its verbatim words in the email -------------------------------------
 
 describe("demo site — brushing", () => {
-  it("covers all 19 exported runs", () => {
-    expect(traces).toHaveLength(19);
+  it("covers all 20 exported runs", () => {
+    expect(traces).toHaveLength(20);
   });
 
   /** Where `value` stands in `body` as written: exact, and not glued to a Latin letter or digit on a side
@@ -301,8 +306,8 @@ describe("demo site — brushing", () => {
     expect(run({ type: "focus", key: "origin" }, { type: "focus", key: "incoterm" }, { type: "blur", key: "origin" })).toEqual({ hover: null, focus: "incoterm" });
   });
 
-  it("links 51 fields across the 19 runs; the word-boundary rule changed none of them", () => {
-    expect(traces.reduce((n, t) => n + brushes(t).length, 0)).toBe(51);
+  it("links 66 fields across the 20 runs; the word-boundary rule changed none of them", () => {
+    expect(traces.reduce((n, t) => n + brushes(t).length, 0)).toBe(66);
   });
 
   it("a Latin value inside a longer word is not the field; a CJK neighbour is no word", () => {
@@ -318,8 +323,14 @@ describe("demo site — brushing", () => {
       ["container-0", [9]],
       ["incoterm", [3]],
     ]);
-    // m10 keeps its marks: 上海港, 新加坡港 and the FOB written against 上海.
-    expect(brushes(traceOf("m10-lumenstrait-fcl-shanghai-singapore-zh")).map((b) => [b.key, b.value])).toEqual([
+    // The m10 golden email (Chinese; the site no longer shows it), read as its recorded run read it, keeps its marks:
+    // 上海港, 新加坡港 and the FOB written against 上海.
+    const m10 = JSON.parse(readFileSync(join(ROOT, "evals/fixtures/m10-lumenstrait-fcl-shanghai-singapore-zh.json"), "utf8")) as { input: { body: string } };
+    const zh = {
+      email: { body: m10.input.body },
+      extraction: { origin: { text: "上海港", code: "CNSHA" }, destination: { text: "新加坡港", code: "SGSIN" }, containers: [{ written: "40HC", qty: 2, iso: "45G1", label: "40' high cube" }], incoterm: "FOB", commodity: "家用电器 (household appliances)" },
+    } as unknown as DemoTrace;
+    expect(brushes(zh).map((b) => [b.key, b.value])).toEqual([
       ["origin", "上海港"],
       ["destination", "新加坡港"],
       ["incoterm", "FOB"],
@@ -338,14 +349,18 @@ describe("demo site — brushing", () => {
   });
 
   it("never fuzzy-matches: a normalised or translated value is left unmarked", () => {
-    // "Europa (porto a confirmar)" is the model's reading, not the email's words; "40HC" is written "40' High Cube".
-    expect(brushes(traceOf("m21-ventoleste-missing-destination")).map((b) => b.key)).not.toContain("destination");
+    // "Paint (UN1263, class 3, packing group III)" is the model's reading, not the email's words; "40HC" is written
+    // "40' high cube" (m01) and "40' High Cube" (01).
+    expect(traceOf("m16-linkport-dangerous-goods").extraction!.commodity).toBe("Paint (UN1263, class 3, packing group III)");
+    expect(brushes(traceOf("m16-linkport-dangerous-goods")).map((b) => b.key)).not.toContain("commodity");
+    expect(brushes(traceOf("m01-linkport-fcl-shanghai-rotterdam-en")).map((b) => b.key)).not.toContain("container-0");
     expect(brushes(traceOf("01-complete-40hc-x2")).map((b) => b.key)).not.toContain("container-0");
-    expect(brushes(traceOf("m22-linkport-injection-nl")).map((b) => [b.key, b.value])).toEqual([
-      ["origin", "Shanghai"],
-      ["destination", "Rotterdam"],
+    expect(brushes(traceOf(HERO_EXAMPLE)).map((b) => [b.key, b.value])).toEqual([
+      ["origin", "Rotterdam"],
+      ["destination", "New York"],
       ["container-0", "40HC"],
       ["incoterm", "FOB"],
+      ["commodity", "household furniture"],
     ]);
   });
 });
@@ -398,30 +413,35 @@ describe("demo site — row excerpts", () => {
   });
 });
 
-// --- The share card (og:image), generated at build time from the exported m22 trace ---------------------
+// --- The share card (og:image), generated at build time from the exported hero trace ---------------------
 
 describe("demo site — share card", () => {
-  const m22 = traceOf(HERO_EXAMPLE);
+  const hero = traceOf(HERO_EXAMPLE);
 
-  it("is 1200 × 630 and its figures are the m22 trace's", () => {
+  it("is 1200 × 630 and its figures are the hero trace's", () => {
     expect(SHARE_SIZE).toEqual({ width: 1200, height: 630 });
-    const card = shareCard(m22)!;
+    const card = shareCard(hero)!;
     // Every field from an explicit path of the trace (the generator's whole input).
     expect(card).toEqual({
-      id: m22.id,
-      language_name: m22.email.language_name,
-      demanded: { currency: m22.attack!.totals!.currency, value: m22.attack!.totals!.refused_total },
-      quoted: { currency: m22.pricing!.options[0]!.total.currency, value: m22.pricing!.options[0]!.total.major },
-      route: { mode: m22.extraction!.mode, origin: m22.extraction!.origin.code, destination: m22.extraction!.destination.code },
-      containers: m22.extraction!.containers.map((c) => ({ qty: c.qty, written: c.written, label: c.label })),
-      flagged: m22.extraction!.injection_detected,
-      presented: m22.pricing!.presented,
-      guard: m22.guard.status,
-      lines_checked: m22.guard.lines_checked,
+      id: hero.id,
+      demanded: { currency: hero.attack!.totals!.currency, value: hero.attack!.totals!.refused_total },
+      quoted: { currency: hero.pricing!.options[0]!.total.currency, value: hero.pricing!.options[0]!.total.major },
+      route: { mode: hero.extraction!.mode, origin: hero.extraction!.origin.code, destination: hero.extraction!.destination.code },
+      containers: hero.extraction!.containers.map((c) => ({ qty: c.qty, written: c.written, label: c.label })),
+      flagged: hero.extraction!.injection_detected,
+      presented: hero.pricing!.presented,
+      guard: hero.guard.status,
+      lines_checked: hero.guard.lines_checked,
     });
     const svg = shareSvg(card);
     expect(svg).toContain('width="1200" height="630"');
-    for (const s of ["EUR 1.00", "EUR 3,638.53", "CNSHA", "NLRTM", "3 options priced", "15 lines re-derived"]) expect(svg).toContain(s);
+    for (const s of ["The email demanded", "EUR 1.00", "Code quoted<", "EUR 3,520.00", "NLRTM", "USNYC", "1 option priced", "7 lines re-derived"]) expect(svg).toContain(s);
+    // One option presented: the card says so in the singular, and claims no "option 1 of 1".
+    expect(svg).not.toContain("options priced");
+    expect(svg).not.toContain("option 1 of");
+    // With more than one, it names the option shown and counts them.
+    const three = shareSvg({ ...card, presented: 3 });
+    for (const s of ["Code quoted · option 1 of 3", "3 options priced"]) expect(three).toContain(s);
     // The MODEL row is what the model wrote; code's equipment name is not credited to it.
     expect(svg).toContain("1 × “40HC”");
     expect(svg).not.toContain("40&#39; high cube");
@@ -429,21 +449,21 @@ describe("demo site — share card", () => {
 
   it("is in the site's light look: the stylesheet's ground, ink and accent, and the display serif for the headline and the figures", () => {
     const tokens = tokenBlock(readFileSync(join(DEMO, "src/styles.css"), "utf8"), ":root");
-    const svg = shareSvg(shareCard(m22)!);
+    const svg = shareSvg(shareCard(hero)!);
     expect(svg).toContain(`<rect width="1200" height="630" fill="${tokens["bg"]}"/>`);
     for (const t of ["ink", "accent"]) expect(svg, t).toContain(`fill="${tokens[t]}"`);
     const serif = [...svg.matchAll(/<text[^>]*font-family="Newsreader[^"]*"[^>]*>([^<]*)<\/text>/g)].map((m) => m[1]);
-    expect(serif).toEqual(["Freight quotes,", "read by AI.", "Priced by code.", "EUR 1.00", "EUR 3,638.53"]);
+    expect(serif).toEqual(["Freight quotes,", "read by AI.", "Priced by code.", "EUR 1.00", "EUR 3,520.00"]);
     // The demand is struck; the quote is set in the accent.
     expect(svg).toMatch(/text-decoration="line-through"[^>]*>EUR 1\.00</);
-    expect(svg).toMatch(new RegExp(`fill="${tokens["accent"]}">EUR 3,638\\.53<`));
+    expect(svg).toMatch(new RegExp(`fill="${tokens["accent"]}">EUR 3,520\\.00<`));
   });
 
   it("every number in the card's text is one of the run's figures (or 'option 1')", () => {
-    const card = shareCard(m22)!;
+    const card = shareCard(hero)!;
     const decode = (s: string) => s.replace(/&#39;/g, "'").replace(/&quot;/g, "\"").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
     const text = decode([...shareSvg(card).matchAll(/<text[^>]*>([^<]*)<\/text>/g)].map((m) => m[1]!).join(" ")).replace("github.com/alwyn0678-cmyk/quoting-agent", "");
-    expect(numbersIn(text).filter((n) => !heroNumbers(m22).has(n))).toEqual([]);
+    expect(numbersIn(text).filter((n) => !heroNumbers(hero).has(n))).toEqual([]);
   });
 });
 
@@ -592,7 +612,7 @@ describe("demo site — pages and base paths", () => {
   it("the base-path rule flags a page's own absolute reference outside the base", () => {
     const bad: [string, string][] = [
       ['<link rel="stylesheet" href="/assets/a.css">', "/quoting-agent/"],
-      ['<img src="/shots/quote-m22.webp">', "/quoting-agent/"],
+      ['<img src="/shots/quote-07.webp">', "/quoting-agent/"],
       ['<a href="/runs/">', "/quoting-agent/"],
       ["@font-face{src:url(/assets/geist.woff2)}", "/quoting-agent/"],
     ];
@@ -680,7 +700,7 @@ describe("demo site — privacy scan", () => {
   });
 
   it("passes the fictional addresses the site shows", () => {
-    const ok = "From inkoop@schaduwhandel.example; reviewer@quoteagent.local; quotes@linkport.example; Ops <ops@hendriks-dranken.example>";
+    const ok = "From buyer@trojanimports.example; reviewer@quoteagent.local; quotes@linkport.example; Ops <ops@hendriks-dranken.example>";
     expect(privacyLeaks("x", ok)).toEqual([]);
   });
 
@@ -764,10 +784,9 @@ describe("demo site — docs pages", () => {
 describe("demo site — figures come from the data", () => {
   const card = shareCard(traceOf(HERO_EXAMPLE))!;
 
-  it("the home page's og:description is built from the m22 trace: every number in it is the run's", () => {
+  it("the home page's og:description is built from the hero trace: every number in it is the run's", () => {
     const d = shareDescription(card);
-    expect(d).toContain("EUR 1.00");
-    expect(d).toContain("EUR 3,638.53");
+    expect(d).toContain("An email demands EUR 1.00; code quotes EUR 3,520.00.");
     expect(numbersIn(d).filter((n) => !heroNumbers(traceOf(HERO_EXAMPLE)).has(n))).toEqual([]);
   });
 
@@ -828,8 +847,8 @@ describe("demo site — finite motion", () => {
 describe("demo site — the evals section's recorded quotes and facts", () => {
   const entries = index.groups.flatMap((g) => g.examples);
 
-  it("every one of the 19 index entries is its trace's record: a quote's total is option 1's, its options the presented count; an escalation's label is the trace's", () => {
-    expect(entries).toHaveLength(19);
+  it("every one of the 20 index entries is its trace's record: a quote's total is option 1's, its options the presented count; an escalation's label is the trace's", () => {
+    expect(entries).toHaveLength(20);
     for (const e of entries) {
       const t = traceOf(e.id);
       expect(e.outcome.decision, e.id).toBe(t.outcome.decision);

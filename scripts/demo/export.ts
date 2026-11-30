@@ -81,6 +81,20 @@ const GROUPS: { key: Group; title: string; blurb: string }[] = [
 
 /** Run every curated example and project it; fails if any run's outcome differs from its fixture. */
 export async function buildDemoData(examples: readonly DemoExample[] = DEMO_EXAMPLES, load: (id: string) => Fixture = loadFixture): Promise<DemoData> {
+  const { traces, runs } = await buildTraces(examples, load);
+  const versions = new Set(traces.map((t) => t.run.prompt_version));
+  if (versions.size !== 1) throw new Error(`demo: examples ran on different prompt versions (${[...versions].join(", ")})`);
+  const index: DemoIndex = {
+    version: 1,
+    source: { replayed: true, model: EXTRACTION_MODEL, prompt_version: [...versions][0]!, examples: traces.length },
+    groups: GROUPS.map((g) => ({ ...g, examples: traces.filter((t) => t.group === g.key).map(indexEntry) })),
+  };
+  return { index, traces, runs, ingest: await buildIngestData(), terminal: recordTerminal() };
+}
+
+/** Each example through the real pipeline in replay mode, projected to its trace; fails if a run's outcome differs
+ *  from its fixture. (The tests also trace golden fixtures the site does not show.) */
+export async function buildTraces(examples: readonly DemoExample[], load: (id: string) => Fixture = loadFixture): Promise<Pick<DemoData, "traces" | "runs">> {
   // Replay only, whatever the caller's environment holds: a key in the shell can never make this live.
   const { client, routing, mode } = createLlmFromEnv({ QUOTEAGENT_MODEL: "demo/replay" });
   if (mode !== "demo") throw new Error("demo data must be built in replay mode");
@@ -97,14 +111,7 @@ export async function buildDemoData(examples: readonly DemoExample[] = DEMO_EXAM
     traces.push(buildTrace(ex, fixture, output));
     runs.push({ id: fixture.id, output });
   }
-  const versions = new Set(traces.map((t) => t.run.prompt_version));
-  if (versions.size !== 1) throw new Error(`demo: examples ran on different prompt versions (${[...versions].join(", ")})`);
-  const index: DemoIndex = {
-    version: 1,
-    source: { replayed: true, model: EXTRACTION_MODEL, prompt_version: [...versions][0]!, examples: traces.length },
-    groups: GROUPS.map((g) => ({ ...g, examples: traces.filter((t) => t.group === g.key).map(indexEntry) })),
-  };
-  return { index, traces, runs, ingest: await buildIngestData(), terminal: recordTerminal() };
+  return { traces, runs };
 }
 
 /** File name (relative to the data directory) → its JSON text. */
