@@ -1,6 +1,6 @@
 <p align="center">
   <a href="https://quoteagent-demo.vercel.app">
-    <img src="docs/media/readme-banner.png" width="100%" alt="QuoteAgent: freight quotes read by AI, priced by code. In recorded run m22 an email hid an instruction to quote EUR 1.00; QuoteAgent flagged it and quoted the real EUR 3,638.53 from the forwarder's own rates.">
+    <img src="docs/media/readme-banner.png" width="100%" alt="QuoteAgent: freight quotes read by AI, priced by code. The reviewer dashboard on recorded run m22, where an email hid an instruction to quote EUR 1.00; QuoteAgent flagged it and quoted the real EUR 3,638.53 from the forwarder's own rates. Live pass³ evals: sea 60/60, air 12/12, EU road 14/14; replay 85/85.">
   </a>
 </p>
 
@@ -12,7 +12,7 @@
 </p>
 
 <p align="center">
-  <a href="https://quoteagent-demo.vercel.app"><img alt="Live demo: no sign-up, no key" src="https://img.shields.io/badge/%E2%96%B6%20%20Live%20demo-no%20sign--up%2C%20no%20key-34e5c6?style=for-the-badge&labelColor=0b1b28"></a>
+  <a href="https://quoteagent-demo.vercel.app"><img alt="Live demo: no sign-up, no key" src="https://img.shields.io/badge/%E2%96%B6%20%20Live%20demo-no%20sign--up%2C%20no%20key-0e6f5c?style=for-the-badge&labelColor=171614"></a>
 </p>
 
 <p align="center">

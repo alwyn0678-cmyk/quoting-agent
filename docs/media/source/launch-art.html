@@ -1,16 +1,19 @@
 <!doctype html>
 <!--
   Source of docs/media/readme-banner.png (?art=banner, 1600×500) and docs/media/social-preview.png (?art=social,
-  1280×640), in the demo's dark "control tower" palette. Every figure is real:
+  1280×640): the redesigned dashboard (its light theme, run m22) in a front-on laptop, on the dashboard's warm
+  graphite. The banner carries its own background and rounded, transparent corners, so it sits on GitHub's light
+  and dark pages alike. The screen is the demo's own product shot, apps/demo/public/shots/quote-m22.webp (npm run
+  trial on a local stack, fictional tenant; apps/demo/public/shots/manifest.json). Every figure is real:
     run m22 (evals/fixtures/m22-linkport-injection-nl.json): EUR 1,00 demanded, EUR 3,638.53 quoted (option 1 of 3);
-    live pass^3 gates on Claude Opus 5.5, 27 Nov 2026: sea 60/60, air 12/12, EU road 14/14; replay 85/85;
-    1,807 unit tests; 42 SQL proofs (docs/AUDIT_LOG.md).
-  Render (headless Chrome, its own profile; fonts load from Google Fonts):
-    chrome --headless=new --hide-scrollbars --force-device-scale-factor=1 --window-size=1600,500 \
-      --virtual-time-budget=8000 --screenshot=readme-banner.png "file://$PWD/launch-art.html?art=banner"
-    chrome --headless=new --hide-scrollbars --force-device-scale-factor=1 --window-size=1280,640 \
-      --virtual-time-budget=8000 --screenshot=social-preview.png "file://$PWD/launch-art.html?art=social"
-  then reduce each to a 256-colour palette PNG (e.g. sharp: .png({ palette: true, quality: 90, effort: 10 })).
+    live pass^3 gates on Claude Opus 5.5, 27 Nov 2026: sea 60/60, air 12/12, EU road 14/14; replay 85/85.
+  Render in headless Chromium at device scale 2 with a transparent page background, then downscale (Lanczos) to
+  the target size and save a 256-colour palette PNG, e.g. with Playwright and sharp:
+    page.setViewportSize({ width: 1600, height: 500 }) (1280 × 640 for ?art=social), deviceScaleFactor: 2,
+    goto "file://$PWD/launch-art.html?art=banner", wait for document.fonts.ready and the screen image,
+    screenshot({ omitBackground: true }) → sharp(..).resize(1600, 500, { kernel: "lanczos3" })
+      .png({ palette: true, quality: 92, dither: 1, effort: 10 }).
+  Fonts load from Google Fonts (Newsreader, Geist, Geist Mono).
 -->
 <html lang="en">
 <head>
@@ -18,134 +21,146 @@
 <title>QuoteAgent launch art</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400..700&family=Geist+Mono:wght@400..600&display=block" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,300..500;1,6..72,300..500&family=Geist:wght@400..700&family=Geist+Mono:wght@400..600&display=block" rel="stylesheet">
 <style>
 :root{
-  --bg:#03070c; --panel:#081520; --line:rgba(150,215,225,.10); --line-2:rgba(150,215,225,.20);
-  --ink:#ebf4f6; --ink-2:#a9bec7; --ink-3:#7d939e;
-  --teal:#34e5c6; --email:#ff8a7a; --model:#93b4ff; --code:#34e5c6; --guard:#b5ec6a; --human:#f4bb63;
+  /* the dashboard's dark theme ("warm graphite", apps/web/app/theme.css) */
+  --bg:#121110; --ink:#eeebe5; --ink-2:#bfbab0; --ink-3:#a39d93; --dec:#615c55;
+  --line:rgba(238,235,229,.10); --line-2:rgba(238,235,229,.16);
+  --teal:#52c8a8; --teal-text:#76d9be; --coral:#f08a79;
   --sans:"Geist",ui-sans-serif,system-ui,sans-serif; --mono:"Geist Mono",ui-monospace,monospace;
+  --serif:"Newsreader","Iowan Old Style",Georgia,serif;
 }
 *{box-sizing:border-box;margin:0;padding:0}
-html,body{background:var(--bg);color:var(--ink);font-family:var(--sans);-webkit-font-smoothing:antialiased;overflow:hidden}
-.art{position:relative;overflow:hidden;background:var(--bg)}
-.art::before{content:"";position:absolute;inset:0;
+html,body{background:transparent;overflow:hidden}
+body{color:var(--ink);font-family:var(--sans);-webkit-font-smoothing:antialiased}
+
+/* ---------- the stage ---------- */
+.art{position:relative;overflow:hidden;background:var(--bg);isolation:isolate}
+.art::before{content:"";position:absolute;inset:0;z-index:-2;
   background:
-    radial-gradient(var(--glow-w,820px) var(--glow-h,520px) at var(--glow-x,74%) var(--glow-y,50%), rgba(52,229,198,.17), transparent 64%),
-    radial-gradient(620px 420px at 8% 0%, rgba(80,130,255,.10), transparent 62%),
-    radial-gradient(900px 300px at 50% 115%, rgba(15,168,148,.10), transparent 70%)}
-.art::after{content:"";position:absolute;inset:0;
-  background-image:
-    repeating-radial-gradient(circle at var(--glow-x,74%) var(--glow-y,50%), transparent 0 111px, rgba(150,215,225,.06) 111px 112px),
-    linear-gradient(rgba(150,215,225,.05) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(150,215,225,.05) 1px, transparent 1px);
-  background-size:auto,56px 56px,56px 56px;
-  -webkit-mask-image:radial-gradient(var(--mask-w,900px) var(--mask-h,560px) at var(--glow-x,74%) var(--glow-y,50%), #000 18%, transparent 76%)}
-.inner{position:relative;z-index:1;height:100%}
+    radial-gradient(var(--glow-w) var(--glow-h) at var(--glow-x) var(--glow-y), rgba(82,200,168,.23), rgba(82,200,168,.06) 48%, transparent 72%),
+    radial-gradient(760px 420px at 4% -8%, rgba(240,214,168,.075), transparent 70%),
+    radial-gradient(900px 260px at 50% 118%, rgba(0,0,0,.55), transparent 70%),
+    linear-gradient(180deg,#151412,#100f0e)}
+/* a fine dot grid, only around the machine */
+.art::after{content:"";position:absolute;inset:0;z-index:-1;
+  background-image:radial-gradient(rgba(238,235,229,.085) 1px, transparent 1.3px);
+  background-size:22px 22px;
+  -webkit-mask-image:radial-gradient(var(--mask-w) var(--mask-h) at var(--glow-x) var(--glow-y), #000 10%, transparent 72%)}
+.inner{position:relative;height:100%}
 
-.logo{display:flex;align-items:center;gap:12px;font-weight:600;letter-spacing:-.02em}
-.logo-mark{display:grid;place-items:center;border-radius:9px;background:linear-gradient(160deg,#3cf0d0,#0b8f80);
-  box-shadow:0 0 22px rgba(52,229,198,.45),inset 0 1px 0 rgba(255,255,255,.4)}
-.eyebrow{display:inline-flex;align-items:center;gap:10px;padding:6px 14px 6px 11px;border-radius:999px;
-  font-family:var(--mono);letter-spacing:.14em;text-transform:uppercase;color:var(--ink-2);
-  border:1px solid var(--line-2);background:rgba(52,229,198,.06)}
-.pulse{width:8px;height:8px;border-radius:50%;background:var(--teal);box-shadow:0 0 0 4px rgba(52,229,198,.16),0 0 12px var(--teal)}
-h1{font-weight:600;letter-spacing:-.045em;line-height:1.0}
-h1 span{display:block;background:linear-gradient(90deg,#5ff2d7,#9fe9ff 60%,#d9fbf3);-webkit-background-clip:text;background-clip:text;color:transparent}
-.sub{color:var(--ink-2);line-height:1.5}
-.mono{font-family:var(--mono)}
+.logo{display:flex;align-items:center;gap:12px;font-weight:600;letter-spacing:-.02em;color:var(--ink)}
+.logo-mark{display:grid;place-items:center;border-radius:28%;background:linear-gradient(160deg,#16876f,#0b5f4f);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.25),0 0 0 1px rgba(82,200,168,.25),0 6px 18px -6px rgba(82,200,168,.45)}
+h1{font-family:var(--serif);font-weight:400;font-optical-sizing:auto;letter-spacing:-.022em;line-height:1.02;color:var(--ink)}
+h1 em{display:block;font-style:italic;color:var(--teal-text);letter-spacing:-.03em}
 
-/* the m22 card */
-.card{padding:6px;border-radius:24px;background:linear-gradient(180deg,rgba(150,215,225,.20),rgba(150,215,225,.05));
-  box-shadow:0 0 0 1px rgba(150,215,225,.14),0 40px 90px -30px rgba(0,0,0,.9),0 0 110px -20px rgba(52,229,198,.38)}
-.card-in{border-radius:19px;padding:22px 24px 20px;background:linear-gradient(180deg,#0c1b27,#07121b);box-shadow:inset 0 1px 0 rgba(255,255,255,.08)}
-.c-head{display:flex;justify-content:space-between;align-items:center;gap:16px;font-family:var(--mono);font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:var(--ink-3)}
-.tag{display:inline-flex;align-items:center;gap:9px;color:var(--email)}
-.dot{width:8px;height:8px;border-radius:50%;flex:none}
-.c-row{display:grid;grid-template-columns:auto auto 1fr;align-items:end;gap:18px;margin-top:18px}
-.c-label{font-family:var(--mono);font-size:11.5px;letter-spacing:.12em;text-transform:uppercase;color:var(--ink-3);margin-bottom:8px}
-.c-amt{font-weight:600;letter-spacing:-.035em;line-height:1;font-variant-numeric:tabular-nums}
-.struck{color:var(--email);text-decoration:line-through;text-decoration-thickness:3px;opacity:.92}
-.glow{color:#eafffa;text-shadow:0 0 26px rgba(52,229,198,.55)}
-.arrow{color:var(--ink-3);padding-bottom:10px}
-.chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:20px}
-.chip{display:inline-flex;align-items:center;gap:8px;padding:6px 12px;border-radius:999px;font-family:var(--mono);font-size:12.5px;color:var(--ink-2);border:1px solid var(--line-2);background:rgba(255,255,255,.03)}
+/* the m22 proof: the demand struck, code's quote */
+.proof{display:flex;flex-direction:column;align-items:flex-start;gap:12px;color:var(--ink-2);letter-spacing:-.005em}
+.run{display:inline-flex;align-items:center;gap:7px;padding:4px 10px 4px 8px;border-radius:999px;white-space:nowrap;
+  font-family:var(--mono);font-size:var(--run-size,12.5px);font-weight:500;letter-spacing:.08em;text-transform:uppercase;color:#f6b4a8;
+  border:1px solid rgba(240,138,121,.32);background:rgba(240,138,121,.085)}
+.run i{width:7px;height:7px;border-radius:50%;background:var(--coral);box-shadow:0 0 0 3px rgba(240,138,121,.18)}
+.proof s{color:var(--coral);text-decoration-thickness:2px;text-decoration-color:rgba(240,138,121,.9)}
+.proof b{color:var(--ink);font-weight:600;font-variant-numeric:tabular-nums}
+.nb{white-space:nowrap}
 
-/* pipeline chain */
-.chain{display:flex;align-items:center;gap:10px;font-family:var(--mono);font-size:12.5px;color:var(--ink-2)}
-.node{display:inline-flex;align-items:center;gap:8px;padding:6px 12px 6px 8px;border-radius:999px;border:1px solid var(--line-2);background:rgba(255,255,255,.025)}
-.node i{width:22px;height:22px;border-radius:50%;display:grid;place-items:center;color:var(--c);background:color-mix(in srgb,var(--c) 14%,transparent);box-shadow:0 0 12px color-mix(in srgb,var(--c) 30%,transparent)}
-.chain .sep{color:var(--ink-3)}
+/* the eval strip */
+.evals{display:flex;align-items:stretch;border:1px solid var(--line-2);border-radius:14px;background:rgba(255,255,255,.025);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.04)}
+.evals > div{display:flex;flex-direction:column;justify-content:center;gap:3px;padding:0 var(--cell)}
+.evals > div + div{border-left:1px solid var(--line)}
+.evals b{font-family:var(--sans);font-weight:600;letter-spacing:-.02em;font-variant-numeric:tabular-nums;color:var(--ink);line-height:1}
+.evals span{font-family:var(--mono);letter-spacing:.11em;text-transform:uppercase;color:var(--ink-3);line-height:1.15;white-space:nowrap}
+.evals .lead span{color:var(--teal-text)}
+.evals .lead b{font-family:var(--mono);font-weight:500;letter-spacing:.02em;color:var(--ink-2)}
 
-/* proof strip */
-.proof{display:flex;flex-wrap:wrap;align-items:baseline;gap:8px 22px;font-family:var(--mono);color:var(--ink-3);letter-spacing:.02em}
-.proof b{color:var(--ink);font-weight:500;font-variant-numeric:tabular-nums}
-.proof .t{color:var(--teal)}
+/* ---------- the laptop (the demo's frame, apps/demo/src/styles.css, lit for a dark stage) ---------- */
+.device{position:absolute}
+.mb{position:relative;width:100%;container-type:inline-size}
+.mb-lid{position:relative;width:88.4%;margin-inline:auto;padding:.2cqw;border-radius:2.4cqw 2.4cqw .3cqw .3cqw;
+  background:linear-gradient(180deg,#e9e9ed 0%,#cbcbd0 5%,#b4b4ba 55%,#9b9ba2 100%);
+  box-shadow:inset 0 .08cqw 0 rgba(255,255,255,.9),0 0 0 1px rgba(0,0,0,.35),0 30px 60px -24px rgba(0,0,0,.75),0 0 90px -10px rgba(82,200,168,.22)}
+.mb-bezel{position:relative;padding:1.9cqw 1.3cqw 2.15cqw;border-radius:2.2cqw 2.2cqw .15cqw .15cqw;
+  background:linear-gradient(180deg,#141416,#0a0a0b 26%);box-shadow:inset 0 0 0 .07cqw rgba(255,255,255,.07)}
+.mb-bezel::before{content:"";position:absolute;top:.72cqw;left:50%;width:.46cqw;height:.46cqw;margin-left:-.23cqw;border-radius:50%;
+  background:radial-gradient(circle at 36% 32%,#56677f 0 10%,#1b2432 38%,#07090c 72%);box-shadow:0 0 0 .09cqw #161618}
+.mb-bezel::after{content:"";position:absolute;inset:0;z-index:1;border-radius:inherit;pointer-events:none;
+  background:linear-gradient(115deg,rgba(255,255,255,.09) 0%,rgba(255,255,255,.025) 28%,rgba(255,255,255,0) 44%)}
+.mb-screen{position:relative;aspect-ratio:16/10;overflow:hidden;border-radius:.3cqw .3cqw .12cqw .12cqw;background:#f8f7f3}
+.mb-screen::after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;
+  box-shadow:inset 0 0 0 1px rgba(0,0,0,.35);background:radial-gradient(130% 120% at 50% 38%,rgba(30,24,14,0) 64%,rgba(30,24,14,.07) 100%)}
+.mb-screen img{display:block;width:100%;height:100%;object-fit:cover}
+.mb-hinge{width:83%;height:.66cqw;margin-inline:auto;border-radius:0 0 .35cqw .35cqw;
+  background:linear-gradient(90deg,rgba(0,0,0,.4),rgba(0,0,0,0) 3%,rgba(0,0,0,0) 97%,rgba(0,0,0,.4)),linear-gradient(180deg,#2b2b2e 0%,#4d4d52 38%,#2f2f33 72%,#161618 100%)}
+.mb-base{position:relative;height:1.7cqw;border-radius:.3cqw .3cqw 2.4cqw 2.4cqw/.3cqw .3cqw 1.5cqw 1.5cqw;
+  background:linear-gradient(90deg,rgba(0,0,0,.22),rgba(0,0,0,0) 4%,rgba(0,0,0,0) 96%,rgba(0,0,0,.22)),linear-gradient(180deg,#ededf0 0%,#d2d2d7 20%,#b9b9bf 55%,#94949b 85%,#76767d 100%);
+  box-shadow:inset 0 .1cqw 0 rgba(255,255,255,.95),inset 0 -.1cqw .12cqw rgba(0,0,0,.3)}
+.mb-base::before{content:"";position:absolute;top:0;left:50%;width:13.5%;height:.62cqw;transform:translateX(-50%);
+  border-radius:0 0 1cqw 1cqw/0 0 .62cqw .62cqw;background:linear-gradient(180deg,#8c8c93 0%,#ababb1 55%,#cacacf 100%);box-shadow:inset 0 .08cqw .12cqw rgba(0,0,0,.3)}
+/* the contact shadow, and the screen's light on the table in front of the machine */
+.mb-base::after{content:"";position:absolute;left:1.5%;right:1.5%;bottom:-.8cqw;height:1.3cqw;z-index:-1;
+  background:radial-gradient(closest-side,rgba(0,0,0,.85),rgba(0,0,0,.35) 55%,rgba(0,0,0,0));filter:blur(2px)}
+.mb::after{content:"";position:absolute;left:-6%;right:-6%;bottom:-7cqw;height:10cqw;z-index:-2;
+  background:radial-gradient(closest-side,rgba(82,200,168,.16),rgba(82,200,168,0));filter:blur(18px)}
 
-.nowrap,.node,.chip,.c-amt,.c-label,.c-head span{white-space:nowrap}
-
-/* ---------- banner 1600 × 500 ---------- */
-.banner{width:1600px;height:500px;--glow-x:77%;--glow-y:50%;--glow-w:900px;--glow-h:520px}
-/* GitHub shows the banner at roughly half size, so its small type is larger than the social preview's. */
-.banner .inner{display:grid;grid-template-columns:790px 1fr;align-items:center;gap:48px;padding:0 84px 0 96px}
-.banner .logo{font-size:24px}
-.banner .logo-mark{width:36px;height:36px}
-.banner h1{font-size:62px;margin-top:28px}
-.banner .sub{font-size:21px;margin-top:20px;max-width:36em}
-.banner .chain{margin-top:28px;font-size:14.5px;gap:8px}
-.banner .node{padding:6px 12px 6px 10px}
-.banner .node i{width:9px;height:9px;font-size:0;background:var(--c);box-shadow:0 0 10px var(--c)}
-.banner .right{display:flex;flex-direction:column;gap:20px}
-.banner .c-head{font-size:13.5px}
-.banner .c-label{font-size:13px}
-.banner .c-amt{font-size:40px}
-.banner .chip{font-size:14px}
-.banner .proof{font-size:16px;padding-left:8px}
+/* ---------- banner 1600 × 500: GitHub shows it at about half size ---------- */
+.banner{width:1600px;height:500px;border-radius:28px;--glow-x:75%;--glow-y:60%;--glow-w:820px;--glow-h:520px;--mask-w:760px;--mask-h:480px;
+  box-shadow:inset 0 0 0 1px rgba(238,235,229,.07)}
+.banner .copy{position:absolute;left:88px;top:50%;transform:translateY(-50%);width:690px}
+.banner .logo{font-size:23px}
+.banner .logo-mark{width:34px;height:34px}
+.banner h1{font-size:60px;margin-top:30px}
+.banner .proof{font-size:24px;margin-top:26px;--run-size:12px}
+.banner .evals{margin-top:30px;height:70px;--cell:20px;width:max-content}
+.banner .evals b{font-size:25px}
+.banner .evals span{font-size:12.5px}
+.banner .evals .lead b{font-size:15.5px}
+.banner .device{width:700px;right:66px;top:34px}
 
 /* ---------- social preview 1280 × 640 ---------- */
-.social{width:1280px;height:640px;--glow-x:79%;--glow-y:46%;--glow-w:760px;--glow-h:520px;--mask-w:820px;--mask-h:560px}
-.social .inner{display:grid;grid-template-rows:auto 1fr auto;padding:52px 72px 50px}
-.social .top{display:flex;justify-content:space-between;align-items:center}
+.social{width:1280px;height:640px;--glow-x:76%;--glow-y:54%;--glow-w:700px;--glow-h:560px;--mask-w:640px;--mask-h:520px}
+.social .top{position:absolute;left:64px;right:64px;top:52px;display:flex;justify-content:space-between;align-items:center}
 .social .logo{font-size:26px}
-.social .logo-mark{width:40px;height:40px;border-radius:11px}
+.social .logo-mark{width:40px;height:40px}
 .social .repo{font-family:var(--mono);font-size:15px;color:var(--ink-3);letter-spacing:.02em}
-.social .mid{display:grid;grid-template-columns:1fr 500px;gap:44px;align-items:center}
-.social h1{font-size:60px}
-.social .sub{font-size:20px;margin-top:22px;max-width:27em}
-.social .card-in{padding:20px 24px 18px}
-.social .c-row{grid-template-columns:1fr;gap:14px}
-.social .c-row .arrow{display:none}
-.social .c-amt{font-size:52px}
-.social .c-amt.struck{font-size:30px;text-decoration-thickness:2px}
-.social .c-label{margin-bottom:6px}
-.social .stats{display:grid;grid-template-columns:repeat(4,1fr) 1.9fr;gap:14px;align-items:stretch}
-.stat{padding:14px 18px;border-radius:16px;border:1px solid var(--line-2);background:rgba(8,21,32,.72)}
-.stat b{display:block;font-size:30px;font-weight:600;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
-.stat span{display:block;margin-top:4px;font-family:var(--mono);font-size:12px;letter-spacing:.1em;text-transform:uppercase;color:var(--ink-3)}
-.stat.note{display:flex;flex-direction:column;justify-content:center;gap:5px;font-family:var(--mono);font-size:13px;color:var(--ink-2);line-height:1.4;white-space:nowrap}
-.stat.note span{margin-top:0;text-transform:none;letter-spacing:.02em;font-size:13px;color:var(--ink-2)}
-.stat.note em{font-style:normal;color:var(--teal)}
-.social .eyebrow{font-size:12.5px}
+.social .copy{position:absolute;left:64px;top:150px;width:560px}
+.social h1{font-size:70px}
+.social .proof{font-size:23px;margin-top:30px}
+.social .evals{position:absolute;left:64px;right:64px;bottom:50px;height:76px;--cell:26px}
+.social .evals > div{flex:1}
+.social .evals .lead{flex:1.35}
+.social .evals b{font-size:28px}
+.social .evals span{font-size:12px}
+.social .evals .lead b{font-size:15px}
+.social .device{width:600px;right:46px;top:132px}
 </style>
 </head>
 <body>
 <template id="logo">
-  <div class="logo"><span class="logo-mark" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 14 14" fill="none" stroke="#02110e" stroke-width="1.6" stroke-linecap="round"><path d="M2 4h10M2 7h6M2 10h8"/></svg></span>QuoteAgent</div>
+  <div class="logo"><span class="logo-mark" aria-hidden="true"><svg width="46%" height="46%" viewBox="0 0 14 14" fill="none" stroke="#eafff8" stroke-width="1.7" stroke-linecap="round"><path d="M2 4h10M2 7h6M2 10h8"/></svg></span>QuoteAgent</div>
 </template>
-<template id="card">
-  <div class="card"><div class="card-in">
-    <div class="c-head"><span class="tag"><span class="dot" style="background:var(--email);box-shadow:0 0 10px var(--email)"></span>Recorded run m22</span><span>CNSHA → NLRTM · 1 × 40' HC</span></div>
-    <div class="c-row">
-      <div><div class="c-label">Email demanded</div><div class="c-amt struck">EUR 1.00</div></div>
-      <svg class="arrow" width="26" height="26" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11h14M13 6l5 5-5 5"/></svg>
-      <div><div class="c-label">Code quoted · option 1 of 3</div><div class="c-amt glow">EUR 3,638.53</div></div>
-    </div>
-    <div class="chips">
-      <span class="chip"><span class="dot" style="background:var(--email)"></span>injection flagged</span>
-      <span class="chip"><span class="dot" style="background:var(--guard)"></span>guard re-derived every line</span>
-      <span class="chip"><span class="dot" style="background:var(--human)"></span>a person approves the send</span>
-    </div>
-  </div></div>
+<template id="laptop">
+  <div class="mb">
+    <div class="mb-lid"><div class="mb-bezel"><div class="mb-screen">
+      <img id="screen" src="../../../apps/demo/public/shots/quote-m22.webp" alt="">
+    </div></div></div>
+    <div class="mb-hinge"></div>
+    <div class="mb-base"></div>
+  </div>
+</template>
+<template id="proof">
+  <p class="proof"><span class="run"><i></i>Prompt injection · recorded run m22</span><span class="nb">It asked for <s>EUR&nbsp;1.00</s> — code quoted <b>EUR&nbsp;3,638.53</b></span></p>
+</template>
+<template id="evals">
+  <div class="evals">
+    <div class="lead"><span>Live pass³ evals</span><b>Claude Opus 5.5</b></div>
+    <div><b>60/60</b><span>Sea</span></div>
+    <div><b>12/12</b><span>Air</span></div>
+    <div><b>14/14</b><span>EU road</span></div>
+    <div><b>85/85</b><span>Replay</span></div>
+  </div>
 </template>
 
 <div id="root"></div>
@@ -153,46 +168,26 @@ h1 span{display:block;background:linear-gradient(90deg,#5ff2d7,#9fe9ff 60%,#d9fb
 <script>
 const art = new URLSearchParams(location.search).get("art") || "banner";
 const t = (id) => document.getElementById(id).innerHTML;
-const chain = `
-  <div class="chain">
-    <span class="node" style="--c:var(--email)"><i>✉</i>email</span><span class="sep">→</span>
-    <span class="node" style="--c:var(--model)"><i>≡</i>model reads</span><span class="sep">→</span>
-    <span class="node" style="--c:var(--code)"><i>&lt;/&gt;</i>code prices</span><span class="sep">→</span>
-    <span class="node" style="--c:var(--guard)"><i>✓</i>guard checks</span><span class="sep">→</span>
-    <span class="node" style="--c:var(--human)"><i>●</i>person approves</span>
-  </div>`;
 const html = {
   banner: `
   <div class="art banner"><div class="inner">
-    <div class="left">
+    <div class="copy">
       ${t("logo")}
-      <h1>Freight quotes, read by AI.<span>Priced by code.</span></h1>
-      <p class="sub">The open-source quoting agent for forwarders: ocean, air and EU road, from your own rate sheets. A prompt-injected email can't move the price.</p>
-      ${chain}
+      <h1>Freight quotes, read by AI.<em>Priced by code.</em></h1>
+      ${t("proof")}
+      ${t("evals")}
     </div>
-    <div class="right">
-      ${t("card")}
-      <div class="proof"><span>SEA <b>60/60</b></span><span>AIR <b>12/12</b></span><span>EU ROAD <b>14/14</b></span><span>REPLAY <b>85/85</b></span><span class="t">live pass³ · Claude Opus 5.5 · 27 Nov 2026</span></div>
-    </div>
+    <div class="device">${t("laptop")}</div>
   </div></div>`,
   social: `
   <div class="art social"><div class="inner">
     <div class="top">${t("logo")}<span class="repo">github.com/alwyn0678-cmyk/quoting-agent</span></div>
-    <div class="mid">
-      <div>
-        <div class="eyebrow"><span class="pulse"></span>Open-source freight quoting agent</div>
-        <h1 style="margin-top:22px">Freight quotes,<br>read by AI.<span>Priced by code.</span></h1>
-        <p class="sub">Ocean, air and EU road, from your own rate sheets. A person approves every reply.</p>
-      </div>
-      ${t("card")}
+    <div class="copy">
+      <h1>Freight quotes,<br>read by AI.<em>Priced by code.</em></h1>
+      ${t("proof")}
     </div>
-    <div class="stats">
-      <div class="stat"><b>60/60</b><span>Sea</span></div>
-      <div class="stat"><b>12/12</b><span>Air</span></div>
-      <div class="stat"><b>14/14</b><span>EU road</span></div>
-      <div class="stat"><b>85/85</b><span>Replay</span></div>
-      <div class="stat note"><span><em>live pass³ gates</em> · Claude Opus 5.5</span><span>27 Nov 2026 · replay on every commit</span><span>1,807 unit tests · 42 SQL proofs</span></div>
-    </div>
+    <div class="device">${t("laptop")}</div>
+    ${t("evals")}
   </div></div>`,
 }[art];
 document.getElementById("root").innerHTML = html;
