@@ -517,6 +517,8 @@ export interface Shot {
   height: number;
   /** Letterboxed rather than cropped in the gallery (a wide shot). */
   fit?: boolean;
+  /** The same capture scaled down, for phones (the page's srcset): no other content. */
+  variants?: { file: string; width: number; height: number }[];
 }
 
 export interface ShotsManifest {

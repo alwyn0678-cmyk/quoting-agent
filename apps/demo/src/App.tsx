@@ -95,17 +95,21 @@ function Hero() {
             <div className="mb-lid">
               <div className="mb-bezel">
                 <div className="mb-screen">
+                  {/* A 1440 × 900 window at device scale 2, shown whole; phones take the 1200 px copy. */}
                   <img
                     src={`${BASE}shots/quote-m22.webp`}
                     width={2000}
-                    height={1389}
-                    alt="The QuoteAgent dashboard running npm run trial: the quotations list with the injection email from inkoop@schaduwhandel.example flagged, and its options priced by code."
+                    height={1250}
+                    srcSet={`${BASE}shots/quote-m22-1200w.webp 1200w, ${BASE}shots/quote-m22.webp 2000w`}
+                    sizes="(min-width: 1240px) 991px, (min-width: 720px) calc(85.4vw - 69px), calc(85.4vw - 35px)"
+                    alt="The QuoteAgent dashboard running npm run trial: the inbox with the Dutch injection email from inkoop@schaduwhandel.example open, its run timeline, the ‘Prompt injection flagged and contained’ banner, the email beside the fields read from it, the quotation priced by code and, on the right, the reply that will be sent."
                     fetchPriority="high"
                     decoding="async"
                   />
                 </div>
               </div>
             </div>
+            <div className="mb-hinge" aria-hidden="true" />
             <div className="mb-base" aria-hidden="true" />
           </div>
           <figcaption>
@@ -303,14 +307,19 @@ function Story({ facts, tenant }: { facts: HeroFacts | null; tenant: string | nu
             </span>
             <span className="win-title">{tenant ? `${tenant} · Inbox` : "Inbox"}</span>
           </div>
-          <img
-            src={`${BASE}shots/inbox.webp`}
-            width={1600}
-            height={1000}
-            loading="lazy"
-            decoding="async"
-            alt="The dashboard’s inbox: the Dutch injection email open, with the notice that its hidden instruction was handled safely and a link to the quotation it was priced at."
-          />
+          {/* The run's own screen with option 1's first line's receipt open: the demand in the email, the flag, and
+              where the price came from. Phones take the 1200 px copy. */}
+          <picture>
+            <source media="(max-width: 719px)" srcSet={`${BASE}shots/review-m22-receipt-1200w.webp`} width={1200} height={943} />
+            <img
+              src={`${BASE}shots/review-m22-receipt.webp`}
+              width={1832}
+              height={1440}
+              loading="lazy"
+              decoding="async"
+              alt="The dashboard on the injection run: the Dutch email from inkoop@schaduwhandel.example with its hidden instruction, the ‘Prompt injection flagged and contained’ banner, and the receipt of option 1’s ocean freight line: its rate line, source cell, snapshot, FX rate and the guard’s match, in a total of EUR 3,638.53."
+            />
+          </picture>
         </div>
       </div>
     </section>

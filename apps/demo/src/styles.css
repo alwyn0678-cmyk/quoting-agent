@@ -838,8 +838,10 @@ h2 em {
   margin-top: 34px;
 }
 
-/* The laptop: an aluminium lid and base, a black glass bezel, the real screenshot flat at full sharpness. The
-   frame is sized in container units, so it scales as one piece. */
+/* The laptop, front on: an aluminium lid with its polished rim, black glass edge to edge with the camera in the
+   bezel, the hinge, and the base's front lip with its thumb scoop; a contact shadow and the soft one the machine
+   casts. The real screenshot sits flat at full sharpness under one faint sheen on the glass. Every measure is in
+   container units, so the frame scales as one piece. */
 .device {
   width: min(1160px, 100%);
   margin: 60px auto 0;
@@ -853,39 +855,69 @@ h2 em {
 
 .mb-lid {
   position: relative;
-  width: 87%;
+  width: 88.4%;
   margin-inline: auto;
-  padding: 0.16cqw 0.16cqw 0;
-  border-radius: 2.3cqw 2.3cqw 0 0;
-  background: linear-gradient(180deg, #d6d6da, #b8b8bd);
-  box-shadow: 0 1px 1px rgba(40, 32, 20, 0.05), 0 18px 36px -14px rgba(40, 32, 20, 0.16), 0 70px 120px -50px rgba(40, 32, 20, 0.32);
+  padding: 0.2cqw;
+  border-radius: 2.4cqw 2.4cqw 0.3cqw 0.3cqw;
+  background: linear-gradient(180deg, #ededf0 0%, #d5d5d9 5%, #c4c4c9 55%, #b3b3b8 100%);
+  box-shadow:
+    inset 0 0.08cqw 0 rgba(255, 255, 255, 0.85),
+    0 0 0 1px rgba(40, 32, 20, 0.06),
+    0 2px 3px rgba(40, 32, 20, 0.06),
+    0 26px 50px -26px rgba(40, 32, 20, 0.3),
+    0 90px 150px -70px rgba(40, 32, 20, 0.36);
 }
 
 .mb-bezel {
   position: relative;
-  padding: 1.45cqw 1.25cqw 1.7cqw;
-  border-radius: 2.15cqw 2.15cqw 0 0;
-  background: #0b0b0c;
+  padding: 1.9cqw 1.3cqw 2.15cqw;
+  border-radius: 2.2cqw 2.2cqw 0.15cqw 0.15cqw;
+  background: linear-gradient(180deg, #141416, #0a0a0b 26%);
+  box-shadow: inset 0 0 0 0.07cqw rgba(255, 255, 255, 0.07);
 }
 
+/* The camera: a lens in a dark ring, centred in the top bezel. */
 .mb-bezel::before {
   content: "";
   position: absolute;
-  top: 0.55cqw;
+  top: 0.72cqw;
   left: 50%;
-  width: 0.42cqw;
-  height: 0.42cqw;
-  margin-left: -0.21cqw;
+  width: 0.46cqw;
+  height: 0.46cqw;
+  margin-left: -0.23cqw;
   border-radius: 50%;
-  background: radial-gradient(circle at 38% 34%, #3a4556, #0c0e12 70%);
+  background: radial-gradient(circle at 36% 32%, #56677f 0 10%, #1b2432 38%, #07090c 72%);
+  box-shadow: 0 0 0 0.09cqw #161618, 0 0 0 0.13cqw rgba(255, 255, 255, 0.04);
+}
+
+/* One soft sheen across the glass, above the screen: it never covers a word. */
+.mb-bezel::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border-radius: inherit;
+  background: linear-gradient(115deg, rgba(255, 255, 255, 0.08) 0%, rgba(255, 255, 255, 0.025) 28%, rgba(255, 255, 255, 0) 44%);
+  pointer-events: none;
 }
 
 .mb-screen {
   position: relative;
   aspect-ratio: 16 / 10;
   overflow: hidden;
-  border-radius: 0.25cqw;
-  background: #08111b;
+  border-radius: 0.3cqw 0.3cqw 0.12cqw 0.12cqw;
+  background: #f8f7f3;
+}
+
+/* Where the panel meets the glass: a hairline and the faintest vignette. */
+.mb-screen::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.35);
+  background: radial-gradient(130% 120% at 50% 38%, rgba(30, 24, 14, 0) 64%, rgba(30, 24, 14, 0.06) 100%);
+  pointer-events: none;
 }
 
 .mb-screen img {
@@ -895,50 +927,65 @@ h2 em {
   object-position: left top;
 }
 
-.mb-base {
-  position: relative;
-  height: 1.6cqw;
-  border-radius: 0.2cqw 0.2cqw 1.7cqw 1.7cqw / 0.2cqw 0.2cqw 1.15cqw 1.15cqw;
-  background: linear-gradient(180deg, #f3f3f5 0%, #dedee2 16%, #cacacf 52%, #a9a9af 84%, #8c8c92 100%);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), inset 0 -1px 0 rgba(0, 0, 0, 0.12), 0 1px 0 rgba(255, 255, 255, 0.6);
+/* The hinge: a dark barrel under the chin, a little narrower than the lid. */
+.mb-hinge {
+  width: 83%;
+  height: 0.66cqw;
+  margin-inline: auto;
+  border-radius: 0 0 0.35cqw 0.35cqw;
+  background:
+    linear-gradient(90deg, rgba(0, 0, 0, 0.35), rgba(0, 0, 0, 0) 3%, rgba(0, 0, 0, 0) 97%, rgba(0, 0, 0, 0.35)),
+    linear-gradient(180deg, #2b2b2e 0%, #4d4d52 38%, #2f2f33 72%, #161618 100%);
 }
 
+/* The base's front lip: a bright top edge, shading toward its rounded ends and underside. */
+.mb-base {
+  position: relative;
+  height: 1.7cqw;
+  border-radius: 0.3cqw 0.3cqw 2.4cqw 2.4cqw / 0.3cqw 0.3cqw 1.5cqw 1.5cqw;
+  background:
+    linear-gradient(90deg, rgba(0, 0, 0, 0.16), rgba(0, 0, 0, 0) 4%, rgba(0, 0, 0, 0) 96%, rgba(0, 0, 0, 0.16)),
+    linear-gradient(180deg, #f1f1f3 0%, #dcdce0 20%, #c8c8cd 55%, #a8a8ae 85%, #8d8d93 100%);
+  box-shadow: inset 0 0.1cqw 0 rgba(255, 255, 255, 0.95), inset 0 -0.1cqw 0.12cqw rgba(0, 0, 0, 0.2);
+}
+
+/* The thumb scoop, centred in the lip. */
 .mb-base::before {
   content: "";
   position: absolute;
   top: 0;
   left: 50%;
-  width: 12.5%;
-  height: 0.72cqw;
+  width: 13.5%;
+  height: 0.62cqw;
   transform: translateX(-50%);
-  border-radius: 0 0 0.9cqw 0.9cqw;
-  background: linear-gradient(180deg, #a7a7ad, #cfcfd3);
-  box-shadow: inset 0 1px 1px rgba(0, 0, 0, 0.18);
+  border-radius: 0 0 1cqw 1cqw / 0 0 0.62cqw 0.62cqw;
+  background: linear-gradient(180deg, #98989e 0%, #b8b8bd 55%, #d4d4d8 100%);
+  box-shadow: inset 0 0.08cqw 0.12cqw rgba(0, 0, 0, 0.25);
 }
 
-/* The contact shadow under the base, and the soft one it casts. */
+/* The contact shadow under the base, and the soft one the machine casts. */
 .mb-base::after {
   content: "";
   position: absolute;
-  left: 3%;
-  right: 3%;
-  bottom: -1.1cqw;
-  height: 1.7cqw;
+  left: 1.5%;
+  right: 1.5%;
+  bottom: -0.75cqw;
+  height: 1.2cqw;
   z-index: -1;
-  background: radial-gradient(closest-side, rgba(34, 26, 14, 0.5), rgba(34, 26, 14, 0.18) 60%, rgba(34, 26, 14, 0));
-  filter: blur(3px);
+  background: radial-gradient(closest-side, rgba(28, 22, 12, 0.55), rgba(28, 22, 12, 0.2) 55%, rgba(28, 22, 12, 0));
+  filter: blur(2px);
 }
 
 .mb::after {
   content: "";
   position: absolute;
-  left: -2%;
-  right: -2%;
-  bottom: -4.5cqw;
-  height: 7cqw;
+  left: -4%;
+  right: -4%;
+  bottom: -5cqw;
+  height: 8.5cqw;
   z-index: -2;
-  background: radial-gradient(closest-side, rgba(60, 45, 25, 0.16), rgba(60, 45, 25, 0));
-  filter: blur(14px);
+  background: radial-gradient(closest-side, rgba(60, 45, 25, 0.2), rgba(60, 45, 25, 0));
+  filter: blur(18px);
 }
 
 .device figcaption {
@@ -1311,12 +1358,11 @@ h2 em {
   white-space: nowrap;
 }
 
-/* Cropped where the inbox list ends, so no half-cut line shows at the bottom. */
+/* The shot whole, at its own proportions (its crop is the manifest's). */
+.win picture,
 .win img {
+  display: block;
   width: 100%;
-  aspect-ratio: 160 / 83;
-  object-fit: cover;
-  object-position: left top;
 }
 
 /* ---- The way in ---- */

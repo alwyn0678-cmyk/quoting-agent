@@ -96,10 +96,12 @@ const home = renderToString(<Home index={index} trace={m22} terminal={{ state: "
     expect(!!e && e.outcome.decision === "quote" && !!e.outcome.total, `home: ${id} is a recorded quote`);
     if (e?.outcome.total) expect(home.includes(`href="${PAGES.run(id)}"`) && home.includes(esc(laneOf(e.title))) && home.includes(esc(money(e.outcome.total))), `home: ledger ${id}`);
   }
-  // The shots, at their manifest's sizes; the hero's says what it is (the dashboard running npm run trial).
-  for (const file of ["quote-m22.webp", "inbox.webp"]) {
+  // The shots, at their manifest's sizes, each variant offered for phones; the hero's says what it is (the
+  // dashboard running npm run trial).
+  for (const file of ["quote-m22.webp", "review-m22-receipt.webp"]) {
     const s = shots.shots.find((x) => x.file === file);
     expect(!!s && home.includes(`shots/${file}" width="${s.width}" height="${s.height}"`), `home: ${file} at its manifest's size`);
+    for (const v of s?.variants ?? []) expect(home.includes(`shots/${v.file}`), `home: ${file}'s variant ${v.file} is offered`);
   }
   expect(/<figcaption>The real dashboard, running <code class="code">npm run trial<\/code>/.test(home), "home: the hero shot is captioned as the dashboard running npm run trial");
   // One live region (the copy status), empty until the reader copies; nothing plays or counts.
