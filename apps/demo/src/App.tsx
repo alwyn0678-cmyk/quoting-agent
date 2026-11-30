@@ -286,7 +286,7 @@ function Story({ facts, tenant }: { facts: HeroFacts | null; tenant: string | nu
             <div>
               <dt>Quote</dt>
               <dd>
-                {optionLabel(facts.presented)}, {quoted}
+                {optionLabel(facts.presented)}, <span className="nb">{quoted}</span>
               </dd>
             </div>
             <div>
