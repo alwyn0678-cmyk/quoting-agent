@@ -4,6 +4,27 @@ Per-phase audit trail (self-review + codex second-opinion + reconciliation). New
 
 ---
 
+## 2026-11-30 — English rate-import showcase (G10) and the README's demo GIF
+
+The owner's rule: everything shown publicly is English. The demo's rate-import walkthrough and the trial's sample
+sheet showed G03, a German buy sheet; the README linked a GIF that did not exist.
+- **Walkthrough → G10** (`kopjeveld-durban.xlsx`), the English golden sheet with the most of the story: FCL and LCL
+  tariffs on two tabs, currencies only in the headers, Excel dates beside typed ones, minimums typed with their
+  currency, a read-me tab, a hidden sheet of old rates (`INGEST_HIDDEN_SHEET_IGNORED`). The previous quarter is built
+  as G03's was: G10's own workbook at Sep–Nov 2026 dates and rates through the same mapping (a lane dropped, one
+  added, six charges moved, one +30.43 % over the jump threshold). Option 1 of a Durban → Shanghai 40' HC quote
+  (Kopjeveld, ZAR 48,822.97) traces to `FCL ZADUR!D9`. The page now shows every tab of a workbook.
+- **Tests re-pointed, not weakened:** the same cell, Δ%, receipt, excerpt and `SENSITIVE_KEYS` checks on G10; the
+  buy-amount set adds LCL minimums and the hidden sheet's old rates; a merged-row excerpt case is kept synthetically.
+- **Trial:** uploads G10 (`TRIAL_SHEET`, tested equal to the walkthrough's sheet); README and TRIAL.md follow.
+- **Shots:** `rates-review` / `rates-activated` re-captured from the redesigned dashboard (production build of
+  `apps/web`, unchanged) on an isolated stack (`quoting-agent-shots4`, ports +1500, torn down after), magic-link
+  sign-in through its Mailpit, 1440 × 900 at scale 2, light. No amount visible: the dashboard masks the cells.
+- **README GIF:** `docs/media/demo.gif`, 12.2 s, recorded headlessly from the live demo (run 07); the hygiene test's
+  pending-link exemption is removed.
+- G03 stays in the golden set as test data. Verified: vitest 2130/2130, typecheck, eval:replay 85/85, eval:ingest
+  22/22, `demo:data --check`, the demo's typecheck, both builds, smoke and motion.
+
 ## 2026-11-30 — dashboard Stage 4: independent review (1 blocker, 1 important, 6 more) — folded into 0044 before any live apply
 
 Each fix was written test first and shown red against the code as it stood.
