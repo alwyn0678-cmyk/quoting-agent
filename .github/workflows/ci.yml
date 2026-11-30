@@ -26,10 +26,14 @@ jobs:
           cache-dependency-path: |
             package-lock.json
             packages/trigger/package-lock.json
+            apps/web/package-lock.json
       - run: npm ci
       # The Trigger.dev worker is its own install root (keeps @trigger.dev/sdk out of the core);
       # its sources import the agent core, so both installs are needed to typecheck it.
       - run: npm ci --prefix packages/trigger
+      # The dashboard is its own install root too. Its component tests (apps/web/app/**/*.test.tsx) run in the root
+      # suite and resolve react / react-dom from apps/web/node_modules, exactly as on a developer machine.
+      - run: npm ci --prefix apps/web
       - run: npm run typecheck
       - run: npm run typecheck:trigger
       - run: npm test
