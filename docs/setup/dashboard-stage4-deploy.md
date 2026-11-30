@@ -17,6 +17,11 @@ the same transaction, and they need no new grant.
   The migration fills it for every existing request. No API role can read or write it: RLS is on with no policy, and
   there are no grants. `quote_requests` itself is unchanged: no column was added and no existing trigger or function was
   edited.
+
+  It never blocks a request write, and the backfill cannot abort:
+  - an address over 320 octets is unreadable, and every indexed column is bounded;
+  - if deriving a row fails anyway, the trigger keeps a minimal row (the request is still counted, but not searchable)
+    and logs a `WARNING` naming the request. Look for `request_search` in the Postgres logs after deploying.
 - **Three reads**, any role of the caller's own company:
   - `customer_list(p_offset, p_limit)`
   - `customer_detail(p_key, p_offset, p_limit)`
@@ -40,7 +45,10 @@ the same transaction, and they need no new grant.
 - **⌘K or /** opens a command palette on every page: search customers, requests and quotes, or go to any page. The inbox's
   box is now "Filter this list", covering the rows loaded on screen.
 - The review screen links each sender to their customer page.
-- Settings asks before unsaved edits are left: through the palette, a sidebar link, or closing the tab.
+- Settings asks before unsaved edits are left: through the palette, a sidebar link, the browser's Back button, or
+  closing the tab. TRIAL.md step 6 names the two paths that cannot ask.
+- While the palette (or the receipt sheet on a narrow screen) is open, nothing behind it reacts to the keyboard or to
+  clicks.
 
 ## Choose an order
 | Order | During the window | Ends when |
@@ -129,7 +137,10 @@ drop function if exists public.search_hit(text, text, text, text, text[]), publi
     terminator as plain text, two letters and symbols find nothing;
   - limits and keys refused (`22023`, `QA404`); a viewer reads the same; another company reads only its own;
   - no company, no session and anon refused;
-  - 19 mutation runs, one per guard.
+  - odd writes never block and stay readable: a 3,000-character ASCII address, 990 CJK characters, a 100 KB subject,
+    malformed extractions, a forced failure inside the trigger, and a backfill over legacy rows; a Hangul match keeps
+    its snippet;
+  - 22 mutation runs, one per guard.
 - `dash_customers_search_perf.sql`: 50,000 requests, every search and page well under 300 ms; a rare word goes through the
   trigram index.
 - Matrices: `hardening_function_privileges.sql`, `hardening_table_privileges.sql`.
