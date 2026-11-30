@@ -6,8 +6,9 @@
 --
 -- The rules (one each, mirrored by apps/web src/lib/customers.ts and search.ts; a shared case table proves they agree):
 --   sender_spelling(from)   send_to's parse (0031) on text: the LAST <…> group (nothing but text after it), else the bare
---                           header; an address is one @, a dot in the domain, no space or angle bracket; anything else is
---                           no address (null). Case is kept: this is how the sender wrote it.
+--                           header; an address is one @, a dot in the domain, no space or angle bracket (\s is the
+--                           database's own, checked by the proof against the set customers.ts mirrors) and at most 320
+--                           octets; anything else is no address (null). Case is kept: this is how the sender wrote it.
 --   customer_address(from)  the customer's identity: sender_spelling with the ASCII letters A–Z lowercased (domains are
 --                           case-insensitive, and mail providers treat the local part's case as the same mailbox). Nothing
 --                           else is merged: a plus tag (jane+quotes@) is a different address — subaddressing is a provider's
@@ -41,6 +42,10 @@
 --     requester_company. No API role reads or writes it (RLS on, no policy): only the three reads below. Members could
 --     already read every input through RLS. quote_requests itself is unchanged: no column added, no existing trigger or
 --     function edited (its whole-row checks in a BEFORE trigger stay exactly as they are).
+--     It never blocks a request write: every indexed column is bounded (an address at most 320 octets, the folded header
+--     400 characters, the search text about 900), and request_search_put catches whatever else goes wrong, stores the row
+--     minimal (no sender, nothing to match) and raises a WARNING naming the request — never an error into the insert or
+--     the update. The backfill goes through the same path, so a bad legacy row cannot abort the migration.
 --
 --   customer_list(p_offset, p_limit) → jsonb
 --   customer_detail(p_key, p_offset, p_limit) → jsonb
@@ -123,7 +128,8 @@ begin
   else
     a := regexp_replace(coalesce(p_from, ''), '^\s+|\s+$', '', 'g');
   end if;
-  return case when a ~ '^[^@\s<>]+@[^@\s<>]+\.[^@\s<>]+$' then a end;
+  -- at most 320 octets: a longer one is no customer (it could not be indexed, and no mail system sends to it)
+  return case when a ~ '^[^@\s<>]+@[^@\s<>]+\.[^@\s<>]+$' and octet_length(a) <= 320 then a end;
 end;
 $$;
 
@@ -317,7 +323,9 @@ begin
 end;
 $$;
 
--- A window of 120 characters around the first of the words found (whitespace collapsed), "…" where it was cut.
+-- A window of 120 characters around the first of the words found (whitespace collapsed), "…" where it was cut. The text
+-- is folded character by character, keeping which character each folded one came from: NFD can turn one character into
+-- several (a Hangul syllable into its jamo), so a position in the folded text is not one in the text (as search.ts).
 create or replace function public.search_snippet(p_text text, p_words text[])
 returns text
 language plpgsql
@@ -327,19 +335,29 @@ set search_path = public
 as $$
 declare
   t text := btrim(regexp_replace(coalesce(p_text, ''), '[\t\n\v\f\r ]+', ' ', 'g'));
-  f text;
+  f text := '';
+  c text;
+  v_map int[] := '{}';
   n int;
+  i int;
   w text;
   pos int := 0;
   s int;
 begin
   n := char_length(t);
   if n <= 120 then return nullif(t, ''); end if;
-  f := public.search_fold(t);
+  for i in 1 .. n loop
+    c := public.search_fold(substr(t, i, 1));
+    f := f || c;
+    v_map := v_map || array_fill(i, array[char_length(c)]);
+  end loop;
   foreach w in array coalesce(p_words, '{}') loop
     pos := strpos(f, w);
     exit when pos > 0;
   end loop;
+  if pos > 0 then
+    pos := v_map[pos];
+  end if;
   s := greatest(1, least(pos - 40, n - 119));
   return case when s > 1 then '…' else '' end || substr(t, s, 120) || case when s + 119 < n then '…' else '' end;
 end;
@@ -410,7 +428,7 @@ begin
   r.sender_mailbox  := public.customer_mailbox(r.sender_address);
   r.sender_name     := public.customer_name(q.from_email);
   r.sender_spelling := public.sender_spelling(q.from_email);
-  r.sender_text     := public.search_fold(q.from_email);
+  r.sender_text     := public.search_fold(left(q.from_email, 400));
   r.search_text     := public.request_search_text(q.from_email, q.subject, q.extraction);
   r.lane            := public.request_lane(q.extraction, false);
   r.route           := public.request_route_text(q.extraction);
@@ -420,21 +438,48 @@ begin
 end;
 $$;
 
+-- Writes a request's row. It never raises: whatever goes wrong deriving or storing it (bad data, a limit, a bug), the
+-- request's own write goes on — the row is stored minimal (no sender, nothing to match: the request is still listed in
+-- the inbox and counted as a sender with no readable address) and a WARNING names the request and the error.
+create or replace function public.request_search_put(q public.quote_requests)
+returns void
+language plpgsql
+set search_path = public
+as $$
+declare
+  r public.request_search;
+begin
+  begin
+    r := public.request_search_row(q);  -- derived once (a row-valued call expanded with .* would run per column)
+    insert into public.request_search values (r.*)
+    on conflict (request_id) do update set
+      tenant_id = excluded.tenant_id, created_at = excluded.created_at, sender_address = excluded.sender_address,
+      sender_key = excluded.sender_key, sender_mailbox = excluded.sender_mailbox, sender_name = excluded.sender_name,
+      sender_spelling = excluded.sender_spelling, sender_text = excluded.sender_text, search_text = excluded.search_text,
+      lane = excluded.lane, route = excluded.route, mode = excluded.mode, company = excluded.company;
+  exception when others then
+    raise warning 'request_search: request % could not be indexed (% %) — stored without its search fields', q.id, sqlstate, sqlerrm;
+    begin
+      insert into public.request_search (request_id, tenant_id, created_at, sender_text, search_text)
+      values (q.id, q.tenant_id, q.created_at, '', '')
+      on conflict (request_id) do update set
+        tenant_id = excluded.tenant_id, created_at = excluded.created_at, sender_address = null, sender_key = null, sender_mailbox = null,
+        sender_name = null, sender_spelling = null, sender_text = '', search_text = '', lane = null, route = null, mode = null, company = null;
+    exception when others then
+      raise warning 'request_search: request % has no row (% %)', q.id, sqlstate, sqlerrm;
+    end;
+  end;
+end;
+$$;
+
 create or replace function public.request_search_sync()
 returns trigger
 language plpgsql
 security definer
 set search_path = public
 as $$
-declare
-  r public.request_search := public.request_search_row(new);  -- derived once (a row-valued call expanded with .* would run per column)
 begin
-  insert into public.request_search values (r.*)
-  on conflict (request_id) do update set
-    tenant_id = excluded.tenant_id, created_at = excluded.created_at, sender_address = excluded.sender_address,
-    sender_key = excluded.sender_key, sender_mailbox = excluded.sender_mailbox, sender_name = excluded.sender_name,
-    sender_spelling = excluded.sender_spelling, sender_text = excluded.sender_text, search_text = excluded.search_text,
-    lane = excluded.lane, route = excluded.route, mode = excluded.mode, company = excluded.company;
+  perform public.request_search_put(new);
   return null;
 end;
 $$;
@@ -449,9 +494,13 @@ create trigger trg_request_search_update after update on public.quote_requests
                      or old.tenant_id is distinct from new.tenant_id)
   execute function public.request_search_sync();
 
--- every request stored before 0044
-insert into public.request_search select (x.r).* from (select public.request_search_row(q) as r from public.quote_requests q offset 0) x
-on conflict (request_id) do nothing;
+-- every request stored before 0044, one at a time through the same never-raising path (a bad legacy row cannot abort
+-- the migration)
+do $$
+begin
+  perform public.request_search_put(q) from public.quote_requests q
+    where not exists (select 1 from public.request_search s where s.request_id = q.id);
+end $$;
 
 create index if not exists request_search_text_trgm on public.request_search
   using gin (search_text extensions.gin_trgm_ops) with (fastupdate = off);
@@ -750,6 +799,7 @@ revoke all on function public.search_snippet(text, text[]) from public, anon, au
 revoke all on function public.search_hit(text, text, text, text, text[]) from public, anon, authenticated, service_role;
 revoke all on function public.request_search_row(public.quote_requests) from public, anon, authenticated, service_role;
 revoke all on function public.request_search_sync() from public, anon, authenticated, service_role;
+revoke all on function public.request_search_put(public.quote_requests) from public, anon, authenticated, service_role;
 revoke all on function public.customer_summary(uuid, text, int) from public, anon, authenticated, service_role;
 revoke all on function public.customer_list(int, int) from public, anon, service_role;
 revoke all on function public.customer_detail(text, int, int) from public, anon, service_role;

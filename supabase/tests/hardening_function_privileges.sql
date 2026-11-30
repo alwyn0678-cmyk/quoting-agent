@@ -102,6 +102,7 @@ begin
     ('request_search_text',      false, false, false),
     ('request_search_row',       false, false, false),
     ('request_search_sync',      false, false, false),
+    ('request_search_put',       false, false, false),
     -- (0044) internal to the three reads: no API role.
     ('customer_name',            false, false, false),
     ('customer_summary',         false, false, false),

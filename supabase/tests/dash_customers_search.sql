@@ -2,11 +2,16 @@
 -- three role-checked read RPCs, and the rules under them (the sender's address, the one fold, the lane, the reply
 -- language).
 -- Proves:
---   * the sender rule is send_to's (0031) on text, ASCII letters lowercased: a display name, case differences and
---     surrounding space do not split a customer; plus-addressing, a non-ASCII case difference and an unreadable header do
---     not merge one (one case per clause — apps/web src/lib/customers.test.ts runs the same table); the key is the first
---     32 hex of the address's SHA-256; request_search holds, for every fixture row, exactly what the functions derive — and
---     follows the request when it is inserted (by the worker's role too), edited, and re-queued (the extraction cleared);
+--   * the sender rule is send_to's (0031) on text, ASCII letters lowercased, at most 320 octets: a display name, case
+--     differences and surrounding space (the database's own \s, U+00A0 and U+0085 included, U+FEFF not) do not split a
+--     customer; plus-addressing, a non-ASCII case difference, an over-long address and an unreadable header do not make or
+--     merge one — ONE case table, which apps/web src/lib/customers.test.ts reads out of this file, with the database's \s
+--     set beside it (checked against this database); the key is the first 32 hex of the address's SHA-256;
+--   * request_search holds, for every fixture row, exactly what the functions derive, and follows the request when it is
+--     inserted (by the worker's role too), edited and re-queued (the extraction cleared); and it never blocks a request
+--     write: a 3,000-character address, 990 CJK characters, a 100 KB subject and malformed extractions are stored and
+--     indexed, search and the customers still answer, the over-long senders count as unreadable; a derivation that fails
+--     (forced) leaves the request stored with a minimal row; a long Hangul subject's snippet holds its match;
 --   * the reply language is read from the drafted reply's subject — the phrasebook's subject words only; the lane and the
 --     mode from the stored extraction (codes only when they have a code's shape; a place as the customer wrote it else);
 --   * only allowlisted keys come back at any depth, no money other than a quote's customer-facing total, and none of the
@@ -26,7 +31,7 @@
 --   * the functions: the three reads SECURITY DEFINER, STABLE, pinned search_path, authenticated only; every helper and the
 --     trigger function have no API role; request_search has no API role either (RLS on); the indexes exist;
 --   * every guard has teeth: each is mutated away in turn (the function rebuilt from its own definition without it) and
---     the check above it must then fail — 19 runs.
+--     the check above it must then fail — 22 runs.
 -- Failures are collected and raised together. Rolls back.
 begin;
 
@@ -39,51 +44,90 @@ create function pg_temp.ago(p_days int, p_hours int default 0) returns timestamp
   select date_trunc('hour', now()) - make_interval(days => p_days, hours => p_hours)
 $f$;
 
--- ── 1. the sender rule, one case per clause (apps/web src/lib/customers.test.ts runs the same table) ──
+-- ── 1. the sender rule — ONE table: apps/web src/lib/customers.test.ts reads these two JSON documents out of this file ──
+-- Each case: the header (raw, or pre + repeat × times + post), the address (customer_address), how it was written
+-- (sender_spelling), the display name (customer_name) and, when there is an address, its key (customer_key).
+create temp table sender_cases on commit drop as
+select t.*, coalesce(t.raw, coalesce(t.pre, '') || repeat(t.rep, t.times) || coalesce(t.post, '')) as header
+  from jsonb_to_recordset($cases$
+[
+  {"raw": "Jane Doe <Jane.Doe@Acme.example>", "address": "jane.doe@acme.example", "spelling": "Jane.Doe@Acme.example", "name": "Jane Doe", "key": "7f0da4d2d19e78ed57e07f9f61e86546"},
+  {"raw": "jane.doe@acme.example", "address": "jane.doe@acme.example", "spelling": "jane.doe@acme.example", "name": null, "key": "7f0da4d2d19e78ed57e07f9f61e86546"},
+  {"raw": "\"Doe, Jane\" <JANE.DOE@ACME.EXAMPLE>", "address": "jane.doe@acme.example", "spelling": "JANE.DOE@ACME.EXAMPLE", "name": "Doe, Jane", "key": "7f0da4d2d19e78ed57e07f9f61e86546"},
+  {"raw": "  Jane   Doe   <  jane.doe@acme.example  >  ", "address": "jane.doe@acme.example", "spelling": "jane.doe@acme.example", "name": "Jane Doe", "key": "7f0da4d2d19e78ed57e07f9f61e86546"},
+  {"raw": "Jane Doe <jane.doe+quotes@acme.example>", "address": "jane.doe+quotes@acme.example", "spelling": "jane.doe+quotes@acme.example", "name": "Jane Doe", "key": "b6bb7468fc86fd8f6b232269d2b4c4c0"},
+  {"raw": "Zoë Müller <zoe@muller.example>", "address": "zoe@muller.example", "spelling": "zoe@muller.example", "name": "Zoë Müller", "key": "260b8ce431ad7f81c07e50496e66ef2f"},
+  {"raw": "ZOË@MÜLLER.EXAMPLE", "address": "zoË@mÜller.example", "spelling": "ZOË@MÜLLER.EXAMPLE", "name": null, "key": "5b32429cc70e263ce818b79891add2ff"},
+  {"raw": "zoë@müller.example", "address": "zoë@müller.example", "spelling": "zoë@müller.example", "name": null, "key": "c14558b13d303a3117ad53c6e9d8eab4"},
+  {"raw": "Mr. X <x@Sub.Domain.EXAMPLE>", "address": "x@sub.domain.example", "spelling": "x@Sub.Domain.EXAMPLE", "name": "Mr. X", "key": "8b6e23dc2fbf97bab2f7454caa63f5f4"},
+  {"raw": "Two <a@x.example> <b@y.example>", "address": "b@y.example", "spelling": "b@y.example", "name": "Two <a@x.example>", "key": "e9b7ea18e3de60ce1786d22051355171"},
+  {"raw": "\ufeffJane.Doe@Acme.example", "address": "\ufeffjane.doe@acme.example", "spelling": "\ufeffJane.Doe@Acme.example", "name": null, "key": "481e25f148108271d41b59f6a7c7dd37"},
+  {"raw": "\u00a0jane.doe@acme.example\u0085", "address": "jane.doe@acme.example", "spelling": "jane.doe@acme.example", "name": null, "key": "7f0da4d2d19e78ed57e07f9f61e86546"},
+  {"raw": "jane\u001c.doe@acme.example", "address": null, "spelling": null, "name": null, "key": null},
+  {"pre": "", "rep": "a", "times": 310, "post": "@x.example", "address": "aaa…(320 octets)", "spelling": "same", "name": null, "key": "deb7e90e4cc3885fffed903f4a9fa3de"},
+  {"pre": "", "rep": "a", "times": 311, "post": "@x.example", "address": null, "spelling": null, "name": null, "key": null},
+  {"pre": "", "rep": "é", "times": 155, "post": "@x.example", "address": "ééé…(320 octets)", "spelling": "same", "name": null, "key": "a41d65d27a4a562e592267079b1efaac"},
+  {"pre": "", "rep": "é", "times": 156, "post": "@x.example", "address": null, "spelling": null, "name": null, "key": null},
+  {"pre": "Long <", "rep": "a", "times": 2990, "post": "@x.example>", "address": null, "spelling": null, "name": null, "key": null},
+  {"pre": "", "rep": "漢", "times": 990, "post": "@cjk.example", "address": null, "spelling": null, "name": null, "key": null},
+  {"raw": "a@x.example <b@y.example> trailing>", "address": null, "spelling": null, "name": null, "key": null},
+  {"raw": "not an address", "address": null, "spelling": null, "name": null, "key": null},
+  {"raw": "Jane <jane@acme>", "address": null, "spelling": null, "name": null, "key": null},
+  {"raw": "<>", "address": null, "spelling": null, "name": null, "key": null},
+  {"raw": "", "address": null, "spelling": null, "name": null, "key": null}
+]
+$cases$::jsonb) as t(raw text, pre text, rep text, times int, post text, address text, spelling text, name text, key text);
+-- "aaa…(320 octets)" / "same": the address is the header itself, lowercased (it is too long to write out twice)
+update sender_cases set address = translate(header, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz') where address like '%…(320 octets)';
+update sender_cases set spelling = header where spelling = 'same';
+grant select on sender_cases to authenticated;
+
+-- The whitespace the address parse trims and refuses (send_to's and sender_spelling's \s) is the database's: these code
+-- points, exactly, on this database's ctype — customers.ts mirrors them; on a database where they differ, this fails.
 do $$
-declare c record;
+declare v_db text; v_doc text;
 begin
-  for c in select * from (values
-    ('Jane Doe <Jane.Doe@Acme.example>',            'jane.doe@acme.example',        'Jane.Doe@Acme.example',        'Jane Doe'),
-    ('jane.doe@acme.example',                       'jane.doe@acme.example',        'jane.doe@acme.example',        null),
-    ('"Doe, Jane" <JANE.DOE@ACME.EXAMPLE>',         'jane.doe@acme.example',        'JANE.DOE@ACME.EXAMPLE',        'Doe, Jane'),
-    ('  Jane   Doe   <  jane.doe@acme.example  >  ', 'jane.doe@acme.example',       'jane.doe@acme.example',        'Jane Doe'),
-    ('Jane Doe <jane.doe+quotes@acme.example>',     'jane.doe+quotes@acme.example', 'jane.doe+quotes@acme.example', 'Jane Doe'),
-    ('Zoë Müller <zoe@muller.example>',             'zoe@muller.example',           'zoe@muller.example',           'Zoë Müller'),
-    ('ZOË@MÜLLER.EXAMPLE',                          'zoË@mÜller.example',           'ZOË@MÜLLER.EXAMPLE',           null),
-    ('zoë@müller.example',                          'zoë@müller.example',           'zoë@müller.example',           null),
-    ('Mr. X <x@Sub.Domain.EXAMPLE>',                'x@sub.domain.example',         'x@Sub.Domain.EXAMPLE',         'Mr. X'),
-    ('Two <a@x.example> <b@y.example>',             'b@y.example',                  'b@y.example',                  'Two <a@x.example>'),
-    ('a@x.example <b@y.example> trailing>',         null,                           null,                           null),
-    ('not an address',                              null,                           null,                           null),
-    ('Jane <jane@acme>',                            null,                           null,                           null),
-    ('<>',                                          null,                           null,                           null),
-    ('',                                            null,                           null,                           null)
-  ) as t(raw, address, spelling, name) loop
-    if public.customer_address(c.raw) is distinct from c.address then
-      insert into cs_failures values (format('customer_address(%L) = %L (expected %L)', c.raw, public.customer_address(c.raw), c.address));
+  select string_agg(i::text, ',' order by i) into v_db
+    from generate_series(1, 1114111) i where (i < 55296 or i > 57343) and chr(i) ~ '\s';
+  select string_agg(x::text, ',' order by x::int) into v_doc from jsonb_array_elements_text($spaces$
+[9, 10, 11, 12, 13, 28, 29, 30, 31, 32, 133, 160, 5760, 8192, 8193, 8194, 8195, 8196, 8197, 8198, 8199, 8200, 8201, 8202, 8232, 8233, 8239, 8287, 12288]
+$spaces$::jsonb) x;
+  if v_db is distinct from v_doc then
+    insert into cs_failures values (format('this database''s \s is {%s}, the mirrored set is {%s}', v_db, v_doc));
+  end if;
+end $$;
+
+create function pg_temp.sender_rules() returns text language plpgsql as $f$
+declare c record; v_bad text := '';
+begin
+  for c in select * from sender_cases loop
+    if public.customer_address(c.header) is distinct from c.address then
+      v_bad := v_bad || format('; customer_address(%s) = %L (expected %L)', left(c.header, 60), left(public.customer_address(c.header), 60), left(c.address, 60));
     end if;
-    if public.sender_spelling(c.raw) is distinct from c.spelling then
-      insert into cs_failures values (format('sender_spelling(%L) = %L (expected %L)', c.raw, public.sender_spelling(c.raw), c.spelling));
+    if public.sender_spelling(c.header) is distinct from c.spelling then
+      v_bad := v_bad || format('; sender_spelling(%s) = %L (expected %L)', left(c.header, 60), left(public.sender_spelling(c.header), 60), left(c.spelling, 60));
     end if;
-    if public.customer_name(c.raw) is distinct from c.name then
-      insert into cs_failures values (format('customer_name(%L) = %L (expected %L)', c.raw, public.customer_name(c.raw), c.name));
+    if public.customer_name(c.header) is distinct from c.name then
+      v_bad := v_bad || format('; customer_name(%s) = %L (expected %L)', left(c.header, 60), public.customer_name(c.header), c.name);
+    end if;
+    if public.customer_key(public.customer_address(c.header)) is distinct from c.key then
+      v_bad := v_bad || format('; customer_key(customer_address(%s)) = %L (expected %L)', left(c.header, 60), public.customer_key(public.customer_address(c.header)), c.key);
     end if;
   end loop;
   if public.customer_address(null) is not null or public.customer_name(null) is not null or public.customer_key(null) is not null then
-    insert into cs_failures values ('a missing sender came back as something');
+    v_bad := v_bad || '; a missing sender came back as something';
   end if;
-  -- the key: the first 32 hex of the address's SHA-256 (UTF-8) — the dashboard computes the same
-  for c in select * from (values
-    ('jane.doe@acme.example',        '7f0da4d2d19e78ed57e07f9f61e86546'),
-    ('jane.doe+quotes@acme.example', 'b6bb7468fc86fd8f6b232269d2b4c4c0'),
-    ('zoe@muller.example',           '260b8ce431ad7f81c07e50496e66ef2f'),
-    ('zoë@müller.example',           'c14558b13d303a3117ad53c6e9d8eab4')
-  ) as t(address, key) loop
-    if public.customer_key(c.address) is distinct from c.key then
-      insert into cs_failures values (format('customer_key(%L) = %L (expected %L)', c.address, public.customer_key(c.address), c.key));
-    end if;
-  end loop;
+  return nullif(v_bad, '');
+end $f$;
+grant execute on function pg_temp.sender_rules() to authenticated;
+do $$
+begin
+  insert into cs_failures select 'sender rule' || pg_temp.sender_rules() where pg_temp.sender_rules() is not null;
+end $$;
+
+do $$
+declare c record;
+begin
   -- the plus-addressed mailbox (a hint only: never merged)
   if public.customer_mailbox('jane.doe+quotes@acme.example') is distinct from 'jane.doe@acme.example'
      or public.customer_mailbox('jane.doe@acme.example') is distinct from 'jane.doe@acme.example' then
@@ -129,11 +173,13 @@ insert into auth.users (instance_id, id, aud, role, email, created_at, updated_a
   ('00000000-0000-0000-0000-000000000000', '1e440000-0000-4000-8000-0000000000a1', 'authenticated', 'authenticated', 'cs-reviewer@test.local', now(), now()),
   ('00000000-0000-0000-0000-000000000000', '1e440000-0000-4000-8000-0000000000a2', 'authenticated', 'authenticated', 'cs-viewer@test.local', now(), now()),
   ('00000000-0000-0000-0000-000000000000', '1e440000-0000-4000-8000-0000000000b1', 'authenticated', 'authenticated', 'cs-other@test.local', now(), now()),
-  ('00000000-0000-0000-0000-000000000000', '1e440000-0000-4000-8000-0000000000c1', 'authenticated', 'authenticated', 'cs-nobody@test.local', now(), now());
+  ('00000000-0000-0000-0000-000000000000', '1e440000-0000-4000-8000-0000000000c1', 'authenticated', 'authenticated', 'cs-nobody@test.local', now(), now()),
+  ('00000000-0000-0000-0000-000000000000', '1e440000-0000-4000-8000-0000000000c3', 'authenticated', 'authenticated', 'cs-worker-desk@test.local', now(), now());
 insert into public.profiles (user_id, tenant_id, role) values
   ('1e440000-0000-4000-8000-0000000000a1', '0e440000-0000-4000-8000-0000000000a1', 'reviewer'),
   ('1e440000-0000-4000-8000-0000000000a2', '0e440000-0000-4000-8000-0000000000a1', 'viewer'),
-  ('1e440000-0000-4000-8000-0000000000b1', '0e440000-0000-4000-8000-0000000000b1', 'reviewer');
+  ('1e440000-0000-4000-8000-0000000000b1', '0e440000-0000-4000-8000-0000000000b1', 'reviewer'),
+  ('1e440000-0000-4000-8000-0000000000c3', '0e440000-0000-4000-8000-0000000000c1', 'reviewer');
 
 -- Tenant A. Jane writes three ways (a display name, bare, "Doe, Jane" in capitals) and once from a plus-addressed mailbox;
 -- Piet, Zoë and ops@promo.example write too; one header is no address at all. Every body is a canary.
@@ -184,14 +230,14 @@ select set_config('quoteagent.allow_sent', 'on', true);
 update public.quote_requests set status = 'sent' where id = '0c440000-0000-4000-8000-0000000000a2';
 select set_config('quoteagent.allow_sent', 'off', true);
 
--- request_search holds exactly what the functions derive, for every request (and the address is send_to's, lowercased)
+-- request_search holds exactly what the functions derive, for every request (the address is send_to's, lowercased, when within 320 octets)
 create function pg_temp.search_rows_agree() returns text language sql stable as $f$
   select string_agg(format('request %s: request_search %s, derived %s', q.id, to_jsonb(s), to_jsonb(public.request_search_row(q))), '; ')
     from public.quote_requests q
     left join public.request_search s on s.request_id = q.id
    where q.tenant_id in ('0e440000-0000-4000-8000-0000000000a1', '0e440000-0000-4000-8000-0000000000b1', '0e440000-0000-4000-8000-0000000000c1')
      and (s.request_id is null or to_jsonb(s) is distinct from to_jsonb(public.request_search_row(q))
-          or s.sender_address is distinct from translate(public.send_to(q), 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz'))
+          or s.sender_address is distinct from (select translate(a, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz') from public.send_to(q) a where octet_length(a) <= 320))
 $f$;
 do $$
 begin
@@ -223,6 +269,32 @@ begin
     insert into cs_failures values ('request_search: a re-queue (the extraction cleared) left the old lane searchable');
   end if;
   insert into cs_failures select 'request_search after the edits: ' || pg_temp.search_rows_agree() where pg_temp.search_rows_agree() is not null;
+end $$;
+
+-- it never blocks a request write (tenant C, whose desk member c3 reads it below): a 3,000-character ASCII address, 990
+-- CJK characters, a 100 KB subject, malformed extractions, and a long Hangul subject whose match sits mid-way
+do $$
+begin
+  insert into public.quote_requests (id, tenant_id, source, from_email, subject, body, status, extraction) values
+    -- incompressible on purpose (a repeated letter compresses below the btree limit and would prove nothing)
+    ('0c440000-0000-4000-8000-0000000000d1', '0e440000-0000-4000-8000-0000000000c1', 'sample',
+     'Long <' || left((select string_agg(md5(i::text), '' order by i) from generate_series(1, 94) i), 2990) || '@x.example>', 'Long ascii sender', 'x', 'received', null),
+    ('0c440000-0000-4000-8000-0000000000d2', '0e440000-0000-4000-8000-0000000000c1', 'sample',
+     (select string_agg(chr(19968 + (i * 7919) % 20000), '' order by i) from generate_series(1, 990) i) || '@cjk.example',
+     (select string_agg(chr(19968 + (i * 104729) % 20000), '' order by i) from generate_series(1, 990) i), 'x', 'received', null),
+    ('0c440000-0000-4000-8000-0000000000d3', '0e440000-0000-4000-8000-0000000000c1', 'sample', 'Big <big@subject.example>', 'Hefty ' || repeat('subject words ', 7300), 'x', 'received', null),
+    ('0c440000-0000-4000-8000-0000000000d4', '0e440000-0000-4000-8000-0000000000c1', 'sample', 'Odd <odd@extraction.example>', 'Malformed extraction', 'x', 'received',
+     '{"origin": 5, "destination": [1, 2], "mode": {"x": 1}, "requester_company": 7}'),
+    ('0c440000-0000-4000-8000-0000000000d5', '0e440000-0000-4000-8000-0000000000c1', 'sample', 'Str <str@extraction.example>', 'Extraction is a string', 'x', 'received', '"just text"'),
+    ('0c440000-0000-4000-8000-0000000000d6', '0e440000-0000-4000-8000-0000000000c1', 'sample', 'Kim <kim@hangul.example>',
+     repeat('가나다라 ', 20) || '부산항' || repeat(' 마바사', 40), 'x', 'received', null);
+  if (select count(*) from public.request_search s where s.request_id in ('0c440000-0000-4000-8000-0000000000d1', '0c440000-0000-4000-8000-0000000000d2',
+        '0c440000-0000-4000-8000-0000000000d3', '0c440000-0000-4000-8000-0000000000d4', '0c440000-0000-4000-8000-0000000000d5', '0c440000-0000-4000-8000-0000000000d6')) <> 6 then
+    insert into cs_failures values ('an odd request has no request_search row');
+  end if;
+  insert into cs_failures select 'request_search after the odd writes: ' || pg_temp.search_rows_agree() where pg_temp.search_rows_agree() is not null;
+exception when others then
+  insert into cs_failures values (format('a request write was blocked: %s %s', sqlstate, sqlerrm));
 end $$;
 
 -- ── 3. the checks, as functions (the mutation section re-runs them against each mutant) ──
@@ -511,6 +583,50 @@ begin
 end $f$;
 
 -- Run a check as a member (or with no session: p_sub null).
+-- The backfill (0044's own statement) over a legacy row — written before the trigger existed — whose sender could not be
+-- indexed: it is filled (as unreadable) and the statement does not abort.
+do $$
+begin
+  insert into public.tenants (id, name) values ('0e440000-0000-4000-8000-0000000000d9', 'Customers Legacy Tenant');
+  alter table public.quote_requests disable trigger trg_request_search_insert;
+  insert into public.quote_requests (id, tenant_id, source, from_email, subject, body, status) values
+    ('0c440000-0000-4000-8000-0000000000d9', '0e440000-0000-4000-8000-0000000000d9', 'sample',
+     (select string_agg(chr(19968 + (i * 6007) % 20000), '' order by i) from generate_series(1, 990) i) || '@legacy.example', 'Legacy row', 'x', 'received');
+  alter table public.quote_requests enable trigger trg_request_search_insert;
+  perform public.request_search_put(q) from public.quote_requests q
+    where not exists (select 1 from public.request_search s where s.request_id = q.id);
+  if not exists (select 1 from public.request_search s where s.request_id = '0c440000-0000-4000-8000-0000000000d9' and s.sender_address is null) then
+    insert into cs_failures values ('the backfill did not fill the legacy row');
+  end if;
+exception when others then
+  insert into cs_failures values (format('the backfill aborted on a legacy row: %s %s', sqlstate, sqlerrm));
+end $$;
+
+-- Tenant C's desk after the odd writes: every request stored and indexed; search and the customers still answer; the two
+-- over-long senders count as unreadable; a long Hangul subject's snippet holds its match.
+create function pg_temp.robust_c() returns text language plpgsql as $f$
+declare v jsonb; v_bad text;
+begin
+  v := public.customer_list(0, 50);
+  v_bad := pg_temp.allowlisted(v, pg_temp.list_allowed());
+  if v_bad is not null then return 'C''s list: ' || v_bad; end if;
+  if (v ->> 'unreadable')::int is distinct from 2
+     or (select string_agg(i ->> 'address', ' ' order by i ->> 'address') from jsonb_array_elements(v -> 'items') i)
+        is distinct from 'big@subject.example kim@hangul.example odd@extraction.example str@extraction.example worker@ingest.example' then
+    return format('C''s list after the odd writes: %s', v);
+  end if;
+  if pg_temp.hits(public.dashboard_search('malformed')) <> 'request:d4' or pg_temp.hits(public.dashboard_search('hefty')) <> 'request:d3'
+     or pg_temp.hits(public.dashboard_search('just text')) <> '' or pg_temp.hits(public.dashboard_search('long ascii')) <> 'request:d1' then
+    return format('C''s search after the odd writes: %s / %s / %s', pg_temp.hits(public.dashboard_search('malformed')),
+                  pg_temp.hits(public.dashboard_search('hefty')), pg_temp.hits(public.dashboard_search('long ascii')));
+  end if;
+  v := public.dashboard_search('부산항');
+  if pg_temp.hits(v) <> 'request:d6' or strpos(v -> 'results' -> 0 ->> 'snippet', '부산항') = 0 or left(v -> 'results' -> 0 ->> 'snippet', 1) <> '…' then
+    return format('the Hangul snippet does not hold its match: %s', v -> 'results' -> 0 ->> 'snippet');
+  end if;
+  return null;
+end $f$;
+
 create function pg_temp.as_member(p_sub text, p_check text) returns text language plpgsql as $f$
 declare v text;
 begin
@@ -533,7 +649,8 @@ begin
       (pg_temp.as_member('1e440000-0000-4000-8000-0000000000a2', 'select pg_temp.list_a()')),
       (pg_temp.as_member('1e440000-0000-4000-8000-0000000000a2', 'select pg_temp.detail_a()')),
       (pg_temp.as_member('1e440000-0000-4000-8000-0000000000a2', 'select pg_temp.search_a()')),
-      (pg_temp.as_member('1e440000-0000-4000-8000-0000000000b1', 'select pg_temp.scope_b()'))) t(x)
+      (pg_temp.as_member('1e440000-0000-4000-8000-0000000000b1', 'select pg_temp.scope_b()')),
+      (pg_temp.as_member('1e440000-0000-4000-8000-0000000000c3', 'select pg_temp.robust_c()'))) t(x)
   where x is not null loop
     insert into cs_failures values (v_bad);
   end loop;
@@ -580,7 +697,7 @@ begin
                            'public.request_mode(jsonb)', 'public.request_route_text(jsonb)', 'public.request_company(jsonb)', 'public.customer_key(text)',
                            'public.customer_mailbox(text)', 'public.customer_name(text)', 'public.draft_language(text)',
                            'public.search_like(text)', 'public.search_hit(text, text, text, text, text[])', 'public.search_snippet(text, text[])',
-                           'public.customer_summary(uuid, text, int)', 'public.request_search_row(public.quote_requests)', 'public.request_search_sync()'] loop
+                           'public.customer_summary(uuid, text, int)', 'public.request_search_row(public.quote_requests)', 'public.request_search_sync()', 'public.request_search_put(public.quote_requests)'] loop
     if has_function_privilege('anon', f, 'EXECUTE') or has_function_privilege('authenticated', f, 'EXECUTE')
        or has_function_privilege('service_role', f, 'EXECUTE') then
       insert into cs_failures values (format('%s has an API role (internal to the reads)', f));
@@ -697,11 +814,51 @@ select pg_temp.mutate('public.dashboard_search(text)', '''status'', q.status,', 
 select pg_temp.caught('allowlist', '1e440000-0000-4000-8000-0000000000a1', 'select pg_temp.search_a()');
 select pg_temp.restore('public.dashboard_search(text)');
 
+-- A derivation that fails (here: forced) never blocks the request's own write: the request is stored, with a minimal
+-- request_search row (no sender, nothing to match), and a warning names it.
+create function pg_temp.never_blocks() returns text language plpgsql as $f$
+declare v_id uuid := gen_random_uuid(); v_err text;
+begin
+  perform pg_temp.mutate('public.request_search_row(public.quote_requests)', 'r.request_id      := q.id;', 'raise exception ''derivation failed on purpose'';');
+  begin
+    insert into public.quote_requests (id, tenant_id, source, from_email, subject, body, status)
+    values (v_id, '0e440000-0000-4000-8000-0000000000c1', 'sample', 'Fail <fail@forced.example>', 'forced failure', 'x', 'received');
+  exception when others then
+    v_err := format('a failing derivation blocked the request write: %s %s', sqlstate, sqlerrm);
+  end;
+  perform pg_temp.restore('public.request_search_row(public.quote_requests)');
+  if v_err is not null then return v_err; end if;
+  if not exists (select 1 from public.quote_requests q where q.id = v_id) then return 'the request was not stored'; end if;
+  if not exists (select 1 from public.request_search s where s.request_id = v_id and s.sender_address is null and s.search_text = '' and s.sender_text = '') then
+    return 'no minimal request_search row for the request whose derivation failed';
+  end if;
+  return null;
+end $f$;
+do $$
+begin
+  insert into cs_failures select 'never blocks: ' || pg_temp.never_blocks() where pg_temp.never_blocks() is not null;
+end $$;
+
+-- M19 the trigger's safety net (a failing derivation would block the request write)
+select pg_temp.mutate('public.request_search_put(public.quote_requests)', 'exception when others then', 'exception when sqlstate ''XX999'' then');
+insert into mut_runs select 'never blocks', pg_temp.never_blocks() is not null;
+select pg_temp.restore('public.request_search_put(public.quote_requests)');
+
+-- M20 the 320-octet bound (an over-long address would be a customer — and an index row past the btree limit)
+select pg_temp.mutate('public.sender_spelling(text)', ' and octet_length(a) <= 320', '');
+insert into mut_runs select 'octet bound', pg_temp.sender_rules() is not null;
+select pg_temp.restore('public.sender_spelling(text)');
+
+-- M21 the snippet's per-character map (a Hangul match would fall outside its window)
+select pg_temp.mutate('public.search_snippet(text, text[])', 'pos := v_map[pos];', 'pos := pos;');
+select pg_temp.caught('snippet map', '1e440000-0000-4000-8000-0000000000c3', 'select pg_temp.robust_c()');
+select pg_temp.restore('public.search_snippet(text, text[])');
+
 do $$
 begin
   insert into cs_failures select format('mutation "%s" survived: its check did not catch the guard''s removal', guard) from mut_runs where not caught;
-  if (select count(*) from mut_runs) <> 19 then
-    insert into cs_failures values (format('expected 19 mutation runs, got %s', (select count(*) from mut_runs)));
+  if (select count(*) from mut_runs) <> 22 then
+    insert into cs_failures values (format('expected 22 mutation runs, got %s', (select count(*) from mut_runs)));
   end if;
   if exists (select 1 from mut_orig) then
     insert into cs_failures values ('a mutated function was not restored');
