@@ -77,3 +77,4 @@
   .pal-o.on { outline: 2px solid Highlight; }
   .pal mark { forced-color-adjust: none; background: Mark; color: MarkText; }
 }
+.pal-stale { opacity: 0.45; pointer-events: none; }

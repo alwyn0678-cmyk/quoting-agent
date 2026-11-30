@@ -83,11 +83,20 @@ describe("keyboard — J/K, A, R, Esc, / and ⌘K", () => {
 
   describe("the review screen's key decisions", () => {
     const state = (over: Partial<ReviewKeyState> = {}): ReviewKeyState => ({
-      visibleIds: ["a", "b", "c"], activeId: "a", selectedId: "a", canApprove: true, approveFormPresent: true, hasReceipts: true, receiptOpen: false, ...over,
+      visibleIds: ["a", "b", "c"], activeId: "a", selectedId: "a", canApprove: true, approveFormPresent: true, hasReceipts: true, receiptOpen: false,
+      modalOpen: false, ...over,
     });
 
     it("A submits the approve form on screen — the one the button submits", () => {
       expect(reviewKeyAction(k("a"), state())).toEqual({ type: "submit", formId: APPROVE_FORM_ID });
+    });
+
+    it("while a modal owns the keyboard (the ⌘K palette, the receipt sheet), no page key acts: A, J, K, R, Esc, /", () => {
+      for (const key of ["a", "j", "k", "r", "Escape", "/"]) {
+        expect(reviewKeyAction(k(key), state({ modalOpen: true })), key).toBeNull();
+        expect(reviewKeyAction(k(key), state({ modalOpen: true, receiptOpen: true })), key).toBeNull();
+      }
+      expect(reviewKeyAction(k("a"), state({ modalOpen: false }))).not.toBeNull();
     });
 
     it("the J-J-A race: A while a move has not rendered yet (the form on screen is the previous request's) does nothing", () => {

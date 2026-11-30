@@ -1,5 +1,26 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { hasUnsaved, isDirty, LEAVE_PROMPT, leavesPage, mayLeave, savedAfter, setUnsaved } from "./unsaved.js";
+import { armAction, backDecision, disarmAction, GUARD_KEY, hasUnsaved, isDirty, LEAVE_PROMPT, leavesPage, mayLeave, savedAfter, setUnsaved } from "./unsaved.js";
+
+describe("unsaved edits — the browser's Back button asks too", () => {
+  it("an edit arms a guard entry once (same URL, the router's own state kept); a re-edit re-arms the spent one in place", () => {
+    expect(armAction(null)).toBe("push");
+    expect(armAction({ __NA: true })).toBe("push");
+    expect(armAction({ [GUARD_KEY]: "armed" })).toBe("none");
+    expect(armAction({ [GUARD_KEY]: "spent" })).toBe("replace");
+  });
+  it("saving (or undoing) the edit spends the guard entry in place — no history entry is added or lost", () => {
+    expect(disarmAction({ [GUARD_KEY]: "armed" })).toBe("replace");
+    expect(disarmAction({ [GUARD_KEY]: "spent" })).toBe("none");
+    expect(disarmAction(null)).toBe("none");
+  });
+  it("Back onto the same page asks: Cancel stays (and re-arms), OK leaves; a jump to another page cannot be asked about", () => {
+    let asked = 0;
+    expect(backDecision({ samePage: true, confirmLeave: () => (asked++, false) })).toBe("stay");
+    expect(backDecision({ samePage: true, confirmLeave: () => (asked++, true) })).toBe("leave");
+    expect(backDecision({ samePage: false, confirmLeave: () => (asked++, true) })).toBe("unguardable");
+    expect(asked).toBe(2);
+  });
+});
 
 describe("unsaved edits — when the Settings form holds some", () => {
   const opened = JSON.stringify({ quote_currency: "EUR", time_zone: "Europe/Amsterdam" });

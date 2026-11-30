@@ -34,6 +34,31 @@ export function mayLeave(confirm: (message: string) => boolean): boolean {
   return !hasUnsaved() || confirm(LEAVE_PROMPT);
 }
 
+// ── the browser's Back button ────────────────────────────────────────────────────────────────────────────────────
+// While a form holds unsaved edits, a guard entry (the same URL, the router's own state kept) sits on top of the page's
+// history entry, so Back first lands on the page itself — where it can be asked about. Cancel re-arms the guard; OK
+// steps back past the page. Saving or undoing the edit spends the guard entry in place (no entry added or lost).
+export const GUARD_KEY = "qaUnsavedGuard";
+const guardOf = (state: unknown): unknown => (typeof state === "object" && state !== null ? (state as Record<string, unknown>)[GUARD_KEY] : undefined);
+
+/** When edits become unsaved: push a guard entry, re-arm a spent one in place, or nothing (already armed). */
+export function armAction(state: unknown): "push" | "replace" | "none" {
+  const g = guardOf(state);
+  return g === "armed" ? "none" : g === "spent" ? "replace" : "push";
+}
+
+/** When the edits are saved or undone: spend the armed guard entry in place. */
+export function disarmAction(state: unknown): "replace" | "none" {
+  return guardOf(state) === "armed" ? "replace" : "none";
+}
+
+/** Back while edits are unsaved: on the same page, ask (stay or leave); on another page — the browser jumped more than
+ *  one entry — it is too late to ask. */
+export function backDecision(x: { samePage: boolean; confirmLeave: () => boolean }): "stay" | "leave" | "unguardable" {
+  if (!x.samePage) return "unguardable";
+  return x.confirmLeave() ? "leave" : "stay";
+}
+
 /** A plain click on a link that takes this tab to another page of the app (so unsaved edits would be lost). */
 export function leavesPage(
   e: { button: number; metaKey: boolean; ctrlKey: boolean; shiftKey: boolean; altKey: boolean; defaultPrevented: boolean },

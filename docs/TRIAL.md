@@ -99,7 +99,15 @@ Each step prints ✓ or ✗. A ✗ comes with a hint and stops the run.
    entry, and the next quote run uses it. A `viewer` (set by SQL) sees the same pages read-only.
 6. **⌘K or /** on any page opens the command palette: type three letters of a sender, a place or a code (try
    `rotterdam`, `cnsha` or part of an address) and use ↑ ↓ and Enter, or jump to any page from *Go to*. Edit a field in
-   Settings first, and leaving through the palette or the sidebar asks before your edit is lost.
+   Settings first, and leaving through the palette, the sidebar, the browser's Back button, a reload or closing the tab
+   asks before your edit is lost. Two paths cannot ask:
+   - jumping back more than one page at once through the browser's history menu (a long press on Back) leaves at
+     once, and the edit is lost;
+   - after you save or undo an edit, the first Back keeps you on Settings (it steps off the guard's spent history entry)
+     and the second goes back.
+
+   While the palette is open, nothing behind it reacts to the keyboard: `A`, `J`, `K`, `R` and ⌘↵ do nothing, and Esc
+   closes the palette.
 7. **Customers** lists every sender by email address: last contact, requests, what was quoted or escalated, the lanes
    they asked for and the language their replies were drafted in. A customer's page shows their history; each request
    opens on the review screen. The request detail links back to its sender's page.

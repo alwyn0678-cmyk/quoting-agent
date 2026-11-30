@@ -210,9 +210,3 @@ export function debounce<A extends unknown[]>(fn: (...args: A) => void, ms: numb
     cancel,
   };
 }
-
-/** Numbers each question; an answer is shown only if no newer question was asked since. */
-export function latestOnly(): { next: () => number; isLatest: (n: number) => boolean } {
-  let current = 0;
-  return { next: () => ++current, isLatest: (n) => n === current };
-}

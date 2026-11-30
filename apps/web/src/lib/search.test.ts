@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { debounce, fold, highlight, isSearchable, latestOnly, parseSearch, resultHref, SEARCH_MAX, searchWords, snippetWindow } from "./search.js";
+import { debounce, fold, highlight, isSearchable, parseSearch, resultHref, SEARCH_MAX, searchWords, snippetWindow } from "./search.js";
 
 const MIGRATION_0044 = readFileSync(join(__dirname, "../../../../supabase/migrations/0044_customers_search.sql"), "utf8");
 
@@ -119,7 +119,7 @@ describe("search — the snippet window the palette shows", () => {
   });
 });
 
-describe("search — typing: debounced, and only the latest answer is shown", () => {
+describe("search — typing: debounced (only the latest answer is shown: palette.test.ts, the reducer)", () => {
   beforeEach(() => vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] }));
   afterEach(() => vi.useRealTimers());
 
@@ -140,13 +140,4 @@ describe("search — typing: debounced, and only the latest answer is shown", ()
     expect(seen).toEqual(["rot"]);
   });
 
-  it("an answer that arrives after a newer question is dropped", () => {
-    const latest = latestOnly();
-    const first = latest.next();
-    const second = latest.next();
-    expect(latest.isLatest(first)).toBe(false);
-    expect(latest.isLatest(second)).toBe(true);
-    latest.next();
-    expect(latest.isLatest(second)).toBe(false);
-  });
 });

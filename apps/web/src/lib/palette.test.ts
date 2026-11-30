@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { NAV } from "./nav.js";
-import { matchCommands, openKey, PALETTE_COMMANDS, paletteGroups, paletteKeyAction } from "./palette.js";
+import { freshResults, matchCommands, openKey, PALETTE_COMMANDS, paletteGroups, paletteKeyAction, SEARCH_START, searchReducer, staleResults } from "./palette.js";
 import { parseSearch } from "./search.js";
 
 const key = (k: string, over: Partial<Parameters<typeof openKey>[0]> = {}) => ({
@@ -45,6 +45,49 @@ describe("palette — inside: arrows move (and wrap), Enter opens, Esc closes; n
   it("letters, Home/End, Tab and a composing IME stay with the input", () => {
     for (const k of ["j", "k", "/", "Home", "End", "Tab", "a"]) expect(paletteKeyAction(key(k), state), k).toBeNull();
     expect(paletteKeyAction(key("Enter", { isComposing: true }), state)).toBeNull();
+  });
+});
+
+describe("palette — only the latest keystroke's answer is shown or opened", () => {
+  const res = (title: string) =>
+    parseSearch({ results: [{ type: "customer", id: "7f0da4d2d19e78ed57e07f9f61e86546", title, subtitle: "a@b.example", snippet: null, field: "sender", at: "2026-11-27T12:00:00Z", count: 1 }] })!;
+  const A = res("answer to rott");
+  const B = res("answer to rotte");
+  const typed = (query: string, ticket: number, searchable = true) => ({ type: "typed" as const, query, ticket, searchable });
+
+  it("an answer to an older keystroke never renders after newer input — even when it arrives first", () => {
+    let s = searchReducer(SEARCH_START, typed("rott", 1));
+    s = searchReducer(s, typed("rotte", 2));
+    s = searchReducer(s, { type: "answered", ticket: 1, results: A });
+    expect(freshResults(s)).toEqual([]);
+    expect(s.status).toBe("busy");
+    s = searchReducer(s, { type: "answered", ticket: 2, results: B });
+    expect(freshResults(s)).toEqual(B);
+  });
+
+  it("results answered for an earlier query cannot be opened once the query changed: they are not offered as items", () => {
+    let s = searchReducer(SEARCH_START, typed("rott", 1));
+    s = searchReducer(s, { type: "answered", ticket: 1, results: A });
+    expect(freshResults(s)).toEqual(A);
+    s = searchReducer(s, typed("rotte", 2));
+    expect(freshResults(s)).toEqual([]);
+    expect(staleResults(s)).toEqual(A); // shown dimmed while the new answer is on its way, never selectable
+    const items = paletteGroups("rotte", [], freshResults(s)).flatMap((g) => g.items);
+    expect(items).toEqual([]);
+  });
+
+  it("an older failure never replaces a newer answer; a query too short to search drops everything and ignores late answers", () => {
+    let s = searchReducer(SEARCH_START, typed("rott", 1));
+    s = searchReducer(s, typed("rotte", 2));
+    s = searchReducer(s, { type: "answered", ticket: 2, results: B });
+    s = searchReducer(s, { type: "failed", ticket: 1 });
+    expect(s.status).toBe("done");
+    expect(freshResults(s)).toEqual(B);
+    s = searchReducer(s, typed("ro", 3, false));
+    expect(freshResults(s)).toEqual([]);
+    expect(staleResults(s)).toEqual([]);
+    s = searchReducer(s, { type: "answered", ticket: 2, results: B });
+    expect(freshResults(s)).toEqual([]);
   });
 });
 

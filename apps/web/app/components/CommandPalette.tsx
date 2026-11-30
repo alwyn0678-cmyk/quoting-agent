@@ -1,17 +1,20 @@
 "use client";
 
-import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { Fragment, useCallback, useEffect, useId, useMemo, useReducer, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import { createSupabaseBrowserClient } from "../../lib/supabase/client";
 import { sinceLabel } from "../../src/lib/customers";
 import { minorMoney } from "../../src/lib/format";
-import { matchCommands, openKey, PALETTE_COMMANDS, paletteGroups, paletteKeyAction, type PaletteItem } from "../../src/lib/palette";
-import { debounce, highlight, isSearchable, latestOnly, resultHref, runSearch, SEARCH_MAX, snippetWindow, type SearchResult } from "../../src/lib/search";
+import { inertOutside, modalOpen } from "../../src/lib/modal";
+import {
+  freshResults, matchCommands, openKey, PALETTE_COMMANDS, paletteGroups, paletteKeyAction, SEARCH_START, searchReducer, staleResults, type PaletteItem,
+} from "../../src/lib/palette";
+import { debounce, highlight, isSearchable, resultHref, runSearch, SEARCH_MAX, snippetWindow, type SearchResult } from "../../src/lib/search";
 import { mayLeave } from "../../src/lib/unsaved";
 import { Icon } from "./Icon";
 import { StatusBadge } from "./StatusBadge";
 
-type State = { kind: "idle" } | { kind: "busy"; results: SearchResult[] } | { kind: "done"; results: SearchResult[] } | { kind: "error" };
 
 const FIELD_LABEL = { sender: "Sender", subject: "Subject", lane: "Lane", company: "Company" } as const;
 const MODE_SHORT: Record<string, string> = { FCL: "FCL", LCL: "LCL", AIR: "Air", LTL: "LTL", FTL: "FTL", RAIL: "Rail", BARGE: "Barge", EXPRESS: "Express", DRAYAGE: "Drayage", MULTIMODAL: "Multimodal" };
@@ -89,51 +92,54 @@ function ResultRow({ r, query }: { r: SearchResult; query: string }) {
 export function CommandPalette() {
   const router = useRouter();
   const [open, setOpen] = useState(false);
-  const [query, setQuery] = useState("");
-  const [state, setState] = useState<State>({ kind: "idle" });
+  const [state, dispatch] = useReducer(searchReducer, SEARCH_START);
+  const query = state.query;
   const [active, setActive] = useState(0);
   const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
+  const dialog = useRef<HTMLDivElement>(null);
   const opener = useRef<HTMLElement | null>(null);
+  const tickets = useRef(0);
   const uid = useId().replace(/:/g, "");
   const ids = { title: `${uid}-t`, list: `${uid}-l`, status: `${uid}-s`, opt: (i: number) => `${uid}-o${i}` };
 
-  const latest = useMemo(() => latestOnly(), []);
+  // the ticket is taken per keystroke (onChange), before the pause: an answer to an earlier keystroke is never shown
   const search = useMemo(
     () =>
-      debounce((q: string) => {
-        const n = latest.next();
+      debounce((q: string, ticket: number) => {
         runSearch(createSupabaseBrowserClient(), q).then(
-          (results) => latest.isLatest(n) && setState({ kind: "done", results }),
+          (results) => dispatch({ type: "answered", ticket, results }),
           (e: unknown) => {
             console.error("dashboard_search failed", e);
-            if (latest.isLatest(n)) setState({ kind: "error" });
+            dispatch({ type: "failed", ticket });
           },
         );
       }, 160),
-    [latest],
+    [],
   );
 
-  const results = state.kind === "busy" || state.kind === "done" ? state.results : [];
+  const results = freshResults(state);
+  const stale = staleResults(state);
   const groups = useMemo(() => paletteGroups(query, matchCommands(PALETTE_COMMANDS, query), results), [query, results]);
   const items = useMemo(() => groups.flatMap((g) => g.items), [groups]);
 
   const show = useCallback(() => {
+    if (modalOpen()) return; // another dialog owns the page (the receipt sheet): it closes first
     const a = document.activeElement;
     opener.current = a instanceof HTMLElement && a !== document.body ? a : null;
     setOpen(true);
   }, []);
   const close = useCallback((restore = true) => {
     search.cancel();
-    latest.next();
+    tickets.current += 1;
+    dispatch({ type: "typed", query: "", ticket: tickets.current, searchable: false });
     setOpen(false);
-    setQuery("");
-    setState({ kind: "idle" });
     setActive(0);
     const back = opener.current;
     opener.current = null;
-    if (restore && back && document.contains(back)) back.focus();
-  }, [search, latest]);
+    // the shell is no longer inert once the dialog is gone; focus goes back to where it was
+    if (restore && back) requestAnimationFrame(() => document.contains(back) && back.focus());
+  }, [search]);
 
   const choose = useCallback(
     (item: PaletteItem | undefined) => {
@@ -145,10 +151,11 @@ export function CommandPalette() {
     [close, router],
   );
 
-  // ⌘K and / from anywhere on the page
+  // ⌘K and / from anywhere on the page (never a key another text field owns; never while another dialog is open)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented) return;
+      if (!open && modalOpen()) return;
       const t = e.target as HTMLElement | null;
       const inEditable = !!t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
       const inPalette = !!t && t === input.current;
@@ -165,9 +172,26 @@ export function CommandPalette() {
     return () => window.removeEventListener("keydown", onKey);
   }, [open, show, close]);
 
+  // While open: the dialog owns the keyboard. A key aimed anywhere but its input or close button (focus lost to the page,
+  // say after a click on a quiet part of the dialog) is stopped before any page handler sees it, and focus returns to the
+  // input; the rest of the page is inert (modal.ts).
   useEffect(() => {
-    if (open) input.current?.focus();
-  }, [open]);
+    if (!open) return;
+    input.current?.focus();
+    const undo = dialog.current ? inertOutside(dialog.current, document.body) : () => {};
+    const onCapture = (e: KeyboardEvent) => {
+      if (dialog.current?.contains(e.target as Node)) return;
+      e.stopPropagation();
+      e.preventDefault();
+      if (e.key === "Escape") close();
+      else input.current?.focus();
+    };
+    window.addEventListener("keydown", onCapture, true);
+    return () => {
+      window.removeEventListener("keydown", onCapture, true);
+      undo();
+    };
+  }, [open, close]);
 
   // keep the active option in view
   useEffect(() => {
@@ -176,16 +200,13 @@ export function CommandPalette() {
   }, [active, open, uid, items]);
 
   const onChange = (q: string) => {
-    setQuery(q);
+    tickets.current += 1;
+    const ticket = tickets.current;
+    const searchable = isSearchable(q);
+    dispatch({ type: "typed", query: q, ticket, searchable });
     setActive(0);
-    if (isSearchable(q)) {
-      setState((s) => ({ kind: "busy", results: s.kind === "busy" || s.kind === "done" ? s.results : [] }));
-      search.call(q);
-    } else {
-      search.cancel();
-      latest.next();
-      setState({ kind: "idle" });
-    }
+    if (searchable) search.call(q, ticket);
+    else search.cancel();
   };
 
   const onKeyDown = (e: ReactKeyboardEvent<HTMLInputElement>) => {
@@ -206,15 +227,15 @@ export function CommandPalette() {
   };
 
   const status =
-    state.kind === "error"
+    state.status === "error"
       ? "Search is not available right now — the pages are still one keystroke away."
       : query.trim() === ""
         ? "Type to search customers, requests and quotes — or pick a page."
         : !isSearchable(query)
           ? "Type at least three letters or digits to search."
-          : state.kind === "busy" && results.length === 0
+          : state.status === "busy"
             ? "Searching…"
-            : state.kind === "done" && results.length === 0
+            : results.length === 0
               ? `No customer, request or quote matches every word of “${query.trim()}”.`
               : `${results.length} result${results.length === 1 ? "" : "s"}`;
 
@@ -226,9 +247,19 @@ export function CommandPalette() {
         <span className="side-search-t">Search or jump to</span>
         <kbd>⌘K</kbd>
       </button>
-      {open ? (
+      {open ? createPortal(
         <div className="pal-back" onMouseDown={(e) => e.target === e.currentTarget && close()}>
-          <div className="pal" role="dialog" aria-modal="true" aria-labelledby={ids.title}>
+          <div
+            className="pal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby={ids.title}
+            ref={dialog}
+            // a click on a quiet part of the dialog keeps focus in the input (the options still take their click)
+            onMouseDown={(e) => {
+              if (e.target !== input.current && !(e.target as Element).closest(".pal-x")) e.preventDefault();
+            }}
+          >
             <h2 id={ids.title} className="sr-only">
               Search and go to
             </h2>
@@ -254,7 +285,7 @@ export function CommandPalette() {
                 spellCheck={false}
                 enterKeyHint="go"
               />
-              {state.kind === "busy" ? <span className="pal-spin" aria-hidden /> : null}
+              {state.status === "busy" ? <span className="pal-spin" aria-hidden /> : null}
               <button
                 type="button"
                 className="pal-x icon-btn"
@@ -318,6 +349,16 @@ export function CommandPalette() {
                   })}
                 </div>
               ))}
+              {stale.length > 0 ? (
+                // the answer to an earlier keystroke, dimmed while the new one is on its way: shown, never offered or opened
+                <div className="pal-stale" aria-hidden>
+                  {stale.map((r) => (
+                    <div key={`${r.type}:${r.id}`} className="pal-o">
+                      <ResultRow r={r} query={query} />
+                    </div>
+                  ))}
+                </div>
+              ) : null}
             </div>
             <div className="pal-foot" aria-hidden>
               <span>
@@ -333,7 +374,8 @@ export function CommandPalette() {
               <span className="pal-scope">Your company&apos;s records only</span>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body,
       ) : null}
     </>
   );

@@ -98,6 +98,8 @@ export interface ReviewKeyState {
   approveFormPresent: boolean;
   hasReceipts: boolean;
   receiptOpen: boolean;
+  /** A modal dialog owns the keyboard (modal.ts: the ⌘K palette, the receipt sheet): no page key acts. */
+  modalOpen: boolean;
 }
 
 export type ReviewAction =
@@ -113,6 +115,7 @@ export type ReviewAction =
  * and move focus to the new row (the drawer's focus would otherwise be lost). / and ⌘K are the shell's.
  */
 export function reviewKeyAction(e: KeyInput, s: ReviewKeyState): ReviewAction | null {
+  if (s.modalOpen) return null;
   const intent = keyIntent(e, { canApprove: s.canApprove && s.approveFormPresent, hasReceipts: s.hasReceipts });
   if (!intent) return null;
   switch (intent.kind) {

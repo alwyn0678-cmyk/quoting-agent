@@ -61,7 +61,48 @@ export function openKey(e: PaletteKey, open: boolean): "open" | "close" | null {
   return "open";
 }
 
-export type PaletteAction = { type: "move"; to: number } | { type: "choose"; index: number } | { type: "close" };
+// ── the search's state: every keystroke takes a ticket; only the answer to the current ticket counts ───────────────
+export interface SearchState {
+  query: string;
+  /** The ticket of the latest keystroke. */
+  ticket: number;
+  status: "idle" | "busy" | "done" | "error";
+  results: readonly SearchResult[];
+  /** The ticket the results answer (-1: none). */
+  answered: number;
+}
+export const SEARCH_START: SearchState = { query: "", ticket: 0, status: "idle", results: [], answered: -1 };
+
+export type SearchEvent =
+  | { type: "typed"; query: string; ticket: number; searchable: boolean }
+  | { type: "answered"; ticket: number; results: readonly SearchResult[] }
+  | { type: "failed"; ticket: number };
+
+/** A keystroke takes a new ticket at once (before any debounce); an answer or a failure for any other ticket is dropped. */
+export function searchReducer(s: SearchState, e: SearchEvent): SearchState {
+  switch (e.type) {
+    case "typed":
+      return e.searchable
+        ? { ...s, query: e.query, ticket: e.ticket, status: "busy" }
+        : { query: e.query, ticket: e.ticket, status: "idle", results: [], answered: -1 };
+    case "answered":
+      return e.ticket === s.ticket ? { ...s, status: "done", results: e.results, answered: e.ticket } : s;
+    case "failed":
+      return e.ticket === s.ticket ? { ...s, status: "error" } : s;
+  }
+}
+
+/** The results that answer what is typed now — the only ones offered and opened. */
+export function freshResults(s: SearchState): readonly SearchResult[] {
+  return s.answered === s.ticket ? s.results : [];
+}
+
+/** An earlier answer, shown dimmed while the current one is on its way — never offered, never opened. */
+export function staleResults(s: SearchState): readonly SearchResult[] {
+  return s.status === "busy" && s.answered !== s.ticket ? s.results : [];
+}
+
+export type PaletteAction ={ type: "move"; to: number } | { type: "choose"; index: number } | { type: "close" };
 
 /** What a key does inside the palette's input. */
 export function paletteKeyAction(e: Pick<PaletteKey, "key" | "isComposing">, s: { count: number; active: number }): PaletteAction | null {

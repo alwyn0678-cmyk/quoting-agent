@@ -72,9 +72,20 @@ the same transaction, and they need no new grant.
           (select count(*) from public.request_search) = (select count(*) from public.quote_requests) as backfilled,
           (select count(*) from pg_trigger where tgrelid = 'public.quote_requests'::regclass
              and tgname in ('trg_request_search_insert', 'trg_request_search_update')) = 2 as kept_in_step,
-          (select count(*) from pg_indexes where schemaname = 'public' and tablename = 'request_search') = 7 as indexes;
+          (select count(*) from pg_indexes where schemaname = 'public' and tablename = 'request_search') = 7 as indexes,
+          -- this database folds accents as the search assumes (its collation and Unicode normalisation)
+          public.search_fold('São ZÜRICH') = 'sao zurich' as accents_fold,
+          -- and its \s (the address parse's whitespace) is the set the dashboard mirrors (customers.ts PG_SPACE)
+          (select md5(string_agg(i::text, ',' order by i)) from generate_series(1, 1114111) i
+            where (i < 55296 or i > 57343) and chr(i) ~ '\s') = '8a2ebd0c432afe39a33c68959a534f3b' as whitespace_mirrored;
    ```
-   All seven must be `true`.
+   All nine must be `true` (the last takes a second or two). **If `accents_fold` or `whitespace_mirrored` is `false`, the
+   deploy check has failed: stop and do not promote the dashboard.**
+   - `accents_fold` false: "sao" would not find "São" on this database. Report the value of `search_fold('São ZÜRICH')`.
+   - `whitespace_mirrored` false: this database's ctype treats a different set of characters as whitespace. The
+     dashboard's mirror would then drop or mis-key customers whose addresses hold one of the differing characters. List
+     the set with the same query without `md5`, then update `PG_SPACE` in `apps/web/src/lib/customers.ts` and the
+     `$spaces$` list in `supabase/tests/dash_customers_search.sql` together, before deploying.
 5. **Build and promote the dashboard** of this release on Vercel.
 
 The Supabase advisor will list `request_search` under "RLS enabled, no policy". That is intended, as for
@@ -88,7 +99,7 @@ The Supabase advisor will list `request_search` under "RLS enabled, no policy". 
 - **Customers**: each address with its last contact, request count, quoted / escalated / awaiting, lanes, modes and reply
   languages. A customer's page shows how they write (names, spellings, a plus-address beside them) and their history,
   newest first; each request opens on the review screen with its quoted total.
-- **Settings**: change a field, then press ⌘K and choose a page, or click Inbox. The browser asks before leaving;
+- **Settings**: change a field, then press ⌘K and choose a page, click Inbox, or press Back. The browser asks before leaving;
   Cancel keeps the edit.
 - A viewer sees all of it read-only, as everywhere else.
 

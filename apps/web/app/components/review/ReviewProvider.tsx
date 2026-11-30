@@ -2,6 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
+import { modalOpen } from "../../../src/lib/modal";
 import { APPROVE_FORM_ID, displayOrder, reviewKeyAction } from "../../../src/lib/review";
 import type { RowView } from "./types";
 
@@ -117,6 +118,8 @@ export function ReviewProvider({
           approveFormPresent: document.getElementById(APPROVE_FORM_ID) !== null,
           hasReceipts,
           receiptOpen: receipt.open,
+          // the ⌘K palette or the receipt sheet owns the keyboard: no page key acts (the sheet handles its own Esc)
+          modalOpen: modalOpen(),
         },
       );
       if (!action) return;

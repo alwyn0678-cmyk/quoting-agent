@@ -208,6 +208,7 @@ button.fl-link:hover { background: var(--s-hover); }
 /* ── Inspector ───────────────────────────────────────────────────────────── */
 .rv-insp { display: flex; flex-direction: column; gap: 12px; min-height: 0; padding: 14px 16px 16px; background: var(--s-list); border-left: 1px solid var(--b-1); overflow-y: auto; }
 .card { border-radius: 14px; background: var(--s-raised); box-shadow: var(--shadow-pop); }
+.rc-modal { display: contents; } /* the sheet and its scrim, kept together: what lies outside goes inert */
 .rc-scrim { display: none; }
 .rc { flex: none; }
 .rc-hd, .dock-hd { display: flex; align-items: center; gap: 8px; padding: 12px 14px 10px; }
