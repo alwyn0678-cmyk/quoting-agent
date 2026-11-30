@@ -1,7 +1,8 @@
 /**
  * The team (dashboard Stage 5, migration 0045). The database owns every decision — team_overview reads, set_member_role /
- * remove_member / restore_member / revoke_invitation act, begin_invitation / resend_invitation run inside the invite-member
- * Edge Function as the owner — and refuses anything else (QA403, QA404, QA409 last_owner / removed_member, …). This file
+ * remove_member / restore_member / revoke_invitation act; creating and resending an invitation is the invite-member Edge
+ * Function's alone (service-role RPCs given the uid Auth confirmed for the owner's token, never callable from the browser)
+ * — and refuses anything else (QA403, QA404, QA409 last_owner / removed_member, …). This file
  * parses team_overview by an allowlist (fail closed: a malformed member or invitation is dropped, never the page), offers
  * the owner only what the database would accept (memberActions: the last active owner is never demoted or removed), mirrors
  * the address rule (invitation_email — a shared case table proves they agree) and turns refusals into plain sentences,
@@ -72,6 +73,19 @@ export interface Team {
   limits: { expiry_days: number; cooldown_seconds: number; hourly: number; open: number };
 }
 
+// ── text a person typed, for display (0045 display_text) ────────────────────────────────────────────────────────────
+/** Unicode's format characters (Cf: bidi overrides such as U+202E, zero-width and tag characters), as display_text's
+ *  class in 0045 — team.test.ts compares both with \p{Cf}, code point for code point. */
+const FORMAT_CHARS =
+  /[\u{ad}\u{600}-\u{605}\u{61c}\u{6dd}\u{70f}\u{890}-\u{891}\u{8e2}\u{180e}\u{200b}-\u{200f}\u{202a}-\u{202e}\u{2060}-\u{2064}\u{2066}-\u{206f}\u{feff}\u{fff9}-\u{fffb}\u{110bd}\u{110cd}\u{13430}-\u{1343f}\u{1bca0}-\u{1bca3}\u{1d173}-\u{1d17a}\u{e0001}\u{e0020}-\u{e007f}]/gu;
+/** As the database shows a name: control characters (C0, DEL, C1) become a space, format characters go, surrounding
+ *  spaces are trimmed, cut to `max` characters; null when nothing is left. */
+export function displayText(s: string, max: number): string | null {
+  const t = s.replace(/[\x00-\x1f\x7f-\x9f]/g, " ").replace(FORMAT_CHARS, "").replace(/^ +| +$/g, "");
+  const cut = Array.from(t).slice(0, max).join("");
+  return cut.length > 0 ? cut : null;
+}
+
 const obj = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null && !Array.isArray(x);
 const isRole = (x: unknown): x is Role => typeof x === "string" && (ROLES as readonly string[]).includes(x);
 const isTime = (x: unknown): x is string => typeof x === "string" && !Number.isNaN(Date.parse(x));
@@ -83,7 +97,7 @@ function member(x: unknown): Member | null {
   const { user_id, email, name, role, joined_at, joined_known, last_sign_in_at, removed_at, you } = x;
   if (typeof user_id !== "string" || !UUID.test(user_id) || typeof email !== "string" || !isRole(role) || !isTime(joined_at)) return null;
   if (typeof joined_known !== "boolean" || typeof you !== "boolean" || !timeOrNull(last_sign_in_at) || !timeOrNull(removed_at)) return null;
-  return { user_id, email, name: typeof name === "string" ? name.slice(0, 80) : null, role, joined_at, joined_known, last_sign_in_at, removed_at, you };
+  return { user_id, email, name: typeof name === "string" ? displayText(name, 80) : null, role, joined_at, joined_known, last_sign_in_at, removed_at, you };
 }
 
 function invitation(x: unknown): Invitation | null {
@@ -165,6 +179,7 @@ export function readInviteForm(form: FormData): { email: string; role: Role } | 
 export const INVITE_MESSAGES = {
   method_not_allowed: "Use POST.",
   unauthenticated: "Sign in again to invite a teammate.",
+  payload_too_large: "The request is too large.",
   invalid_input: "The invitation could not be read — check the address and the role.",
   not_owner: "Only an owner of your company can invite or resend.",
   already_member: "That address already belongs to a member of your team.",
@@ -178,6 +193,7 @@ export const INVITE_MESSAGES = {
   invitation_expired: "That invitation has expired — invite the address again instead.",
   invitation_accepted: "That invitation was already accepted.",
   email_not_sent: "The invitation is recorded, but the email could not be sent — try Resend in a minute.",
+  link_not_recorded: "The email went out, but its link could not be confirmed — use Resend in a minute to send a working one.",
   unavailable: "Invitations are not available right now — try again shortly.",
 } as const;
 type InviteCode = keyof typeof INVITE_MESSAGES;

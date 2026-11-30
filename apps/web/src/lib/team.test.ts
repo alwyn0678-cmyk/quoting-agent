@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
-  INVITE_EMAIL_PATTERN, INVITE_LINK_HOURS, INVITE_MESSAGES, INVITE_TOKEN, callInviteMember, describeTeamRefusal, inviteAnswer, linkExpired, memberActions, normaliseInviteEmail, parseTeam, readInviteForm, teamActMessage,
+  INVITE_EMAIL_PATTERN, INVITE_LINK_HOURS, INVITE_MESSAGES, INVITE_TOKEN, callInviteMember, describeTeamRefusal, displayText, inviteAnswer, linkExpired, memberActions, normaliseInviteEmail, parseTeam, readInviteForm, teamActMessage,
   type Team,
 } from "./team.js";
 
@@ -71,6 +71,45 @@ describe("team_overview's payload — allowlisted, fail closed", () => {
     const t = parseTeam({ you: { user_id: OWNER.user_id, role: "viewer" }, members: [OWNER], owners: 1, invitations: null, limits: { expiry_days: 7, cooldown_seconds: 60, hourly: 20, open: 50 } });
     expect(t!.invitations).toBeNull();
     for (const bad of [null, [], "x", { members: "no" }, { you: { role: "owner" }, members: [] }]) expect(parseTeam(bad)).toBeNull();
+  });
+  it("a member's name is shown as the text it is: a bidi override (U+202E) or a zero-width character is removed", () => {
+    const rlo = String.fromCodePoint(0x202e), zwsp = String.fromCodePoint(0x200b), bel = String.fromCodePoint(7);
+    const t = parseTeam({
+      you: { user_id: OWNER.user_id, role: "owner" }, owners: 1, invitations: [], limits: { expiry_days: 7, cooldown_seconds: 60, hourly: 20, open: 50 },
+      members: [member({ name: `Ada${rlo} evil${zwsp}` }), member({ user_id: "1e450000-0000-4000-8000-0000000000a3", name: `${rlo}${zwsp} ` }),
+                member({ user_id: "1e450000-0000-4000-8000-0000000000a4", name: `Reviewer${bel}${rlo}A` })],
+    })!;
+    expect(t.members.map((m) => m.name)).toEqual(["Ada evil", null, "Reviewer A"]);
+  });
+});
+
+describe("display text — the database's rule (0045 display_text), mirrored", () => {
+  /** display_text's format class as written in 0045 (escapes only), as a JavaScript class. */
+  function sqlFormatClass(): RegExp {
+    const body = MIGRATION_0045.split("create or replace function public.display_text")[1]!.split("$$;")[0]!;
+    const cls = /'\[(\\u00ad[^\]]+)\]'/.exec(body)?.[1];
+    expect(cls, "display_text's class").toBeTruthy();
+    return new RegExp(`[${cls!.replace(/\\U([0-9a-fA-F]{8})/g, (_, h: string) => `\\u{${h.replace(/^0+/, "")}}`)}]`, "u");
+  }
+  it("the database's class and this file's are exactly Unicode's format characters (Cf), code point for code point", () => {
+    const sql = sqlFormatClass();
+    const cf = /\p{Cf}/u;
+    const differ: string[] = [];
+    for (let cp = 0; cp <= 0x10ffff; cp++) {
+      if (cp >= 0xd800 && cp <= 0xdfff) continue;
+      const ch = String.fromCodePoint(cp);
+      const want = cf.test(ch);
+      if (sql.test(ch) !== want || (displayText(`a${ch}b`, 80) === "ab") !== want) differ.push(cp.toString(16));
+      if (differ.length > 5) break;
+    }
+    expect(differ).toEqual([]);
+  });
+  it("control characters become a space, format characters go, surrounding spaces trimmed, cut by characters, empty is null", () => {
+    expect(displayText(`Ada${String.fromCodePoint(0x202e)} evil${String.fromCodePoint(0x200b)} x${String.fromCodePoint(0xe0041)}y${String.fromCodePoint(0xad)}z`, 80)).toBe("Ada evil xyz");
+    expect(displayText(`a${String.fromCodePoint(10)}b`, 80)).toBe("a b");
+    expect(displayText(` ${String.fromCodePoint(0x202e, 0x200f, 0xfeff)} `, 80)).toBeNull();
+    expect(displayText("abcdef", 3)).toBe("abc");
+    expect(displayText("😀😀😀", 2)).toBe("😀😀");
   });
 });
 
