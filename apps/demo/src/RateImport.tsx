@@ -1076,6 +1076,18 @@ const RULES: { icon: IconName; title: string; body: (w: IngestWalkthrough) => st
 
 const STATE: Record<IngestWalkthrough["activation"]["status"], string> = { blocked: "Blocked", needs_acknowledgement: "Needs acknowledgement", ready: "Ready" };
 
+/** The dashboard shots of this import (public/shots, recorded in its manifest.json). */
+const SHOTS = [
+  {
+    file: "rates-review",
+    alt: "The QuoteAgent dashboard reviewing the G10 import (sheet.xlsx, mapping kopjeveld/durban-export v1, an FCL and an LCL tariff): Needs 1 acknowledgement, the rows equation 10 = 10 mapped + 0 skipped + 0 rejected → 10 rate lines, 16 charges added, the hidden-sheet warning ticked with its cell Old rates (do not use)!A1, the cell’s amounts masked, and Activate import enabled.",
+  },
+  {
+    file: "rates-activated",
+    alt: "The same import after activation: Activated, two snapshots written, who activated it and when, the warning they acknowledged, the reconciliation and the diff as reviewed.",
+  },
+] as const;
+
 function Activation({ w }: { w: IngestWalkthrough }) {
   const a = w.activation;
   // The trial imports the sheet with no earlier quarter, so only the sheet's own warnings need acknowledging.
@@ -1146,17 +1158,26 @@ function Activation({ w }: { w: IngestWalkthrough }) {
       </ul>
       <figure className="ri-shots">
         <div className="ri-shots-row">
-          <div className="shot-frame">
-            <img src={`${BASE}shots/rates-review.webp`} width={1600} height={607} alt="The dashboard’s review panel for the G03 import: each of the sheet’s warnings acknowledged by name with a ticked checkbox, and the Activate import button." loading="lazy" decoding="async" />
-          </div>
-          <div className="shot-frame">
-            <img src={`${BASE}shots/rates-activated.webp`} width={1600} height={712} alt="The same import after activation: its status, who activated it and which warnings they acknowledged, and its row reconciliation." loading="lazy" decoding="async" />
-          </div>
+          {SHOTS.map((s) => (
+            // A whole 1440 × 900 window: shown at the step's width, and opened full size on a click.
+            <a key={s.file} className="shot-frame shot-link" href={`${BASE}shots/${s.file}.webp`} aria-label={`${s.alt} Open the full-size screenshot.`}>
+              <img
+                src={`${BASE}shots/${s.file}.webp`}
+                width={2000}
+                height={1250}
+                srcSet={`${BASE}shots/${s.file}-1200w.webp 1200w, ${BASE}shots/${s.file}.webp 2000w`}
+                sizes="(min-width: 1100px) 46vw, calc(100vw - 32px)"
+                alt={s.alt}
+                loading="lazy"
+                decoding="async"
+              />
+            </a>
+          ))}
         </div>
         <figcaption className="small muted">
           The same {what} in the dashboard, running <code className="code">npm run trial</code> on a local stack where no earlier quarter is active: only the {what}’s own{" "}
           {sheetWarnings === 1 ? "warning waits for a person, who acknowledges it" : `${sheetWarnings} warnings wait for a person, who acknowledges each`} by name and activates the import. Its
-          &ldquo;Diff&rdquo; counts one row per charge of the new rate lines.
+          diff counts one row per charge of the new rate lines; the dashboard masks every amount. Click a screenshot to open it full size.
         </figcaption>
       </figure>
       <Why label="Why this page has no database">

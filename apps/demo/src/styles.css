@@ -5357,17 +5357,26 @@ pre.yaml:focus-visible {
   gap: 12px;
 }
 
+/* Whole dashboard windows, one under the other: each opens full size. */
 .ri-shots-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 12px;
+  gap: 14px;
   align-items: start;
 }
 
-@media (min-width: 900px) {
-  .ri-shots-row {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
+.shot-link {
+  display: block;
+  transition: box-shadow 160ms var(--ease);
+}
+
+.shot-link:hover {
+  box-shadow: 0 0 0 1px var(--accent), 0 2px 4px rgba(40, 32, 20, 0.04), 0 20px 40px -24px rgba(40, 32, 20, 0.22);
+}
+
+.shot-link:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
 }
 
 /* ==== Forced colours: what fills and soft shadows say, outlines and borders say instead ==================== */

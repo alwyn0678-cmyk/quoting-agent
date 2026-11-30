@@ -326,20 +326,28 @@ describe("demo exporter — confidentiality, faithfulness, freshness", () => {
     expect(args.some((a) => a.startsWith("--env-file"))).toBe(false);
   });
 
-  it("the activated import shot's 'Diff: 67 added' is one row per charge: G03's 25 rate lines carry 67 charges", async () => {
+  it("the rate-import shots' '16 charges added' is one row per charge: G10's 10 rate lines carry 16 charges, in 2 snapshots", async () => {
     const shots = JSON.parse(readText(joinPath(DEMO_DATA_DIR, "../shots/manifest.json"), "utf8")) as { shots: { file: string; figures: string[] }[] };
-    const figures = shots.shots.find((x) => x.file === "rates-activated.webp")!.figures;
-    const g03 = joinPath(DEMO_DATA_DIR, "../../../../evals/ingest/G03");
-    const expected = JSON.parse(readText(joinPath(g03, "expected.json"), "utf8")) as { runs: { mapping: string; file: string }[]; source_name: string; tenant: string; as_of: string; catalog: never };
-    const m = parseMappingYaml(readText(joinPath(g03, expected.runs[0]!.mapping), "utf8"));
-    if (!m.ok) throw new Error("G03 mapping");
-    // The trial uploads G03 with nothing active: every charge of every line is a new diff row.
-    const report = await importRateFile({ name: expected.source_name, bytes: new Uint8Array(readText(joinPath(g03, expected.runs[0]!.file))) }, m.mapping, { tenantId: expected.tenant, asOf: expected.as_of, catalog: expected.catalog, previous: [] });
+    const g10 = joinPath(DEMO_DATA_DIR, "../../../../evals/ingest/G10");
+    const expected = JSON.parse(readText(joinPath(g10, "expected.json"), "utf8")) as { runs: { mapping: string; file: string }[]; source_name: string; tenant: string; as_of: string; catalog: never };
+    const m = parseMappingYaml(readText(joinPath(g10, expected.runs[0]!.mapping), "utf8"));
+    if (!m.ok) throw new Error("G10 mapping");
+    // The trial uploads G10 with nothing active: every charge of every line is a new diff row.
+    const report = await importRateFile({ name: expected.source_name, bytes: new Uint8Array(readText(joinPath(g10, expected.runs[0]!.file))) }, m.mapping, { tenantId: expected.tenant, asOf: expected.as_of, catalog: expected.catalog, previous: [] });
     const lines = report.result.tariffs.flatMap((x) => x.lines);
     const charges = lines.reduce((n, l) => n + l.charges.length, 0);
+    const t = report.reconciliation.tables.reduce((a, x) => ({ rows: a.rows + x.data_rows, mapped: a.mapped + x.mapped, skipped: a.skipped + x.skipped, rejected: a.rejected + x.rejected }), { rows: 0, mapped: 0, skipped: 0, rejected: 0 });
     expect(report.diff.counts.ADDED).toBe(charges);
-    expect(figures).toContain(`Diff: ${charges} added`);
-    expect(figures).toContain(`${lines.length} rate lines`);
+    for (const file of ["rates-review.webp", "rates-activated.webp"]) {
+      const figures = shots.shots.find((x) => x.file === file)!.figures;
+      expect(figures, file).toContain(`${charges} charges added`);
+      expect(figures, file).toContain(`${t.rows} rows = ${t.mapped} mapped + ${t.skipped} skipped + ${t.rejected} rejected → ${lines.length} rate lines`);
+      expect(figures, file).toContain(`${report.result.tariffs.length} snapshots`);
+      expect(figures, file).toContain(`${lines.length} FCL/LCL lines · ${charges} charges`);
+      // The one warning the shots show is the import's own, with its cell.
+      expect(report.issues.map((i) => `${i.cell}`)).toEqual(["Old rates (do not use)!A1"]);
+      expect(figures, file).toContain("Old rates (do not use)!A1");
+    }
   });
 
   it("what the site derives for display (the hero replay, the share card) holds no SENSITIVE_KEYS key and no buy amount: for the hero, and for a cost-based price attack", () => {
