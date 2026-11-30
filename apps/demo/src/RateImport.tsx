@@ -1,21 +1,22 @@
-import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import type { IngestChangeRow, IngestIndex, IngestIssue, IngestWalkthrough, SheetGrid, SheetMarker } from "./data/types";
 import { useJson } from "./data/load";
 import { Icon, type IconName } from "./icons";
 import { date, money, num } from "./format";
 import { OptionCard, Why } from "./Trace";
 import { BASE, PAGES, RepoLink, Shell } from "./Shell";
-import { colLetter, local, parseCell, rowExcerpt } from "./excerpt";
+import { colLetter, local, parseCell, rowExcerpt, sheetOf, type RowRef } from "./excerpt";
 
 /** From 1100 px the sheet stays in view beside the steps; below it, a reference opens an excerpt in place. */
 const SHEET_BESIDE = "(min-width: 1100px)";
 const sheetBeside = () => typeof window !== "undefined" && (window.matchMedia?.(SHEET_BESIDE).matches ?? false);
 
 /**
- * The rate-import walkthrough (rate-import/): one golden rate sheet through the real import, step by
- * step — the sheet as sent, the saved mapping, what the importer found, the change report, activation,
- * and a quote priced from it whose receipt points back at a cell of the sheet. Everything shown comes
- * from public/data/ingest (npm run demo:data); clicking a cell reference anywhere highlights it in step 1.
+ * The rate-import walkthrough (rate-import/): one golden rate workbook through the real import, step by
+ * step — the sheets as sent, the saved mapping, what the importer found, the change report, activation,
+ * and a quote priced from it whose receipt points back at a cell of the workbook. Everything shown comes
+ * from public/data/ingest (npm run demo:data); clicking a cell reference anywhere highlights it in step 1,
+ * on its own tab.
  */
 
 export function RateImportApp() {
@@ -51,8 +52,11 @@ type Show = (cells: string[], label: string) => void;
 const ShowCells = createContext<Show>(() => {});
 const Walk = createContext<IngestWalkthrough | null>(null);
 
-/** Every cell of a row, for highlighting the whole row in the sheet. */
-const rowCells = (w: IngestWalkthrough, row: number) => Array.from({ length: w.sheet.rows.reduce((n, r) => Math.max(n, r.length), 0) }, (_, i) => `${w.sheet.name}!${colLetter(i + 1)}${row}`);
+/** Every cell of a row, for highlighting the whole row in its sheet. */
+const rowCells = (g: SheetGrid, row: number) => Array.from({ length: g.rows.reduce((n, r) => Math.max(n, r.length), 0) }, (_, i) => `${g.name}!${colLetter(i + 1)}${row}`);
+
+/** "row 5", or "LCL ZADUR · row 5" in a workbook of several sheets. */
+const rowLabel = (w: IngestWalkthrough, at: RowRef) => (w.sheets.length > 1 ? `${at.sheet} · row ${at.row}` : `row ${at.row}`);
 
 /** A cell reference. Beside the sheet (from 1100 px) it lights the cell there without moving the page; below
  *  that it opens the row's excerpt in place. */
@@ -81,14 +85,22 @@ function CellLink({ cell, label }: { cell: string; label?: string }) {
   );
 }
 
+const sameRow = (a: RowRef | null, b: RowRef) => !!a && a.sheet === b.sheet && a.row === b.row;
+
 /** A row reference (a reconciliation row, a lane's row): lights the row beside the sheet, or sets the excerpt
  *  shown under the list below 1100 px. */
-function useRowRef(): [number | null, (row: number) => void, boolean] {
+function useRowRef(): [RowRef | null, (at: RowRef) => void, boolean] {
   const show = useContext(ShowCells);
   const w = useContext(Walk)!;
   const beside = useSheetBeside();
-  const [row, setRow] = useState<number | null>(null);
-  return [beside ? null : row, (n: number) => (beside ? show(rowCells(w, n), `row ${n}`) : setRow((r) => (r === n ? null : n))), beside];
+  const [row, setRow] = useState<RowRef | null>(null);
+  const pick = (at: RowRef) => {
+    const g = w.sheets.find((s) => s.name === at.sheet);
+    if (beside) {
+      if (g) show(rowCells(g, at.row), rowLabel(w, at));
+    } else setRow((r) => (sameRow(r, at) ? null : at));
+  };
+  return [beside ? null : row, pick, beside];
 }
 
 /** Whether the sheet is held beside the steps (from 1100 px), following the window as it resizes. */
@@ -105,10 +117,11 @@ function useSheetBeside(): boolean {
 
 /** A few cells of the sheet, as sent: the columns that name the row and the cell referenced (excerpt.ts).
  *  Phrasing content only, so it can sit inside a paragraph or a table cell. */
-function RowExcerpt({ id, at }: { id?: string; at: string | number }) {
+function RowExcerpt({ id, at }: { id?: string; at: string | RowRef }) {
   const w = useContext(Walk)!;
   const show = useContext(ShowCells);
   const ex = rowExcerpt(w, at);
+  const g = w.sheets.find((s) => s.name === ex.sheet);
   const target = ex.cells.find((c) => c.target);
   return (
     <span className="excerpt" id={id} role="group" aria-label={`${ex.sheet}, row ${ex.row}, as sent`}>
@@ -116,7 +129,11 @@ function RowExcerpt({ id, at }: { id?: string; at: string | number }) {
         <span className="label">
           {ex.sheet} · row {ex.row} · as sent
         </span>
-        <button type="button" className="link-button excerpt-full" onClick={() => show(target ? [`${ex.sheet}!${target.ref}`] : rowCells(w, ex.row), target ? target.ref : `row ${ex.row}`)}>
+        <button
+          type="button"
+          className="link-button excerpt-full"
+          onClick={() => (target ? show([`${ex.sheet}!${target.ref}`], `${ex.sheet}!${target.ref}`) : g ? show(rowCells(g, ex.row), rowLabel(w, { sheet: ex.sheet, row: ex.row })) : undefined)}
+        >
           Full sheet
         </button>
       </span>
@@ -134,7 +151,7 @@ function RowExcerpt({ id, at }: { id?: string; at: string | number }) {
 // --- The page --------------------------------------------------------------------------------------
 
 const STEPS = [
-  { id: "sheet", label: "The sheet as sent" },
+  { id: "sheet", label: "The sheets as sent" },
   { id: "mapping", label: "The saved mapping" },
   { id: "found", label: "What the importer found" },
   { id: "changes", label: "The change report" },
@@ -159,7 +176,7 @@ export function Walkthrough({ w }: { w: IngestWalkthrough }) {
         <Progress steps={steps} />
         <div className="wrap wrap-wide ri-flow" style={{ "--ri-rows": rows } as CSSProperties}>
           <section className="ri-step ri-step-sheet" aria-labelledby="sheet-title">
-            <StepHead n={n("sheet")} id="sheet" actor="untrusted" title="The sheet as the carrier sent it" lede={sheetLede(w)} />
+            <StepHead n={n("sheet")} id="sheet" actor="untrusted" title={w.sheets.length > 1 ? "The workbook as the carrier sent it" : "The sheet as the carrier sent it"} lede={sheetLede(w)} />
             <div className="ri-sheet-col">
               <SheetView w={w} hl={hl} payoff={payoff} />
             </div>
@@ -167,7 +184,7 @@ export function Walkthrough({ w }: { w: IngestWalkthrough }) {
               <Markers markers={w.markers} active={hl?.label ?? null} />
             </div>
           </section>
-          <Step n={n("mapping")} id="mapping" actor="human" title="The saved mapping" lede="A person saved this mapping for the sheet’s layout once. Every quarter’s file of that layout is read through it, the same way each time. The numbered lines handle the quirks marked in step 1.">
+          <Step n={n("mapping")} id="mapping" actor="human" title="The saved mapping" lede="A person saved this mapping for the layout once. Every quarter’s file of that layout is read through it, the same way each time. The numbered lines handle the quirks marked in step 1.">
             <MappingView w={w} />
           </Step>
           <Step n={n("found")} id="found" actor="code" title="What the importer found" lede="Every problem is a named code with its cell, and every source row has exactly one outcome. Pick a cell or a row to see it in the sheet.">
@@ -182,12 +199,12 @@ export function Walkthrough({ w }: { w: IngestWalkthrough }) {
             <Activation w={w} />
           </Step>
           {w.quote ? (
-            <Step n={n("quote")} id="quote" actor="code" title="A quote priced from it" lede="One request through the quoting pipeline against the imported tariff. Option 1's ocean freight comes from one cell of the carrier’s sheet, and its receipt says which.">
+            <Step n={n("quote")} id="quote" actor="code" title="A quote priced from it" lede="One request through the quoting pipeline against the imported tariffs. Option 1’s ocean freight comes from one cell of the carrier’s sheet, and its receipt says which.">
               <Quote w={w} />
             </Step>
           ) : null}
         </div>
-        <Outro />
+        <Outro w={w} />
       </ShowCells.Provider>
     </Walk.Provider>
   );
@@ -247,18 +264,26 @@ function Progress({ steps }: { steps: readonly { id: string; label: string }[] }
   );
 }
 
+/** The reconciliation summed over every table the mapping reads. */
+function totals(w: IngestWalkthrough) {
+  const sum = (k: "data_rows" | "mapped" | "skipped" | "rejected" | "lines") => w.reconciliation.reduce((n, t) => n + t[k], 0);
+  return { tables: w.reconciliation.length, data_rows: sum("data_rows"), mapped: sum("mapped"), skipped: sum("skipped"), rejected: sum("rejected"), lines: sum("lines") };
+}
+
 function sheetLede(w: IngestWalkthrough): string {
-  const r = w.reconciliation[0];
-  return `${w.file.name} is golden sheet ${w.golden.id}, one of twelve the importer is tested on: “${w.golden.title}”. ${w.markers.length} quirks are numbered on the grid${r ? `; ${r.data_rows} data rows become ${r.lines} rate lines` : ""}. The amounts are fictional buy rates, shown only here, as the carrier’s own cells.`;
+  const r = totals(w);
+  const where = w.sheets.length > 1 ? `across its ${w.sheets.length} tabs` : "on the grid";
+  const rows = r.tables > 0 ? `; ${r.data_rows} data rows${r.tables > 1 ? ` on ${r.tables} tabs` : ""} become ${r.lines} rate lines` : "";
+  return `${w.file.name} is golden sheet ${w.golden.id}, one of twelve the importer is tested on: “${w.golden.title}”. ${w.markers.length} quirks are numbered ${where}${rows}. The amounts are fictional buy rates, shown only here, as the carrier’s own cells.`;
 }
 
 function Hero({ w }: { w: IngestWalkthrough }) {
-  const r = w.reconciliation[0];
+  const r = totals(w);
   const q = w.quote;
   const first = q?.pricing.options[0];
   const proof = [
-    { value: String(w.markers.length), label: "quirks in one sheet", sub: "each handled by a mapping line" },
-    r ? { value: `${r.data_rows} = ${r.mapped} + ${r.skipped} + ${r.rejected}`, label: "rows reconciled", sub: "mapped · skipped · rejected" } : null,
+    { value: String(w.markers.length), label: `quirks in one ${w.sheets.length > 1 ? "workbook" : "sheet"}`, sub: "each handled by a mapping line" },
+    r.tables > 0 ? { value: `${r.data_rows} = ${r.mapped} + ${r.skipped} + ${r.rejected}`, label: "rows reconciled", sub: "mapped · skipped · rejected" } : null,
     { value: String(w.activation.to_acknowledge.length), label: "warnings a person acknowledges", sub: `${w.activation.blocking.length} blocking` },
     q && first ? { value: String(q.guard.status === "clean" ? 0 : "!"), label: "guard violations on the quote", sub: `${q.guard.lines_checked} lines re-derived independently` } : null,
   ].filter((p): p is { value: string; label: string; sub: string } => p !== null);
@@ -401,21 +426,32 @@ function layout(g: SheetGrid, marked: ReadonlySet<string>) {
   return { cols, merged, covered, spillable, widths };
 }
 
+/** A typed-as-text example for the legend: the first date the sheets type as text, as the carrier wrote it. */
+function typedExample(w: IngestWalkthrough): string | null {
+  for (const g of w.sheets) for (const row of g.rows) for (const c of row) if (c?.k === "text" && /^\d{1,2}[./-]\d{1,2}[./-]\d{2,4}$/.test(c.v.trim())) return c.v.trim();
+  return null;
+}
+
+/** The quirk numbers whose first cell is on a sheet. */
+const markedOn = (w: IngestWalkthrough, name: string) => w.markers.filter((m) => sheetOf(m.cells[0]!) === name).map((m) => m.n);
+
 function SheetView({ w, hl, payoff }: { w: IngestWalkthrough; hl: Highlight | null; payoff: string | null }) {
-  const g = w.sheet;
   const frameRef = useRef<HTMLDivElement>(null);
   const boxRef = useRef<HTMLDivElement>(null);
-  const badges = new Map(w.markers.map((m) => [local(m.cells[0]!), m.n]));
-  const { cols, merged, covered, spillable, widths } = layout(g, new Set(badges.keys()));
-  const hidden = new Set(g.hidden_cols);
-  const lit = new Set(hl?.cells.map(local) ?? []);
-  const first = hl?.cells[0] ? local(hl.cells[0]) : null;
-  const pay = payoff ? local(payoff) : null;
+  const tabsRef = useRef<HTMLDivElement>(null);
+  const uid = useId();
+  // The tab shown: the reader's pick, until a newer highlight asks for a cell on another tab.
+  const [picked, setPicked] = useState({ i: 0, seq: 0 });
+  const hlSheet = hl?.cells[0] ? w.sheets.findIndex((s) => s.name === sheetOf(hl.cells[0]!)) : -1;
+  const active = hl && hl.seq > picked.seq && hlSheet >= 0 ? hlSheet : picked.i;
+  const g = w.sheets[active] ?? w.sheets[0]!;
+  const first = hl?.cells[0] ?? null;
+  const typed = typedExample(w);
 
   useEffect(() => {
     if (!hl || !first) return;
     const box = boxRef.current;
-    const td = box?.querySelector<HTMLElement>(`[data-ref="${first}"]`);
+    const td = box ? [...box.querySelectorAll<HTMLElement>("[data-ref]")].find((el) => el.dataset.ref === first) : undefined;
     if (!box || !td) return;
     const smooth = !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
     const b = box.getBoundingClientRect();
@@ -430,7 +466,20 @@ function SheetView({ w, hl, payoff }: { w: IngestWalkthrough; hl: Highlight | nu
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hl?.seq]);
 
-  const letters = Array.from({ length: cols }, (_, i) => colLetter(i + 1));
+  const pick = (i: number) => {
+    setPicked({ i, seq: hl?.seq ?? 0 });
+    boxRef.current?.scrollTo?.({ left: 0, top: 0 });
+  };
+  // Tabs, as WAI-ARIA has them: the arrow keys move between them, Home and End jump to the ends.
+  const onTabKey = (e: KeyboardEvent<HTMLButtonElement>, i: number) => {
+    const n = w.sheets.length;
+    const to = e.key === "ArrowRight" ? (i + 1) % n : e.key === "ArrowLeft" ? (i - 1 + n) % n : e.key === "Home" ? 0 : e.key === "End" ? n - 1 : null;
+    if (to === null) return;
+    e.preventDefault();
+    pick(to);
+    tabsRef.current?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[to]?.focus();
+  };
+
   return (
     <div className="frame sheet-frame" ref={frameRef}>
       <div className="frame-core sheet-core">
@@ -453,77 +502,51 @@ function SheetView({ w, hl, payoff }: { w: IngestWalkthrough; hl: Highlight | nu
           </p>
         </div>
         <div className="sheet-scroll" ref={boxRef} tabIndex={0} role="region" aria-label={`Sheet ${g.name} of ${w.file.name}, as sent; scrolls sideways`}>
-          <table className="sheet" style={{ width: `calc(${widths.reduce((s, x) => s + x, 0)}ch + 42px)` }}>
-            <caption className="sr-only">
-              {`Sheet ${g.name}: ${g.rows.length} rows, columns A to ${letters[letters.length - 1]}. Hidden in the workbook: column ${g.hidden_cols.join(", ") || "none"}. Merged: ${g.merges.join(", ") || "none"}.`}
-            </caption>
-            <colgroup>
-              <col className="sheet-rh-col" />
-              {widths.map((cw, i) => (
-                <col key={i} style={{ width: `${cw}ch` }} />
-              ))}
-            </colgroup>
-            <thead>
-              <tr>
-                <th scope="col" className="sheet-corner">
-                  <span className="sr-only">Row</span>
-                </th>
-                {letters.map((l) => (
-                  <th key={l} scope="col" className={hidden.has(l) ? "is-hidden" : undefined} title={hidden.has(l) ? `Column ${l} is hidden in the workbook` : undefined}>
-                    {l}
-                    {hidden.has(l) ? <span className="sr-only"> (hidden)</span> : null}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {g.rows.map((row, r) => (
-                <tr key={r}>
-                  <th scope="row">{r + 1}</th>
-                  {letters.map((l, c) => {
-                    const a = `${l}${r + 1}`;
-                    if (covered.has(a)) return null;
-                    const cell = row[c] ?? null;
-                    const span = merged.get(a);
-                    const n = badges.get(a);
-                    const spill = !!cell && spillable(r, c) && Math.ceil(cell.v.length * 0.86) + (n !== undefined ? 3 : 0) > (widths[c] ?? 0) - 2;
-                    const cls = [
-                      cell?.k === "number" || cell?.k === "date" ? "is-num" : "",
-                      hidden.has(l) ? "is-hidden" : "",
-                      span ? "is-merged" : "",
-                      spill ? "is-spill" : "",
-                      n !== undefined ? "has-mk" : "",
-                      lit.has(a) ? "is-lit" : "",
-                      a === pay ? "is-payoff" : "",
-                    ].filter(Boolean).join(" ");
-                    return (
-                      <td key={a} data-ref={a} className={cls || undefined} colSpan={span?.cs} rowSpan={span?.rs} tabIndex={a === first ? -1 : undefined}>
-                        {cell && cell.v !== "" ? <span className="sheet-v">{cell.v}</span> : null}
-                        {n !== undefined ? (
-                          <span className="sheet-mk">
-                            <span aria-hidden="true">{n}</span>
-                            <span className="sr-only">{`(quirk ${n})`}</span>
-                          </span>
-                        ) : null}
-                        {a === pay ? (
-                          <span className="sheet-pay" title="Option 1 of the quote in step 6 is priced from this cell">
-                            <Icon name="tag" size={11} />
-                            <span className="sr-only">(priced in step 6)</span>
-                          </span>
-                        ) : null}
-                      </td>
-                    );
-                  })}
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          {w.sheets.map((s, i) => (
+            <div key={s.name} role="tabpanel" id={`${uid}-panel-${i}`} aria-labelledby={`${uid}-tab-${i}`} hidden={i !== active}>
+              <SheetTable w={w} g={s} hl={hl} first={first} payoff={payoff} />
+            </div>
+          ))}
         </div>
         <div className="sheet-foot">
-          <span className="sheet-tab mono">{g.name}</span>
+          <div className="sheet-tabs" role="tablist" aria-label={`The sheets of ${w.file.name}`} ref={tabsRef}>
+            {w.sheets.map((s, i) => {
+              const quirks = markedOn(w, s.name);
+              return (
+                <button
+                  key={s.name}
+                  type="button"
+                  role="tab"
+                  id={`${uid}-tab-${i}`}
+                  aria-selected={i === active}
+                  aria-controls={`${uid}-panel-${i}`}
+                  tabIndex={i === active ? 0 : -1}
+                  className={["sheet-tab", i === active ? "is-active" : "", s.hidden ? "is-hidden" : ""].filter(Boolean).join(" ")}
+                  title={s.hidden ? "Hidden in the workbook" : undefined}
+                  onClick={() => pick(i)}
+                  onKeyDown={(e) => onTabKey(e, i)}
+                >
+                  <span className="mono">{s.name}</span>
+                  {s.hidden ? <span className="sheet-tab-note">hidden</span> : null}
+                  {quirks.length > 0 ? (
+                    <span className="sheet-tab-mk">
+                      <span aria-hidden="true">{quirks.join(" ")}</span>
+                      <span className="sr-only">{`, quirk${quirks.length === 1 ? "" : "s"} ${quirks.join(", ")}`}</span>
+                    </span>
+                  ) : null}
+                </button>
+              );
+            })}
+          </div>
           <span className="sheet-key small">
-            <span className="key key-num">123</span> stored as a number (right-aligned, as Excel shows it) · <span className="key key-text">1.875</span> typed as text ·{" "}
-            <span className="key key-hidden" aria-hidden="true" /> hidden in the workbook · <span className="key key-pay" aria-hidden="true"><Icon name="tag" size={10} /></span> priced in step 6
+            <span className="key key-num">123</span> a number or date cell (right-aligned, as Excel shows it)
+            {typed ? (
+              <>
+                {" "}
+                · <span className="key key-text">{typed}</span> typed as text
+              </>
+            ) : null}{" "}
+            · <span className="key key-hidden" aria-hidden="true" /> hidden in the workbook · <span className="key key-pay" aria-hidden="true"><Icon name="tag" size={10} /></span> priced in step 6
           </span>
         </div>
       </div>
@@ -531,7 +554,94 @@ function SheetView({ w, hl, payoff }: { w: IngestWalkthrough; hl: Highlight | nu
   );
 }
 
+/** One sheet's grid, as the carrier sent it. */
+function SheetTable({ w, g, hl, first, payoff }: { w: IngestWalkthrough; g: SheetGrid; hl: Highlight | null; first: string | null; payoff: string | null }) {
+  const at = (a: string) => `${g.name}!${a}`;
+  const badges = new Map(w.markers.filter((m) => sheetOf(m.cells[0]!) === g.name).map((m) => [local(m.cells[0]!), m.n]));
+  const { cols, merged, covered, spillable, widths } = layout(g, new Set(badges.keys()));
+  const hidden = new Set(g.hidden_cols);
+  const lit = new Set(hl?.cells ?? []);
+  const letters = Array.from({ length: cols }, (_, i) => colLetter(i + 1));
+  return (
+    <table className={`sheet${g.hidden ? " is-hidden-sheet" : ""}`} style={{ width: `calc(${widths.reduce((s, x) => s + x, 0)}ch + 42px)` }}>
+      <caption className="sr-only">
+        {`Sheet ${g.name}${g.hidden ? " (hidden in the workbook)" : ""}: ${g.rows.length} rows, columns A to ${letters[letters.length - 1] ?? "A"}. Hidden columns: ${g.hidden_cols.join(", ") || "none"}. Merged: ${g.merges.join(", ") || "none"}.`}
+      </caption>
+      <colgroup>
+        <col className="sheet-rh-col" />
+        {widths.map((cw, i) => (
+          <col key={i} style={{ width: `${cw}ch` }} />
+        ))}
+      </colgroup>
+      <thead>
+        <tr>
+          <th scope="col" className="sheet-corner">
+            <span className="sr-only">Row</span>
+          </th>
+          {letters.map((l) => (
+            <th key={l} scope="col" className={hidden.has(l) ? "is-hidden" : undefined} title={hidden.has(l) ? `Column ${l} is hidden in the workbook` : undefined}>
+              {l}
+              {hidden.has(l) ? <span className="sr-only"> (hidden)</span> : null}
+            </th>
+          ))}
+        </tr>
+      </thead>
+      <tbody>
+        {g.rows.map((row, r) => (
+          <tr key={r}>
+            <th scope="row">{r + 1}</th>
+            {letters.map((l, c) => {
+              const a = `${l}${r + 1}`;
+              if (covered.has(a)) return null;
+              const cell = row[c] ?? null;
+              const span = merged.get(a);
+              const n = badges.get(a);
+              const spill = !!cell && spillable(r, c) && Math.ceil(cell.v.length * 0.86) + (n !== undefined ? 3 : 0) > (widths[c] ?? 0) - 2;
+              const cls = [
+                cell?.k === "number" || cell?.k === "date" ? "is-num" : "",
+                hidden.has(l) ? "is-hidden" : "",
+                span ? "is-merged" : "",
+                spill ? "is-spill" : "",
+                n !== undefined ? "has-mk" : "",
+                lit.has(at(a)) ? "is-lit" : "",
+                at(a) === payoff ? "is-payoff" : "",
+              ].filter(Boolean).join(" ");
+              return (
+                <td key={a} data-ref={at(a)} className={cls || undefined} colSpan={span?.cs} rowSpan={span?.rs} tabIndex={at(a) === first ? -1 : undefined}>
+                  {cell && cell.v !== "" ? <span className="sheet-v">{cell.v}</span> : null}
+                  {n !== undefined ? (
+                    <span className="sheet-mk">
+                      <span aria-hidden="true">{n}</span>
+                      <span className="sr-only">{`(quirk ${n})`}</span>
+                    </span>
+                  ) : null}
+                  {at(a) === payoff ? (
+                    <span className="sheet-pay" title="Option 1 of the quote in step 6 is priced from this cell">
+                      <Icon name="tag" size={11} />
+                      <span className="sr-only">(priced in step 6)</span>
+                    </span>
+                  ) : null}
+                </td>
+              );
+            })}
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
 function cellsText(cells: string[]): string {
+  const sheets = [...new Set(cells.map(sheetOf))];
+  if (sheets.length > 1) {
+    // Across tabs: each tab's first cell, and how many more it has there.
+    return sheets
+      .map((name) => {
+        const on = cells.filter((c) => sheetOf(c) === name).map(local);
+        return `${name} ${on[0]}${on.length > 1 ? ` +${on.length - 1}` : ""}`;
+      })
+      .join(" · ");
+  }
   const l = cells.map(local);
   return l.length <= 4 ? l.join(", ") : `${l.slice(0, 3).join(", ")} and ${l.length - 3} more`;
 }
@@ -688,7 +798,9 @@ function Findings({ w }: { w: IngestWalkthrough }) {
           ))}
         </ul>
         {w.issues.every((i) => i.severity === "warn") ? (
-          <p className="note small">Warnings only: nothing blocks. Each one waits for a named person’s acknowledgement at activation (step 5).</p>
+          <p className="note small">
+            {w.issues.length === 1 ? "A warning only: nothing blocks. It waits" : "Warnings only: nothing blocks. Each one waits"} for a named person’s acknowledgement at activation (step 5).
+          </p>
         ) : null}
       </div>
       <div>
@@ -724,8 +836,8 @@ function Findings({ w }: { w: IngestWalkthrough }) {
                     <button
                       type="button"
                       className={`recon-row is-${r.status.toLowerCase()}`}
-                      onClick={() => pickRow(r.row)}
-                      aria-pressed={beside ? undefined : row === r.row}
+                      onClick={() => pickRow({ sheet: t.sheet, row: r.row })}
+                      aria-pressed={beside ? undefined : sameRow(row, { sheet: t.sheet, row: r.row })}
                       aria-label={`Row ${r.row}: ${r.status === "MAPPED" ? `${r.lines} rate lines` : `${r.status.toLowerCase()}, ${r.reason}`}. ${beside ? "Show it in the sheet" : "Show its cells here"}`}
                     >
                       <span className="mono">Row {r.row}</span>
@@ -734,10 +846,12 @@ function Findings({ w }: { w: IngestWalkthrough }) {
                   </li>
                 ))}
               </ol>
-              {row !== null && t.rows.some((r) => r.row === row) ? <RowExcerpt at={row} /> : null}
+              {row !== null && row.sheet === t.sheet && t.rows.some((r) => r.row === row.row) ? <RowExcerpt at={row} /> : null}
               <p className="recon-lines">
                 {mapped.map((r) => r.lines).join(" + ")} = <strong>{t.lines} rate lines</strong>
-                <span className="muted small block">One line per equipment column with an amount; a blank cell makes none.</span>
+                <span className="muted small block">
+                  {mapped.every((r) => r.lines === 1) ? "One rate line per mapped row." : "One line per equipment column with an amount; a blank cell makes none."}
+                </span>
               </p>
               {Object.keys(t.skipped_by_reason).length > 0 ? (
                 <p className="muted small">Skipped by reason: {Object.entries(t.skipped_by_reason).map(([k, v]) => `${k} ${v}`).join(", ")}. A skip needs a reason the mapping declares.</p>
@@ -774,7 +888,7 @@ interface LaneGroup {
   destination: string;
   equipment: string[];
   charges: string[];
-  rows: number[];
+  rows: RowRef[];
 }
 
 function laneGroups(rows: IngestChangeRow[]): LaneGroup[] {
@@ -785,8 +899,8 @@ function laneGroups(rows: IngestChangeRow[]): LaneGroup[] {
     const g = out.get(key) ?? { key, bucket: r.bucket, carrier: r.carrier, origin: r.origin, destination: r.destination, equipment: [], charges: [], rows: [] };
     if (r.equipment && !g.equipment.includes(r.equipment)) g.equipment.push(r.equipment);
     if (!g.charges.includes(r.charge)) g.charges.push(r.charge);
-    const row = r.cell ? parseCell(local(r.cell)).row : null;
-    if (row !== null && !g.rows.includes(row)) g.rows.push(row);
+    const row = r.cell ? { sheet: sheetOf(r.cell), row: parseCell(local(r.cell)).row } : null;
+    if (row !== null && !g.rows.some((x) => sameRow(x, row))) g.rows.push(row);
     out.set(key, g);
   }
   return [...out.values()];
@@ -872,21 +986,29 @@ function ChangeReport({ w }: { w: IngestWalkthrough }) {
                   <strong>{g.carrier}</strong> · {g.origin} → {g.destination}
                 </span>
                 <span className="lane-what small">
-                  {g.equipment.join(", ")} · <span className="mono">{g.charges.join(", ")}</span>
+                  {g.equipment.length > 0 ? `${g.equipment.join(", ")} · ` : ""}
+                  <span className="mono">{g.charges.join(", ")}</span>
                 </span>
                 {g.rows.length > 0 ? (
                   <span className="lane-cells">
                     {g.rows.map((r) => (
-                      <button key={r} type="button" className="cell-link" aria-pressed={beside ? undefined : row === r} aria-label={`Row ${r}: ${beside ? "show it in the sheet" : "show its cells here"}`} onClick={() => pickRow(r)}>
+                      <button
+                        key={`${r.sheet}!${r.row}`}
+                        type="button"
+                        className="cell-link"
+                        aria-pressed={beside ? undefined : sameRow(row, r)}
+                        aria-label={`${rowLabel(w, r)}: ${beside ? "show it in the sheet" : "show its cells here"}`}
+                        onClick={() => pickRow(r)}
+                      >
                         <Icon name="grid" size={13} />
-                        <span className="mono">Row {r}</span>
+                        <span className="mono">{rowLabel(w, r).replace(/^row/, "Row")}</span>
                       </button>
                     ))}
                   </span>
                 ) : (
                   <span className="muted small">Only in the previous quarter’s sheet</span>
                 )}
-                {row !== null && g.rows.includes(row) ? <RowExcerpt at={row} /> : null}
+                {row !== null && g.rows.some((r) => sameRow(row, r)) ? <RowExcerpt at={row} /> : null}
               </li>
             ))}
           </ul>
@@ -900,8 +1022,9 @@ function ChangeReport({ w }: { w: IngestWalkthrough }) {
       </div>
       <Why label="Where the previous quarter comes from">
         <p>
-          {c.previous.label} is a fixture made for this page: G03's own sheet at Q4 dates and rates, imported through version 1 of the mapping. Here the diff runs offline
-          against it. In production its base is the database’s active snapshots of the mapping, which the import records and activation checks again (step 5).
+          {c.previous.label} is a fixture made for this page: {w.golden.id}’s own workbook at that quarter’s dates and rates, read through{" "}
+          <span className="mono">{c.previous.mapping}</span> into {c.previous.lines} lines. Here the diff runs offline against it. In production its base is the database’s
+          active snapshots of the mapping, which the import records and activation checks again (step 5).
         </p>
       </Why>
     </div>
@@ -953,10 +1076,23 @@ const RULES: { icon: IconName; title: string; body: (w: IngestWalkthrough) => st
 
 const STATE: Record<IngestWalkthrough["activation"]["status"], string> = { blocked: "Blocked", needs_acknowledgement: "Needs acknowledgement", ready: "Ready" };
 
+/** The dashboard shots of this import (public/shots, recorded in its manifest.json). */
+const SHOTS = [
+  {
+    file: "rates-review",
+    alt: "The QuoteAgent dashboard reviewing the G10 import (sheet.xlsx, mapping kopjeveld/durban-export v1, an FCL and an LCL tariff): Needs 1 acknowledgement, the rows equation 10 = 10 mapped + 0 skipped + 0 rejected → 10 rate lines, 16 charges added, the hidden-sheet warning ticked with its cell Old rates (do not use)!A1, the cell’s amounts masked, and Activate import enabled.",
+  },
+  {
+    file: "rates-activated",
+    alt: "The same import after activation: Activated, two snapshots written, who activated it and when, the warning they acknowledged, the reconciliation and the diff as reviewed.",
+  },
+] as const;
+
 function Activation({ w }: { w: IngestWalkthrough }) {
   const a = w.activation;
   // The trial imports the sheet with no earlier quarter, so only the sheet's own warnings need acknowledging.
   const sheetWarnings = w.issues.filter((i) => i.severity === "warn").length;
+  const what = w.sheets.length > 1 ? "workbook" : "sheet";
   return (
     <div className="stack-lg">
       <ol className="act-flow" aria-label="From stored import to active snapshot">
@@ -987,13 +1123,17 @@ function Activation({ w }: { w: IngestWalkthrough }) {
             <code className="code">activate_rate_import</code>
           </span>
         </li>
-        {a.snapshot ? (
+        {a.snapshots.length > 0 ? (
           <li className="act-node act-done">
-            <span className="act-label">Active snapshot</span>
-            <span className="mono act-version">{a.snapshot.version}</span>
-            <span className="small muted">
-              {a.snapshot.lines} lines · {date(a.snapshot.valid_from)} – {date(a.snapshot.valid_to)} · {a.snapshot.mapping}
-            </span>
+            <span className="act-label">{a.snapshots.length === 1 ? "Active snapshot" : `${a.snapshots.length} active snapshots`}</span>
+            <span className="mono act-version">{[...new Set(a.snapshots.map((s) => s.version))].join(", ")}</span>
+            {a.snapshots.map((s) => (
+              <span key={s.tariff} className="small muted">
+                {a.snapshots.length > 1 ? <span className="mono">{s.tariff} · </span> : null}
+                {s.lines} lines · {date(s.valid_from)} – {date(s.valid_to)}
+              </span>
+            ))}
+            <span className="small muted mono">{a.snapshots[0]!.mapping}</span>
           </li>
         ) : null}
       </ol>
@@ -1018,23 +1158,33 @@ function Activation({ w }: { w: IngestWalkthrough }) {
       </ul>
       <figure className="ri-shots">
         <div className="ri-shots-row">
-          <div className="shot-frame">
-            <img src={`${BASE}shots/rates-review.webp`} width={1600} height={607} alt="The dashboard’s review panel for the G03 import: each of the sheet’s warnings acknowledged by name with a ticked checkbox, and the Activate import button." loading="lazy" decoding="async" />
-          </div>
-          <div className="shot-frame">
-            <img src={`${BASE}shots/rates-activated.webp`} width={1600} height={712} alt="The same import after activation: its status, who activated it and which warnings they acknowledged, and its row reconciliation." loading="lazy" decoding="async" />
-          </div>
+          {SHOTS.map((s) => (
+            // A whole 1440 × 900 window: shown at the step's width, and opened full size on a click.
+            <a key={s.file} className="shot-frame shot-link" href={`${BASE}shots/${s.file}.webp`} aria-label={`${s.alt} Open the full-size screenshot.`}>
+              <img
+                src={`${BASE}shots/${s.file}.webp`}
+                width={2000}
+                height={1250}
+                srcSet={`${BASE}shots/${s.file}-1200w.webp 1200w, ${BASE}shots/${s.file}.webp 2000w`}
+                sizes="(min-width: 1100px) 46vw, calc(100vw - 32px)"
+                alt={s.alt}
+                loading="lazy"
+                decoding="async"
+              />
+            </a>
+          ))}
         </div>
         <figcaption className="small muted">
-          The same sheet in the dashboard, running <code className="code">npm run trial</code> on a local stack where no earlier quarter is active: only the sheet’s own{" "}
-          {sheetWarnings} warnings wait for a person, who acknowledges each by name and activates it. Its &ldquo;Diff&rdquo; counts one row per charge of the new rate lines.
+          The same {what} in the dashboard, running <code className="code">npm run trial</code> on a local stack where no earlier quarter is active: only the {what}’s own{" "}
+          {sheetWarnings === 1 ? "warning waits for a person, who acknowledges it" : `${sheetWarnings} warnings wait for a person, who acknowledges each`} by name and activates the import. Its
+          diff counts one row per charge of the new rate lines; the dashboard masks every amount. Click a screenshot to open it full size.
         </figcaption>
       </figure>
       <Why label="Why this page has no database">
         <p>
           This page is static: the states above are what <code className="code">packages/rates</code> computes for this import, and the five rules are the database’s (the
-          activation function and the freeze triggers), each proven by a test in <code className="code">supabase/tests</code>. <code className="code">npm run eval:ingest-e2e</code> activates this same sheet on a local Supabase
-          stack and prices from the stored snapshot.
+          activation function and the freeze triggers), each proven by a test in <code className="code">supabase/tests</code>. The dashboard above activates this same {what} on a
+          local Supabase stack, and <code className="code">npm run eval:ingest-e2e</code> activates three other golden sheets the same way and prices from the stored snapshots.
         </p>
       </Why>
     </div>
@@ -1043,7 +1193,7 @@ function Activation({ w }: { w: IngestWalkthrough }) {
 
 // --- 6. The quote ----------------------------------------------------------------------------------
 
-const BASIS: Record<string, string> = { PER_CONTAINER: "per container", PER_TEU: "per TEU", PER_SHIPMENT: "per shipment" };
+const BASIS: Record<string, string> = { PER_CONTAINER: "per container", PER_TEU: "per TEU", PER_SHIPMENT: "per shipment", PER_WM: "per W/M" };
 const basis = (b: string) => BASIS[b] ?? b.toLowerCase().replace(/_/g, " ");
 
 function Quote({ w }: { w: IngestWalkthrough }) {
@@ -1109,7 +1259,7 @@ function Quote({ w }: { w: IngestWalkthrough }) {
           ) : null}
           <p className={q.guard.status === "clean" ? "pass" : "fail"}>
             <Icon name={q.guard.status === "clean" ? "shield" : "stop"} size={16} />
-            Guard: {q.guard.status === "clean" ? "0 violations" : "violation"}, {q.guard.lines_checked} lines and {q.guard.fx_checked} FX conversions re-derived independently.
+            Guard: {q.guard.status === "clean" ? "0 violations" : "violation"}, {q.guard.lines_checked} line{q.guard.lines_checked === 1 ? "" : "s"} and {q.guard.fx_checked} FX conversion{q.guard.fx_checked === 1 ? "" : "s"} re-derived independently.
           </p>
         </div>
       </div>
@@ -1219,7 +1369,7 @@ function Quote({ w }: { w: IngestWalkthrough }) {
   );
 }
 
-function Outro() {
+function Outro({ w }: { w: IngestWalkthrough }) {
   return (
     <section className="section ri-outro" aria-labelledby="outro-title">
       <div className="wrap">
@@ -1229,8 +1379,8 @@ function Outro() {
             packages/rates
             <Icon name="arrow" size={15} />
           </RepoLink>
-          <RepoLink className="doc-link" path="evals/ingest/G03/mapping.yaml">
-            The G03 golden sheet
+          <RepoLink className="doc-link" path={`evals/ingest/${w.golden.id}/mapping.yaml`}>
+            The {w.golden.id} golden sheet
             <Icon name="arrow" size={15} />
           </RepoLink>
           <RepoLink className="doc-link" path="docs/research/rate-sheet-ingestion.md">

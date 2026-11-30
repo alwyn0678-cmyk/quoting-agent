@@ -2,7 +2,9 @@ import { describe, it, expect } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createLlmFromEnv } from "../../packages/agents/src/llm/resolve.js";
 import { runAgentV2 } from "../../packages/agents/src/pipeline/run.js";
-import { createTrialLogin, readFixture, TENANT, TRIAL_EMAIL, TRIAL_REQUESTS, TRIAL_ROLE, trialSetup } from "./seed.js";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { createTrialLogin, readFixture, REPO, TENANT, TRIAL_EMAIL, TRIAL_REQUESTS, TRIAL_ROLE, TRIAL_SHEET, trialSetup } from "./seed.js";
 
 describe("the trial's recorded requests", () => {
   it("are six English emails; the prompt injection is golden fixture 07 (EUR 1 demanded)", () => {
@@ -70,5 +72,17 @@ describe("the trial login (P3a-1 review)", () => {
     const { db, upserts } = fakeDb(true);
     expect(await createTrialLogin(db)).toEqual({ userId: "u-old", role: "owner" });
     expect(upserts).toEqual([{ table: "profiles", row: { user_id: "u-old", tenant_id: TENANT, role: "owner" } }]);
+  });
+});
+
+describe("the trial's sample rate sheet", () => {
+  it("is the walkthrough's English golden workbook, under the mapping the printed tips name", () => {
+    const dir = join(REPO, "evals", "ingest", TRIAL_SHEET.golden);
+    expect(readFileSync(join(dir, "mapping.yaml"), "utf8")).toMatch(new RegExp(`^mapping: ${TRIAL_SHEET.mapping}$`, "m"));
+    // The demo's rate-import walkthrough shows the same workbook, so the dashboard shots on that page are of it.
+    const index = JSON.parse(readFileSync(join(REPO, "apps/demo/public/data/ingest/index.json"), "utf8")) as { walkthroughs: { id: string }[] };
+    expect(index.walkthroughs.map((w) => w.id)).toEqual([TRIAL_SHEET.golden.toLowerCase()]);
+    const mapping = readFileSync(join(dir, "mapping.yaml"), "utf8");
+    for (const id of mapping.matchAll(/\bid: ([\w-]+)/g)) expect(id[1]!.startsWith(TRIAL_SHEET.tariffPrefix), id[1]).toBe(true);
   });
 });

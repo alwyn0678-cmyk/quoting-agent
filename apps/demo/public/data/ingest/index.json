@@ -2,8 +2,8 @@
   "version": 1,
   "walkthroughs": [
     {
-      "id": "g03",
-      "tab": "FCL buy sheet",
+      "id": "g10",
+      "tab": "Export workbook",
       "title": "From a carrier’s spreadsheet to a priced quote",
       "status": "needs_acknowledgement"
     }

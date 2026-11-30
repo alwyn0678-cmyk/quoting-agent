@@ -1,7 +1,7 @@
 {
   "version": 1,
   "source": "npm run trial on a local stack, fictional tenant",
-  "how": "The dashboard (apps/web, a production build) on its own local Supabase stack, seeded by npm run trial: six recorded quote requests in English through the real pipeline (replayed model responses, no key) and golden rate sheet G03 uploaded for review. Signed in as the trial's owner by magic link; device scale 2; saved as WebP. The two quote-review shots (2026-11-30) are the redesigned dashboard in its light theme, in a 1440 × 900 window, on the English injection request (golden fixture 07); a variant is the same capture scaled down for phones. The two rate-import shots (2026-11-28) show the dashboard's earlier design. Every address shown is on a fictional .example or .local domain.",
+  "how": "The dashboard (apps/web, a production build) on its own local Supabase stack, seeded by npm run trial: six recorded quote requests in English through the real pipeline (replayed model responses, no key) and golden rate sheet G10, an English carrier workbook, uploaded for review. Signed in as the trial's owner by magic link; device scale 2; saved as WebP. Every shot is the redesigned dashboard in its light theme, in a 1440 × 900 window. The two quote-review shots (2026-11-30) are on the English injection request (golden fixture 07); the two rate-import shots (2026-11-30) are on the G10 import, before and after a reviewer activates it. A variant is the same capture scaled down for phones. Every address shown is on a fictional .example or .local domain.",
   "shots": [
     {
       "file": "quote-07.webp",
@@ -101,39 +101,108 @@
     {
       "file": "rates-review.webp",
       "title": "A rate import, under review",
-      "caption": "Each warning acknowledged by name before activation.",
-      "alt": "The rate import's review panel: each warning with an 'I acknowledge' checkbox ticked, and the Activate import button.",
-      "shows": "The review panel of the G03 import: its two warnings (a note row that states an amount, a hidden column), each acknowledged, and Activate import enabled. Cropped to the panel: the page's diff table lists the carrier's buy rates and is never shown.",
-      "captured": "2026-11-28",
+      "caption": "The workbook's warning acknowledged by name before activation; every amount masked.",
+      "alt": "The QuoteAgent dashboard reviewing the G10 import (sheet.xlsx, mapping kopjeveld/durban-export v1, an FCL and an LCL tariff): Needs 1 acknowledgement, the rows equation 10 = 10 mapped + 0 skipped + 0 rejected → 10 rate lines, 16 charges added, the hidden-sheet warning ticked with its cell Old rates (do not use)!A1, the cell's amounts masked, and Activate import enabled.",
+      "shows": "The import page of the G10 upload (golden sheet G10, kopjeveld-durban.xlsx, uploaded by npm run trial as sheet.xlsx) while it waits for activation, its one warning ticked by the reviewer: the status (Needs 1 acknowledgement), the read, reconciled and diffed steps (one cell per source row on each of the two tabs; the diff as counts and each lane's equipment, never an amount), the Acknowledge step with the ticked Hidden sheet ignored warning naming its cell, the cell panel with the sheet's cells masked, and the Activation panel with 1 of 1 acknowledged and Activate import enabled. The whole window, uncropped; the acknowledge card runs on below its bottom edge.",
+      "captured": "2026-11-30",
       "figures": [
-        "2 warnings",
-        "FCL Q1!A14",
-        "FCL Q1!K5",
-        "GRI USD 300/TEU (the carrier's note, as in the walkthrough's sheet)"
+        "Needs 1 acknowledgement",
+        "FCL / LCL rate sheet · 2 tariffs",
+        "Mapping kopjeveld/durban-export v1",
+        "Valid 1 Dec 2026 – 31 Mar 2027",
+        "Uploaded 30 Nov 2026, 19:59 UTC via rates-cli",
+        "sha256 f2665ca8ea72…",
+        "2 sheets, FCL ZADUR, LCL ZADUR · the saved mapping read 2 tables",
+        "10 rows = 10 mapped + 0 skipped + 0 rejected → 10 rate lines",
+        "FCL ZADUR · table 1: rows 4–9, 1 line each",
+        "LCL ZADUR · table 2: rows 4–7, 1 line each",
+        "16 added",
+        "16 charges added",
+        "0 changed",
+        "0 removed",
+        "0 validity only",
+        "0 unchanged",
+        "Cape Meridian Shipping · rows 4–9 · ZADUR → CNSHA, ZADUR → NLRTM · 20′ 40′ 40′ HC · OF · THC",
+        "Cape Meridian Shipping · rows 4–7 · ZADUR → CNSHA, DEHAM, NLRTM, SGSIN · any · OF",
+        "Every added charge (16) with its cell",
+        "Cell Old rates (do not use)!A1 · hidden sheet",
+        "Old rates (do not use)!A1",
+        "2 snapshots",
+        "10 FCL/LCL lines · 16 charges",
+        "Nothing · a new tariff",
+        "Inbox 6",
+        "Quotations 5",
+        "Diffed against the active snapshot",
+        "Supersedes nothing: no active snapshot holds these tariffs or this mapping yet.",
+        "1 warning",
+        "1 of 1 acknowledged",
+        "Rates 1",
+        "Last run 2 min ago"
       ],
-      "width": 1600,
-      "height": 607,
-      "fit": true
+      "width": 2000,
+      "height": 1250,
+      "variants": [
+        {
+          "file": "rates-review-1200w.webp",
+          "width": 1200,
+          "height": 750
+        }
+      ]
     },
     {
       "file": "rates-activated.webp",
       "title": "The import, activated",
-      "caption": "Who activated it, which warnings they acknowledged, and every source row accounted for.",
-      "alt": "The rate import after activation: its status, who activated it and which warnings they acknowledged, and its row reconciliation.",
-      "shows": "The G03 import after activation: status Activated, the activation line, the two acknowledged warnings and the reconciliation tiles. 'Diff: 67 added' counts one diff row per charge: the 25 rate lines carry 67 charges, all new against an empty active set (scripts/build-demo-data.test.ts checks this against G03).",
-      "captured": "2026-11-28",
+      "caption": "Who activated it, which warning they acknowledged, and every source row accounted for.",
+      "alt": "The same import after activation: Activated, two snapshots written, who activated it and when, the warning they acknowledged, the reconciliation and the diff as reviewed.",
+      "shows": "The same import page after the reviewer clicked Activate import: status Activated, the steps with the diff as reviewed, the Activated step with the acknowledged Hidden sheet ignored warning and who acknowledged it, and the Activation record: 2 snapshots written, the lines, validity, what it supersedes, the import, who activated it, when, and the acknowledged warning. '16 charges added' counts one diff row per charge: the 10 rate lines carry 16 charges, all new against an empty active set (scripts/build-demo-data.test.ts checks this against G10). The whole window, uncropped.",
+      "captured": "2026-11-30",
       "figures": [
-        "Diff: 67 added",
-        "10 source rows",
-        "9 mapped",
-        "1 skipped",
-        "0 rejected",
-        "25 rate lines",
-        "2 warnings",
-        "28/11/2026, 16:07:31 UTC"
+        "Activated",
+        "FCL / LCL rate sheet · 2 tariffs",
+        "Mapping kopjeveld/durban-export v1",
+        "Valid 1 Dec 2026 – 31 Mar 2027",
+        "Uploaded 30 Nov 2026, 19:59 UTC via rates-cli",
+        "sha256 f2665ca8ea72…",
+        "2 sheets, FCL ZADUR, LCL ZADUR · the saved mapping read 2 tables",
+        "10 rows = 10 mapped + 0 skipped + 0 rejected → 10 rate lines",
+        "FCL ZADUR · table 1: rows 4–9, 1 line each",
+        "LCL ZADUR · table 2: rows 4–7, 1 line each",
+        "16 added",
+        "16 charges added",
+        "0 changed",
+        "0 removed",
+        "0 validity only",
+        "0 unchanged",
+        "Cape Meridian Shipping · rows 4–9 · ZADUR → CNSHA, ZADUR → NLRTM · 20′ 40′ 40′ HC · OF · THC",
+        "Cape Meridian Shipping · rows 4–7 · ZADUR → CNSHA, DEHAM, NLRTM, SGSIN · any · OF",
+        "Every added charge (16) with its cell",
+        "Cell Old rates (do not use)!A1 · hidden sheet",
+        "Old rates (do not use)!A1",
+        "2 snapshots",
+        "10 FCL/LCL lines · 16 charges",
+        "Nothing · a new tariff",
+        "Inbox 6",
+        "Quotations 5",
+        "Diff as reviewed",
+        "1 warning acknowledged",
+        "Acknowledged by reviewer@quoteagent.local",
+        "Wrote snapshot 2 snapshots",
+        "Import aa48d78b",
+        "Activated by reviewer@quoteagent.local",
+        "When 30 Nov 2026, 20:02 UTC",
+        "Acknowledged Hidden sheet ignored",
+        "Active: the pricing worker reads these snapshots for quotes within their validity.",
+        "Last run 2 min ago"
       ],
-      "width": 1600,
-      "height": 712
+      "width": 2000,
+      "height": 1250,
+      "variants": [
+        {
+          "file": "rates-activated-1200w.webp",
+          "width": 1200,
+          "height": 750
+        }
+      ]
     }
   ]
 }

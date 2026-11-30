@@ -66,7 +66,7 @@ gh label create domain --repo alwyn0678-cmyk/quoting-agent --color 0e8a7d \
 |---|---|---|
 | `docs/media/readme-banner.png` | 1600 × 500 | the README's first screen |
 | `docs/media/social-preview.png` | 1280 × 640 | link previews (set by hand, step 1) |
-| `docs/media/demo.gif` | not yet made | the README's "See it catch a prompt injection" section; it is recorded from the redesigned demo |
+| `docs/media/demo.gif` | 1120 × 700, 12.2 s, 2.2 MB | the README's "See it catch a prompt injection" section |
 
 Both PNGs are rendered from `docs/media/source/launch-art.html` in headless Chrome; the steps are in that file.
 They show the redesigned reviewer dashboard (its light theme, run 07) in a laptop on the dashboard's warm graphite;
@@ -78,3 +78,13 @@ corners, so it reads on GitHub's light and dark pages alike. They carry only rea
 - the 27 Nov 2026 live gates: 60/60, 12/12 and 14/14, pass^3, on Claude Opus 5.5
 - replay 85/85
 - in the screenshot: the figures `apps/demo/public/shots/manifest.json` lists for `quote-07.webp`
+
+`demo.gif` is recorded from the live demo (https://quoteagent-demo.vercel.app, 30 Nov 2026) in a headless Chromium,
+1280 × 800, light, reduced motion, so every frame is a settled page: the home hero; a click on "Replay the injection
+run", which opens recorded run 07 on the runs page; the pointer over four extracted fields (Rotterdam, New York, 40HC,
+FOB), each lighting the email words it was read from; and the home page's "It asked for EUR 1.00. Code quoted
+EUR 3,520.00." section. Each step is one screenshot with a set duration (the pointer and the scroll move in steps), so
+the timing is exact. The pointer is drawn into the page, since a headless browser has none; it is the only thing
+added. The frames become a 15 fps sequence, scaled to 1120 px (lanczos) and encoded by ffmpeg with a palette made for
+the clip (`palettegen=stats_mode=diff`, `paletteuse=dither=bayer:bayer_scale=5:diff_mode=rectangle`). Everything in it
+is the recorded run's data: EUR 1.00 demanded, EUR 3,520.00 quoted, the fictional `.example` addresses of fixture 07.
