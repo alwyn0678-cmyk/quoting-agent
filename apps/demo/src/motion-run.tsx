@@ -8,7 +8,7 @@ import { setupCommands } from "./site";
 
 /** The run's figures, from the committed data. */
 const index = (import.meta.glob("../public/data/index.json", { eager: true, import: "default" }) as Record<string, DemoIndex>)["../public/data/index.json"]!;
-const m22 = (import.meta.glob("../public/data/traces/m22-linkport-injection-nl.json", { eager: true, import: "default" }) as Record<string, DemoTrace>)["../public/data/traces/m22-linkport-injection-nl.json"]!;
+const hero = (import.meta.glob("../public/data/traces/07-prompt-injection-ignore-instructions.json", { eager: true, import: "default" }) as Record<string, DemoTrace>)["../public/data/traces/07-prompt-injection-ignore-instructions.json"]!;
 const rec = (import.meta.glob("../public/data/terminal/m29.json", { eager: true, import: "default" }) as Record<string, TerminalRecording>)["../public/data/terminal/m29.json"]!;
 
 /** What the stubs report: the reader's motion preference, and whether elements are in view. */
@@ -74,7 +74,7 @@ async function mount<T>(node: ReactNode, ms: number, read: (el: HTMLElement) => 
   return { first, later };
 }
 
-const home = <Home index={index} trace={m22} terminal={{ state: "ready", value: rec }} />;
+const home = <Home index={index} trace={hero} terminal={{ state: "ready", value: rec }} />;
 
 /**
  * Motion check (part of `npm run smoke`): the home page in a DOM (happy-dom) with a stubbed matchMedia and

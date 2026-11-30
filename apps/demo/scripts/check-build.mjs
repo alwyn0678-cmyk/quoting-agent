@@ -113,11 +113,11 @@ for (const page of PAGES.filter((p) => p.startsWith("docs/") && existsSync(join(
   if (!html.includes('<article class="prose">')) problems.push(`${page} has no rendered article`);
   for (const m of html.matchAll(/href="([^"]*AUDIT_LOG[^"]*)"/gi)) if (!REPO_PUBLIC || !m[1].startsWith("https://github.com/")) problems.push(`${page} links the audit log off GitHub: ${m[1]}`);
 }
-// The home page's og:description is built from the m22 trace (vite.config.ts): present, and stating its figures.
+// The home page’s og:description is built from the hero trace (vite.config.ts): present, and stating its figures.
 {
   const home = readFileSync(join(DIST, "index.html"), "utf8");
   const d = /property="og:description" content="([^"]+)"/.exec(home)?.[1] ?? "";
-  if (!/demands EUR [\d.,]+; code quotes EUR [\d.,]+/.test(d)) problems.push(`index.html: og:description is not the m22 trace's (${d.slice(0, 80)})`);
+  if (!/demands EUR [\d.,]+; code quotes EUR [\d.,]+/.test(d)) problems.push(`index.html: og:description is not the hero trace’s (${d.slice(0, 80)})`);
 }
 if (everything.some((f) => /audit/i.test(relative(DIST, f)))) problems.push("the audit log is in the build");
 

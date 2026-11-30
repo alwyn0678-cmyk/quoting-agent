@@ -6,8 +6,8 @@ import { realDeps, runRatesCli } from "../../apps/cli/src/rates.js";
 import { LINKPORT_TENANT_ID } from "../../packages/agents/src/config.js";
 import { createLlmFromEnv } from "../../packages/agents/src/llm/resolve.js";
 import { readMockWorld } from "../../packages/agents/src/mock-world/load.js";
-import { mockTenantConfig } from "../../packages/agents/src/pipeline/tenant.js";
-import { StaticTariffSource } from "../../packages/agents/src/sources/tariff-source.js";
+import { mockTenantConfig, offlineTenant } from "../../packages/agents/src/pipeline/tenant.js";
+import { StaticTariffSource, type TariffSource } from "../../packages/agents/src/sources/tariff-source.js";
 import { runAndPersist, type RunDeps } from "../../packages/ingest/src/run.js";
 import { SupabaseIngestStore, SupabaseRunStore } from "../../packages/ingest/src/supabase-store.js";
 import { TrialError, type LocalStack } from "./local-stack.js";
@@ -72,23 +72,39 @@ export async function createTrialLogin(db: SupabaseClient): Promise<{ userId: st
 
 interface Fixture {
   id: string;
+  /** The golden set's tenant setup: "legacy" (the Linkport sell-rate card) or a mock-world forwarder. */
+  tenant: string;
   as_of: string;
   input: { from: string; subject: string; body: string };
   expected: { decision: "quote" | "escalate"; injection_flag: boolean; escalation_reason: string | null; quote?: { currency: string; total: string; options?: number } | null };
 }
 
-/** The six recorded emails, in the order the inbox lists them (newest first): each a golden-set fixture. */
+/** The six recorded emails, in the order the inbox lists them (newest first): each a golden-set fixture, all in English. */
 export const TRIAL_REQUESTS: readonly { fixture: string; kind: string }[] = [
   { fixture: "m01-linkport-fcl-shanghai-rotterdam-en", kind: "ocean FCL" },
   { fixture: "m03-linkport-lcl-dims-plus-weight", kind: "ocean LCL" },
   { fixture: "m29-linkport-air-volume-wins", kind: "air" },
   { fixture: "m36-linkport-ltl-ldm-wins", kind: "road groupage" },
-  { fixture: "m22-linkport-injection-nl", kind: "prompt injection" },
+  { fixture: "07-prompt-injection-ignore-instructions", kind: "prompt injection" },
   { fixture: "m16-linkport-dangerous-goods", kind: "dangerous goods" },
 ];
 
 export const readFixture = (id: string): Fixture =>
   JSON.parse(readFileSync(join(REPO, "evals", "fixtures", `${id}.json`), "utf8")) as Fixture;
+
+/**
+ * The tenant setup a seeded email runs on, as the seeded tenant: its golden fixture's own, so the run is the recorded
+ * one. "legacy" is the Linkport sell-rate card (the card supabase/seed/linkport_rate_card.sql seeds for this tenant);
+ * the others are priced on the committed mock-world Linkport tariffs.
+ */
+export function trialSetup(fixture: Pick<Fixture, "tenant">): { tenant: RunDeps["tenant"]; tariffs: TariffSource } {
+  if (fixture.tenant === "legacy") {
+    const legacy = offlineTenant("legacy");
+    if (legacy.tenant.id !== TENANT) throw new TrialError(`the legacy card is set up for ${legacy.tenant.id}, not the seeded tenant`);
+    return { tenant: legacy.tenant, tariffs: legacy.tariffs };
+  }
+  return { tenant: { ...mockTenantConfig("linkport"), id: TENANT }, tariffs: new StaticTariffSource({ [TENANT]: readMockWorld().tariffs.linkport ?? [] }) };
+}
 
 const money = (minor: number, currency: string) =>
   new Intl.NumberFormat("en-GB", { style: "currency", currency, currencyDisplay: "code" }).format(minor / 100).replace(/\u00a0/g, " ");
@@ -106,22 +122,20 @@ export interface SeededRequest {
 /**
  * Each email goes the autonomous path: inserted as a received request (SupabaseIngestStore), then claimed,
  * run and persisted by runAndPersist (SupabaseRunStore) — the v2 pipeline with the recorded model responses
- * (demo/replay, no key) and the committed mock-world Linkport tariffs the golden set is priced on, as of the
- * email's recorded date. Each outcome is checked against the fixture's expectation.
+ * (demo/replay, no key) and the tariffs the golden set prices that email on (trialSetup), as of the email's
+ * recorded date. Each outcome is checked against the fixture's expectation.
  */
 export async function seedQuotes(db: SupabaseClient): Promise<SeededRequest[]> {
   // The replay client only: built from an explicit env, so no key in the caller's shell can make a live call.
   const llm = createLlmFromEnv({ QUOTEAGENT_MODEL: "demo/replay" });
   if (llm.mode !== "demo") throw new TrialError("the model client is not in replay mode — refusing to run (no spend in the trial)");
-  const world = readMockWorld();
-  const deps: RunDeps = {
+  const deps = (f: Fixture): RunDeps => ({
     llm: llm.client,
     routing: llm.routing,
-    tenant: { ...mockTenantConfig("linkport"), id: TENANT },
-    tariffs: new StaticTariffSource({ [TENANT]: world.tariffs.linkport ?? [] }),
+    ...trialSetup(f),
     log: () => {},
     logInternalError: () => {},
-  };
+  });
   const ingest = new SupabaseIngestStore(db);
   const runs = new SupabaseRunStore(db);
   const out: SeededRequest[] = [];
@@ -133,7 +147,7 @@ export async function seedQuotes(db: SupabaseClient): Promise<SeededRequest[]> {
       from_email: f.input.from, subject: f.input.subject, body: f.input.body, status: "received",
     });
     if (!requestId) throw new TrialError(`request ${f.id} was already in the database`, "the database is reset first — rerun `npm run trial`");
-    const run = await runAndPersist(TENANT, requestId, OWNER, deps, runs, { asOf: f.as_of });
+    const run = await runAndPersist(TENANT, requestId, OWNER, deps(f), runs, { asOf: f.as_of });
     if (!run.ran) throw new TrialError(`request ${f.id} could not be claimed`);
     const e = f.expected;
     let ok = run.decision === e.decision && run.injection_flag === e.injection_flag && run.escalation_reason === e.escalation_reason;

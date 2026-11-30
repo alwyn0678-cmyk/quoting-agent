@@ -75,8 +75,8 @@ stdout.
 
 - **Files:** `apps/cli/src/main.ts` (`parseArgs` options, the `USAGE` text), `apps/cli/src/format.ts`.
 - **Acceptance test:** a case in `apps/cli/src/main.test.ts`.
-  - Replay `evals/fixtures/m22-linkport-injection-nl.json --json` and `JSON.parse` stdout.
-  - Expect decision `quote`, the first option's total `3638.53` EUR and the injection flag `true`.
+  - Replay `evals/fixtures/07-prompt-injection-ignore-instructions.json --json` and `JSON.parse` stdout.
+  - Expect decision `quote`, the first option's total `3520.00` EUR and the injection flag `true`.
   - Expect the demo banner to go to stderr, or nowhere.
 
 ## 4. A first `npm run doctor`

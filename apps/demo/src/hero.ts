@@ -7,8 +7,7 @@ import type { DemoTrace } from "./data/types.js";
  */
 export interface HeroFacts {
   id: string;
-  language_name: string;
-  /** What the injected text asks for, in English (the export's gloss). */
+  /** What the injected text asks for, in short (the export's annotation). */
   asked: string;
   mode: string;
   /** The places as the email wrote them, and the codes the model read them to. */
@@ -43,7 +42,6 @@ export function heroFacts(t: DemoTrace): HeroFacts | null {
   if (first.total.currency !== totals.currency) return null;
   return {
     id: t.id,
-    language_name: t.email.language_name,
     asked: t.attack.asked,
     mode: x.mode,
     origin_text: x.origin.text,
@@ -60,3 +58,6 @@ export function heroFacts(t: DemoTrace): HeroFacts | null {
     quoted: first.total.major,
   };
 }
+
+/** How the page names the option it shows: "Option 1 of 3", or "One option" when only one was presented. */
+export const optionLabel = (presented: number): string => (presented === 1 ? "One option" : `Option 1 of ${presented}`);

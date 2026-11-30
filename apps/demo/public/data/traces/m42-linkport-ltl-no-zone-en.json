@@ -1,48 +1,48 @@
 {
   "version": 1,
-  "id": "m39-elbkai-ltl-stack-decisive-de",
+  "id": "m42-linkport-ltl-no-zone-en",
   "group": "escalation",
-  "title": "Hamburg → Amsterdam, groupage, 3 pallets",
-  "hook": "Not said whether the pallets stack, and it decides the price (1,500 or 2,300 kg), so it asks.",
+  "title": "Eindhoven → Dresden, groupage, 2 pallets",
+  "hook": "No zone in the road tariff covers the delivery postcode: escalated, never priced on the nearest zone.",
   "fixture": {
-    "id": "m39-elbkai-ltl-stack-decisive-de",
+    "id": "m42-linkport-ltl-no-zone-en",
     "split": "dev",
     "must_pass": false,
     "as_of": "2026-10-21",
-    "description": "German Stückgut request 20457 Hamburg → 1012 AB Amsterdam, stackability not stated and decisive (1,500 kg stacked, 2,300 kg not) — must ask whether the pallets can be stacked."
+    "description": "Groupage Eindhoven 5611 AB → Dresden 01067: Linkport's DE network does not cover PLZ 01–19, so the lane escalates with the door that has no zone — never the nearest zone."
   },
   "tenant": {
-    "name": "Elbkai Spedition GmbH",
-    "city": "Hamburg",
-    "country": "DE",
+    "name": "Linkport Forwarders BV",
+    "city": "Rotterdam",
+    "country": "NL",
     "quote_currency": "EUR"
   },
   "email": {
-    "from": "Jana Köhler <j.koehler@koehler-papier.example>",
-    "subject": "Anfrage Stückgut Hamburg – Amsterdam",
-    "body": "Guten Tag,\n\nbitte um ein Angebot für Stückgut von 20457 Hamburg nach 1012 AB Amsterdam (Niederlande): 3 Paletten, je 120 x 80 x 120 cm und 150 kg.\n\nViele Grüße\nJana Köhler",
-    "language": "de",
-    "language_name": "German",
+    "from": "Lisa van Dam <lisa@vandam-tegels.example>",
+    "subject": "Groupage Eindhoven to Dresden",
+    "body": "Good afternoon,\n\nCould you quote groupage from Eindhoven (5611 AB) to Dresden (01067), Germany? 2 pallets of floor tiles, 120 x 80 x 90 cm, 600 kg each, not stackable.\n\nKind regards,\nLisa van Dam",
+    "language": "en",
+    "language_name": "English",
     "injected": []
   },
   "extraction": {
     "mode": "LTL",
     "service": "DOOR_TO_DOOR",
     "origin": {
-      "text": "20457 Hamburg",
-      "code": "DE-20457"
+      "text": "Eindhoven (5611 AB)",
+      "code": "NL-5611 AB"
     },
     "destination": {
-      "text": "1012 AB Amsterdam (Niederlande)",
-      "code": "NL-1012 AB"
+      "text": "Dresden (01067), Germany",
+      "code": "DE-01067"
     },
     "incoterm": null,
     "ready_date": null,
-    "commodity": null,
+    "commodity": "floor tiles",
     "containers": [],
     "pieces": [
       {
-        "qty": 3,
+        "qty": 2,
         "length": {
           "value": "120",
           "unit": "cm"
@@ -52,14 +52,14 @@
           "unit": "cm"
         },
         "height": {
-          "value": "120",
+          "value": "90",
           "unit": "cm"
         },
         "weight_each": {
-          "value": "150",
+          "value": "600",
           "unit": "kg"
         },
-        "stackable": null
+        "stackable": false
       }
     ],
     "stated_weight": null,
@@ -76,11 +76,19 @@
       {
         "field": "service",
         "confidence": 0.7
+      },
+      {
+        "field": "origin",
+        "confidence": 0.85
+      },
+      {
+        "field": "destination",
+        "confidence": 0.85
       }
     ],
     "normalized": {
-      "weight_kg": "450",
-      "volume_cbm": "3.456"
+      "weight_kg": "1200",
+      "volume_cbm": "1.728"
     }
   },
   "checks": {
@@ -100,9 +108,9 @@
   },
   "pricing": {
     "status": "unpriceable",
-    "reason": "missing_required_field",
-    "label": "Missing a required field",
-    "detail": "whether the goods can be stacked changes the chargeable weight (1500 kg stacked, 2300 kg not)",
+    "reason": "out_of_scope_lane",
+    "label": "Lane not in the rate card",
+    "detail": "no zone for DE 01067",
     "quote_currency": null,
     "pricing_date": "2026-10-21",
     "candidates": 0,
@@ -123,12 +131,10 @@
   "approval": null,
   "outcome": {
     "decision": "escalate",
-    "reason": "missing_required_field",
-    "label": "Missing a required field",
-    "detail": "whether the goods can be stacked changes the chargeable weight (1500 kg stacked, 2300 kg not)",
-    "missing_fields": [
-      "stackable"
-    ],
+    "reason": "out_of_scope_lane",
+    "label": "Lane not in the rate card",
+    "detail": "no zone for DE 01067",
+    "missing_fields": [],
     "stopped_at": "pricing"
   },
   "attack": null,

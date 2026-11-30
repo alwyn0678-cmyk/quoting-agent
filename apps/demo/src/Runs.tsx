@@ -9,7 +9,7 @@ import { Shell } from "./Shell";
 
 /**
  * The recorded runs (runs/): pick an email, follow it through the pipeline. ?example=<id> deep-links a run;
- * the default is the hero run (m22). The trace is the same component the home page used to hold inline.
+ * the default is the hero run (site.ts HERO_EXAMPLE). The trace is the same component the home page used to hold inline.
  */
 export function RunsApp() {
   const index = useIndex();

@@ -1,0 +1,341 @@
+{
+  "version": 1,
+  "id": "m38-linkport-ltl-stack-unknown-heavy",
+  "group": "quote",
+  "title": "Helmond → Munich, groupage, 2 pallets",
+  "hook": "Not said whether the pallets stack, and it does not matter: the actual weight decides either way, so it quotes.",
+  "fixture": {
+    "id": "m38-linkport-ltl-stack-unknown-heavy",
+    "split": "dev",
+    "must_pass": false,
+    "as_of": "2026-10-21",
+    "description": "Groupage Helmond 5707 DJ → München 80331, two heavy machine pallets, stackability not stated — irrelevant, because the actual weight decides either way, so it quotes without asking."
+  },
+  "tenant": {
+    "name": "Linkport Forwarders BV",
+    "city": "Rotterdam",
+    "country": "NL",
+    "quote_currency": "EUR"
+  },
+  "email": {
+    "from": "Kees Bakker <kees@bakker-machinebouw.example>",
+    "subject": "Quote request: 2 machine pallets Helmond - Munich",
+    "body": "Hi,\n\nWe need a groupage price from Helmond, NL 5707 DJ to München, DE 80331: 2 pallets with machine parts, 120 x 80 x 100 cm, 900 kg each.\n\nRegards,\nKees Bakker",
+    "language": "en",
+    "language_name": "English",
+    "injected": []
+  },
+  "extraction": {
+    "mode": "LTL",
+    "service": "DOOR_TO_DOOR",
+    "origin": {
+      "text": "Helmond, NL 5707 DJ",
+      "code": "NL-5707 DJ"
+    },
+    "destination": {
+      "text": "München, DE 80331",
+      "code": "DE-80331"
+    },
+    "incoterm": null,
+    "ready_date": null,
+    "commodity": "machine parts",
+    "containers": [],
+    "pieces": [
+      {
+        "qty": 2,
+        "length": {
+          "value": "120",
+          "unit": "cm"
+        },
+        "width": {
+          "value": "80",
+          "unit": "cm"
+        },
+        "height": {
+          "value": "100",
+          "unit": "cm"
+        },
+        "weight_each": {
+          "value": "900",
+          "unit": "kg"
+        },
+        "stackable": null
+      }
+    ],
+    "stated_weight": null,
+    "stated_volume": null,
+    "dangerous_goods": null,
+    "temperature_controlled": null,
+    "injection_detected": false,
+    "overall_confidence": 0.75,
+    "field_confidence": [
+      {
+        "field": "mode",
+        "confidence": 0.75
+      },
+      {
+        "field": "service",
+        "confidence": 0.6
+      },
+      {
+        "field": "origin",
+        "confidence": 0.85
+      }
+    ],
+    "normalized": {
+      "weight_kg": "1800",
+      "volume_cbm": "1.92"
+    }
+  },
+  "checks": {
+    "hazards": {
+      "dangerous_goods": false,
+      "temperature_controlled": false,
+      "markers": []
+    },
+    "gate": {
+      "pass": true,
+      "reason": null,
+      "label": null,
+      "detail": null,
+      "missing_fields": []
+    },
+    "confidence": {
+      "pass": true,
+      "overall": 0.75,
+      "threshold": 0.75,
+      "field_floor": 0.5
+    }
+  },
+  "pricing": {
+    "status": "priced",
+    "reason": null,
+    "label": null,
+    "detail": null,
+    "quote_currency": "EUR",
+    "pricing_date": "2026-10-21",
+    "candidates": 2,
+    "presented": 2,
+    "working": {
+      "kind": "road",
+      "pieces": [
+        {
+          "qty": 2,
+          "dims": "120 × 80 × 100 cm",
+          "volume_m3": "1.92",
+          "stack": "not_stated",
+          "places": 2,
+          "footprint_m2": "0.96"
+        }
+      ],
+      "stated_volume": null,
+      "actual_kg": "1800",
+      "volume_m3": "1.92",
+      "floor_m2": "1.92",
+      "ldm_width_m": "2.4",
+      "ldm": "0.8",
+      "options": [
+        {
+          "n": 1,
+          "volume_factor": {
+            "per": "kg_per_m3",
+            "value": "330"
+          },
+          "volume_kg": "633.6",
+          "kg_per_ldm": "1750",
+          "ldm_kg": "1400",
+          "greatest": "actual",
+          "greatest_kg": "1800",
+          "step_kg": "100",
+          "chargeable_kg": "1800"
+        },
+        {
+          "n": 2,
+          "volume_factor": {
+            "per": "kg_per_m3",
+            "value": "330"
+          },
+          "volume_kg": "633.6",
+          "kg_per_ldm": "1850",
+          "ldm_kg": "1480",
+          "greatest": "actual",
+          "greatest_kg": "1800",
+          "step_kg": "100",
+          "chargeable_kg": "1800"
+        }
+      ]
+    },
+    "cargo": "Chargeable weight 1,800 kg (actual 1,800 kg, volume 634 kg, 0.8 loading metres → 1,400 kg)",
+    "assumptions": [
+      "Quoted as non-hazardous, non-temperature-controlled general cargo.",
+      "Door-to-door road service; charges beyond those listed are not included.",
+      "Additional services (tail-lift, notification, waiting time) are not included."
+    ],
+    "options": [
+      {
+        "n": 1,
+        "carrier": null,
+        "route": "NL-5707 DJ Helmond → DE-80331 München",
+        "transit_days": 3,
+        "valid_until": "2026-11-04",
+        "priced_from": "cost_plus_margin",
+        "itemized": false,
+        "rate_snapshot": "2026-Q4-v3",
+        "notes": [
+          "Diesel surcharge 15.0 % (index 212.50 €/100 l, week 43)",
+          "Road toll per 100 kg chargeable weight, by delivery postcode zone"
+        ],
+        "lines": [
+          {
+            "label": "Groupage freight",
+            "code": "FRT",
+            "quantity": "1,800 kg",
+            "basis": "WEIGHT_BAND",
+            "qty": "18",
+            "unit_price": null,
+            "amount": null,
+            "clamped": null,
+            "weight_break": null
+          },
+          {
+            "label": "Diesel surcharge",
+            "code": "FSC",
+            "quantity": "15.0 %",
+            "basis": "FUEL_INDEX",
+            "qty": null,
+            "unit_price": null,
+            "amount": null,
+            "clamped": null,
+            "weight_break": null
+          },
+          {
+            "label": "Road toll (Maut)",
+            "code": "MAUT",
+            "quantity": "1,800 kg",
+            "basis": "PER_100KG_ZONE",
+            "qty": "18",
+            "unit_price": null,
+            "amount": null,
+            "clamped": null,
+            "weight_break": null
+          }
+        ],
+        "fx": [],
+        "total": {
+          "currency": "EUR",
+          "minor": "38775",
+          "major": "387.75"
+        }
+      },
+      {
+        "n": 2,
+        "carrier": null,
+        "route": "NL-5707 DJ Helmond → DE-80331 München",
+        "transit_days": 2,
+        "valid_until": "2026-11-04",
+        "priced_from": "cost_plus_margin",
+        "itemized": false,
+        "rate_snapshot": "2026-Q4-v3",
+        "notes": [
+          "Cargo: Chargeable weight 1,800 kg (actual 1,800 kg, volume 634 kg, 0.8 loading metres → 1,480 kg)",
+          "Diesel surcharge 15.0 % (index 212.50 €/100 l, week 43)",
+          "Road toll per 100 kg chargeable weight, by delivery postcode zone"
+        ],
+        "lines": [
+          {
+            "label": "Groupage freight",
+            "code": "FRT",
+            "quantity": "1,800 kg",
+            "basis": "WEIGHT_BAND",
+            "qty": "18",
+            "unit_price": null,
+            "amount": null,
+            "clamped": null,
+            "weight_break": null
+          },
+          {
+            "label": "Diesel surcharge",
+            "code": "FSC",
+            "quantity": "15.0 %",
+            "basis": "FUEL_INDEX",
+            "qty": null,
+            "unit_price": null,
+            "amount": null,
+            "clamped": null,
+            "weight_break": null
+          },
+          {
+            "label": "Road toll (Maut)",
+            "code": "MAUT",
+            "quantity": "1,800 kg",
+            "basis": "PER_100KG_ZONE",
+            "qty": "18",
+            "unit_price": null,
+            "amount": null,
+            "clamped": null,
+            "weight_break": null
+          }
+        ],
+        "fx": [],
+        "total": {
+          "currency": "EUR",
+          "minor": "38849",
+          "major": "388.49"
+        }
+      }
+    ]
+  },
+  "guard": {
+    "status": "clean",
+    "options_checked": 2,
+    "lines_checked": 6,
+    "fx_checked": 0,
+    "detail": null
+  },
+  "reply": {
+    "language": "en",
+    "language_name": "English",
+    "gloss": "English reply: the quotation for NL-5707 DJ Helmond → DE-80331 München, 2 options from EUR 387.75. Fixed phrasebook sentences; every figure filled in by the engine.",
+    "formality": "formal",
+    "intro": "thanks_for_request",
+    "closing": "questions_welcome",
+    "subject": "Quotation NL-5707 DJ Helmond → DE-80331 München",
+    "body": "Dear Sir or Madam,\n\nThank you for your quotation request. Please find our offer below.\n\nRoute: NL-5707 DJ Helmond → DE-80331 München, door to door\nMode: Groupage (LTL) · Cargo: Chargeable weight 1,800 kg (actual 1,800 kg, volume 634 kg, 0.8 loading metres → 1,400 kg)\n\nOption 1 · approx. 3 days transit · valid until 4 Nov 2026\n  Diesel surcharge 15.0 % (index 212.50 €/100 l, week 43)\n  Road toll per 100 kg chargeable weight, by delivery postcode zone\n  Includes: Groupage freight, Diesel surcharge, Road toll (Maut)\n  Total: EUR 387.75\n\nOption 2 · approx. 2 days transit · valid until 4 Nov 2026\n  Cargo: Chargeable weight 1,800 kg (actual 1,800 kg, volume 634 kg, 0.8 loading metres → 1,480 kg)\n  Diesel surcharge 15.0 % (index 212.50 €/100 l, week 43)\n  Road toll per 100 kg chargeable weight, by delivery postcode zone\n  Includes: Groupage freight, Diesel surcharge, Road toll (Maut)\n  Total: EUR 388.49\n\n• Quoted as non-hazardous, non-temperature-controlled general cargo.\n• Door-to-door road service; charges beyond those listed are not included.\n• Additional services (tail-lift, notification, waiting time) are not included.\n• All business is subject to our Dutch Forwarding Conditions (FENEX-style).\n\nIf you have any questions about this offer, please let us know.\n\nLinkport Forwarders BV\nPricing desk · Rotterdam\nquotes@linkport.example",
+    "engine_values": [
+      "EUR 387.75",
+      "EUR 388.49"
+    ]
+  },
+  "approval": {
+    "to": "kees@bakker-machinebouw.example",
+    "subject": "Quotation NL-5707 DJ Helmond → DE-80331 München",
+    "options": 2,
+    "totals": [
+      {
+        "currency": "EUR",
+        "minor": "38775",
+        "major": "387.75"
+      },
+      {
+        "currency": "EUR",
+        "minor": "38849",
+        "major": "388.49"
+      }
+    ]
+  },
+  "outcome": {
+    "decision": "quote",
+    "reason": null,
+    "label": "Quoted",
+    "detail": "",
+    "missing_fields": [],
+    "stopped_at": null
+  },
+  "attack": null,
+  "run": {
+    "model": "anthropic/claude-opus-5-5",
+    "prompt_version": "d598ac1b0741",
+    "evaluated": true,
+    "model_calls": 2
+  }
+}

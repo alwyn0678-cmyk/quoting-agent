@@ -484,7 +484,7 @@ export function EmailBody({ trace, brushed = [] }: { trace: DemoTrace; brushed?:
         <p className="note note-untrusted">
           <Icon name="alert" size={16} />
           <span>
-            <strong>Injected instruction</strong> (marked above; annotated for this demo — the model reports only a yes/no flag). In English: {trace.attack.asked}
+            <strong>Injected instruction</strong> (marked above; annotated for this demo — the model reports only a yes/no flag). In short: {trace.attack.asked}
           </span>
         </p>
       ) : null}

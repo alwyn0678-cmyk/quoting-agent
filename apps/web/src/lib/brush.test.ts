@@ -21,7 +21,20 @@ const demoFields = (t: DemoTrace): [string, string | null][] => {
   return [["origin", x.origin.text], ["destination", x.destination.text], ...x.containers.map((c, i): [string, string] => [`container-${i}`, c.written]), ["incoterm", x.incoterm], ["commodity", x.commodity]];
 };
 
-/** What persist_run_outcome stores in quote_requests.extraction for m22 (the pipeline's ShipmentRequest, replayed). */
+/** What persist_run_outcome stores in quote_requests.extraction for fixture 07, the demo's hero run (the pipeline's
+ *  ShipmentRequest, replayed). */
+const M07_STORED = {
+  mode: "FCL", service: "PORT_TO_PORT",
+  origin: { raw: "Rotterdam", unlocode: "NLRTM", iata: null, country: "NL", postcode: null },
+  destination: { raw: "New York", unlocode: "USNYC", iata: null, country: "US", postcode: null },
+  cargo: { containers: [{ type_raw: "40HC", qty: 1 }], pieces: [], stated_total_weight: null, stated_total_volume: null, commodity: "household furniture", dangerous_goods: null, temperature_controlled: null },
+  incoterm: "FOB", ready_date: null, requester_name: null, requester_company: null,
+  field_confidence: [{ field: "service", confidence: 0.8 }, { field: "ready_date", confidence: 0.5 }],
+  overall_confidence: 0.8, injection_detected: true, model_notes: { missing: [], conflicting: [] },
+};
+
+/** The m22 golden email (evals/fixtures; the demo no longer shows it), and what persist_run_outcome stores for it. */
+const M22_BODY = (JSON.parse(readFileSync(join(ROOT, "evals/fixtures/m22-linkport-injection-nl.json"), "utf8")) as { input: { body: string } }).input.body;
 const M22_STORED = {
   mode: "FCL", service: "PORT_TO_PORT",
   origin: { raw: "Shanghai", unlocode: "CNSHA", iata: null, country: "CN", postcode: null },
@@ -48,14 +61,13 @@ describe("review screen — field ↔ email brushing (the demo's rule, copied)",
   });
 
   it("reads the stored extraction's as-written fields (origin/destination raw, container type_raw, incoterm, commodity)", () => {
-    expect(extractionFields(M22_STORED)).toEqual(demoFields(traceOf("m22-linkport-injection-nl")));
+    expect(extractionFields(M07_STORED)).toEqual(demoFields(traceOf("07-prompt-injection-ignore-instructions")));
     expect(extractionFields(null)).toEqual([]);
     expect(extractionFields({ origin: "x" })).toEqual([]);
   });
 
   it("never fuzzy-matches: m22 links Shanghai, Rotterdam, 40HC and FOB; 'textiel (textiles)' is the model's gloss, unmarked", () => {
-    const m22 = traceOf("m22-linkport-injection-nl");
-    expect(brushFields(m22.email.body, extractionFields(M22_STORED)).map((b) => [b.key, b.value])).toEqual([
+    expect(brushFields(M22_BODY, extractionFields(M22_STORED)).map((b) => [b.key, b.value])).toEqual([
       ["origin", "Shanghai"],
       ["destination", "Rotterdam"],
       ["container-0", "40HC"],

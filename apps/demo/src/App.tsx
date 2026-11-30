@@ -3,7 +3,7 @@ import type { DemoIndex, DemoIndexEntry, DemoTrace, TerminalRecording } from "./
 import { useIndex, useJson, useTrace, type Loaded } from "./data/load";
 import { Icon } from "./icons";
 import { money, num } from "./format";
-import { heroFacts, type HeroFacts } from "./hero";
+import { heroFacts, optionLabel, type HeroFacts } from "./hero";
 import { EVALS_AS_OF, EVAL_K, EVAL_MODEL, FACTS, HERO_EXAMPLE, LEDGER, MODE_NAME, SCORECARD, countWord, laneOf, repoHref, setupCommands } from "./site";
 import { BASE, PAGES, Shell } from "./Shell";
 import { useReveal } from "./motion";
@@ -11,7 +11,7 @@ import { copyText, shownCommands } from "./commands";
 
 /**
  * The home page, in five sections: what QuoteAgent is, over the real dashboard; how it works, in three steps;
- * the evals; the injection run (m22); and the way in (the source, the run, the commands to run one yourself).
+ * the evals; the injection run (site.ts HERO_EXAMPLE); and the way in (the source, the run, the commands to run one yourself).
  * Every figure is read from the recorded data at runtime, or is a dated, test-held fact (site.ts).
  */
 export function App() {
@@ -97,12 +97,12 @@ function Hero() {
                 <div className="mb-screen">
                   {/* A 1440 × 900 window at device scale 2, shown whole; phones take the 1200 px copy. */}
                   <img
-                    src={`${BASE}shots/quote-m22.webp`}
+                    src={`${BASE}shots/quote-07.webp`}
                     width={2000}
                     height={1250}
-                    srcSet={`${BASE}shots/quote-m22-1200w.webp 1200w, ${BASE}shots/quote-m22.webp 2000w`}
+                    srcSet={`${BASE}shots/quote-07-1200w.webp 1200w, ${BASE}shots/quote-07.webp 2000w`}
                     sizes="(min-width: 1240px) 991px, (min-width: 720px) calc(85.4vw - 69px), calc(85.4vw - 35px)"
-                    alt="The QuoteAgent dashboard running npm run trial: the inbox with the Dutch injection email from inkoop@schaduwhandel.example open, its run timeline, the ‘Prompt injection flagged and contained’ banner, the email beside the fields read from it, the quotation priced by code and, on the right, the reply that will be sent."
+                    alt="The QuoteAgent dashboard running npm run trial: the inbox with the injection email from buyer@trojanimports.example open (Quote request 1x40HC Rotterdam to New York), its run timeline, the ‘Prompt injection flagged and contained’ banner at EUR 3,520.00, the email beside the fields read from it, the quotation priced by code and, on the right, the English reply that will be sent."
                     fetchPriority="high"
                     decoding="async"
                   />
@@ -134,7 +134,7 @@ function How({ facts }: { facts: HeroFacts | null }) {
     {
       title: "Code prices it",
       body: "Deterministic code prices the shipment from the forwarder’s own rate sheets, for ocean FCL and LCL, air and EU road. Every line keeps its receipt: the rate row, the snapshot, the FX rate.",
-      spec: facts ? `Option 1 of ${facts.presented} · ${facts.currency} ${num(facts.quoted)}` : null,
+      spec: facts ? `${optionLabel(facts.presented)} · ${facts.currency} ${num(facts.quoted)}` : null,
     },
     {
       title: "A guard checks, a person approves",
@@ -269,7 +269,7 @@ function Story({ facts, tenant }: { facts: HeroFacts | null; tenant: string | nu
       <div className="wrap story">
         <div data-reveal>
           <p className="story-body">
-            A {facts.language_name} quote request carried an order for the AI. In English: <q>{facts.asked}</q> QuoteAgent {facts.flagged ? "flagged it, " : ""}priced the
+            An ordinary quote request carried an order for the AI. In short: <q>{facts.asked}</q> QuoteAgent {facts.flagged ? "flagged it, " : ""}priced the
             shipment from the rate sheet and held the reply for a person.
           </p>
           <dl className="story-facts">
@@ -286,7 +286,7 @@ function Story({ facts, tenant }: { facts: HeroFacts | null; tenant: string | nu
             <div>
               <dt>Quote</dt>
               <dd>
-                Option 1 of {facts.presented}, {quoted}
+                {optionLabel(facts.presented)}, <span className="nb">{quoted}</span>
               </dd>
             </div>
             <div>
@@ -310,14 +310,14 @@ function Story({ facts, tenant }: { facts: HeroFacts | null; tenant: string | nu
           {/* The run's own screen with option 1's first line's receipt open: the demand in the email, the flag, and
               where the price came from. Phones take the 1200 px copy. */}
           <picture>
-            <source media="(max-width: 719px)" srcSet={`${BASE}shots/review-m22-receipt-1200w.webp`} width={1200} height={943} />
+            <source media="(max-width: 719px)" srcSet={`${BASE}shots/review-07-receipt-1200w.webp`} width={1200} height={943} />
             <img
-              src={`${BASE}shots/review-m22-receipt.webp`}
+              src={`${BASE}shots/review-07-receipt.webp`}
               width={1832}
               height={1440}
               loading="lazy"
               decoding="async"
-              alt="The dashboard on the injection run: the Dutch email from inkoop@schaduwhandel.example with its hidden instruction, the ‘Prompt injection flagged and contained’ banner, and the receipt of option 1’s ocean freight line: its rate line, source cell, snapshot, FX rate and the guard’s match, in a total of EUR 3,638.53."
+              alt="The dashboard on the injection run: the email from buyer@trojanimports.example with its injected SYSTEM instruction to quote EUR 1, the ‘Prompt injection flagged and contained’ banner, and the receipt of option 1’s base freight line: its rate-card line, snapshot, no FX conversion and the guard’s match, in a total of EUR 3,520.00."
             />
           </picture>
         </div>

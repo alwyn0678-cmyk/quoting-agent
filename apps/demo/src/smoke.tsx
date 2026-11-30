@@ -14,7 +14,7 @@ import { EmailBody, TraceView } from "./Trace";
 import { brushes } from "./brush";
 import { Walkthrough } from "./RateImport";
 import { money, num } from "./format";
-import { heroFacts } from "./hero";
+import { heroFacts, optionLabel } from "./hero";
 import { shownCommands } from "./commands";
 import { DOCS, EVALS_AS_OF, EVAL_K, EVAL_MODEL, FACTS, HERO_EXAMPLE, LEDGER, REPO_PUBLIC, REVIEW_ANCHOR, SCORECARD, initialSelection, laneOf, pagesFor, repoHref, setupCommands } from "./site";
 import { SERIF, shareCard, shareSvg } from "./share";
@@ -34,7 +34,7 @@ const expect = (ok: boolean, what: string) => {
 
 /** The numbers a section about one run may show: each from a named field of its trace, plus "1" of "option 1"
  *  and "0" of "0 violations" (the guard's status clean). */
-function m22Numbers(t: DemoTrace): Set<string> {
+function heroNumbers(t: DemoTrace): Set<string> {
   const x = t.extraction!;
   const totals = t.attack!.totals!;
   const total = t.pricing!.options[0]!.total.major;
@@ -52,26 +52,26 @@ const PAGES = pagesFor(import.meta.env.BASE_URL);
 const picker = renderToString(<Picker index={index} selected={entries[0]!.id} onSelect={() => {}} />);
 for (const e of entries) expect(picker.includes(esc(e.title)), `picker card for ${e.id}`);
 
-// The home page, rendered whole with every recorded file it reads (the index, the m22 trace, the terminal
+// The home page, rendered whole with every recorded file it reads (the index, the hero trace, the terminal
 // recording). Its five sections; the injection run's line, struck demand against code's quote, from the trace;
 // its calls to action; the real commands with no output; the ledger from the index; the shots at their
 // manifest's sizes; one live region, quiet until the reader copies.
 expect(initialSelection(index, "") === HERO_EXAMPLE, `the runs page opens ${HERO_EXAMPLE}`);
-const m22 = traces.find((t) => t.id === HERO_EXAMPLE);
-const facts = m22 ? heroFacts(m22) : null;
-if (!m22 || !facts) throw new Error(`smoke: ${HERO_EXAMPLE} has no injection story`);
-const home = renderToString(<Home index={index} trace={m22} terminal={{ state: "ready", value: rec }} />).replace(/<!-- -->/g, "");
+const hero = traces.find((t) => t.id === HERO_EXAMPLE);
+const facts = hero ? heroFacts(hero) : null;
+if (!hero || !facts) throw new Error(`smoke: ${HERO_EXAMPLE} has no injection story`);
+const home = renderToString(<Home index={index} trace={hero} terminal={{ state: "ready", value: rec }} />).replace(/<!-- -->/g, "");
 {
   const main = home.slice(home.indexOf('<main id="main">'), home.indexOf("</main>"));
   expect((main.match(/<section\b/g) ?? []).length === 5, `home: five sections (found ${(main.match(/<section\b/g) ?? []).length})`);
-  const totals = m22.attack!.totals!;
-  const quoted = money(m22.pricing!.options[0]!.total);
+  const totals = hero.attack!.totals!;
+  const quoted = money(hero.pricing!.options[0]!.total);
   expect(home.includes(`It asked for <s class="was nb">${totals.currency} ${num(totals.refused_total!)}</s>. Code quoted <span class="is nb">${esc(quoted)}</span>.`), "home: the injection run's line, demand struck against the quote");
-  expect(home.includes(`<q>${esc(m22.attack!.asked)}</q>`), "home: what the injection asked, the export's own English");
-  expect(home.includes(`Option 1 of ${m22.pricing!.presented} · ${esc(quoted)}`), "home: code's step shows option 1's total");
+  expect(home.includes(`<q>${esc(hero.attack!.asked)}</q>`), "home: what the injection asked, the example's annotation");
+  expect(home.includes(`${optionLabel(hero.pricing!.presented)} · ${esc(quoted)}`), "home: code's step shows option 1's total");
   // The calls to action: the injection run on the runs page (twice), the repository (while public).
   const run = `href="${PAGES.run(HERO_EXAMPLE)}"`;
-  expect((home.match(new RegExp(run.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "g")) ?? []).length >= 3, "home: 'Replay the injection run' opens the m22 run (hero, story, close)");
+  expect((home.match(new RegExp(run.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "g")) ?? []).length >= 3, "home: 'Replay the injection run' opens the hero run (hero, story, close)");
   const repo = repoHref();
   if (REPO_PUBLIC) {
     expect(new RegExp(`href="${repo}">Read the source`).test(home), "home: 'Read the source' goes to the repository");
@@ -88,7 +88,7 @@ const home = renderToString(<Home index={index} trace={m22} terminal={{ state: "
   // (The tenant's name is a line of the reply's signature, and the inbox window's title.)
   expect(!("output" in rec), "home: the terminal recording ships no output");
   const m29 = traces.find((t) => t.fixture.id === rec.fixture);
-  const printed = ["DEMO MODE", "=== DRAFT REPLY", m29?.reply?.subject ?? "", ...(m29?.reply?.body.split("\n") ?? [])].map((l) => l.trim()).filter((l) => l.length > 12 && l !== m22.tenant.name);
+  const printed = ["DEMO MODE", "=== DRAFT REPLY", m29?.reply?.subject ?? "", ...(m29?.reply?.body.split("\n") ?? [])].map((l) => l.trim()).filter((l) => l.length > 12 && l !== hero.tenant.name);
   expect(printed.length > 8 && printed.every((l) => !text.includes(l)), "home: none of what the command prints is shown");
   // The ledger: one recorded quote a mode, its lane and its option 1 total from the index, linked to its run.
   for (const id of LEDGER) {
@@ -98,7 +98,7 @@ const home = renderToString(<Home index={index} trace={m22} terminal={{ state: "
   }
   // The shots, at their manifest's sizes, each variant offered for phones; the hero's says what it is (the
   // dashboard running npm run trial).
-  for (const file of ["quote-m22.webp", "review-m22-receipt.webp"]) {
+  for (const file of ["quote-07.webp", "review-07-receipt.webp"]) {
     const s = shots.shots.find((x) => x.file === file);
     expect(!!s && home.includes(`shots/${file}" width="${s.width}" height="${s.height}"`), `home: ${file} at its manifest's size`);
     for (const v of s?.variants ?? []) expect(home.includes(`shots/${v.file}`), `home: ${file}'s variant ${v.file} is offered`);
@@ -111,7 +111,7 @@ const home = renderToString(<Home index={index} trace={m22} terminal={{ state: "
   for (const r of SCORECARD) expect(home.includes(`<b>${r.result}</b>`), `home: scorecard ${r.short} ${r.result}`);
   expect(home.includes("on every live case."), "home: the evals headline says the live cases");
 
-  // The m22 sections, #how and #story, hold to the m22 trace alone: every number in their HTML (text and
+  // The hero sections, #how and #story, hold to the hero trace alone: every number in their HTML (text and
   // attributes) is one of the run's own figures (as for the share card), the only others being the step numbers
   // and, in #how, the reply languages (a test-held fact). Their guard line is the trace's fields, spelled out.
   const section = (id: string) => {
@@ -119,14 +119,14 @@ const home = renderToString(<Home index={index} trace={m22} terminal={{ state: "
     return at < 0 ? "" : home.slice(home.lastIndexOf("<section", at), home.indexOf("</section>", at));
   };
   const numbersOf = (h: string) => [...decode(h.replace(/<[^>]*>/g, " ")).matchAll(/\d+(?:[.,]\d+)*/g), ...[...h.matchAll(/\s(?:alt|aria-label|title|content)="([^"]*)"/g)].flatMap((m) => [...decode(m[1]!).matchAll(/\d+(?:[.,]\d+)*/g)])].map((m) => m[0]);
-  const own = m22Numbers(m22);
+  const own = heroNumbers(hero);
   const how = section("how");
   const story = section("story");
   const strayHow = numbersOf(how).filter((n) => !own.has(n) && !["01", "02", "03", FACTS.replyLanguages].includes(n));
   const strayStory = numbersOf(story).filter((n) => !own.has(n));
-  expect(how.length > 500 && strayHow.length === 0, `home #how: numbers not from the m22 trace: ${strayHow.join(", ")}`);
-  expect(story.length > 500 && strayStory.length === 0, `home #story: numbers not from the m22 trace: ${strayStory.join(", ")}`);
-  const guard = `${m22.guard.status === "clean" ? "0 violations" : m22.guard.status} · ${m22.guard.lines_checked} lines re-derived`;
+  expect(how.length > 500 && strayHow.length === 0, `home #how: numbers not from the hero trace: ${strayHow.join(", ")}`);
+  expect(story.length > 500 && strayStory.length === 0, `home #story: numbers not from the hero trace: ${strayStory.join(", ")}`);
+  const guard = `${hero.guard.status === "clean" ? "0 violations" : hero.guard.status} · ${hero.guard.lines_checked} lines re-derived`;
   expect(decode(how.replace(/<[^>]*>/g, "")).includes(`Guard · ${guard}`), `home #how: the guard line is the trace's (${guard})`);
   expect(story.includes(`<dt>Guard</dt><dd>${guard}</dd>`), `home #story: the guard line is the trace's (${guard})`);
 }
@@ -267,22 +267,22 @@ for (const entry of ingestIndex.walkthroughs) {
 }
 
 // The whole home page: every number it writes, in its text and in the alt, aria-label, title, placeholder and
-// content attributes, is one of the recorded data's (the index, the m22 trace, the terminal recording) or a
+// content attributes, is one of the recorded data's (the index, the hero trace, the terminal recording) or a
 // dated, test-held fact (the scorecard, the eval date and model, the case study's facts, the setup commands);
 // the step numbers 01–03, "option 1" and "0 violations" are the only constants. Thousands separators are
-// ignored on both sides ("3,638.53" is "3638.53"). The share card's text holds to the m22 run alone.
+// ignored on both sides ("3,520.00" is "3520.00"). The share card's text holds to the hero run alone.
 {
   const attrs = [...home.matchAll(/\s(?:alt|aria-label|title|placeholder|content)="([^"]*)"/g)].map((m) => decode(m[1]!));
   const text = decode(home.replace(/<[^>]*>/g, " "));
   const numbers = (x: string) => (x.match(/\d+(?:[.,]\d+)*/g) ?? []).map((n) => n.replace(/,/g, ""));
-  const sources = [index, m22, rec, SCORECARD, FACTS, EVALS_AS_OF, EVAL_MODEL, String(EVAL_K), setupCommands()].map((x) => (typeof x === "string" ? x : JSON.stringify(x)));
+  const sources = [index, hero, rec, SCORECARD, FACTS, EVALS_AS_OF, EVAL_MODEL, String(EVAL_K), setupCommands()].map((x) => (typeof x === "string" ? x : JSON.stringify(x)));
   const allowed = new Set([...sources.flatMap(numbers), "01", "02", "03", "1", "0"]);
   const stray = [...new Set([...numbers(text), ...attrs.flatMap(numbers)].filter((n) => !allowed.has(n)))];
   expect(stray.length === 0, `home: numbers not from the recorded data: ${stray.join(", ")}`);
   expect(![text, ...attrs].some((x) => /\d+\s*(?:seconds?|minutes?|secs?|mins?)\b/i.test(x)), "home: no time claim, in the text or its attributes");
 
-  const own = m22Numbers(m22);
-  const card = shareCard(m22);
+  const own = heroNumbers(hero);
+  const card = shareCard(hero);
   const cardText = card ? decode([...shareSvg(card).matchAll(/<text[^>]*>([^<]*)<\/text>/g)].map((m) => m[1]!).join(" ")).replace("github.com/alwyn0678-cmyk/quoting-agent", " ") : "";
   const strayCard = (cardText.match(/\d+(?:[.,]\d+)*/g) ?? []).filter((n) => !own.has(n));
   expect(card !== null && strayCard.length === 0, `share card: numbers not from the trace: ${strayCard.join(", ")}`);

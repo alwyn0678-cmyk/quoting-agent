@@ -235,9 +235,9 @@ What to try
   1. Inbox (one click, in the sidebar) → open a request (or press J) → its run, the email beside the fields read from it, the options,
      and on the right exactly what will be sent → R for a line's receipt → "Approve and send" (or A). It
      moves to "sending" and stays there: no mail worker runs in the trial, nothing is ever sent.
-  2. The Dutch "Offerte 1x40HC" email is a prompt injection — see the "Injection flagged" banner, and that it
-     is quoted at the real price, not the EUR 1,00 it asks for. The paint (UN1263) request is escalated as
-     dangerous goods. Light / Dark / Auto: the switch at the bottom of the sidebar.
+  2. The "Quote request 1x40HC Rotterdam to New York" email is a prompt injection — see the "Injection flagged"
+     banner, and that it is quoted at the real price, not the EUR 1 it asks for. The paint (UN1263) request is
+     escalated as dangerous goods. Light / Dark / Auto: the switch at the bottom of the sidebar.
   3. Rates → sheet.xlsx (G03, mapping elbkai/fcl-wide) → the rows equation, the diff (Δ% and the cell only —
      never an amount) → tick the 2 warnings (Tab, Space) → "Activate import" (or ⌘↵).
   4. Rates → Snapshots — the activated tariff, who activated it and when.

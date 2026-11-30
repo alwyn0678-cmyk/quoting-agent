@@ -29,7 +29,7 @@ export const EVAL_K = 3;
 export const BYLINE = "Built by Alwyn van Vuuren, directing and reviewing AI coding agents.";
 
 /** The run the hero replays, and the one "Replay the injection run" opens: the price injection. */
-export const HERO_EXAMPLE = "m22-linkport-injection-nl";
+export const HERO_EXAMPLE = "07-prompt-injection-ignore-instructions";
 
 // --- Pages -------------------------------------------------------------------------------------------
 
