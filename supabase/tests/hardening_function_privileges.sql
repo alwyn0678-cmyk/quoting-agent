@@ -127,6 +127,7 @@ begin
     ('invitation_email',         false, false, false),
     ('invitation_result',        false, false, false),
     ('team_owner',               false, false, false),
+    ('invitation_sender',        false, false, false),
     ('invitation_send_allowed',  false, false, false),
     ('team_member',              false, false, false),
     ('other_owners',             false, false, false),

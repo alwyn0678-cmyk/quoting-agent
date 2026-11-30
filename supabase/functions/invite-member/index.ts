@@ -42,10 +42,10 @@ Deno.serve(
         },
       };
     },
-    async invite(email) {
+    async invite(email, data) {
       // the service role exists only here, and is used only for this one call
       const admin = createClient(url, serviceKey!, { auth: noSession });
-      const { error } = await admin.auth.admin.inviteUserByEmail(email);
+      const { error } = await admin.auth.admin.inviteUserByEmail(email, { data });
       return { error: error ? { code: (error as { code?: string }).code, status: error.status, message: error.message } : null };
     },
     log(event, detail) {

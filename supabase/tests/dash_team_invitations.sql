@@ -26,7 +26,12 @@
 --     invitations, reviewers and viewers neither;
 --   * access: member_invitations has RLS on and no API privilege; the RPCs are SECURITY DEFINER with a pinned search_path;
 --     the two auth.users triggers exist;
---   * every guard has teeth: each is mutated away in turn and the check above it must then fail — 22 runs.
+--   * revoking kills the emailed link: the never-confirmed account the invite created is deleted (a late click signs
+--     nobody in; the address is invitable again); an account that confirmed, or that has a company, is never deleted;
+--   * audit rows of invitations name the invitation and the role, never the invitee's address (members read audit_log);
+--     begin_invitation returns the company's name (plain text only) and the inviter for the email's words;
+--   * every team act takes the company's lock BEFORE reading the caller's role (team_owner, VOLATILE);
+--   * every guard has teeth: each is mutated away in turn and the check above it must then fail — 26 runs.
 -- Failures are collected and raised together. Rolls back.
 begin;
 
@@ -281,9 +286,16 @@ select pg_temp.check((pg_temp.as_user('1e450000-0000-4000-8000-0000000000a1', 's
 -- ── 6. invitations ──
 insert into tm_seen values ('inv_1', pg_temp.as_user('1e450000-0000-4000-8000-0000000000a1', 'select public.begin_invitation(''  New.Person@Example.TEST '', ''reviewer'')'));
 select pg_temp.check(v ->> 'email' = 'new.person@example.test' and v ->> 'role' = 'reviewer' and v ->> 'created' = 'true' and v ->> 'state' = 'pending'
-                     and (v ->> 'expires_at')::timestamptz = now() + interval '7 days', format('begin_invitation: %s', v)) from tm_seen where k = 'inv_1';
+                     and (v ->> 'expires_at')::timestamptz = now() + interval '7 days'
+                     and v ->> 'company' = 'Team Tenant A' and v ->> 'invited_by' = 'owner-a@test.local', format('begin_invitation: %s', v)) from tm_seen where k = 'inv_1';
+-- a company name that is not plain text is left out of the email
+update public.tenants set name = 'Team <b>A</b>' where id = '0e450000-0000-4000-8000-0000000000a1';
+select pg_temp.check(public.invitation_sender('0e450000-0000-4000-8000-0000000000a1', 'x@y.example') = '{"company": null, "invited_by": "x@y.example"}'::jsonb,
+                     'a company name with markup reaches the invite email');
+update public.tenants set name = 'Team Tenant A' where id = '0e450000-0000-4000-8000-0000000000a1';
 select pg_temp.check((select count(*) from public.audit_log a where a.event = 'member_invited' and a.tenant_id = '0e450000-0000-4000-8000-0000000000a1'
-                       and a.actor_uid = '1e450000-0000-4000-8000-0000000000a1' and a.detail ->> 'email' = 'new.person@example.test') = 1, 'no audit row for the invitation');
+                       and a.actor_uid = '1e450000-0000-4000-8000-0000000000a1' and a.detail ->> 'invitation_id' = (select id::text from public.member_invitations where email = 'new.person@example.test' order by created_at desc limit 1)
+                       and a.detail = jsonb_build_object('invitation_id', a.detail ->> 'invitation_id', 'role', 'reviewer')) = 1, 'no audit row (without the address) for the invitation');
 -- the same address and role again, at once: inside the cooldown
 select pg_temp.fail(m) from (values
   (pg_temp.refused_as('1e450000-0000-4000-8000-0000000000a1', 'select public.begin_invitation(''new.person@example.test'', ''reviewer'')', 'QA429', 'cooldown')),
@@ -296,7 +308,7 @@ select pg_temp.check(a.v ->> 'invitation_id' = b.v ->> 'invitation_id' and b.v -
   from tm_seen a, tm_seen b where a.k = 'inv_1' and b.k = 'inv_again';
 select pg_temp.check((select count(*) from public.member_invitations where email = 'new.person@example.test') = 1
                      and (select send_count from public.member_invitations where email = 'new.person@example.test') = 2, 'a second invitation row, or the send not counted');
-select pg_temp.check(exists (select 1 from public.audit_log a where a.event = 'invitation_resent' and a.detail ->> 'email' = 'new.person@example.test'), 'no audit row for the resend');
+select pg_temp.check(exists (select 1 from public.audit_log a where a.event = 'invitation_resent' and a.detail ->> 'invitation_id' = (select id::text from public.member_invitations where email = 'new.person@example.test' order by created_at desc limit 1)), 'no audit row for the resend');
 -- members, other companies, accounts without a company, other companies' open invitations
 select pg_temp.as_user('1e450000-0000-4000-8000-0000000000b1', 'select public.begin_invitation(''b-only@new.example'', ''viewer'')');
 select pg_temp.as_user('1e450000-0000-4000-8000-0000000000a1', 'select public.remove_member(''1e450000-0000-4000-8000-0000000000a3'')');
@@ -333,7 +345,7 @@ select pg_temp.fail(m) from (values
 insert into tm_seen values ('rv_1', pg_temp.as_user('1e450000-0000-4000-8000-0000000000a1', format('select public.revoke_invitation(%L)', (select id from public.member_invitations where email = 'new.person@example.test'))));
 insert into tm_seen values ('rv_2', pg_temp.as_user('1e450000-0000-4000-8000-0000000000a1', format('select public.revoke_invitation(%L)', (select id from public.member_invitations where email = 'new.person@example.test'))));
 select pg_temp.check(a.v ->> 'state' = 'revoked' and b.v = a.v, format('revoke: %s then %s', a.v, b.v)) from tm_seen a, tm_seen b where a.k = 'rv_1' and b.k = 'rv_2';
-select pg_temp.check((select count(*) from public.audit_log a where a.event = 'invitation_revoked' and a.detail ->> 'email' = 'new.person@example.test') = 1,
+select pg_temp.check((select count(*) from public.audit_log a where a.event = 'invitation_revoked' and a.detail ->> 'invitation_id' = (select id::text from public.member_invitations where email = 'new.person@example.test' order by created_at desc limit 1)) = 1,
                      'revoke: not exactly one audit row');
 select pg_temp.fail(m) from (values
   (pg_temp.refused_as('1e450000-0000-4000-8000-0000000000a1', format('select public.resend_invitation(%L)', (select id from public.member_invitations where email = 'new.person@example.test')), 'QA410', 'revoked'))
@@ -368,7 +380,7 @@ select pg_temp.check((select tenant_id::text || ':' || role from public.profiles
                      'the invitee was not bound to the inviting company with the invited role');
 select pg_temp.check((select state from public.member_invitations where email = 'invitee@new.example') = 'accepted', 'the invitation was not accepted');
 select pg_temp.check(exists (select 1 from public.audit_log a where a.event = 'invitation_accepted' and a.tenant_id = '0e450000-0000-4000-8000-0000000000a1'
-                              and a.actor_uid = '1e450000-0000-4000-8000-0000000000e1' and a.detail ->> 'email' = 'invitee@new.example'), 'the acceptance has no audit row');
+                              and a.actor_uid = '1e450000-0000-4000-8000-0000000000e1' and a.detail ->> 'invitation_id' = (select id::text from public.member_invitations where email = 'invitee@new.example' order by created_at desc limit 1)), 'the acceptance has no audit row');
 select pg_temp.check(pg_temp.as_user('1e450000-0000-4000-8000-0000000000e1', 'select to_jsonb(public.auth_role())') = '"reviewer"', 'the invitee has no role');
 select pg_temp.fail(m) from (values
   (pg_temp.refused_as('1e450000-0000-4000-8000-0000000000a1', format('select public.resend_invitation(%L)', (select id from public.member_invitations where email = 'invitee@new.example')), 'QA410', 'accepted')),
@@ -411,8 +423,15 @@ select pg_temp.check(not exists (select 1 from public.profiles where user_id = '
 select pg_temp.as_user('1e450000-0000-4000-8000-0000000000a1', 'select public.begin_invitation(''revoked@new.example'', ''reviewer'')');
 insert into auth.users (instance_id, id, aud, role, email, created_at, updated_at, invited_at) values
   ('00000000-0000-0000-0000-000000000000', '1e450000-0000-4000-8000-0000000000f3', 'authenticated', 'authenticated', 'revoked@new.example', now(), now(), now());
-select pg_temp.as_user('1e450000-0000-4000-8000-0000000000a1', format('select public.revoke_invitation(%L)', (select id from public.member_invitations where email = 'revoked@new.example')));
-update auth.users set email_confirmed_at = now() where id = '1e450000-0000-4000-8000-0000000000f3';
+insert into tm_seen values ('rv_dead', pg_temp.as_user('1e450000-0000-4000-8000-0000000000a1', format('select public.revoke_invitation(%L)', (select id from public.member_invitations where email = 'revoked@new.example'))));
+select pg_temp.check(v ->> 'link_revoked' = 'true' and not exists (select 1 from auth.users where id = '1e450000-0000-4000-8000-0000000000f3'),
+                     format('revoking left the invite-created account (its emailed link still signs in): %s', v)) from tm_seen where k = 'rv_dead';
+select pg_temp.check(exists (select 1 from public.audit_log a where a.event = 'invitation_revoked' and a.detail ->> 'link_revoked' = 'true'
+                              and a.detail ->> 'invitation_id' = (select id::text from public.member_invitations where email = 'revoked@new.example' order by created_at desc limit 1)), 'the revoke''s audit row does not say the link is dead');
+select pg_temp.check(not exists (select 1 from public.audit_log a where a.event in ('member_invited', 'invitation_resent', 'invitation_revoked', 'invitation_accepted') and a.detail ? 'email'
+                                   and a.tenant_id in ('0e450000-0000-4000-8000-0000000000a1', '0e450000-0000-4000-8000-0000000000b1')),
+                     'an invitation''s audit row carries the invitee''s address (every member reads audit_log)');
+-- (the account is gone, so nothing can confirm it into a company)
 select pg_temp.check(not exists (select 1 from public.profiles where user_id = '1e450000-0000-4000-8000-0000000000f3'), 'a revoked invitation bound an account');
 -- expired before confirming: nothing
 select pg_temp.as_user('1e450000-0000-4000-8000-0000000000a1', 'select public.begin_invitation(''expired@new.example'', ''reviewer'')');
@@ -428,21 +447,33 @@ insert into auth.users (instance_id, id, aud, role, email, created_at, updated_a
 update auth.users set email = 'someone-else@new.example' where id = '1e450000-0000-4000-8000-0000000000f5';
 update auth.users set email_confirmed_at = now() where id = '1e450000-0000-4000-8000-0000000000f5';
 select pg_temp.check(not exists (select 1 from public.profiles where user_id = '1e450000-0000-4000-8000-0000000000f5'), 'an account whose address changed was bound');
--- re-invited after a revoke (never confirmed): B may invite it now, the account is re-linked and binds to B
+-- revoking that invitation never deletes the account: it confirmed (it is someone's sign-in now)
+insert into tm_seen values ('rv_confirmed', pg_temp.as_user('1e450000-0000-4000-8000-0000000000a1', format('select public.revoke_invitation(%L)', (select id from public.member_invitations where email = 'moved@new.example'))));
+select pg_temp.check(exists (select 1 from auth.users where id = '1e450000-0000-4000-8000-0000000000f5') and v ->> 'state' = 'revoked',
+                     format('a revoke deleted a confirmed account: %s', v)) from tm_seen where k = 'rv_confirmed';
+-- re-invited after a revoke: the revoked invitation's account is gone, so any company may invite the address again and the
+-- account Auth creates for that invite binds to it
 select pg_temp.as_user('1e450000-0000-4000-8000-0000000000a1', 'select public.begin_invitation(''again@new.example'', ''reviewer'')');
 insert into auth.users (instance_id, id, aud, role, email, created_at, updated_at, invited_at) values
   ('00000000-0000-0000-0000-000000000000', '1e450000-0000-4000-8000-0000000000f6', 'authenticated', 'authenticated', 'again@new.example', now(), now(), now());
 select pg_temp.as_user('1e450000-0000-4000-8000-0000000000a1', format('select public.revoke_invitation(%L)', (select id from public.member_invitations where email = 'again@new.example')));
 insert into tm_seen values ('again_b', pg_temp.as_user('1e450000-0000-4000-8000-0000000000b1', 'select public.begin_invitation(''again@new.example'', ''viewer'')'));
-select pg_temp.check((select user_id from public.member_invitations where email = 'again@new.example' and state = 'pending') = '1e450000-0000-4000-8000-0000000000f6',
-                     'the never-confirmed account was not re-linked to the new invitation');
-update auth.users set email_confirmed_at = now() where id = '1e450000-0000-4000-8000-0000000000f6';
-select pg_temp.check((select tenant_id::text || ':' || role from public.profiles where user_id = '1e450000-0000-4000-8000-0000000000f6') = '0e450000-0000-4000-8000-0000000000b1:viewer',
-                     'the re-invited account was not bound to the company that invited it last');
--- an account that confirmed without a company (the revoked one above) cannot be invited
-select pg_temp.fail(m) from (values
-  (pg_temp.refused_as('1e450000-0000-4000-8000-0000000000a1', 'select public.begin_invitation(''revoked@new.example'', ''viewer'')', 'QA422', 'not_invitable'))
-) t(m) where m is not null;
+insert into auth.users (instance_id, id, aud, role, email, created_at, updated_at, invited_at) values
+  ('00000000-0000-0000-0000-000000000000', '1e450000-0000-4000-8000-0000000000f9', 'authenticated', 'authenticated', 'again@new.example', now(), now(), now());
+update auth.users set email_confirmed_at = now() where id = '1e450000-0000-4000-8000-0000000000f9';
+select pg_temp.check((select tenant_id::text || ':' || role from public.profiles where user_id = '1e450000-0000-4000-8000-0000000000f9') = '0e450000-0000-4000-8000-0000000000b1:viewer',
+                     'after a revoke, the address invited again did not bind to the company that invited it last');
+-- an invitation that expired unopened: its never-confirmed account is re-linked when the address is invited again
+select pg_temp.as_user('1e450000-0000-4000-8000-0000000000a1', 'select public.begin_invitation(''stale@new.example'', ''reviewer'')');
+insert into auth.users (instance_id, id, aud, role, email, created_at, updated_at, invited_at) values
+  ('00000000-0000-0000-0000-000000000000', '1e450000-0000-4000-8000-0000000000fa', 'authenticated', 'authenticated', 'stale@new.example', now(), now(), now());
+update public.member_invitations set expires_at = now() - interval '1 second', last_sent_at = now() - interval '8 days' where email = 'stale@new.example';
+select pg_temp.as_user('1e450000-0000-4000-8000-0000000000b1', 'select public.begin_invitation(''stale@new.example'', ''viewer'')');
+select pg_temp.check((select user_id from public.member_invitations where email = 'stale@new.example' and state = 'pending') = '1e450000-0000-4000-8000-0000000000fa',
+                     'the never-confirmed account of an expired invitation was not re-linked to the new one');
+update auth.users set email_confirmed_at = now() where id = '1e450000-0000-4000-8000-0000000000fa';
+select pg_temp.check((select tenant_id::text || ':' || role from public.profiles where user_id = '1e450000-0000-4000-8000-0000000000fa') = '0e450000-0000-4000-8000-0000000000b1:viewer',
+                     'the re-linked account was not bound to the company that invited it last');
 
 -- the company's hourly cap and open cap
 insert into public.audit_log (tenant_id, event, actor_type, detail)
@@ -458,6 +489,17 @@ select pg_temp.fail(m) from (values
 delete from public.member_invitations where email like 'bulk%@new.example';
 
 -- ── 8. access ──
+-- every team act serialises on the company BEFORE reading the caller's role (a concurrent demotion is seen): team_owner is
+-- VOLATILE and takes the lock before it calls auth_role()
+create function pg_temp.lock_first() returns text language plpgsql as $f$
+declare d text := pg_get_functiondef('public.team_owner(text)'::regprocedure);
+begin
+  if (select provolatile from pg_proc where oid = 'public.team_owner(text)'::regprocedure) <> 'v' then return 'team_owner is not VOLATILE (it would read the role from the call''s snapshot)'; end if;
+  if position('pg_advisory_xact_lock' in d) = 0 or position('pg_advisory_xact_lock' in d) > position('v_role := public.auth_role()' in d) then
+    return 'team_owner reads the caller''s role before it takes the company''s lock';
+  end if;
+  return null;
+end $f$;
 do $$
 begin
   if not (select relrowsecurity from pg_class where oid = 'public.member_invitations'::regclass) then
@@ -478,6 +520,9 @@ begin
   perform pg_temp.fail(format('trigger %s on auth.users is missing', t))
     from unnest(array['quoteagent_link_invited_user', 'quoteagent_accept_invited_user']) t
    where not exists (select 1 from pg_trigger where tgrelid = 'auth.users'::regclass and tgname = t);
+  if pg_temp.lock_first() is not null then
+    perform pg_temp.fail(pg_temp.lock_first());
+  end if;
   if has_function_privilege('anon', 'public.begin_invitation(text, text)', 'EXECUTE') or has_function_privilege('service_role', 'public.begin_invitation(text, text)', 'EXECUTE') then
     perform pg_temp.fail('begin_invitation is callable by anon or the service role (it must run as the owner)');
   end if;
@@ -633,7 +678,8 @@ select pg_temp.mutate('public.accept_invited_user()', 'where i.user_id = new.id 
 insert into auth.users (instance_id, id, aud, role, email, created_at, updated_at, invited_at) select
   '00000000-0000-0000-0000-000000000000', '1e450000-0000-4000-8000-000000000020', 'authenticated', 'authenticated', 'm20@new.example', now(), now(), now();
 select pg_temp.as_user('1e450000-0000-4000-8000-0000000000a1', 'select public.begin_invitation(''m20@new.example'', ''reviewer'')');
-select pg_temp.as_user('1e450000-0000-4000-8000-0000000000a1', format('select public.revoke_invitation(%L)', (select id from public.member_invitations where email = 'm20@new.example')));
+-- (revoked as if this database had refused revoke's delete of the account: the binding's own check must hold)
+update public.member_invitations set state = 'revoked', revoked_at = now() where email = 'm20@new.example';
 update auth.users set email_confirmed_at = now() where id = '1e450000-0000-4000-8000-000000000020';
 insert into mut_runs select 'bind pending only', exists (select 1 from public.profiles where user_id = '1e450000-0000-4000-8000-000000000020');
 select pg_temp.restore('public.accept_invited_user()');
@@ -651,11 +697,45 @@ select pg_temp.mutate('public.team_overview()', 'if v_owner then', 'if true then
 insert into mut_runs select 'invitations owner only', pg_temp.caught($q$select pg_temp.overview_shape(pg_temp.as_user('1e450000-0000-4000-8000-0000000000a3', 'select public.team_overview()'), false)$q$);
 select pg_temp.restore('public.team_overview()');
 
+-- M23 the company's lock before the role (a concurrent demotion would not be seen)
+select pg_temp.mutate('public.team_owner(text)', 'perform pg_advisory_xact_lock(hashtextextended(''quoteagent.team:'' || tenant::text, 0));', 'null;');
+insert into mut_runs select 'lock before role', pg_temp.lock_first() is not null;
+select pg_temp.restore('public.team_owner(text)');
+-- M24 revoke deletes only a never-confirmed account (a confirmed one is someone's sign-in)
+select pg_temp.as_user('1e450000-0000-4000-8000-0000000000a1', 'select public.begin_invitation(''m24@new.example'', ''reviewer'')');
+insert into auth.users (instance_id, id, aud, role, email, created_at, updated_at, invited_at) values
+  ('00000000-0000-0000-0000-000000000000', '1e450000-0000-4000-8000-000000000024', 'authenticated', 'authenticated', 'm24@new.example', now(), now(), now());
+update auth.users set email = 'm24-moved@new.example' where id = '1e450000-0000-4000-8000-000000000024';
+update auth.users set email_confirmed_at = now() where id = '1e450000-0000-4000-8000-000000000024';
+select pg_temp.mutate('public.revoke_invitation(uuid)', 'where u.email_confirmed_at is null and u.invited_at is not null
+       and', 'where u.invited_at is not null
+       and');
+insert into mut_runs select 'revoke keeps confirmed accounts', pg_temp.caught(format($q$select case when (pg_temp.as_user('1e450000-0000-4000-8000-0000000000a1', 'select public.revoke_invitation(%L)')) is not null
+  and not exists (select 1 from auth.users where id = '1e450000-0000-4000-8000-000000000024') then 'deleted' end$q$, (select id from public.member_invitations where email = 'm24@new.example')));
+select pg_temp.restore('public.revoke_invitation(uuid)');
+-- M25 revoke never deletes a member's account (a profile written by owner SQL)
+select pg_temp.as_user('1e450000-0000-4000-8000-0000000000a1', 'select public.begin_invitation(''m25@new.example'', ''reviewer'')');
+insert into auth.users (instance_id, id, aud, role, email, created_at, updated_at, invited_at) values
+  ('00000000-0000-0000-0000-000000000000', '1e450000-0000-4000-8000-000000000025', 'authenticated', 'authenticated', 'm25@new.example', now(), now(), now());
+insert into public.profiles (user_id, tenant_id, role) values ('1e450000-0000-4000-8000-000000000025', '0e450000-0000-4000-8000-0000000000b1', 'viewer');
+select pg_temp.mutate('public.revoke_invitation(uuid)', 'and not exists (select 1 from public.profiles p where p.user_id = u.id);', ';');
+insert into mut_runs select 'revoke keeps members', pg_temp.caught(format($q$select case when (pg_temp.as_user('1e450000-0000-4000-8000-0000000000a1', 'select public.revoke_invitation(%L)')) is not null
+  and not exists (select 1 from auth.users where id = '1e450000-0000-4000-8000-000000000025') then 'deleted' end$q$, (select id from public.member_invitations where email = 'm25@new.example')));
+select pg_temp.restore('public.revoke_invitation(uuid)');
+-- M26 revoke kills the link (without the delete, the invite-created account survives)
+select pg_temp.as_user('1e450000-0000-4000-8000-0000000000a1', 'select public.begin_invitation(''m26@new.example'', ''reviewer'')');
+insert into auth.users (instance_id, id, aud, role, email, created_at, updated_at, invited_at) values
+  ('00000000-0000-0000-0000-000000000000', '1e450000-0000-4000-8000-000000000026', 'authenticated', 'authenticated', 'm26@new.example', now(), now(), now());
+select pg_temp.mutate('public.revoke_invitation(uuid)', 'delete from auth.users u', 'perform 1 from auth.users u');
+insert into mut_runs select 'revoke kills the link', pg_temp.caught(format($q$select case when (pg_temp.as_user('1e450000-0000-4000-8000-0000000000a1', 'select public.revoke_invitation(%L)')) ->> 'link_revoked' = 'true'
+  and not exists (select 1 from auth.users where id = '1e450000-0000-4000-8000-000000000026') then null else 'alive' end$q$, (select id from public.member_invitations where email = 'm26@new.example')));
+select pg_temp.restore('public.revoke_invitation(uuid)');
+
 do $$
 begin
   insert into tm_failures select format('mutation "%s" survived: its check did not catch the guard''s removal', guard) from mut_runs where not caught;
-  if (select count(*) from mut_runs) <> 22 then
-    insert into tm_failures values (format('expected 22 mutation runs, got %s', (select count(*) from mut_runs)));
+  if (select count(*) from mut_runs) <> 26 then
+    insert into tm_failures values (format('expected 26 mutation runs, got %s', (select count(*) from mut_runs)));
   end if;
   if exists (select 1 from mut_orig) then
     insert into tm_failures values ('a mutated function was not restored');

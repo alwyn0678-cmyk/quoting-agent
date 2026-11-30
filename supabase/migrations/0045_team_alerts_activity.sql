@@ -51,12 +51,19 @@
 --       otherwise                                  → a new invitation (state pending)
 --     Rate limits: one send per invitation per 60 s (QA429 hint cooldown), 20 sends per company per rolling hour (QA429 hint
 --     tenant_hourly), 50 open invitations per company (QA429 hint too_many_pending). Each send is an audit row
---     (member_invited / invitation_resent). A resend renews the 7 days. Returns invitation_result: invitation_id, email
---     (normalised — the only address invite-member ever invites), role, expires_at, created.
+--     (member_invited / invitation_resent) naming the invitation and the role — never the invitee's address: every member
+--     reads audit_log directly (as before 0045); owners read the address through the invitation. A resend renews the 7
+--     days. Returns invitation_result: invitation_id, email (normalised — the only address invite-member ever invites),
+--     role, state, expires_at, created, and for the email's words company (the tenant's name when it is plain text) and
+--     invited_by (the owner's address) — display only.
 --   resend_invitation(p_invitation_id) → jsonb   the owner's; not the company's (or unknown) → QA404; accepted / revoked /
 --     expired → QA410 hint accepted | revoked | expired; the same cooldown and hourly cap.
 --   revoke_invitation(p_invitation_id) → jsonb   the owner's; QA404 as above; accepted or expired → QA410; revoking a revoked
---     invitation returns it unchanged (idempotent). An account the invitation created stays without a company.
+--     invitation returns it unchanged (idempotent). It kills the emailed link: the account Auth created for the invite —
+--     never confirmed, in no company — is deleted with its one-time token, so a late click signs nobody in and the address
+--     stays invitable (link_revoked in the result and the audit row; false only if this database refused the delete).
+--   Every team act takes one advisory lock on the company before reading the caller's role (team_owner): two owners
+--   demoting each other, or an owner acting while being demoted, cannot both pass; the invitation caps count every send.
 --   Binding (database-side, never by client input), two triggers on auth.users (SECURITY DEFINER; they never raise — a
 --   failure is a WARNING and the account simply gets no company: fail closed, and Auth's own write always succeeds):
 --     link_invited_user      AFTER INSERT OR UPDATE OF invited_at (Auth inserts the account, then sets invited_at): an
@@ -112,8 +119,8 @@
 --       rerun {from}; escalated {reason (a code)}; rate_import_activated {import_id, mapping_id, snapshots (a count)};
 --       rate_import_rejected {import_id, mapping_id, reason (the reviewer's words, 200)}; settings_updated {version_from,
 --       version_to, changed (known setting names)}; role_changed {member {id, email}, from, to}; member_removed /
---       member_restored {member {id, email}}; the invitation kinds {invitation_id, role, email — the invitee's address for
---       owners only, null for anyone else}; the rest {}.
+--       member_restored {member {id, email}}; the invitation kinds {invitation_id, role, email — the invitee's address, read
+--       from the invitation of the caller's company, for owners only; null for anyone else}; the rest {}.
 --     Never returned: a cost, a model, tokens, an extraction or outcome, a file or diff hash, a snapshot's hashes, a body.
 --
 -- ── 7. Live updates ──────────────────────────────────────────────────────────────────────────────────────────────────
@@ -231,21 +238,42 @@ as $$
                             'created', p_created)
 $$;
 
--- The caller as an owner: their uid, company and address. QA401 / QA403 otherwise. (Internal: it runs inside the RPCs
--- below, as their owner.)
-create or replace function public.team_owner(p_fn text, out uid uuid, out tenant uuid, out email text)
-returns record
-language plpgsql
+-- Who invites, for the invite email's words only (the function passes it to Auth as display data; nothing reads it back
+-- for a decision): the company's name when it is plain text (letters, digits, spaces and & . , ' ( ) -, ≤ 80), and the
+-- owner's address.
+create or replace function public.invitation_sender(p_tenant uuid, p_email text)
+returns jsonb
+language sql
 stable
 set search_path = public
 as $$
-declare v_role public.tenant_role := public.auth_role();
+  select jsonb_build_object(
+    'company', (select t.name from public.tenants t where t.id = p_tenant and t.name ~ '^[[:alnum:] &.,''()-]{1,80}$'),
+    'invited_by', p_email)
+$$;
+
+-- The caller as an owner: their uid, company and address. QA401 / QA403 otherwise. (Internal: it runs inside the RPCs
+-- below, as their owner.) Every team act of a company — roles, removals, invitations — is serialised by ONE advisory lock
+-- on the company, taken here BEFORE the caller's role is read: an owner demoted, or removed, by an act that committed
+-- while this one waited is seen as such (VOLATILE, so the role is read after the lock, not from the call's snapshot), and
+-- the invitation caps count every send of the company.
+create or replace function public.team_owner(p_fn text, out uid uuid, out tenant uuid, out email text)
+returns record
+language plpgsql
+volatile
+set search_path = public
+as $$
+declare v_role public.tenant_role;
 begin
   uid := auth.uid();
-  tenant := public.auth_tenant_id();
   if uid is null then
     raise exception '%: sign in as an owner of your company', p_fn using errcode = 'QA401';
   end if;
+  tenant := public.auth_tenant_id();
+  if tenant is not null then
+    perform pg_advisory_xact_lock(hashtextextended('quoteagent.team:' || tenant::text, 0));
+  end if;
+  v_role := public.auth_role();
   -- no company role (no profile, or a removed one) is no owner either
   if v_role is distinct from 'owner' then
     raise exception '%: only an owner of your company can manage the team (your role: %)', p_fn, coalesce(v_role::text, 'none') using errcode = 'QA403';
@@ -337,8 +365,8 @@ begin
     returning * into v_inv;
     insert into public.audit_log (tenant_id, request_id, event, actor_id, actor_type, actor_uid, actor_email, detail)
     values (v_me.tenant, null, 'invitation_resent', v_me.uid, 'user', v_me.uid, v_me.email,
-            jsonb_build_object('invitation_id', v_inv.id, 'email', v_inv.email, 'role', v_inv.role, 'send_count', v_inv.send_count));
-    return public.invitation_result(v_inv, false);
+            jsonb_build_object('invitation_id', v_inv.id, 'role', v_inv.role, 'send_count', v_inv.send_count));
+    return public.invitation_result(v_inv, false) || public.invitation_sender(v_me.tenant, v_me.email);
   end if;
 
   perform public.invitation_send_allowed(v_me.tenant, null);
@@ -350,8 +378,8 @@ begin
   returning * into v_inv;
   insert into public.audit_log (tenant_id, request_id, event, actor_id, actor_type, actor_uid, actor_email, detail)
   values (v_me.tenant, null, 'member_invited', v_me.uid, 'user', v_me.uid, v_me.email,
-          jsonb_build_object('invitation_id', v_inv.id, 'email', v_inv.email, 'role', v_inv.role));
-  return public.invitation_result(v_inv, true);
+          jsonb_build_object('invitation_id', v_inv.id, 'role', v_inv.role));
+  return public.invitation_result(v_inv, true) || public.invitation_sender(v_me.tenant, v_me.email);
 end;
 $$;
 
@@ -386,8 +414,8 @@ begin
   returning * into v_inv;
   insert into public.audit_log (tenant_id, request_id, event, actor_id, actor_type, actor_uid, actor_email, detail)
   values (v_me.tenant, null, 'invitation_resent', v_me.uid, 'user', v_me.uid, v_me.email,
-          jsonb_build_object('invitation_id', v_inv.id, 'email', v_inv.email, 'role', v_inv.role, 'send_count', v_inv.send_count));
-  return public.invitation_result(v_inv, false);
+          jsonb_build_object('invitation_id', v_inv.id, 'role', v_inv.role, 'send_count', v_inv.send_count));
+  return public.invitation_result(v_inv, false) || public.invitation_sender(v_me.tenant, v_me.email);
 end;
 $$;
 
@@ -398,8 +426,9 @@ security definer
 set search_path = public
 as $$
 declare
-  v_me  record;
-  v_inv public.member_invitations;
+  v_me   record;
+  v_inv  public.member_invitations;
+  v_dead boolean := true;
 begin
   select * into v_me from public.team_owner('revoke_invitation');
   select * into v_inv from public.member_invitations i where i.id = p_invitation_id and i.tenant_id = v_me.tenant for update;
@@ -407,17 +436,33 @@ begin
     raise exception 'revoke_invitation: no such invitation in your company' using errcode = 'QA404';
   end if;
   if v_inv.state = 'revoked' then
-    return public.invitation_result(v_inv, false);
+    return public.invitation_result(v_inv, false) || jsonb_build_object('link_revoked', true);
   end if;
   if v_inv.state <> 'pending' then
     raise exception 'revoke_invitation: that invitation is %', v_inv.state using errcode = 'QA410', hint = v_inv.state;
   end if;
   update public.member_invitations i set state = 'revoked', revoked_at = now(), revoked_by = v_me.uid where i.id = v_inv.id
   returning * into v_inv;
+  -- the emailed link stops working: the account Auth created for this invite, never confirmed and in no company, is
+  -- deleted (its one-time token with it), so a late click signs nobody in and the address stays invitable. An account
+  -- that confirmed, or that belongs to a company, is never touched. If this database refuses it, the revoke still stands
+  -- (the binding needs a pending invitation) and the result says the link may still sign in.
+  begin
+    delete from auth.users u
+     where u.email_confirmed_at is null and u.invited_at is not null
+       and (u.id = v_inv.user_id or (v_inv.user_id is null and lower(u.email) = v_inv.email))
+       and not exists (select 1 from public.profiles p where p.user_id = u.id);
+    v_dead := not exists (select 1 from auth.users u
+                           where u.email_confirmed_at is null and u.invited_at is not null
+                             and (u.id = v_inv.user_id or (v_inv.user_id is null and lower(u.email) = v_inv.email)));
+  exception when others then
+    v_dead := false;
+    raise warning 'revoke_invitation: the invite link of % may still sign in (%: %)', v_inv.id, sqlstate, sqlerrm;
+  end;
   insert into public.audit_log (tenant_id, request_id, event, actor_id, actor_type, actor_uid, actor_email, detail)
   values (v_me.tenant, null, 'invitation_revoked', v_me.uid, 'user', v_me.uid, v_me.email,
-          jsonb_build_object('invitation_id', v_inv.id, 'email', v_inv.email, 'role', v_inv.role));
-  return public.invitation_result(v_inv, false);
+          jsonb_build_object('invitation_id', v_inv.id, 'role', v_inv.role, 'link_revoked', v_dead));
+  return public.invitation_result(v_inv, false) || jsonb_build_object('link_revoked', v_dead);
 end;
 $$;
 
@@ -458,7 +503,7 @@ begin
       update public.member_invitations i set state = 'accepted', accepted_at = now() where i.id = v_inv.id;
       insert into public.audit_log (tenant_id, request_id, event, actor_id, actor_type, actor_uid, actor_email, detail)
       values (v_inv.tenant_id, null, 'invitation_accepted', new.id, 'user', new.id, new.email,
-              jsonb_build_object('invitation_id', v_inv.id, 'email', v_inv.email, 'role', v_inv.role, 'user_id', new.id));
+              jsonb_build_object('invitation_id', v_inv.id, 'role', v_inv.role, 'user_id', new.id));
     end if;
   exception when others then
     raise warning 'accept_invited_user: account % got no company (%: %)', new.id, sqlstate, sqlerrm;
@@ -946,7 +991,8 @@ begin
     when p_kind in ('member_invited', 'invitation_resent', 'invitation_revoked', 'invitation_accepted') then jsonb_build_object(
       'invitation_id', case when d ->> 'invitation_id' ~ c_uuid then d ->> 'invitation_id' end,
       'role', case when d ->> 'role' = any (c_role) then d ->> 'role' end,
-      'email', case when p_owner then public.invitation_email(d ->> 'email') end)
+      'email', case when p_owner and d ->> 'invitation_id' ~ c_uuid then
+                 (select i.email from public.member_invitations i where i.id = (d ->> 'invitation_id')::uuid and i.tenant_id = p_tenant) end)
     else '{}'::jsonb
   end;
 end;
@@ -1074,6 +1120,7 @@ grant execute on function public.activity_feed(text[], text, date, date, timesta
 revoke all on function public.invitation_email(text) from public, anon, authenticated, service_role;
 revoke all on function public.invitation_result(public.member_invitations, boolean) from public, anon, authenticated, service_role;
 revoke all on function public.team_owner(text) from public, anon, authenticated, service_role;
+revoke all on function public.invitation_sender(uuid, text) from public, anon, authenticated, service_role;
 revoke all on function public.invitation_send_allowed(uuid, timestamptz) from public, anon, authenticated, service_role;
 revoke all on function public.link_invited_user() from public, anon, authenticated, service_role;
 revoke all on function public.accept_invited_user() from public, anon, authenticated, service_role;

@@ -1,12 +1,17 @@
 <!--
   QuoteAgent's invite email (dashboard Stage 5, migration 0045). The link carries a one-time token hash to the dashboard's
-  own /auth/callback, which verifies it server-side (verifyOtp, type "invite") and sets the session in cookies: the
-  server-side (PKCE) pattern, so no access token ever travels in a URL. The host is the project's Site URL, never a
-  caller's redirect. Local: supabase/config.toml [auth.email.template.invite]. Hosted: paste this into Authentication →
-  Email Templates → Invite user (docs/setup/dashboard-stage5-deploy.md).
+  own /auth/callback, which sends the invitee to an accept page; the token is verified server-side only when they press
+  Accept (a same-origin POST — a mail scanner's GET never uses it up), and the session goes into cookies: no access token
+  ever travels in a URL. The host is the project's Site URL, never a caller's redirect. The company and the inviter are
+  display data the invite-member function passes from the database (plain text only); nothing reads them back.
+  Local: supabase/config.toml [auth.email.template.invite]. Hosted: paste this into Authentication → Email Templates →
+  Invite user (docs/setup/dashboard-stage5-deploy.md).
 -->
 <h2>You have been invited to QuoteAgent</h2>
-<p>An owner of your company's QuoteAgent quote desk has invited you to join it.</p>
-<p><a href="{{ .SiteURL }}/auth/callback?token_hash={{ .TokenHash }}&amp;type=invite">Accept the invitation</a></p>
-<p>The link works once. If it has expired, ask the owner to resend the invitation.</p>
-<p>If you were not expecting this invitation, you can ignore this email: nothing happens until the link is opened.</p>
+<p>
+  {{ if .Data.invited_by }}{{ .Data.invited_by }} invited you{{ else }}An owner invited you{{ end }}
+  to join {{ if .Data.company }}{{ .Data.company }}{{ else }}your company{{ end }}'s quote desk on QuoteAgent.
+</p>
+<p><a href="{{ .SiteURL }}/auth/callback?token_hash={{ .TokenHash }}&amp;type=invite">Open the invitation</a></p>
+<p>The link works once and expires within a day. If it has expired, ask whoever invited you to resend it.</p>
+<p>If you were not expecting this invitation, ignore this email: nothing happens until you open the link and accept.</p>

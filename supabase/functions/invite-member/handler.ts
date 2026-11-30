@@ -18,14 +18,20 @@
 
 export type Role = "owner" | "reviewer" | "viewer";
 
-/** What the RPCs return (0045 invitation_result): the normalised address is the one the invite goes to. */
+/** What the RPCs return (0045 invitation_result): the normalised address is the one the invite goes to; the company's
+ *  name and the inviter are the email's words only (Auth's display data — nothing reads them back for a decision). */
 export interface Invitation {
   invitation_id: string;
   email: string;
   role: Role;
   expires_at: string;
   created: boolean;
+  company: string | null;
+  invited_by: string | null;
 }
+
+/** The email's display data (the invite template prints it), from the database's answer only. */
+export type InviteData = { company?: string; invited_by?: string };
 
 export interface RpcError {
   code?: string;
@@ -43,8 +49,8 @@ export interface Deps {
   /** null when the platform did not provide the anon or service key (fail closed). */
   configured: boolean;
   userClient(jwt: string): UserClient;
-  /** Auth admin invite with the service role. */
-  invite(email: string): Promise<{ error: { code?: string; status?: number; message?: string } | null }>;
+  /** Auth admin invite with the service role (`data`: the email's words, stored as the new account's display metadata). */
+  invite(email: string, data: InviteData): Promise<{ error: { code?: string; status?: number; message?: string } | null }>;
   log(event: string, detail: Record<string, unknown>): void;
 }
 
@@ -139,7 +145,11 @@ export function parseInvitation(v: unknown): Invitation | null {
   if (typeof o.role !== "string" || !ROLES.includes(o.role)) return null;
   if (typeof o.expires_at !== "string" || Number.isNaN(Date.parse(o.expires_at))) return null;
   if (typeof o.created !== "boolean") return null;
-  return { invitation_id: o.invitation_id, email: o.email, role: o.role as Role, expires_at: o.expires_at, created: o.created };
+  const text = (x: unknown, max: number) => (typeof x === "string" && x.length > 0 && x.length <= max && !/[\u0000-\u001f<>]/.test(x) ? x : null);
+  return {
+    invitation_id: o.invitation_id, email: o.email, role: o.role as Role, expires_at: o.expires_at, created: o.created,
+    company: text(o.company, 80), invited_by: text(o.invited_by, 320),
+  };
 }
 
 function answer(code: AnswerCode): Response {
@@ -185,10 +195,14 @@ export function handler(deps: Deps): (req: Request) => Promise<Response> {
 
     // 3. only now the service role: the invite email, to the address the database recorded
     type SendError = { code?: string; status?: number; message?: string };
-    const sent: { error: SendError | null } = await deps.invite(inv.email).catch((e: unknown) => ({ error: { message: String(e) } }));
+    const display: InviteData = {};
+    if (inv.company) display.company = inv.company;
+    if (inv.invited_by) display.invited_by = inv.invited_by;
+    const sent: { error: SendError | null } = await deps.invite(inv.email, display).catch((e: unknown) => ({ error: { message: String(e) } }));
     if (sent.error) {
       deps.log("invite-member: Auth did not send the invite", { invitation_id: inv.invitation_id, code: sent.error.code ?? null, status: sent.error.status ?? null });
-      return answer(sent.error.code === "email_exists" ? "not_invitable" : "email_not_sent");
+      // Auth's own hourly email limit is a rate limit, not "try again in a minute"
+      return answer(sent.error.code === "email_exists" ? "not_invitable" : sent.error.status === 429 ? "rate_limited" : "email_not_sent");
     }
     return Response.json(
       { invitation: { id: inv.invitation_id, email: inv.email, role: inv.role, expires_at: inv.expires_at }, created: inv.created },

@@ -20,7 +20,8 @@
 --     extraction, a body) never appear; an invitee's address for owners only; another company's rows never;
 --   * keyset paging on (time, seq): pages of 3 walk the whole timeline exactly once, ties on time included; filters by
 --     kind, by person (a member, or the system) and by the company's local days; bad input is 22023;
---   * every guard has teeth: each is mutated away in turn and the check above it must then fail — 21 runs.
+--   * an invitee's address comes from the caller's company's invitation (never from the audit row's detail), for owners;
+--   * every guard has teeth: each is mutated away in turn and the check above it must then fail — 22 runs.
 -- Failures are collected and raised together. Rolls back.
 begin;
 
@@ -280,19 +281,27 @@ insert into public.audit_log (tenant_id, request_id, event, actor_type, actor_id
   ('0e450000-0000-4000-8000-0000000000c1', null, 'profile_role_changed', 'user', '1e450000-0000-4000-8000-0000000000c1', '1e450000-0000-4000-8000-0000000000c1', 'al-owner@test.local', null, null, null, null,
    '{"user_id":"1e450000-0000-4000-8000-0000000000c2","from":"viewer","to":"reviewer"}', pg_temp.t(14)),
   ('0e450000-0000-4000-8000-0000000000c1', null, 'member_invited', 'user', '1e450000-0000-4000-8000-0000000000c1', '1e450000-0000-4000-8000-0000000000c1', 'al-owner@test.local', null, null, null, null,
-   '{"invitation_id":"5e450000-0000-4000-8000-0000000000f1","email":"new.colleague@new.example","role":"viewer"}', pg_temp.t(15)),
+   '{"invitation_id":"5e450000-0000-4000-8000-0000000000f1","role":"viewer"}', pg_temp.t(15)),
   ('0e450000-0000-4000-8000-0000000000c1', null, 'invitation_resent', 'user', '1e450000-0000-4000-8000-0000000000c1', '1e450000-0000-4000-8000-0000000000c1', 'al-owner@test.local', null, null, null, null,
-   '{"invitation_id":"5e450000-0000-4000-8000-0000000000f1","email":"new.colleague@new.example","role":"viewer","send_count":2}', pg_temp.t(16)),
+   '{"invitation_id":"5e450000-0000-4000-8000-0000000000f1","email":"canary-stray@new.example","role":"viewer","send_count":2}', pg_temp.t(16)),
   ('0e450000-0000-4000-8000-0000000000c1', null, 'invitation_revoked', 'user', '1e450000-0000-4000-8000-0000000000c1', '1e450000-0000-4000-8000-0000000000c1', 'al-owner@test.local', null, null, null, null,
-   '{"invitation_id":"5e450000-0000-4000-8000-0000000000f1","email":"new.colleague@new.example","role":"viewer"}', pg_temp.t(17)),
+   '{"invitation_id":"5e450000-0000-4000-8000-0000000000f1","role":"viewer","link_revoked":true}', pg_temp.t(17)),
   ('0e450000-0000-4000-8000-0000000000c1', null, 'invitation_accepted', 'user', '1e450000-0000-4000-8000-0000000000c3', '1e450000-0000-4000-8000-0000000000c3', 'al-viewer@test.local', null, null, null, null,
-   '{"invitation_id":"5e450000-0000-4000-8000-0000000000f2","email":"al-viewer@test.local","role":"viewer","user_id":"1e450000-0000-4000-8000-0000000000c3"}', pg_temp.t(18)),
+   '{"invitation_id":"5e450000-0000-4000-8000-0000000000f2","role":"viewer","user_id":"1e450000-0000-4000-8000-0000000000c3"}', pg_temp.t(18)),
   ('0e450000-0000-4000-8000-0000000000c1', null, 'member_removed', 'user', '1e450000-0000-4000-8000-0000000000c1', '1e450000-0000-4000-8000-0000000000c1', 'al-owner@test.local', null, null, null, null,
    '{"user_id":"1e450000-0000-4000-8000-0000000000c3"}', pg_temp.t(19)),
   ('0e450000-0000-4000-8000-0000000000c1', null, 'member_restored', 'system', null, null, null, null, null, null, null,
    '{"user_id":"1e450000-0000-4000-8000-0000000000c3"}', pg_temp.t(20)),
   ('0e450000-0000-4000-8000-0000000000c1', '0c450000-0000-4000-8000-0000000000e4', 'transition', 'system', null, null, null, null, null, null, null, '{"from":"processing","to":"escalated","reason":"BAD reason!"}', pg_temp.t(21)),
   ('0e450000-0000-4000-8000-0000000000d1', '0c450000-0000-4000-8000-0000000000b9', 'transition', 'user', '1e450000-0000-4000-8000-0000000000d1', '1e450000-0000-4000-8000-0000000000d1', 'al-other@test.local', null, null, null, null, '{"from":"awaiting_review","to":"sending"}', pg_temp.t(22));
+-- the invitations those rows name (the address is read from here, for owners); B's own invitation, which a forged A row names
+insert into public.member_invitations (id, tenant_id, email, role, state, expires_at, last_sent_at, revoked_at, accepted_at) values
+  ('5e450000-0000-4000-8000-0000000000f1', '0e450000-0000-4000-8000-0000000000c1', 'new.colleague@new.example', 'viewer', 'revoked', now() + interval '6 days', now(), now(), null),
+  ('5e450000-0000-4000-8000-0000000000f2', '0e450000-0000-4000-8000-0000000000c1', 'al-viewer@test.local', 'viewer', 'accepted', now() + interval '6 days', now(), null, now()),
+  ('5e450000-0000-4000-8000-0000000000f3', '0e450000-0000-4000-8000-0000000000d1', 'b-secret@new.example', 'viewer', 'pending', now() + interval '6 days', now(), null, null);
+insert into public.audit_log (tenant_id, request_id, event, actor_type, actor_id, actor_uid, actor_email, detail, created_at) values
+  ('0e450000-0000-4000-8000-0000000000c1', null, 'member_invited', 'user', '1e450000-0000-4000-8000-0000000000c1', '1e450000-0000-4000-8000-0000000000c1', 'al-owner@test.local',
+   '{"invitation_id":"5e450000-0000-4000-8000-0000000000f3","role":"viewer"}', '2026-11-28T12:00:00Z');
 -- (the settings saves of §1 and the A escalations of §3 are activity too: the cases below filter to the fixture's day)
 
 -- the fixture's day, 29 November (Amsterdam) — its rows only
@@ -387,6 +396,7 @@ select pg_temp.check(
   and pg_temp.item(v, 'role_changed') -> 'detail' = '{"member": {"id": "1e450000-0000-4000-8000-0000000000c2", "email": "al-reviewer@test.local"}, "from": "viewer", "to": "reviewer"}'
   and pg_temp.item(v, 'member_removed') -> 'detail' = '{"member": {"id": "1e450000-0000-4000-8000-0000000000c3", "email": "al-viewer@test.local"}}'
   and pg_temp.item(v, 'member_invited') -> 'detail' = '{"invitation_id": "5e450000-0000-4000-8000-0000000000f1", "role": "viewer", "email": "new.colleague@new.example"}'
+  and pg_temp.item(v, 'invitation_resent') -> 'detail' ->> 'email' = 'new.colleague@new.example'
   and pg_temp.item(v, 'rate_import_activated') -> 'request' = 'null',
   format('owner details: %s', v -> 'items')) from aa_seen where k = 'feed_owner';
 -- the invitee's address: owners only
@@ -548,8 +558,12 @@ select pg_temp.restore('public.activity_kind(text, text, text, text)');
 select pg_temp.mutate('public.activity_detail(uuid, text, jsonb, boolean)', 'when p_kind = ''rerun'' then', 'when p_kind = ''rate_import_activated'' then d when p_kind = ''rerun'' then');
 insert into mut_runs select 'detail allowlist', pg_temp.caught($q$select pg_temp.feed_shape(pg_temp.feed('1e450000-0000-4000-8000-0000000000c1', null, null, 100))$q$);
 select pg_temp.restore('public.activity_detail(uuid, text, jsonb, boolean)');
-select pg_temp.mutate('public.activity_detail(uuid, text, jsonb, boolean)', '''email'', case when p_owner then', '''email'', case when true then');
+select pg_temp.mutate('public.activity_detail(uuid, text, jsonb, boolean)', '''email'', case when p_owner and', '''email'', case when true and');
 insert into mut_runs select 'invitee address owners only', pg_temp.caught($q$select case when pg_temp.item(pg_temp.feed('1e450000-0000-4000-8000-0000000000c2', null, null, 100), 'member_invited') -> 'detail' ->> 'email' is not null then 'shown' end$q$);
+select pg_temp.restore('public.activity_detail(uuid, text, jsonb, boolean)');
+select pg_temp.mutate('public.activity_detail(uuid, text, jsonb, boolean)', 'and i.tenant_id = p_tenant) end', ') end');
+insert into mut_runs select 'invitee address company', pg_temp.caught($q$select case when pg_temp.as_user('1e450000-0000-4000-8000-0000000000c1',
+  'select public.activity_feed(''{member_invited}'', null, ''2026-11-28'', ''2026-11-28'', null, null, 10)')::text like '%b-secret%' then 'leaked' end$q$);
 select pg_temp.restore('public.activity_detail(uuid, text, jsonb, boolean)');
 select pg_temp.mutate('public.activity_detail(uuid, text, jsonb, boolean)', 'where k = any (c_keys)', 'where true');
 insert into mut_runs select 'settings names', pg_temp.caught($q$select pg_temp.feed_shape(pg_temp.feed('1e450000-0000-4000-8000-0000000000c1', null, null, 100))$q$);
@@ -558,8 +572,8 @@ select pg_temp.restore('public.activity_detail(uuid, text, jsonb, boolean)');
 do $$
 begin
   insert into aa_failures select format('mutation "%s" survived: its check did not catch the guard''s removal', guard) from mut_runs where not caught;
-  if (select count(*) from mut_runs) <> 21 then
-    insert into aa_failures values (format('expected 21 mutation runs, got %s', (select count(*) from mut_runs)));
+  if (select count(*) from mut_runs) <> 22 then
+    insert into aa_failures values (format('expected 22 mutation runs, got %s', (select count(*) from mut_runs)));
   end if;
   if exists (select 1 from mut_orig) then
     insert into aa_failures values ('a mutated function was not restored');

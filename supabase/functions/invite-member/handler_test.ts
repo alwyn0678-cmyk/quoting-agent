@@ -23,7 +23,8 @@ function eq<T>(actual: T, expected: T, msg: string): void {
 const INV = "5e450000-0000-4000-8000-0000000000a1";
 const OWNER = "1e450000-0000-4000-8000-0000000000a1";
 const okInvitation = (created: boolean, email = "new.member@example.test") => ({
-  invitation_id: INV, email, role: "reviewer", expires_at: "2026-12-07T10:00:00+00:00", created,
+  invitation_id: INV, email, role: "reviewer", state: "pending", expires_at: "2026-12-07T10:00:00+00:00", created,
+  company: "Linkport Forwarders BV", invited_by: "owner@example.test",
 });
 
 interface World {
@@ -34,7 +35,7 @@ interface World {
 }
 
 function run(world: World) {
-  const calls = { getUser: [] as string[], rpc: [] as { name: string; args: Record<string, unknown> }[], invite: [] as string[], logs: [] as string[] };
+  const calls = { getUser: [] as string[], rpc: [] as { name: string; args: Record<string, unknown> }[], invite: [] as string[], data: [] as unknown[], logs: [] as string[] };
   const deps: Deps = {
     configured: world.configured ?? true,
     userClient: (jwt) => ({
@@ -47,8 +48,9 @@ function run(world: World) {
         return Promise.resolve(world.rpc(name, args));
       },
     }),
-    invite: (email) => {
+    invite: (email, data) => {
       calls.invite.push(email);
+      calls.data.push(data);
       return Promise.resolve({ error: world.inviteError ?? null });
     },
     log: (event) => void calls.logs.push(event),
@@ -129,6 +131,7 @@ Deno.test("the RPC runs as the caller with the body's address and role; the invi
   eq(res.status, 201, "status");
   eq(calls.rpc, [{ name: "begin_invitation", args: { p_email: INVITE.email, p_role: "reviewer" } }], "the RPC call");
   eq(calls.invite, ["new.member@example.test"], "the invite's address");
+  eq(calls.data, [{ company: "Linkport Forwarders BV", invited_by: "owner@example.test" }], "the email's words come from the database, never the body");
   eq(await json(res), { invitation: { id: INV, email: "new.member@example.test", role: "reviewer", expires_at: "2026-12-07T10:00:00+00:00" }, created: true }, "body");
 });
 
@@ -185,6 +188,20 @@ Deno.test("fail closed: the platform keys missing, an unknown RPC error or an un
     eq((await h(post(INVITE))).status, 503, `outcome ${JSON.stringify(outcome)}`);
     eq(calls.invite.length, 0, `no email for ${JSON.stringify(outcome)}`);
   }
+});
+
+Deno.test("the email's words: a company or inviter the database left out is left out (never filled from the request)", async () => {
+  const { h, calls } = run({ user: OWNER, rpc: () => ({ data: { ...okInvitation(true), company: null, invited_by: null }, error: null }) });
+  eq((await h(post({ ...INVITE, company: "Evil Co" }))).status, 400, "a body naming a company is not an invite");
+  eq((await h(post(INVITE))).status, 201, "status");
+  eq(calls.data, [{}], "nothing to show");
+});
+
+Deno.test("Auth's own email rate limit (429) reads as the rate limit, not 'try in a minute'", async () => {
+  const { h } = run({ user: OWNER, rpc: () => ({ data: okInvitation(true), error: null }), inviteError: { status: 429, code: "over_email_send_rate_limit" } });
+  const res = await h(post(INVITE));
+  eq(res.status, 429, "status");
+  eq(await code(res), "rate_limited", "code");
 });
 
 Deno.test("Auth failing to send: 502 (the invitation stays recorded); an address that became a confirmed account: 422", async () => {
