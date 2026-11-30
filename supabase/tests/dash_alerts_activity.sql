@@ -317,7 +317,7 @@ begin
     if (select array_agg(k order by k) from jsonb_object_keys(it -> 'actor') k) <> array['email', 'id', 'type'] then
       return format('an actor carries keys %s', it -> 'actor');
     end if;
-    if it -> 'request' <> 'null' and (select array_agg(k order by k) from jsonb_object_keys(it -> 'request') k) <> array['id', 'subject'] then
+    if it -> 'request' <> 'null' and (select array_agg(k order by k) from jsonb_object_keys(it -> 'request') k) <> array['archived', 'id', 'subject'] then
       return format('a request carries keys %s', it -> 'request');
     end if;
     if not (it ->> 'kind' = any (public.activity_kinds())) then
@@ -375,7 +375,7 @@ $f$;
 select pg_temp.check(
   pg_temp.item(v, 'approved') = jsonb_build_object('seq', (pg_temp.item(v, 'approved') ->> 'seq')::bigint, 'at', pg_temp.t(5), 'kind', 'approved',
     'actor', jsonb_build_object('type', 'user', 'id', '1e450000-0000-4000-8000-0000000000c1', 'email', 'al-owner@test.local'),
-    'request', jsonb_build_object('id', '0c450000-0000-4000-8000-0000000000f1', 'subject', 'F1 reefer to Santos'), 'detail', '{}'::jsonb)
+    'request', jsonb_build_object('id', '0c450000-0000-4000-8000-0000000000f1', 'subject', 'F1 reefer to Santos', 'archived', false), 'detail', '{}'::jsonb)
   and pg_temp.item(v, 'drafted') -> 'actor' = '{"type": "system", "id": null, "email": null}'
   and pg_temp.item(v, 'rerun') -> 'detail' = '{"from": "escalated"}'
   and pg_temp.item(v, 'escalated', 0) -> 'detail' = '{"reason": "missing_required_field"}'

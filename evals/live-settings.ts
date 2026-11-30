@@ -71,13 +71,14 @@ const check = (label: string, ok: boolean, detail?: unknown): void => {
 const codeOf = (e: unknown): unknown => (e as { code?: unknown } | null)?.code;
 
 /** The seeded Linkport settings as a document (update_company_settings takes the whole document): 0040's column
- *  defaults, and the seed's time zone (0043; a new company's default is UTC). */
+ *  defaults, the seed's time zone (0043; a new company's default is UTC) and 0045's alert thresholds (defaults). */
 const DEFAULTS = {
   quote_currency: "EUR", reply_languages: ["en", "nl", "de", "es", "pt", "zh"], terms_ref: null,
   show_carriers: { sea: false, air: false, road: false }, carrier_labels: [], quote_validity_days: 14, margin_rules: [], fx_source: "ecb", fuel_sources: {},
   llm_caps: { per_call_usd: 0.5, daily_usd: 20, monthly_usd: 300 }, llm_enabled: true,
   retention: { raw_mail_days: 90, non_quote_mail_days: 30, pseudonymise_after_days: 90, receipts_years: 7, archive_of_record: false, commercial_years: 7, auto_purge: false },
   time_zone: "Europe/Amsterdam",
+  alert_snapshot_days: 14, alert_escalation_hours: 4,
 };
 const AIR_12 = { id: "air-12", match: { mode: "AIR" }, kind: "MARKUP_ON_BUY", value: "0.12", applies_to: "ALL", priority: 0 };
 const EDITED = {

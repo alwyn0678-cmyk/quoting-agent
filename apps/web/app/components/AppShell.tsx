@@ -2,6 +2,7 @@ import Link from "next/link";
 import { cookies } from "next/headers";
 import type { ReactNode } from "react";
 import { agentActivity, readLastRunAt, type AgentActivity } from "../../src/lib/agent";
+import { alertItems, readAlerts, type AlertItem } from "../../src/lib/alerts";
 import { FLASH_COOKIE } from "../../src/lib/flash";
 import { countPendingImports } from "../../src/lib/rates";
 import { NAV, initials, navCount, type NavCountKey, type NavKey } from "../../src/lib/nav";
@@ -10,7 +11,7 @@ import { createSupabaseServerClient } from "../../lib/supabase/server";
 import { CommandPalette } from "./CommandPalette";
 import { FlashNote } from "./FlashNote";
 import { Icon, Logo } from "./Icon";
-import { LiveRefresh } from "./LiveRefresh";
+import { LiveCenter } from "./LiveCenter";
 import { RailToggle, ThemeSwitch } from "./ShellControls";
 import { UnsavedLinkGuard } from "./UnsavedGuard";
 
@@ -51,13 +52,14 @@ export async function AppShell({
   variant?: "page" | "review";
   /** The review screen has a request open (phones show the detail, not the list). */
   detail?: boolean;
-  /** How often the page re-renders on its own (src/lib/live.ts): "calm" for the Overview's aggregates. */
+  /** How often the page re-renders on its own (src/lib/live.ts): "calm" for the Overview's aggregates. The live centre
+   *  (the bell: Realtime, notifications, alerts) lives in the sidebar's head on every page. */
   live?: "instant" | "calm";
   children: ReactNode;
 }) {
   const flash = (await cookies()).get(FLASH_COOKIE)?.value ?? null;
   const supabase = await createSupabaseServerClient();
-  const [tenant, activity, pendingImports] = await Promise.all([
+  const [tenant, activity, pendingImports, alerts] = await Promise.all([
     readTenantName(supabase).catch((e: unknown) => (console.error("shell: could not read the tenant name", e), null)),
     readLastRunAt(supabase).then(
       (at): AgentActivity => agentActivity(at, new Date()),
@@ -65,13 +67,16 @@ export async function AppShell({
     ),
     // rate imports awaiting a decision (rate_imports_pending, 0042) — no count when it cannot be read
     countPendingImports(supabase),
+    // the bell's alerts (dashboard_alerts, 0045): none for an account without a company role; null when unreadable
+    role
+      ? readAlerts(supabase).then(alertItems, (e: unknown): AlertItem[] | null => (console.error("shell: could not read the alerts", e), null))
+      : Promise.resolve([] as AlertItem[]),
   ]);
   const allCounts: Partial<Record<NavCountKey, number>> = { ...counts, ...(pendingImports === null ? {} : { rates: pendingImports }) };
   const roleLine = role ? `${ROLE_LABEL[role]} · ${ROLE_SHORT[role]}` : "No company role";
 
   return (
     <div className={`app app-${variant}`} data-detail={detail ? "" : undefined}>
-      <LiveRefresh mode={live} />
       <UnsavedLinkGuard />
       <a className="skip" href="#content">
         Skip to content
@@ -82,6 +87,7 @@ export async function AppShell({
             <Logo size={26} />
             <span className="brand-word">QuoteAgent</span>
           </Link>
+          <LiveCenter mode={live} alerts={alerts} />
           <RailToggle />
         </div>
         {tenant ? (

@@ -10,8 +10,8 @@ const APP = join(__dirname, "../../app");
 describe("shell — the navigation model", () => {
   const items = NAV.flatMap((s) => s.items);
 
-  it("Overview · Inbox · Quotations · Archive · Customers · Rates · Usage · Settings, each key and route once, every section non-empty", () => {
-    expect(items.map((i) => i.label)).toEqual(["Overview", "Inbox", "Quotations", "Archive", "Customers", "Rates", "Usage", "Settings"]);
+  it("Overview · Inbox · Quotations · Archive · Customers · Rates · Usage · Team · Activity · Settings, each key and route once, every section non-empty", () => {
+    expect(items.map((i) => i.label)).toEqual(["Overview", "Inbox", "Quotations", "Archive", "Customers", "Rates", "Usage", "Team", "Activity", "Settings"]);
     expect(new Set(items.map((i) => i.key)).size).toBe(items.length);
     expect(new Set(items.map((i) => i.href)).size).toBe(items.length);
     expect(NAV.every((s) => s.items.length > 0)).toBe(true);
@@ -44,6 +44,14 @@ describe("shell — the navigation model", () => {
     expect(desk).toEqual(["overview", "inbox", "quotes", "archive", "customers"]);
     expect(items.find((i) => i.key === "customers")).toMatchObject({ href: "/customers", label: "Customers", icon: "users" });
     expect(items.find((i) => i.key === "customers")!.count).toBeUndefined();
+  });
+
+  it("Team and Activity sit with Settings under Company (Stage 5), each with its own icon, neither with a count", () => {
+    const company = NAV.find((s) => s.label === "Company")!.items;
+    expect(company.map((i) => i.key)).toEqual(["team", "activity", "settings"]);
+    expect(company.map((i) => i.href)).toEqual(["/team", "/activity", "/settings"]);
+    expect(new Set(items.map((i) => i.icon)).size).toBe(items.length);
+    expect(company.every((i) => i.count === undefined)).toBe(true);
   });
 
   it("shows a count only where one is kept, and only when there is something to count", () => {

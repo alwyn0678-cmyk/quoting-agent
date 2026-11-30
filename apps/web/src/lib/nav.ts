@@ -5,8 +5,8 @@
  * first item and the landing page after sign-in ("/"); the inbox is one click away at /inbox.
  */
 
-export type NavKey = "overview" | "inbox" | "quotes" | "archive" | "customers" | "rates" | "usage" | "settings";
-export type NavIcon = "home" | "inbox" | "doc" | "box" | "users" | "grid" | "bars" | "sliders";
+export type NavKey = "overview" | "inbox" | "quotes" | "archive" | "customers" | "rates" | "usage" | "team" | "activity" | "settings";
+export type NavIcon = "home" | "inbox" | "doc" | "box" | "users" | "grid" | "bars" | "team" | "pulse" | "sliders";
 /** Counts the shell can show (dashboard.ts NavCounts; rates: imports awaiting a decision, rate_imports_pending 0042). */
 export type NavCountKey = "inbox" | "quotes" | "archive" | "rates";
 
@@ -44,7 +44,12 @@ export const NAV: readonly NavSection[] = [
   },
   {
     label: "Company",
-    items: [{ key: "settings", href: "/settings", label: "Settings", icon: "sliders" }],
+    items: [
+      // Stage 5: the members and their roles (owners manage them), and the timeline of who did what. No counts.
+      { key: "team", href: "/team", label: "Team", icon: "team" },
+      { key: "activity", href: "/activity", label: "Activity", icon: "pulse" },
+      { key: "settings", href: "/settings", label: "Settings", icon: "sliders" },
+    ],
   },
 ];
 

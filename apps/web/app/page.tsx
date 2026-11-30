@@ -4,7 +4,7 @@ import { createSupabaseServerClient } from "../lib/supabase/server";
 import { navCountsForTenant } from "../src/lib/dashboard";
 import { legacyInboxHref } from "../src/lib/nav";
 import { parsePeriod } from "../src/lib/overview";
-import { canReview, readRole } from "../src/lib/roles";
+import { canEditSettings, canReview, readRole } from "../src/lib/roles";
 import { AppShell } from "./components/AppShell";
 import { OverviewBody } from "./components/overview/OverviewBody";
 import { OverviewFrame } from "./components/overview/OverviewFrame";
@@ -37,7 +37,7 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
     <AppShell active="overview" userEmail={user.email ?? ""} role={role} title="Overview" subtitle={`Your quote desk over the last ${period} days`} counts={counts} live="calm">
       <OverviewFrame period={period}>
         <Suspense fallback={<OverviewSkeleton />}>
-          <OverviewBody period={period} reviewer={canReview(role)} />
+          <OverviewBody period={period} reviewer={canReview(role)} owner={canEditSettings(role)} />
         </Suspense>
       </OverviewFrame>
     </AppShell>

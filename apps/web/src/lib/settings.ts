@@ -93,15 +93,23 @@ export interface CompanySettingsDoc {
   };
   /** The company's IANA time zone (0043): the Overview counts its days in it (src/lib/time-zone.ts: one rule with the database). */
   time_zone: string;
+  /** Alerts (0045): a rate snapshot whose last valid day is at most this many days away (1–90). */
+  alert_snapshot_days: number;
+  /** Alerts (0045): an escalation waiting at least this many hours (1–168). */
+  alert_escalation_hours: number;
 }
 export const SETTINGS_KEYS = [
   "quote_currency", "reply_languages", "terms_ref", "show_carriers", "carrier_labels", "quote_validity_days", "margin_rules",
-  "fx_source", "fuel_sources", "llm_caps", "llm_enabled", "retention", "time_zone",
+  "fx_source", "fuel_sources", "llm_caps", "llm_enabled", "retention", "time_zone", "alert_snapshot_days", "alert_escalation_hours",
 ] as const satisfies readonly (keyof CompanySettingsDoc)[];
+/** The alert thresholds' bounds (0045 company_settings_problems). */
+export const ALERT_DAYS_MAX = 90;
+export const ALERT_HOURS_MAX = 168;
 export const SETTING_LABEL: Record<(typeof SETTINGS_KEYS)[number], string> = {
   quote_currency: "Quote currency", reply_languages: "Reply languages", terms_ref: "Terms reference", show_carriers: "Carriers named", carrier_labels: "Carrier names",
   quote_validity_days: "Quote validity", margin_rules: "Margin rules", fx_source: "FX source", fuel_sources: "Fuel index sources",
   llm_caps: "LLM spend caps", llm_enabled: "LLM switch", retention: "Retention policy", time_zone: "Time zone",
+  alert_snapshot_days: "Rate alert window", alert_escalation_hours: "Escalation alert threshold",
 };
 
 // ── the draft (what the inputs hold) ─────────────────────────────────────────────────────────────────────
@@ -149,6 +157,8 @@ export interface SettingsDraft {
     auto_purge: boolean;
   };
   time_zone: string;
+  alert_snapshot_days: string;
+  alert_escalation_hours: string;
 }
 
 /** A field's message, keyed by its path in the draft: "quote_currency", "margin_rules.2.value", "fuel_sources.0.series". */
@@ -262,6 +272,8 @@ export function draftFromDoc(doc: CompanySettingsDoc): SettingsDraft {
       auto_purge: doc.retention.auto_purge,
     },
     time_zone: doc.time_zone,
+    alert_snapshot_days: String(doc.alert_snapshot_days),
+    alert_escalation_hours: String(doc.alert_escalation_hours),
   };
 }
 
@@ -379,6 +391,11 @@ export function docFromDraft(d: SettingsDraft): { ok: true; doc: CompanySettings
   const validity = wholeNumber(d.quote_validity_days, 1, 90);
   if (validity === null) errors.quote_validity_days = "A whole number of days from 1 to 90.";
 
+  const alertDays = wholeNumber(d.alert_snapshot_days, 1, ALERT_DAYS_MAX);
+  if (alertDays === null) errors.alert_snapshot_days = `A whole number of days from 1 to ${ALERT_DAYS_MAX}.`;
+  const alertHours = wholeNumber(d.alert_escalation_hours, 1, ALERT_HOURS_MAX);
+  if (alertHours === null) errors.alert_escalation_hours = `A whole number of hours from 1 to ${ALERT_HOURS_MAX}.`;
+
   if (d.margin_rules.length > MAX_MARGIN_RULES) errors.margin_rules = `At most ${MAX_MARGIN_RULES} margin rules.`;
   const rules = d.margin_rules.map((r, i) => marginRule(r, `margin_rules.${i}`, errors));
   const ids = d.margin_rules.map((r) => r.id.trim());
@@ -461,6 +478,8 @@ export function docFromDraft(d: SettingsDraft): { ok: true; doc: CompanySettings
       llm_enabled: d.llm_enabled === true,
       retention: retention as CompanySettingsDoc["retention"],
       time_zone,
+      alert_snapshot_days: alertDays!,
+      alert_escalation_hours: alertHours!,
     },
   };
 }
@@ -486,7 +505,7 @@ export function draftFromJson(text: string): SettingsDraft | null {
     return null;
   }
   if (!obj(x)) return null;
-  if (!fields(x, ["quote_currency", "default_language", "terms_ref", "quote_validity_days", "fx_source", "time_zone"], str)) return null;
+  if (!fields(x, ["quote_currency", "default_language", "terms_ref", "quote_validity_days", "fx_source", "time_zone", "alert_snapshot_days", "alert_escalation_hours"], str)) return null;
   if (!strs(x.languages) || !bool(x.llm_enabled)) return null;
   const sc = x.show_carriers;
   if (!obj(sc) || !fields(sc, ["sea", "air", "road"], bool)) return null;
@@ -518,6 +537,8 @@ export function draftFromJson(text: string): SettingsDraft | null {
     llm_enabled: x.llm_enabled as boolean,
     retention: pick(ret, ["raw_mail_days", "non_quote_mail_days", "pseudonymise_after_days", "receipts_years", "commercial_years", "archive_of_record", "auto_purge"]),
     time_zone: x.time_zone as string,
+    alert_snapshot_days: x.alert_snapshot_days as string,
+    alert_escalation_hours: x.alert_escalation_hours as string,
   };
 }
 
@@ -564,7 +585,8 @@ export function docFromRow(row: Record<string, unknown>): CompanySettingsDoc | n
   const doc = Object.fromEntries(SETTINGS_KEYS.map((k) => [k, row[k]])) as unknown as CompanySettingsDoc;
   const ok = typeof doc.quote_currency === "string" && Array.isArray(doc.reply_languages) && (doc.terms_ref === null || typeof doc.terms_ref === "string")
     && obj(doc.show_carriers) && Array.isArray(doc.carrier_labels) && typeof doc.quote_validity_days === "number" && Array.isArray(doc.margin_rules) && typeof doc.fx_source === "string"
-    && obj(doc.fuel_sources) && obj(doc.llm_caps) && typeof doc.llm_enabled === "boolean" && obj(doc.retention) && typeof doc.time_zone === "string";
+    && obj(doc.fuel_sources) && obj(doc.llm_caps) && typeof doc.llm_enabled === "boolean" && obj(doc.retention) && typeof doc.time_zone === "string"
+    && typeof doc.alert_snapshot_days === "number" && typeof doc.alert_escalation_hours === "number";
   return ok ? doc : null;
 }
 

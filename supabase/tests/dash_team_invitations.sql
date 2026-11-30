@@ -112,7 +112,7 @@ insert into tm_email_cases values
   ('jane+quotes@acme.example', 'jane+quotes@acme.example'),
   (E'\tops@sub.acme.example\n', 'ops@sub.acme.example'),
   ('o''brien@acme.example', 'o''brien@acme.example'),
-  ('a@b.co', 'a@b.co'),
+  ('a@b.test', 'a@b.test'),
   ('x@xn--bcher-kva.example', 'x@xn--bcher-kva.example'),
   ('', null),
   ('no-at-sign', null),
@@ -132,7 +132,7 @@ insert into tm_email_cases values
   ('a@b..example', null),
   ('a@b.c', null),
   ('a@b.0c', null),
-  ('ops@acme.xn--p1ai', 'ops@acme.xn--p1ai'),
+  ('ops@sub-1.xn--bcher-kva.example', 'ops@sub-1.xn--bcher-kva.example'),
   ('ab@c', null);
 -- $end-cases$
 insert into tm_email_cases values (repeat('a', 64) || '@' || repeat('b', 63) || '.' || repeat('c', 63) || '.' || repeat('d', 59) || '.ex', null); -- 255 characters

@@ -106,7 +106,8 @@
 --     keyset-paged on (created_at, seq): p_before_at and p_before_seq together or neither. p_kinds: null or known kinds;
 --     p_actor: null, 'system' or a user id; p_from / p_to: local dates of the company (inclusive); p_limit 1–100. The SQL is
 --     built from fixed fragments for the filters given; every value is a bound parameter. Returns tz, items, next.
---     An item: seq, at, kind, actor {type, id, email}, request {id, subject (160)} or null, detail — per kind, allowlisted:
+--     An item: seq, at, kind, actor {type, id, email}, request {id, subject (160), archived} or null, detail — per kind,
+--     allowlisted:
 --       rerun {from}; escalated {reason (a code)}; rate_import_activated {import_id, mapping_id, snapshots (a count)};
 --       rate_import_rejected {import_id, mapping_id, reason (the reviewer's words, 200)}; settings_updated {version_from,
 --       version_to, changed (known setting names)}; role_changed {member {id, email}, from, to}; member_removed /
@@ -1016,10 +1017,10 @@ begin
            'seq', (r ->> 'seq')::bigint, 'at', r -> 'created_at', 'kind', r ->> 'kind',
            'actor', jsonb_build_object('type', r ->> 'actor_type', 'id', r -> 'actor_uid',
                                        'email', case when r ->> 'actor_type' = 'user' then r -> 'actor_email' end),
-           'request', case when r ->> 'request_id' is not null then jsonb_build_object(
-                        'id', r -> 'request_id',
-                        'subject', (select to_jsonb(left(q.subject, 160)) from public.quote_requests q
-                                     where q.id = (r ->> 'request_id')::uuid and q.tenant_id = v_tenant)) end,
+           'request', case when r ->> 'request_id' is not null then jsonb_build_object('id', r -> 'request_id')
+                        || coalesce((select jsonb_build_object('subject', left(q.subject, 160), 'archived', q.archived_at is not null)
+                                       from public.quote_requests q where q.id = (r ->> 'request_id')::uuid and q.tenant_id = v_tenant),
+                                    '{"subject": null, "archived": false}'::jsonb) end,
            'detail', public.activity_detail(v_tenant, r ->> 'kind', r -> 'detail', v_role = 'owner'))
          order by x.o), '[]'::jsonb)
     into v_items
