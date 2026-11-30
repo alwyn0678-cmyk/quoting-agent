@@ -206,7 +206,13 @@ for (const entry of ingestIndex.walkthroughs) {
     const col = html.indexOf('class="ri-sheet-col"');
     expect(col > html.indexOf('id="sheet"') && html.indexOf("<table class=\"sheet\"", col) > col && html.indexOf("<table class=\"sheet\"", col) < html.indexOf('class="markers"'), `ingest ${w.id}: the sheet in its column, between step 1's head and its quirks`);
   }
-  for (const row of w.sheet.rows) for (const c of row) if (c && c.v !== "") has(c.v, `sheet cell "${c.v}"`);
+  // Every sheet of the workbook, hidden ones too, renders every cell as sent, under its own tab.
+  expect(w.sheets.length === w.file.sheets, `ingest ${w.id}: every sheet of the workbook is shown`);
+  for (const g of w.sheets) {
+    for (const row of g.rows) for (const c of row) if (c && c.v !== "") has(c.v, `${g.name} cell "${c.v}"`);
+    expect(new RegExp(`role="tab"[^>]*>(?:(?!</button>).)*${esc(g.name).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`).test(html), `ingest ${w.id}: a tab for ${g.name}`);
+    if (g.hidden) has(`Sheet ${g.name} (hidden in the workbook)`, `${g.name} captioned as hidden`);
+  }
   for (const m of w.markers) {
     has(m.title, `quirk ${m.n} title`);
     expect(html.includes(`>${m.n}</span><span class="sr-only">(quirk ${m.n})</span>`), `ingest ${w.id}: quirk ${m.n} numbered on the grid`);

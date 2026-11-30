@@ -20,12 +20,13 @@ text, self-hosted WOFF2 (Latin subset, SIL OFL; see NOTICE); codes and cells use
   pipeline. Hovering or focusing an extracted value highlights its verbatim words in the email (`src/brush.ts`: exact
   substrings only, never fuzzy).
   `?example=<id>` deep-links a run; an old `?example=…#examples` link to the home page redirects here.
-- **Rate import** (`rate-import/`): golden sheet G03 (`evals/ingest/G03`, a German forwarder's FCL buy sheet)
-  through the real `packages/rates` import, offline, in six steps: the sheet as sent with its quirks numbered; the
-  saved mapping; the importer's issues and the row reconciliation; the change report against a previous quarter;
-  activation and what the database enforces; and a quote whose receipt traces option 1's freight to cell
-  `FCL Q1!I9`. From 1100 px the sheet stays in view beside the steps; below that, a reference opens an inline
-  excerpt of the sheet's own cells (`src/excerpt.ts`).
+- **Rate import** (`rate-import/`): golden sheet G10 (`evals/ingest/G10`, a Durban forwarder's export workbook from
+  its carrier: an FCL and an LCL tariff on two tabs, a read-me tab and a hidden sheet of old rates) through the real
+  `packages/rates` import, offline, in six steps: the workbook as sent, every tab of it, with its quirks numbered;
+  the saved mapping; the importer's issues and the row reconciliation; the change report against a previous
+  quarter; activation and what the database enforces; and a quote whose receipt traces option 1's freight to cell
+  `FCL ZADUR!D9`. From 1100 px the sheet stays in view beside the steps, and a reference opens its own tab; below
+  that, a reference opens an inline excerpt of the sheet's own cells (`src/excerpt.ts`).
 - **Docs** (`docs/<slug>/`): the case study, architecture, evals and assumptions, rendered from `docs/*.md` at build
   time (`scripts/docs.ts`, `marked`). Links to other documents stay on the site; `docs/AUDIT_LOG.md` is never a
   page here: while the repository is public its mentions link to the file on GitHub, else they are plain text.
@@ -49,8 +50,8 @@ golden-set expectation. Only the customer-facing projection is exported: no buy 
 hashes (tested in `scripts/build-demo-data.test.ts`). The terminal recording (`scripts/demo/terminal.ts`) runs the
 CLI's entry point without the .env file, in an environment holding only PATH, HOME and the replay settings.
 
-The walkthrough is built by `scripts/demo/ingest.ts` into `public/data/ingest/`. G03 is a buy sheet: its rates
-appear only in the sheet grid, as the carrier's own input. The change report carries Δ% and cells, never amounts;
+The walkthrough is built by `scripts/demo/ingest.ts` into `public/data/ingest/`. G10 is a buy workbook: its rates
+appear only in the sheet grids, as the carrier's own input. The change report carries Δ% and cells, never amounts;
 the quote is totals-only. The product shots crop out the dashboard's import diff, which lists buy rates.
 
 ## Run the site locally

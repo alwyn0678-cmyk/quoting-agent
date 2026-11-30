@@ -323,8 +323,13 @@ export interface SheetCell {
 
 export interface SheetGrid {
   name: string;
+  /** Hidden in the workbook (the importer reports it, and never reads its rows). */
+  hidden: boolean;
   /** Row 1 first, column A first; null = an empty cell. */
   rows: (SheetCell | null)[][];
+  /** The columns that name a data row (carrier, from, to, equipment), as the mapping declares them; [] on a
+   *  sheet the mapping reads no table from. */
+  key_cols: string[];
   hidden_cols: string[];
   hidden_rows: number[];
   merges: string[];
@@ -414,7 +419,8 @@ export interface IngestActivation {
   after_acknowledgement: "blocked" | "needs_acknowledgement" | "ready";
   /** What activation supersedes, by the database's rule: the active snapshots of the same mapping id. */
   supersedes: { label: string; from: string; cause: string } | null;
-  snapshot: { version: string; mapping: string; lines: number; valid_from: string; valid_to: string } | null;
+  /** One snapshot per tariff the import carries. */
+  snapshots: { tariff: string; mode: string; version: string; mapping: string; lines: number; valid_from: string; valid_to: string }[];
 }
 
 /** One quote line traced back to the sheet: the charge, the cells it was read from, what it includes. */
@@ -468,7 +474,8 @@ export interface IngestWalkthrough {
   tenant: { name: string; city: string };
   file: { name: string; bytes: number; sheets: number };
   as_of: string;
-  sheet: SheetGrid;
+  /** Every sheet of the workbook, in its order (hidden ones too): the carrier's input, as sent. */
+  sheets: SheetGrid[];
   markers: SheetMarker[];
   /** The saved mapping file's lines with their line numbers; comment lines are left out. */
   mapping: { id: string; version: number; fingerprint: string; price_kind: string; lines: { n: number; text: string }[] };

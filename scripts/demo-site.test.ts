@@ -368,50 +368,69 @@ describe("demo site — brushing", () => {
 // --- The walkthrough's inline row excerpt (below 1100 px a cell reference opens it in place) --------------
 
 describe("demo site — row excerpts", () => {
-  const w = JSON.parse(readFileSync(join(DATA, "ingest/g03.json"), "utf8")) as IngestWalkthrough;
-  const cellAt = (ref: string) => {
-    const m = /^([A-Z]+)(\d+)$/.exec(ref.slice(ref.indexOf("!") + 1))!;
+  const w = JSON.parse(readFileSync(join(DATA, "ingest/g10.json"), "utf8")) as IngestWalkthrough;
+  const sheetOf = (ref: string) => w.sheets.find((s) => s.name === ref.slice(0, ref.indexOf("!")))!;
+  const cellAt = (sheet: string, ref: string) => {
+    const m = /^([A-Z]+)(\d+)$/.exec(ref)!;
     const col = [...m[1]!].reduce((n, ch) => n * 26 + ch.charCodeAt(0) - 64, 0);
-    return w.sheet.rows[Number(m[2]) - 1]?.[col - 1] ?? null;
+    return w.sheets.find((s) => s.name === sheet)!.rows[Number(m[2]) - 1]?.[col - 1] ?? null;
   };
-  // Every cell reference the walkthrough makes outside the sheet itself.
-  const refs = [...new Set(JSON.stringify({ ...w, sheet: null }).match(/FCL Q1![A-Z]+\d+/g) ?? [])];
+  // Every cell reference the walkthrough makes outside the sheets themselves, on any of the workbook's tabs.
+  const names = w.sheets.map((s) => s.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  const refs = [...new Set(JSON.stringify({ ...w, sheets: null }).match(new RegExp(`(?:${names.join("|")})![A-Z]+\\d+`, "g")) ?? [])];
 
-  it("finds the walkthrough's cell references", () => {
+  it("finds the walkthrough's cell references, on more than one tab", () => {
     expect(refs.length).toBeGreaterThan(10);
-    expect(refs).toContain("FCL Q1!I9");
+    expect(refs).toContain("FCL ZADUR!D9");
+    expect(refs).toContain("LCL ZADUR!C5");
+    expect(refs).toContain("Old rates (do not use)!A1");
   });
 
   it.each(refs)("%s: the excerpt is the sheet's own cells, as sent, with the referenced one marked", (ref) => {
     const ex = rowExcerpt(w, ref);
+    const g = sheetOf(ref);
     const local = ref.slice(ref.indexOf("!") + 1);
+    expect(ex.sheet).toBe(g.name);
     expect(ex.row).toBe(Number(/\d+$/.exec(local)![0]));
     expect(ex.cells.filter((c) => c.target).map((c) => c.ref)).toEqual([local]);
     for (const c of ex.cells) {
-      const own = cellAt(c.ref);
+      const own = cellAt(g.name, c.ref);
       expect({ v: c.v, k: c.k }, c.ref).toEqual(own ? { v: own.v, k: own.k } : { v: "", k: "empty" });
       expect(/\d+$/.exec(c.ref)![0]).toBe(String(ex.row));
-      // A hidden column (the carrier's internal costs) appears only when it is the cell referenced.
-      if (w.sheet.hidden_cols.includes(c.col)) expect(c.target, c.ref).toBe(true);
+      // A hidden column, and any cell of a hidden sheet, appears only when it is the cell referenced.
+      if (g.hidden || g.hidden_cols.includes(c.col)) expect(c.target, c.ref).toBe(true);
     }
   });
 
-  it("a data row shows the columns that name it (carrier, from, to), headed as the sheet heads them", () => {
-    const ex = rowExcerpt(w, "FCL Q1!I9");
-    expect(ex.cells.map((c) => [c.col, c.head, c.v])).toEqual([
-      ["A", "Carrier", "Hanse Ocean Carriers"],
-      ["B", "POL", "Hamburg"],
-      ["C", "POD", "CNSHA"],
-      ["I", "40HC", "2990"],
+  it("a data row shows the columns that name it (from, to, equipment), headed as its own tab heads them", () => {
+    expect(rowExcerpt(w, "FCL ZADUR!D9").cells.map((c) => [c.col, c.head, c.v])).toEqual([
+      ["A", "POL", "Durban"],
+      ["B", "POD", "Shanghai"],
+      ["C", "Equipment", "40HC"],
+      ["D", "Ocean USD", "2325"],
     ]);
-    // The header row and the merged note row show only the cell itself.
-    expect(rowExcerpt(w, "FCL Q1!K5").cells.map((c) => c.ref)).toEqual(["K5"]);
-    // A merged row is one cell across the sheet: it takes no column heading.
-    expect(rowExcerpt(w, "FCL Q1!A14").cells.map((c) => [c.ref, c.head])).toEqual([["A14", ""]]);
-    // A row reference (a reconciliation row) shows the naming columns only.
-    expect(rowExcerpt(w, 15).cells.map((c) => c.ref)).toEqual(["A15", "B15", "C15"]);
+    // On the LCL tab a row is named by its ends alone.
+    expect(rowExcerpt(w, "LCL ZADUR!F4").cells.map((c) => [c.col, c.head, c.v])).toEqual([
+      ["A", "POL", "Durban"],
+      ["B", "POD", "Rotterdam"],
+      ["F", "Valid from", "01.12.2026"],
+    ]);
+    // The header row shows only the cell itself.
+    expect(rowExcerpt(w, "FCL ZADUR!D3").cells.map((c) => c.ref)).toEqual(["D3"]);
+    // A tab the mapping reads no table from (the hidden sheet, the read-me) shows only the cell, with no heading.
+    expect(rowExcerpt(w, "Old rates (do not use)!A1").cells.map((c) => [c.ref, c.head])).toEqual([["A1", ""]]);
+    expect(rowExcerpt(w, "Read me!A1").cells.map((c) => [c.ref, c.head])).toEqual([["A1", ""]]);
+    // A merged row is one cell across the sheet: it shows the cell alone and takes no column heading.
+    const merged: IngestWalkthrough = { ...w, sheets: w.sheets.map((s, i) => (i === 0 ? { ...s, merges: ["A8:G8"] } : s)) };
+    expect(rowExcerpt(merged, "FCL ZADUR!A8").cells.map((c) => [c.ref, c.head])).toEqual([["A8", ""]]);
+    // A row reference (a reconciliation row) shows the naming columns of its own tab only.
+    expect(rowExcerpt(w, { sheet: "FCL ZADUR", row: 9 }).cells.map((c) => c.ref)).toEqual(["A9", "B9", "C9"]);
+    expect(rowExcerpt(w, { sheet: "LCL ZADUR", row: 6 }).cells.map((c) => c.ref)).toEqual(["A6", "B6"]);
+    // A reference to no sheet of the workbook shows nothing.
+    expect(rowExcerpt(w, "Nowhere!A1").cells).toEqual([]);
   });
 });
+
 
 // --- The share card (og:image), generated at build time from the exported hero trace ---------------------
 

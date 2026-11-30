@@ -1,0 +1,1292 @@
+{
+  "version": 1,
+  "id": "g10",
+  "tab": "Export workbook",
+  "title": "From a carrier’s spreadsheet to a priced quote",
+  "hook": "A Durban forwarder’s export workbook from its carrier: FCL and LCL rates on two tabs, currencies only in the headers, Excel dates beside typed ones, a read-me tab and a hidden sheet of old rates — read by a saved mapping, checked, diffed, activated by a person, and priced, with every quote line traced back to its cell.",
+  "golden": {
+    "id": "G10",
+    "title": "One workbook, two tariffs (FCL and LCL), a read-me and a hidden sheet of old rates",
+    "quirks": "several tabs and tariffs per workbook, currencies in the headers (\"Ocean USD\", \"THC ZAR\") and in a column, Excel date cells beside text dates, a \"Read me\" tab, a hidden sheet of 2025 rates"
+  },
+  "tenant": {
+    "name": "Kopjeveld Freight (Pty) Ltd",
+    "city": "Durban"
+  },
+  "file": {
+    "name": "kopjeveld-durban.xlsx",
+    "bytes": 9126,
+    "sheets": 4
+  },
+  "as_of": "2026-11-27",
+  "sheets": [
+    {
+      "name": "FCL ZADUR",
+      "hidden": false,
+      "rows": [
+        [
+          {
+            "v": "Cape Meridian Shipping — Durban export, FCL",
+            "k": "text"
+          },
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          {
+            "v": "POL",
+            "k": "text"
+          },
+          {
+            "v": "POD",
+            "k": "text"
+          },
+          {
+            "v": "Equipment",
+            "k": "text"
+          },
+          {
+            "v": "Ocean USD",
+            "k": "text"
+          },
+          {
+            "v": "THC ZAR",
+            "k": "text"
+          },
+          {
+            "v": "Valid from",
+            "k": "text"
+          },
+          {
+            "v": "Valid to",
+            "k": "text"
+          }
+        ],
+        [
+          {
+            "v": "Durban",
+            "k": "text"
+          },
+          {
+            "v": "Rotterdam",
+            "k": "text"
+          },
+          {
+            "v": "20DC",
+            "k": "text"
+          },
+          {
+            "v": "1350",
+            "k": "number"
+          },
+          {
+            "v": "4850",
+            "k": "number"
+          },
+          {
+            "v": "2026-12-01",
+            "k": "date"
+          },
+          {
+            "v": "2027-03-31",
+            "k": "date"
+          }
+        ],
+        [
+          {
+            "v": "Durban",
+            "k": "text"
+          },
+          {
+            "v": "Rotterdam",
+            "k": "text"
+          },
+          {
+            "v": "40DC",
+            "k": "text"
+          },
+          {
+            "v": "2225",
+            "k": "number"
+          },
+          {
+            "v": "6950",
+            "k": "number"
+          },
+          {
+            "v": "2026-12-01",
+            "k": "date"
+          },
+          {
+            "v": "2027-03-31",
+            "k": "date"
+          }
+        ],
+        [
+          {
+            "v": "Durban",
+            "k": "text"
+          },
+          {
+            "v": "Rotterdam",
+            "k": "text"
+          },
+          {
+            "v": "40HC",
+            "k": "text"
+          },
+          {
+            "v": "2350",
+            "k": "number"
+          },
+          {
+            "v": "6950",
+            "k": "number"
+          },
+          {
+            "v": "2026-12-01",
+            "k": "date"
+          },
+          {
+            "v": "2027-03-31",
+            "k": "date"
+          }
+        ],
+        [
+          {
+            "v": "Durban",
+            "k": "text"
+          },
+          {
+            "v": "Shanghai",
+            "k": "text"
+          },
+          {
+            "v": "20DC",
+            "k": "text"
+          },
+          {
+            "v": "1500",
+            "k": "number"
+          },
+          {
+            "v": "4850",
+            "k": "number"
+          },
+          {
+            "v": "2026-12-01",
+            "k": "date"
+          },
+          {
+            "v": "2027-03-31",
+            "k": "date"
+          }
+        ],
+        [
+          {
+            "v": "Durban",
+            "k": "text"
+          },
+          {
+            "v": "Shanghai",
+            "k": "text"
+          },
+          {
+            "v": "40DC",
+            "k": "text"
+          },
+          {
+            "v": "2225",
+            "k": "number"
+          },
+          {
+            "v": "6950",
+            "k": "number"
+          },
+          {
+            "v": "2026-12-01",
+            "k": "date"
+          },
+          {
+            "v": "2027-03-31",
+            "k": "date"
+          }
+        ],
+        [
+          {
+            "v": "Durban",
+            "k": "text"
+          },
+          {
+            "v": "Shanghai",
+            "k": "text"
+          },
+          {
+            "v": "40HC",
+            "k": "text"
+          },
+          {
+            "v": "2325",
+            "k": "number"
+          },
+          {
+            "v": "6950",
+            "k": "number"
+          },
+          {
+            "v": "2026-12-01",
+            "k": "date"
+          },
+          {
+            "v": "2027-03-31",
+            "k": "date"
+          }
+        ]
+      ],
+      "key_cols": [
+        "A",
+        "B",
+        "C"
+      ],
+      "hidden_cols": [],
+      "hidden_rows": [],
+      "merges": []
+    },
+    {
+      "name": "LCL ZADUR",
+      "hidden": false,
+      "rows": [
+        [
+          {
+            "v": "Cape Meridian Shipping — Durban export, LCL",
+            "k": "text"
+          },
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          {
+            "v": "POL",
+            "k": "text"
+          },
+          {
+            "v": "POD",
+            "k": "text"
+          },
+          {
+            "v": "Rate W/M",
+            "k": "text"
+          },
+          {
+            "v": "Min",
+            "k": "text"
+          },
+          {
+            "v": "Currency",
+            "k": "text"
+          },
+          {
+            "v": "Valid from",
+            "k": "text"
+          },
+          {
+            "v": "Valid to",
+            "k": "text"
+          }
+        ],
+        [
+          {
+            "v": "Durban",
+            "k": "text"
+          },
+          {
+            "v": "Rotterdam",
+            "k": "text"
+          },
+          {
+            "v": "61",
+            "k": "number"
+          },
+          {
+            "v": "USD 55",
+            "k": "text"
+          },
+          {
+            "v": "USD",
+            "k": "text"
+          },
+          {
+            "v": "01.12.2026",
+            "k": "text"
+          },
+          {
+            "v": "31.03.2027",
+            "k": "text"
+          }
+        ],
+        [
+          {
+            "v": "Durban",
+            "k": "text"
+          },
+          {
+            "v": "Hamburg",
+            "k": "text"
+          },
+          {
+            "v": "56",
+            "k": "number"
+          },
+          {
+            "v": "USD 85",
+            "k": "text"
+          },
+          {
+            "v": "USD",
+            "k": "text"
+          },
+          {
+            "v": "01.12.2026",
+            "k": "text"
+          },
+          {
+            "v": "31.03.2027",
+            "k": "text"
+          }
+        ],
+        [
+          {
+            "v": "Durban",
+            "k": "text"
+          },
+          {
+            "v": "Singapore",
+            "k": "text"
+          },
+          {
+            "v": "83",
+            "k": "number"
+          },
+          {
+            "v": "USD 55",
+            "k": "text"
+          },
+          {
+            "v": "USD",
+            "k": "text"
+          },
+          {
+            "v": "01.12.2026",
+            "k": "text"
+          },
+          {
+            "v": "31.03.2027",
+            "k": "text"
+          }
+        ],
+        [
+          {
+            "v": "Durban",
+            "k": "text"
+          },
+          {
+            "v": "Shanghai",
+            "k": "text"
+          },
+          {
+            "v": "67",
+            "k": "number"
+          },
+          {
+            "v": "USD 65",
+            "k": "text"
+          },
+          {
+            "v": "USD",
+            "k": "text"
+          },
+          {
+            "v": "01.12.2026",
+            "k": "text"
+          },
+          {
+            "v": "31.03.2027",
+            "k": "text"
+          }
+        ]
+      ],
+      "key_cols": [
+        "A",
+        "B"
+      ],
+      "hidden_cols": [],
+      "hidden_rows": [],
+      "merges": []
+    },
+    {
+      "name": "Read me",
+      "hidden": false,
+      "rows": [
+        [
+          {
+            "v": "How to read this workbook: FCL and LCL export rates ex Durban, per container and per W/M.",
+            "k": "text"
+          }
+        ],
+        [
+          {
+            "v": "Rates are subject to space and equipment availability.",
+            "k": "text"
+          }
+        ]
+      ],
+      "key_cols": [],
+      "hidden_cols": [],
+      "hidden_rows": [],
+      "merges": []
+    },
+    {
+      "name": "Old rates (do not use)",
+      "hidden": true,
+      "rows": [
+        [
+          {
+            "v": "POL",
+            "k": "text"
+          },
+          {
+            "v": "POD",
+            "k": "text"
+          },
+          {
+            "v": "Equipment",
+            "k": "text"
+          },
+          {
+            "v": "Ocean USD",
+            "k": "text"
+          },
+          {
+            "v": "Valid from",
+            "k": "text"
+          },
+          {
+            "v": "Valid to",
+            "k": "text"
+          }
+        ],
+        [
+          {
+            "v": "Durban",
+            "k": "text"
+          },
+          {
+            "v": "Rotterdam",
+            "k": "text"
+          },
+          {
+            "v": "20DC",
+            "k": "text"
+          },
+          {
+            "v": "1980",
+            "k": "number"
+          },
+          {
+            "v": "01.01.2025",
+            "k": "text"
+          },
+          {
+            "v": "31.03.2025",
+            "k": "text"
+          }
+        ],
+        [
+          {
+            "v": "Durban",
+            "k": "text"
+          },
+          {
+            "v": "Shanghai",
+            "k": "text"
+          },
+          {
+            "v": "40HC",
+            "k": "text"
+          },
+          {
+            "v": "2450",
+            "k": "number"
+          },
+          {
+            "v": "01.01.2025",
+            "k": "text"
+          },
+          {
+            "v": "31.03.2025",
+            "k": "text"
+          }
+        ]
+      ],
+      "key_cols": [],
+      "hidden_cols": [],
+      "hidden_rows": [],
+      "merges": []
+    }
+  ],
+  "markers": [
+    {
+      "n": 1,
+      "catalogue": "M3",
+      "title": "Two tabs, two tariffs, one upload",
+      "body": "“Cape Meridian Shipping — Durban export, FCL” and “Cape Meridian Shipping — Durban export, LCL”: each tab is its own table, and the mapping gives each its own tariff: kopjeveld-fcl-zadur, priced per container, and kopjeveld-lcl-zadur, priced per W/M. The titles above the headers are ignored, each with a reason.",
+      "cells": [
+        "FCL ZADUR!A1",
+        "LCL ZADUR!A1"
+      ],
+      "code": null,
+      "mapping_lines": [
+        12,
+        25,
+        40,
+        41
+      ]
+    },
+    {
+      "n": 2,
+      "catalogue": "M4",
+      "title": "The currencies are only in the headers",
+      "body": "The ocean freight’s currency appears only in its header, “Ocean USD”: the mapping reads it out of D3 with a pattern. Terminal handling is in another currency, “THC ZAR”, so that charge declares ZAR itself. A cell naming another currency would block as a conflict.",
+      "cells": [
+        "FCL ZADUR!D3",
+        "FCL ZADUR!E3"
+      ],
+      "code": null,
+      "mapping_lines": [
+        12,
+        23
+      ]
+    },
+    {
+      "n": 3,
+      "catalogue": "M8",
+      "title": "Excel dates on one tab, typed dates on the other",
+      "body": "On FCL ZADUR the validity cells are Excel date cells (F4 is the date 2026-12-01); on LCL ZADUR they are typed text, “01.12.2026”. The mapping declares the day-first order of the typed ones; a typed date in an order it does not declare blocks the import.",
+      "cells": [
+        "FCL ZADUR!F4",
+        "FCL ZADUR!G4",
+        "FCL ZADUR!F5",
+        "FCL ZADUR!G5",
+        "FCL ZADUR!F6",
+        "FCL ZADUR!G6",
+        "FCL ZADUR!F7",
+        "FCL ZADUR!G7",
+        "FCL ZADUR!F8",
+        "FCL ZADUR!G8",
+        "FCL ZADUR!F9",
+        "FCL ZADUR!G9",
+        "LCL ZADUR!F4",
+        "LCL ZADUR!G4",
+        "LCL ZADUR!F5",
+        "LCL ZADUR!G5",
+        "LCL ZADUR!F6",
+        "LCL ZADUR!G6",
+        "LCL ZADUR!F7",
+        "LCL ZADUR!G7"
+      ],
+      "code": null,
+      "mapping_lines": [
+        19,
+        20,
+        32,
+        33
+      ]
+    },
+    {
+      "n": 4,
+      "catalogue": "M4",
+      "title": "A minimum typed with its currency",
+      "body": "The LCL minimum is text with a currency in front of the amount, beside a “Currency” column. The mapping reads the amount; a minimum in a different currency from its rate blocks the row as a conflict.",
+      "cells": [
+        "LCL ZADUR!D4",
+        "LCL ZADUR!D5",
+        "LCL ZADUR!D6",
+        "LCL ZADUR!D7"
+      ],
+      "code": null,
+      "mapping_lines": [
+        31,
+        34
+      ]
+    },
+    {
+      "n": 5,
+      "catalogue": "M3",
+      "title": "A read-me tab",
+      "body": "Instructions, not rates. The mapping ignores the tab with a reason, so it yields no rows and raises nothing. A tab with content that the mapping does not mention would be reported.",
+      "cells": [
+        "Read me!A1"
+      ],
+      "code": null,
+      "mapping_lines": [
+        37
+      ]
+    },
+    {
+      "n": 6,
+      "catalogue": "M13",
+      "title": "A hidden sheet of old rates",
+      "body": "“Old rates (do not use)” is hidden in the workbook and holds rates for 2025. The mapping ignores it with a reason, and the import still reports it: nothing hidden is dropped silently.",
+      "cells": [
+        "Old rates (do not use)!A1"
+      ],
+      "code": "INGEST_HIDDEN_SHEET_IGNORED",
+      "mapping_lines": [
+        38
+      ]
+    }
+  ],
+  "mapping": {
+    "id": "kopjeveld/durban-export",
+    "version": 1,
+    "fingerprint": "d4dfeb6bdedce2d4d8d22082698f0ed9a23a1dff269320fa7e41e9d7d974bb3f",
+    "price_kind": "BUY",
+    "lines": [
+      {
+        "n": 2,
+        "text": "mapping: kopjeveld/durban-export"
+      },
+      {
+        "n": 3,
+        "text": "version: 1"
+      },
+      {
+        "n": 4,
+        "text": "match: { file: [xlsx], sheet: \"ZADUR$\", header_contains: [POL, POD, Valid from] }"
+      },
+      {
+        "n": 5,
+        "text": "tariff:"
+      },
+      {
+        "n": 6,
+        "text": "  mode: FCL"
+      },
+      {
+        "n": 7,
+        "text": "  price_kind: BUY"
+      },
+      {
+        "n": 8,
+        "text": "  carrier: { const: Cape Meridian Shipping }"
+      },
+      {
+        "n": 9,
+        "text": "  validity: { from: { column: valid_from }, to: { column: valid_to } }"
+      },
+      {
+        "n": 10,
+        "text": "tables:"
+      },
+      {
+        "n": 11,
+        "text": "  - sheet: FCL ZADUR"
+      },
+      {
+        "n": 12,
+        "text": "    tariff: { id: kopjeveld-fcl-zadur, mode: FCL, currency: { cell: D3, pattern: \"Ocean ([A-Z]{3})\" } }"
+      },
+      {
+        "n": 13,
+        "text": "    header_rows: [3]"
+      },
+      {
+        "n": 14,
+        "text": "    data: { start_row: 4, stop: { blank_rows: 1 } }"
+      },
+      {
+        "n": 15,
+        "text": "    columns:"
+      },
+      {
+        "n": 16,
+        "text": "      origin: { header: POL, parse: place }"
+      },
+      {
+        "n": 17,
+        "text": "      destination: { header: POD, parse: place }"
+      },
+      {
+        "n": 18,
+        "text": "      equipment: { header: Equipment, parse: equipment }"
+      },
+      {
+        "n": 19,
+        "text": "      valid_from: { header: Valid from, parse: { date: [DMY] } }"
+      },
+      {
+        "n": 20,
+        "text": "      valid_to: { header: Valid to, parse: { date: [DMY] } }"
+      },
+      {
+        "n": 21,
+        "text": "    freight: { header: Ocean USD, charge: { code: OF, category: FREIGHT, basis: PER_CONTAINER, description: Ocean freight } }"
+      },
+      {
+        "n": 22,
+        "text": "    charges:"
+      },
+      {
+        "n": 23,
+        "text": "      - { header: THC ZAR, code: THC, category: LOCAL, basis: PER_CONTAINER, currency: ZAR, description: Origin terminal handling }"
+      },
+      {
+        "n": 24,
+        "text": "  - sheet: LCL ZADUR"
+      },
+      {
+        "n": 25,
+        "text": "    tariff: { id: kopjeveld-lcl-zadur, mode: LCL }"
+      },
+      {
+        "n": 26,
+        "text": "    header_rows: [3]"
+      },
+      {
+        "n": 27,
+        "text": "    data: { start_row: 4, stop: { blank_rows: 1 } }"
+      },
+      {
+        "n": 28,
+        "text": "    columns:"
+      },
+      {
+        "n": 29,
+        "text": "      origin: { header: POL, parse: place }"
+      },
+      {
+        "n": 30,
+        "text": "      destination: { header: POD, parse: place }"
+      },
+      {
+        "n": 31,
+        "text": "      currency: { header: Currency }"
+      },
+      {
+        "n": 32,
+        "text": "      valid_from: { header: Valid from, parse: { date: [DMY] } }"
+      },
+      {
+        "n": 33,
+        "text": "      valid_to: { header: Valid to, parse: { date: [DMY] } }"
+      },
+      {
+        "n": 34,
+        "text": "    freight: { header: Rate W/M, min: { header: Min }, charge: { code: OF, category: FREIGHT, basis: PER_WM, description: LCL ocean freight } }"
+      },
+      {
+        "n": 35,
+        "text": "numbers: { decimal: \".\", thousands: \",\" }"
+      },
+      {
+        "n": 36,
+        "text": "ignore_sheets:"
+      },
+      {
+        "n": 37,
+        "text": "  - { sheet: Read me, reason: instructions }"
+      },
+      {
+        "n": 38,
+        "text": "  - { sheet: Old rates (do not use), reason: superseded 2025 rates }"
+      },
+      {
+        "n": 39,
+        "text": "ignore_cells:"
+      },
+      {
+        "n": 40,
+        "text": "  - { sheet: FCL ZADUR, range: A1, reason: title }"
+      },
+      {
+        "n": 41,
+        "text": "  - { sheet: LCL ZADUR, range: A1, reason: title }"
+      }
+    ]
+  },
+  "issues": [
+    {
+      "code": "INGEST_HIDDEN_SHEET_IGNORED",
+      "severity": "warn",
+      "label": "Hidden sheet ignored",
+      "message": "hidden sheet 'Old rates (do not use)' is not imported (superseded 2025 rates)",
+      "cell": "Old rates (do not use)!A1"
+    }
+  ],
+  "reconciliation": [
+    {
+      "sheet": "FCL ZADUR",
+      "data_rows": 6,
+      "mapped": 6,
+      "skipped": 0,
+      "rejected": 0,
+      "lines": 6,
+      "skipped_by_reason": {},
+      "rejected_by_code": {},
+      "balanced": true,
+      "rows": [
+        {
+          "row": 4,
+          "status": "MAPPED",
+          "lines": 1,
+          "reason": null
+        },
+        {
+          "row": 5,
+          "status": "MAPPED",
+          "lines": 1,
+          "reason": null
+        },
+        {
+          "row": 6,
+          "status": "MAPPED",
+          "lines": 1,
+          "reason": null
+        },
+        {
+          "row": 7,
+          "status": "MAPPED",
+          "lines": 1,
+          "reason": null
+        },
+        {
+          "row": 8,
+          "status": "MAPPED",
+          "lines": 1,
+          "reason": null
+        },
+        {
+          "row": 9,
+          "status": "MAPPED",
+          "lines": 1,
+          "reason": null
+        }
+      ]
+    },
+    {
+      "sheet": "LCL ZADUR",
+      "data_rows": 4,
+      "mapped": 4,
+      "skipped": 0,
+      "rejected": 0,
+      "lines": 4,
+      "skipped_by_reason": {},
+      "rejected_by_code": {},
+      "balanced": true,
+      "rows": [
+        {
+          "row": 4,
+          "status": "MAPPED",
+          "lines": 1,
+          "reason": null
+        },
+        {
+          "row": 5,
+          "status": "MAPPED",
+          "lines": 1,
+          "reason": null
+        },
+        {
+          "row": 6,
+          "status": "MAPPED",
+          "lines": 1,
+          "reason": null
+        },
+        {
+          "row": 7,
+          "status": "MAPPED",
+          "lines": 1,
+          "reason": null
+        }
+      ]
+    }
+  ],
+  "change": {
+    "previous": {
+      "label": "Sep–Nov 2026",
+      "file": "kopjeveld-durban-sep-nov-2026.xlsx",
+      "valid_from": "2026-09-01",
+      "valid_to": "2026-11-30",
+      "mapping": "kopjeveld/durban-export@1",
+      "lines": 11
+    },
+    "current": {
+      "version": "m1-f2665ca8ea72",
+      "lines": 10
+    },
+    "counts": {
+      "ADDED": 1,
+      "REMOVED": 4,
+      "CHANGED": 6,
+      "VALIDITY_ONLY": 9,
+      "UNCHANGED": 0
+    },
+    "rows": [
+      {
+        "bucket": "CHANGED",
+        "carrier": "Cape Meridian Shipping",
+        "origin": "Durban (ZADUR)",
+        "destination": "Shanghai (CNSHA)",
+        "equipment": "20' standard",
+        "charge": "OF",
+        "delta_pct": "+30.43",
+        "cell": "FCL ZADUR!D7"
+      },
+      {
+        "bucket": "CHANGED",
+        "carrier": "Cape Meridian Shipping",
+        "origin": "Durban (ZADUR)",
+        "destination": "Hamburg (DEHAM)",
+        "equipment": "",
+        "charge": "OF",
+        "delta_pct": "+7.69",
+        "cell": "LCL ZADUR!C5"
+      },
+      {
+        "bucket": "CHANGED",
+        "carrier": "Cape Meridian Shipping",
+        "origin": "Durban (ZADUR)",
+        "destination": "Shanghai (CNSHA)",
+        "equipment": "20' standard",
+        "charge": "THC",
+        "delta_pct": "+4.3",
+        "cell": "FCL ZADUR!E7"
+      },
+      {
+        "bucket": "CHANGED",
+        "carrier": "Cape Meridian Shipping",
+        "origin": "Durban (ZADUR)",
+        "destination": "Rotterdam (NLRTM)",
+        "equipment": "20' standard",
+        "charge": "THC",
+        "delta_pct": "+4.3",
+        "cell": "FCL ZADUR!E4"
+      },
+      {
+        "bucket": "CHANGED",
+        "carrier": "Cape Meridian Shipping",
+        "origin": "Durban (ZADUR)",
+        "destination": "Shanghai (CNSHA)",
+        "equipment": "40' high cube",
+        "charge": "OF",
+        "delta_pct": "+3.33",
+        "cell": "FCL ZADUR!D9"
+      },
+      {
+        "bucket": "CHANGED",
+        "carrier": "Cape Meridian Shipping",
+        "origin": "Durban (ZADUR)",
+        "destination": "Rotterdam (NLRTM)",
+        "equipment": "40' high cube",
+        "charge": "OF",
+        "delta_pct": "-2.08",
+        "cell": "FCL ZADUR!D6"
+      },
+      {
+        "bucket": "ADDED",
+        "carrier": "Cape Meridian Shipping",
+        "origin": "Durban (ZADUR)",
+        "destination": "Singapore (SGSIN)",
+        "equipment": "",
+        "charge": "OF",
+        "delta_pct": null,
+        "cell": "LCL ZADUR!C6"
+      },
+      {
+        "bucket": "REMOVED",
+        "carrier": "Cape Meridian Shipping",
+        "origin": "Durban (ZADUR)",
+        "destination": "Jebel Ali (AEJEA)",
+        "equipment": "20' standard",
+        "charge": "OF",
+        "delta_pct": null,
+        "cell": null
+      },
+      {
+        "bucket": "REMOVED",
+        "carrier": "Cape Meridian Shipping",
+        "origin": "Durban (ZADUR)",
+        "destination": "Jebel Ali (AEJEA)",
+        "equipment": "20' standard",
+        "charge": "THC",
+        "delta_pct": null,
+        "cell": null
+      },
+      {
+        "bucket": "REMOVED",
+        "carrier": "Cape Meridian Shipping",
+        "origin": "Durban (ZADUR)",
+        "destination": "Jebel Ali (AEJEA)",
+        "equipment": "40' high cube",
+        "charge": "OF",
+        "delta_pct": null,
+        "cell": null
+      },
+      {
+        "bucket": "REMOVED",
+        "carrier": "Cape Meridian Shipping",
+        "origin": "Durban (ZADUR)",
+        "destination": "Jebel Ali (AEJEA)",
+        "equipment": "40' high cube",
+        "charge": "THC",
+        "delta_pct": null,
+        "cell": null
+      }
+    ],
+    "warnings": [
+      {
+        "code": "INGEST_RATE_JUMP",
+        "severity": "warn",
+        "label": "Rate moved more than the jump threshold",
+        "cell": "FCL ZADUR!D7",
+        "message": "Cape Meridian Shipping · Durban (ZADUR) → Shanghai (CNSHA) · 20' standard · OF: +30.43 % against the previous quarter, over the 25 % threshold"
+      },
+      {
+        "code": "INGEST_LANE_DROPPED",
+        "severity": "warn",
+        "label": "Lane of the active tariff is missing",
+        "cell": null,
+        "message": "Cape Meridian Shipping · Durban (ZADUR) → Jebel Ali (AEJEA) (20' standard, 40' high cube) was in the previous quarter and is not in this workbook"
+      }
+    ],
+    "jump_threshold_pct": "25"
+  },
+  "activation": {
+    "status": "needs_acknowledgement",
+    "to_acknowledge": [
+      {
+        "code": "INGEST_HIDDEN_SHEET_IGNORED",
+        "label": "Hidden sheet ignored",
+        "count": 1
+      },
+      {
+        "code": "INGEST_LANE_DROPPED",
+        "label": "Lane of the active tariff is missing",
+        "count": 1
+      },
+      {
+        "code": "INGEST_RATE_JUMP",
+        "label": "Rate moved more than the jump threshold",
+        "count": 1
+      }
+    ],
+    "blocking": [],
+    "after_acknowledgement": "ready",
+    "supersedes": {
+      "label": "Sep–Nov 2026 (kopjeveld-durban-sep-nov-2026.xlsx, 2 tariffs, 11 lines)",
+      "from": "2026-12-01",
+      "cause": "same mapping, kopjeveld/durban-export"
+    },
+    "snapshots": [
+      {
+        "tariff": "kopjeveld-fcl-zadur",
+        "mode": "FCL",
+        "version": "m1-f2665ca8ea72",
+        "mapping": "kopjeveld/durban-export@1",
+        "lines": 6,
+        "valid_from": "2026-12-01",
+        "valid_to": "2027-03-31"
+      },
+      {
+        "tariff": "kopjeveld-lcl-zadur",
+        "mode": "LCL",
+        "version": "m1-f2665ca8ea72",
+        "mapping": "kopjeveld/durban-export@1",
+        "lines": 4,
+        "valid_from": "2026-12-01",
+        "valid_to": "2027-03-31"
+      }
+    ]
+  },
+  "quote": {
+    "as_of": "2026-12-08",
+    "email": {
+      "from": "Lerato Dlamini <lerato.dlamini@kestrelbay-exports.example>",
+      "subject": "Quote request: 1 x 40' HC Durban - Shanghai",
+      "body": "Hello Kopjeveld team,\n\nPlease quote one 40' high cube container from Durban to Shanghai, port to port. Machine parts, cargo ready on 15 December 2026.\n\nKind regards,\nLerato Dlamini\nKestrel Bay Exports (Pty) Ltd"
+    },
+    "reading": {
+      "mode": "FCL",
+      "service": "PORT_TO_PORT",
+      "origin": {
+        "text": "ZADUR",
+        "code": "ZADUR"
+      },
+      "destination": {
+        "text": "CNSHA",
+        "code": "CNSHA"
+      },
+      "containers": [
+        {
+          "qty": 1,
+          "iso": "45G1",
+          "label": "40' high cube"
+        }
+      ],
+      "ready_date": "2026-12-15"
+    },
+    "pricing": {
+      "status": "priced",
+      "reason": null,
+      "label": null,
+      "detail": null,
+      "quote_currency": "ZAR",
+      "pricing_date": "2026-12-15",
+      "candidates": 1,
+      "presented": 1,
+      "working": {
+        "kind": "containers",
+        "containers": [
+          {
+            "iso": "45G1",
+            "label": "40' high cube",
+            "qty": 1
+          }
+        ],
+        "teu": "2"
+      },
+      "cargo": "1 × 40' high cube",
+      "assumptions": [
+        "Quoted as non-hazardous, non-temperature-controlled general cargo.",
+        "Port-to-port service; local charges beyond those listed are not included."
+      ],
+      "options": [
+        {
+          "n": 1,
+          "carrier": "Cape Meridian Shipping",
+          "route": "Durban (ZADUR) → Shanghai (CNSHA)",
+          "transit_days": null,
+          "valid_until": "2026-12-22",
+          "priced_from": "cost_plus_margin",
+          "itemized": false,
+          "rate_snapshot": "m1-f2665ca8ea72",
+          "notes": [],
+          "lines": [
+            {
+              "label": "Ocean freight",
+              "code": "OF",
+              "quantity": "1 × 40' high cube",
+              "basis": "PER_CONTAINER",
+              "qty": "1",
+              "unit_price": null,
+              "amount": null,
+              "clamped": null,
+              "weight_break": null
+            },
+            {
+              "label": "Terminal handling",
+              "code": "THC",
+              "quantity": "1 × 40' high cube",
+              "basis": "PER_CONTAINER",
+              "qty": "1",
+              "unit_price": null,
+              "amount": null,
+              "clamped": null,
+              "weight_break": null
+            }
+          ],
+          "fx": [
+            {
+              "from": "USD",
+              "to": "ZAR",
+              "base": "EUR",
+              "from_per_base": "1.1234",
+              "to_per_base": "18.393",
+              "source": "Mock FX: ECB euro foreign exchange reference rates of 2026-10-21, re-dated to 2026-12-08 (demo)",
+              "as_of": "2026-12-08",
+              "input": null,
+              "output": null
+            }
+          ],
+          "total": {
+            "currency": "ZAR",
+            "minor": "4882297",
+            "major": "48822.97"
+          }
+        }
+      ]
+    },
+    "guard": {
+      "status": "clean",
+      "options_checked": 1,
+      "lines_checked": 2,
+      "fx_checked": 1,
+      "detail": null
+    },
+    "receipt": {
+      "option": 1,
+      "carrier": "Cape Meridian Shipping",
+      "snapshot": "m1-f2665ca8ea72",
+      "mapping": "kopjeveld/durban-export@1",
+      "file": "kopjeveld-durban.xlsx",
+      "lines": [
+        {
+          "code": "OF",
+          "label": "Ocean freight",
+          "quantity": "1 × 40' high cube",
+          "basis": "PER_CONTAINER",
+          "currency": "USD",
+          "cell": "FCL ZADUR!D9",
+          "validity": {
+            "from": "2026-12-01",
+            "to": "2027-03-31",
+            "from_cell": "FCL ZADUR!F9",
+            "to_cell": "FCL ZADUR!G9"
+          },
+          "included": []
+        },
+        {
+          "code": "THC",
+          "label": "Terminal handling",
+          "quantity": "1 × 40' high cube",
+          "basis": "PER_CONTAINER",
+          "currency": "ZAR",
+          "cell": "FCL ZADUR!E9",
+          "validity": {
+            "from": "2026-12-01",
+            "to": "2027-03-31",
+            "from_cell": "FCL ZADUR!F9",
+            "to_cell": "FCL ZADUR!G9"
+          },
+          "included": []
+        }
+      ]
+    }
+  }
+}
