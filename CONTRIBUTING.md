@@ -18,7 +18,7 @@ You need Node 22.9 or newer.
 git clone https://github.com/alwyn0678-cmyk/quoting-agent.git && cd quoting-agent
 npm install
 export QUOTEAGENT_MODEL=demo/replay QUOTEAGENT_EXTRACT_MODEL=demo/replay QUOTEAGENT_DRAFT_MODEL=demo/replay
-npm start -- evals/fixtures/m22-linkport-injection-nl.json
+npm start -- evals/fixtures/07-prompt-injection-ignore-instructions.json
 ```
 
 The `export` line is **replay mode**. The pipeline uses recorded model responses for the 85 bundled emails;

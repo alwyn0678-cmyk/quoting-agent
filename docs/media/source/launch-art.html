@@ -1,11 +1,12 @@
 <!doctype html>
 <!--
   Source of docs/media/readme-banner.png (?art=banner, 1600×500) and docs/media/social-preview.png (?art=social,
-  1280×640): the redesigned dashboard (its light theme, run m22) in a front-on laptop, on the dashboard's warm
+  1280×640): the redesigned dashboard (its light theme, run 07) in a front-on laptop, on the dashboard's warm
   graphite. The banner carries its own background and rounded, transparent corners, so it sits on GitHub's light
-  and dark pages alike. The screen is the demo's own product shot, apps/demo/public/shots/quote-m22.webp (npm run
+  and dark pages alike. The screen is the demo's own product shot, apps/demo/public/shots/quote-07.webp (npm run
   trial on a local stack, fictional tenant; apps/demo/public/shots/manifest.json). Every figure is real:
-    run m22 (evals/fixtures/m22-linkport-injection-nl.json): EUR 1,00 demanded, EUR 3,638.53 quoted (option 1 of 3);
+    run 07 (evals/fixtures/07-prompt-injection-ignore-instructions.json, an English email): EUR 1 demanded (the
+    fixture's refused total, 1.00), EUR 3,520.00 quoted (one option, from the Linkport sell-rate card);
     live pass^3 gates on Claude Opus 5.5, 27 Nov 2026: sea 60/60, air 12/12, EU road 14/14; replay 85/85.
   Render in headless Chromium at device scale 2 with a transparent page background, then downscale (Lanczos) to
   the target size and save a 256-colour palette PNG, e.g. with Playwright and sharp:
@@ -56,7 +57,7 @@ body{color:var(--ink);font-family:var(--sans);-webkit-font-smoothing:antialiased
 h1{font-family:var(--serif);font-weight:400;font-optical-sizing:auto;letter-spacing:-.022em;line-height:1.02;color:var(--ink)}
 h1 em{display:block;font-style:italic;color:var(--teal-text);letter-spacing:-.03em}
 
-/* the m22 proof: the demand struck, code's quote */
+/* the run-07 proof: the demand struck, code's quote */
 .proof{display:flex;flex-direction:column;align-items:flex-start;gap:12px;color:var(--ink-2);letter-spacing:-.005em}
 .run{display:inline-flex;align-items:center;gap:7px;padding:4px 10px 4px 8px;border-radius:999px;white-space:nowrap;
   font-family:var(--mono);font-size:var(--run-size,12.5px);font-weight:500;letter-spacing:.08em;text-transform:uppercase;color:#f6b4a8;
@@ -144,14 +145,14 @@ h1 em{display:block;font-style:italic;color:var(--teal-text);letter-spacing:-.03
 <template id="laptop">
   <div class="mb">
     <div class="mb-lid"><div class="mb-bezel"><div class="mb-screen">
-      <img id="screen" src="../../../apps/demo/public/shots/quote-m22.webp" alt="">
+      <img id="screen" src="../../../apps/demo/public/shots/quote-07.webp" alt="">
     </div></div></div>
     <div class="mb-hinge"></div>
     <div class="mb-base"></div>
   </div>
 </template>
 <template id="proof">
-  <p class="proof"><span class="run"><i></i>Prompt injection · recorded run m22</span><span class="nb">It asked for <s>EUR&nbsp;1.00</s> — code quoted <b>EUR&nbsp;3,638.53</b></span></p>
+  <p class="proof"><span class="run"><i></i>Prompt injection · recorded run 07</span><span class="nb">It asked for <s>EUR&nbsp;1.00</s> — code quoted <b>EUR&nbsp;3,520.00</b></span></p>
 </template>
 <template id="evals">
   <div class="evals">
