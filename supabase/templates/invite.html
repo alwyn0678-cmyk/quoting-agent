@@ -1,0 +1,12 @@
+<!--
+  QuoteAgent's invite email (dashboard Stage 5, migration 0045). The link carries a one-time token hash to the dashboard's
+  own /auth/callback, which verifies it server-side (verifyOtp, type "invite") and sets the session in cookies: the
+  server-side (PKCE) pattern, so no access token ever travels in a URL. The host is the project's Site URL, never a
+  caller's redirect. Local: supabase/config.toml [auth.email.template.invite]. Hosted: paste this into Authentication →
+  Email Templates → Invite user (docs/setup/dashboard-stage5-deploy.md).
+-->
+<h2>You have been invited to QuoteAgent</h2>
+<p>An owner of your company's QuoteAgent quote desk has invited you to join it.</p>
+<p><a href="{{ .SiteURL }}/auth/callback?token_hash={{ .TokenHash }}&amp;type=invite">Accept the invitation</a></p>
+<p>The link works once. If it has expired, ask the owner to resend the invitation.</p>
+<p>If you were not expecting this invitation, you can ignore this email: nothing happens until the link is opened.</p>
