@@ -139,12 +139,14 @@ begin
     ('team_owner_of',            false, false, false),
     ('invitation_account',       false, false, false),
     ('invitation_kill_link',     false, false, false),
+    ('invitation_address_free',  false, false, false),
     ('display_text',             false, false, false),
     -- (0045) creating, renewing and recording an invitation: ONLY the invite-member Edge Function (service_role), with the
     -- uid Auth confirmed for the owner's token — never a browser role, so no invitation exists without its email.
     ('begin_invitation_as',      false, false, true),
     ('resend_invitation_as',     false, false, true),
     ('invitation_sent_as',       false, false, true),
+    ('invitation_abort_as',      false, false, true),
     -- trusted worker RPCs (service_role only).
     ('persist_run_outcome',      false, false, true),
     ('advance_poll_cursor',      false, false, true),

@@ -32,7 +32,8 @@
 -- ── 3. Invitations ───────────────────────────────────────────────────────────────────────────────────────────────────
 --   member_invitations  one row per invitation: company, address (normalised), role, state (pending | accepted | revoked |
 --     expired | superseded), who invited (uid + address snapshot), created / expires (7 days) / last sent, sends, and — once
---     the email is out — the Auth account it went to (user_id) and when Auth issued that email's token (token_issued_at).
+--     the email is out — the Auth account it went to (user_id) and when Auth issued that email's token (token_issued_at);
+--     the words of the last email (email_words: company, invited_by) and the address's in-flight lease (sending_until).
 --     At most one open invitation per (company, address); companies do not block each other (an owner cannot hold an
 --     address against other companies). No API role reads or writes the table (RLS on, no policy): only the functions.
 --   invitation_email(text)  the one address rule (apps/web src/lib/team.ts mirrors it; a shared case table proves they
@@ -51,12 +52,18 @@
 --                                                    company (the address being known somewhere is all it tells)
 --       the caller's company's open invitation:    another role → QA409 hint invitation_pending; the same role → that
 --                                                    same invitation, resent (idempotent per company and address)
+--       another company's email to the address in flight (its 60 s lease, below)
+--                                                  → QA429 hint address_busy — names no company; try again in a minute
 --       otherwise                                  → a new invitation (state pending)
+--     The begin takes the address's lease (sending_until = now + 60 s) and stores the email's words (email_words); the
+--     record or an abort ends the lease. Without it, another company's begin landing between this begin and its email
+--     could create the account with ITS words — Auth keeps an account's first words, so this email would name the wrong
+--     company (reproduced on the local stack).
 --     When the address's account exists (Auth created it for an earlier invite, never confirmed), its emailed link is
---     killed at once (invitation_kill_link: Auth's one confirmation token cleared) — the email the function then sends
---     carries the only live one — and its id is returned (account_id) so the function can set the email's display data.
---     A resend also forgets the invitation's recorded token: until invitation_sent_as records the new email's, nothing
---     binds (not even an account confirmed some other way in between).
+--     killed at once (invitation_kill_link) — and first, every company's recorded token for that account is forgotten, so
+--     "no token left" can never read as "the token was used up": an account confirmed any other way afterwards (an
+--     admin's confirm, an auto-confirmed sign-up) binds nobody (reproduced, then fixed). The email the function then sends
+--     carries the only live link; the account's id is returned (account_id) so the function can set the email's words.
 --     Rate limits: one send per invitation per 60 s (QA429 hint cooldown), 20 sends per company per rolling hour (QA429 hint
 --     tenant_hourly), 50 open invitations per company (QA429 hint too_many_pending). Each send is an audit row
 --     (member_invited / invitation_resent) naming the invitation and the role — never the invitee's address: every member
@@ -66,11 +73,15 @@
 --     text) and invited_by (the owner's address) — display only.
 --   resend_invitation_as(p_uid, p_invitation_id) → jsonb   the owner's; not the company's (or unknown) → QA404; superseded
 --     (the address joined through another invitation) → the generic QA422; accepted / revoked / expired → QA410 hint
---     accepted | revoked | expired; the same cooldown and hourly cap; the account's old link killed as above.
+--     accepted | revoked | expired; the same cooldown and hourly cap, then the lease (address_busy); the account's old link
+--     killed as above.
 --   invitation_sent_as(p_uid, p_invitation_id, p_user_id, p_invited_at) → jsonb   the function reports, after Auth sent the
 --     email, the account and the invited_at Auth returned. Recorded (user_id, token_issued_at) only if the account has the
---     invitation's address, was never confirmed, has no company and its invited_at is that one (within 1 ms); QA409 hint
---     token_mismatch otherwise — and then the link cannot bind (the owner resends).
+--     invitation's address, was never confirmed, has no company, its invited_at is that one (within 1 ms) and its display
+--     data carries THIS invitation's words (the email named this company); QA409 hint token_mismatch otherwise — and then
+--     the link cannot bind (the owner resends). The lease ends.
+--   invitation_abort_as(p_uid, p_invitation_id) → jsonb   the function's email failed (or could not be recorded): the
+--     lease ends now rather than after 60 s. Service role only, the owner's own company, idempotent.
 --   revoke_invitation(p_invitation_id) → jsonb   the owner's dashboard act (authenticated); QA404 as above; accepted or
 --     expired → QA410; revoking a revoked invitation returns it unchanged (idempotent). When the account's live token is
 --     this invitation's, it is cleared (link_revoked in the result and the audit row; false only if this database refused
@@ -86,11 +97,21 @@
 --   profile with the invitation's company and role, the invitation accepted, the address's other open invitations (other
 --   companies') superseded, an audit row (invitation_accepted). user_metadata is never read. The trigger never raises — a
 --   failure is a WARNING and the account simply gets no company (fail closed; Auth's own write always succeeds).
---   What the database cannot see: an account confirmed by anything but the invite link. The project's Auth settings are
---   therefore REQUIRED, not optional (docs/setup/dashboard-stage5-deploy.md, verified read-only by
---   scripts/check-auth-config.sh): sign-ups disabled, email confirmation on (no autoconfirm), and no OAuth / SSO provider
---   enabled without re-reviewing this binding. With sign-ups open and autoconfirm on, Auth itself hands an attacker a
---   session for an invited address (reproduced on the local stack); rule (1) keeps that session out of the company.
+--   What the database cannot tell apart: the invite link from another of Auth's links that uses the same token up.
+--     * A signup-type confirmation link or a recovery (password reset) link, opened from the INVITEE'S OWN MAILBOX, also
+--       binds them — to the company that invited them, with the invited role (observed on GoTrue v2.197): rule (1) holds
+--       because Auth used the token up, rule (2) because Auth does not move invited_at. It needs the mailbox, and it
+--       changes neither the company nor the role. A check on confirmation_sent_at was considered and does not hold: Auth
+--       clears it before it confirms, on the invite path and the signup path alike (observed), so it cannot tell them
+--       apart; the recovery path keeps it equal to invited_at.
+--     * Anyone can kill an invite link without the mailbox: Auth's /resend (type signup) on an invited, unconfirmed
+--       address replaces the account's one confirmation token, so the emailed invite link stops working (observed). The
+--       owner resends.
+--   The project's Auth settings are therefore REQUIRED, not optional (docs/setup/dashboard-stage5-deploy.md, verified
+--   read-only by scripts/check-auth-config.sh): sign-ups disabled, email confirmation on (no autoconfirm), no OAuth / SSO
+--   provider enabled without re-reviewing this binding, and the Invite user template linking to /auth/callback. With
+--   sign-ups open and autoconfirm on, Auth itself hands an attacker a session for an invited address (reproduced on the
+--   local stack); rule (1) — with the kill forgetting every recorded token — keeps that session out of the company.
 --   team_overview() → jsonb   any role: the company's members (user_id, email, name — user_metadata full_name / name, at
 --     most 80 characters, control and format (bidi) characters removed: the member's own words, shown as text — role,
 --     joined_at, joined_known, last_sign_in_at, removed_at, you), the active owner count; owners also get the removed
@@ -216,6 +237,12 @@ create table if not exists public.member_invitations (
   -- invited_at): recorded by invitation_sent_as once the email is out. Only that token can bind (accept_invited_user)
   user_id           uuid,
   token_issued_at   timestamptz,
+  -- the words of the last email for this invitation (company, invited_by: invitation_sender), as the function is told to
+  -- send them; invitation_sent_as records a token only if the account's display data carries exactly these words
+  email_words       jsonb,
+  -- an email to this address is in flight (begin / resend ran, the record has not): until then, or this time, another
+  -- company cannot begin one (QA429 address_busy). Cleared by invitation_sent_as and invitation_abort_as
+  sending_until     timestamptz,
   accepted_at       timestamptz,
   revoked_at        timestamptz,
   revoked_by        uuid,
@@ -347,8 +374,11 @@ as $$
 $$;
 
 -- Kill an account's live invite link: Auth keeps one confirmation token per account, in users.confirmation_token and in
--- one_time_tokens (GoTrue v2.197, verified on the local stack: a cleared token is refused). Returns false when this
--- database refuses the write (the binding's own checks still hold; the caller says so).
+-- one_time_tokens (GoTrue v2.197, verified on the local stack: a cleared token is refused). FIRST every company's recorded
+-- token for the account is forgotten: once the live token is gone, "no token left" must never read as "the token was used
+-- up" for any pending invitation (accept_invited_user rule 1) — otherwise an account confirmed some other way afterwards
+-- (an admin's confirm, an auto-confirmed sign-up) would bind to the company whose link was killed. Returns false when this
+-- database refuses the writes (none of them happens; the link stays live, so rule 1 still holds; the caller says so).
 create or replace function public.invitation_kill_link(p_user_id uuid)
 returns boolean
 language plpgsql
@@ -356,12 +386,31 @@ volatile
 set search_path = public
 as $$
 begin
+  update public.member_invitations i set token_issued_at = null where i.user_id = p_user_id and i.state = 'pending';
   update auth.users u set confirmation_token = '' where u.id = p_user_id and u.email_confirmed_at is null;
   delete from auth.one_time_tokens t where t.user_id = p_user_id and t.token_type = 'confirmation_token';
   return true;
 exception when others then
   raise warning 'invitation_kill_link: the invite link of account % may still sign in (%: %)', p_user_id, sqlstate, sqlerrm;
   return false;
+end;
+$$;
+
+-- Another company's email to this address is in flight: its begin / resend ran and its record (or abort) has not, within
+-- the 60 s lease. Refused with one answer that names no company (QA429 address_busy: try again in a minute). Without the
+-- lease, a begin landing between another company's begin and its email could create the account with ITS words, and the
+-- other company's email — Auth keeps the first words of an account — would name the wrong company.
+create or replace function public.invitation_address_free(p_tenant uuid, p_email text, p_fn text)
+returns void
+language plpgsql
+stable
+set search_path = public
+as $$
+begin
+  if exists (select 1 from public.member_invitations i
+              where i.email = p_email and i.state = 'pending' and i.tenant_id <> p_tenant and i.sending_until > now()) then
+    raise exception '%: an invitation to that address is being sent right now', p_fn using errcode = 'QA429', hint = 'address_busy';
+  end if;
 end;
 $$;
 
@@ -381,6 +430,7 @@ declare
   v_open    public.member_invitations;
   v_inv     public.member_invitations;
   v_account uuid;
+  v_words   jsonb;
 begin
   select * into v_me from public.team_owner_of('begin_invitation', p_uid);
   if v_email is null then
@@ -412,7 +462,9 @@ begin
     end if;
     v_account := v_user.id;
   end if;
+  perform public.invitation_address_free(v_me.tenant, v_email, 'begin_invitation');
 
+  v_words := public.invitation_sender(v_me.tenant, v_me.email);
   select * into v_open from public.member_invitations i where i.tenant_id = v_me.tenant and i.email = v_email and i.state = 'pending' for update;
   if found and v_open.role::text <> p_role then
     raise exception 'begin_invitation: that address has a pending invitation as %', v_open.role using errcode = 'QA409', hint = 'invitation_pending';
@@ -421,7 +473,8 @@ begin
     -- the same invitation again: resent (its old token is dead below; until the new email's is recorded, none binds)
     perform public.invitation_send_allowed(v_me.tenant, v_open.last_sent_at);
     update public.member_invitations i
-       set last_sent_at = now(), send_count = i.send_count + 1, expires_at = now() + interval '7 days', token_issued_at = null
+       set last_sent_at = now(), send_count = i.send_count + 1, expires_at = now() + interval '7 days',
+           email_words = v_words, sending_until = now() + interval '60 seconds'
      where i.id = v_open.id
     returning * into v_inv;
     insert into public.audit_log (tenant_id, request_id, event, actor_id, actor_type, actor_uid, actor_email, detail)
@@ -432,20 +485,20 @@ begin
     if (select count(*) from public.member_invitations i where i.tenant_id = v_me.tenant and i.state = 'pending') >= 50 then
       raise exception 'begin_invitation: this company has 50 open invitations' using errcode = 'QA429', hint = 'too_many_pending';
     end if;
-    insert into public.member_invitations (tenant_id, email, role, invited_by, invited_by_email, expires_at, last_sent_at)
-    values (v_me.tenant, v_email, p_role::public.tenant_role, v_me.uid, v_me.email, now() + interval '7 days', now())
+    insert into public.member_invitations (tenant_id, email, role, invited_by, invited_by_email, expires_at, last_sent_at, email_words, sending_until)
+    values (v_me.tenant, v_email, p_role::public.tenant_role, v_me.uid, v_me.email, now() + interval '7 days', now(), v_words,
+            now() + interval '60 seconds')
     returning * into v_inv;
     insert into public.audit_log (tenant_id, request_id, event, actor_id, actor_type, actor_uid, actor_email, detail)
     values (v_me.tenant, null, 'member_invited', v_me.uid, 'user', v_me.uid, v_me.email,
             jsonb_build_object('invitation_id', v_inv.id, 'role', v_inv.role));
   end if;
-  -- an account an earlier invite created (this company's, or another's): its emailed link dies now; the email the
-  -- function is about to send carries the only live one
+  -- an account an earlier invite created (this company's, or another's): its emailed link dies now, and every company's
+  -- recorded token for it with the link; the email the function is about to send carries the only live one
   if v_account is not null then
     perform public.invitation_kill_link(v_account);
   end if;
-  return public.invitation_result(v_inv, v_open.id is null) || public.invitation_sender(v_me.tenant, v_me.email)
-         || jsonb_build_object('account_id', v_account);
+  return public.invitation_result(v_inv, v_open.id is null) || v_words || jsonb_build_object('account_id', v_account);
 end;
 $$;
 
@@ -460,6 +513,7 @@ declare
   v_email   text;
   v_inv     public.member_invitations;
   v_account uuid;
+  v_words   jsonb;
 begin
   select * into v_me from public.team_owner_of('resend_invitation', p_uid);
   select i.email into v_email from public.member_invitations i where i.id = p_invitation_id and i.tenant_id = v_me.tenant;
@@ -479,8 +533,11 @@ begin
     raise exception 'resend_invitation: that invitation is %', v_inv.state using errcode = 'QA410', hint = v_inv.state;
   end if;
   perform public.invitation_send_allowed(v_me.tenant, v_inv.last_sent_at);
+  perform public.invitation_address_free(v_me.tenant, v_email, 'resend_invitation');
+  v_words := public.invitation_sender(v_me.tenant, v_me.email);
   update public.member_invitations i
-     set last_sent_at = now(), send_count = i.send_count + 1, expires_at = now() + interval '7 days', token_issued_at = null
+     set last_sent_at = now(), send_count = i.send_count + 1, expires_at = now() + interval '7 days',
+         email_words = v_words, sending_until = now() + interval '60 seconds'
    where i.id = v_inv.id
   returning * into v_inv;
   insert into public.audit_log (tenant_id, request_id, event, actor_id, actor_type, actor_uid, actor_email, detail)
@@ -490,15 +547,16 @@ begin
   if v_account is not null then
     perform public.invitation_kill_link(v_account);
   end if;
-  return public.invitation_result(v_inv, false) || public.invitation_sender(v_me.tenant, v_me.email)
-         || jsonb_build_object('account_id', v_account);
+  return public.invitation_result(v_inv, false) || v_words || jsonb_build_object('account_id', v_account);
 end;
 $$;
 
 -- invitation_sent_as(p_uid, p_invitation_id, p_user_id, p_invited_at): the Edge Function reports, once Auth sent the email,
 -- which account it went to and when Auth issued its token (the invited_at Auth returned). Recorded only if the database
--- agrees: the account has the invitation's address, was never confirmed, belongs to no company, and its invited_at is that
--- token's (within a millisecond). Only that token can then bind (accept_invited_user). QA409 hint token_mismatch otherwise.
+-- agrees: the account has the invitation's address, was never confirmed, belongs to no company, its invited_at is that
+-- token's (within a millisecond), and its display data — the words Auth put in that email — are THIS invitation's
+-- (email_words: company and invited_by). Only that token can then bind (accept_invited_user), to the company the email
+-- named. QA409 hint token_mismatch otherwise. Either way the address's in-flight lease ends.
 create or replace function public.invitation_sent_as(p_uid uuid, p_invitation_id uuid, p_user_id uuid, p_invited_at timestamptz)
 returns jsonb
 language plpgsql
@@ -522,12 +580,31 @@ begin
    where u.id = p_user_id and lower(u.email) = v_inv.email and u.email_confirmed_at is null
      and abs(extract(epoch from (u.invited_at - p_invited_at))) < 0.001
      and u.invited_at >= v_inv.last_sent_at - interval '5 seconds'
+     and (u.raw_user_meta_data ->> 'company') is not distinct from (v_inv.email_words ->> 'company')
+     and (u.raw_user_meta_data ->> 'invited_by') is not distinct from (v_inv.email_words ->> 'invited_by')
      and not exists (select 1 from public.profiles p where p.user_id = u.id);
   if not found then
     raise exception 'invitation_sent: the account or its token does not match this invitation' using errcode = 'QA409', hint = 'token_mismatch';
   end if;
-  update public.member_invitations i set user_id = p_user_id, token_issued_at = v_at where i.id = v_inv.id;
+  update public.member_invitations i set user_id = p_user_id, token_issued_at = v_at, sending_until = null where i.id = v_inv.id;
   return jsonb_build_object('invitation_id', v_inv.id, 'recorded', true);
+end;
+$$;
+
+-- invitation_abort_as(p_uid, p_invitation_id): the Edge Function's email did not go out, or could not be recorded: the
+-- address's in-flight lease ends now instead of after 60 s. Idempotent; the owner's own company only.
+create or replace function public.invitation_abort_as(p_uid uuid, p_invitation_id uuid)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_me record;
+begin
+  select * into v_me from public.team_owner_of('invitation_abort', p_uid);
+  update public.member_invitations i set sending_until = null where i.id = p_invitation_id and i.tenant_id = v_me.tenant;
+  return jsonb_build_object('invitation_id', p_invitation_id, 'released', found);
 end;
 $$;
 
@@ -1225,9 +1302,11 @@ revoke all on function public.activity_feed(text[], text, date, date, timestampt
 revoke all on function public.begin_invitation_as(uuid, text, text) from public, anon, authenticated, service_role;
 revoke all on function public.resend_invitation_as(uuid, uuid) from public, anon, authenticated, service_role;
 revoke all on function public.invitation_sent_as(uuid, uuid, uuid, timestamptz) from public, anon, authenticated, service_role;
+revoke all on function public.invitation_abort_as(uuid, uuid) from public, anon, authenticated, service_role;
 grant execute on function public.begin_invitation_as(uuid, text, text) to service_role;
 grant execute on function public.resend_invitation_as(uuid, uuid) to service_role;
 grant execute on function public.invitation_sent_as(uuid, uuid, uuid, timestamptz) to service_role;
+grant execute on function public.invitation_abort_as(uuid, uuid) to service_role;
 grant execute on function public.revoke_invitation(uuid) to authenticated;
 grant execute on function public.set_member_role(uuid, text) to authenticated;
 grant execute on function public.remove_member(uuid) to authenticated;
@@ -1244,6 +1323,7 @@ revoke all on function public.invitation_send_allowed(uuid, timestamptz) from pu
 revoke all on function public.team_owner_of(text, uuid) from public, anon, authenticated, service_role;
 revoke all on function public.invitation_account(text) from public, anon, authenticated, service_role;
 revoke all on function public.invitation_kill_link(uuid) from public, anon, authenticated, service_role;
+revoke all on function public.invitation_address_free(uuid, text, text) from public, anon, authenticated, service_role;
 revoke all on function public.display_text(text, int) from public, anon, authenticated, service_role;
 revoke all on function public.accept_invited_user() from public, anon, authenticated, service_role;
 revoke all on function public.audit_profile_access_change() from public, anon, authenticated, service_role;

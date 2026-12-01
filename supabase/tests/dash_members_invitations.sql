@@ -23,8 +23,15 @@
 --     state as hint) and a superseded one (the generic QA422); revoke is idempotent; every send, resend and revoke is an
 --     audit row naming the invitation and the role, never the invitee's address;
 --   * invitation_sent_as records the account and token Auth issued for this invitation's email only: another address,
---     another token, a token older than the send, a confirmed account, an account with a company → QA409 token_mismatch;
---     a revoked invitation QA410; another company's QA404;
+--     another token, a token older than the send, a confirmed account, an account with a company, an account whose
+--     display data names another company (the email's words are not this invitation's) → QA409 token_mismatch; a revoked
+--     invitation QA410; another company's QA404;
+--   * the lease: while one company's email to an address is in flight, another company's begin or resend waits (QA429
+--     address_busy, naming no company); the record, an abort, or 60 s end it; the reviewer's race past the lease (the
+--     account created with the other company's words) records nothing and binds nobody;
+--   * a kill forgets every company's recorded token for the account: after another company's begin killed A's link and
+--     its own email never went out, an account confirmed any other way (an admin's confirm, an auto-confirmed sign-up)
+--     binds nobody;
 --   * binding, database-side, on the first confirmation only when the click consumed the invite's one-time token, the
 --     account's invited_at is the token recorded for the invitation (and not older than the invitation), the invitation
 --     is pending, unexpired, for the same address and account, and the account has no OAuth / SSO identity. Auth is
@@ -46,14 +53,16 @@
 --     search_path; the _as functions are service-role only, the helpers callable by no API role; the old browser-callable
 --     functions and link trigger are gone; every team act takes the company's lock BEFORE reading the caller's role
 --     (team_owner_of, VOLATILE);
---   * every guard has teeth: each is mutated away in turn and the check above it must then fail — 43 runs.
+--   * every guard has teeth: each is mutated away in turn and its check must then report THAT guard's failure — 48 runs,
+--     each with the outcome expected for it (a returned message pattern, or a SQLSTATE and hint); any other outcome, a
+--     setup that raised included, is reported as not caught (the harness proves that on itself).
 -- Failures are collected and raised together. Rolls back.
 begin;
 
 create temp table tm_failures (msg text) on commit drop;
 create temp table tm_seen (k text primary key, v jsonb) on commit drop;
 create temp table mut_orig (fn regprocedure primary key, def text) on commit drop;
-create temp table mut_runs (guard text primary key, caught boolean) on commit drop;
+create temp table mut_runs (guard text primary key, expect text not null, outcome text) on commit drop;
 grant insert, select, update, delete on tm_failures, tm_seen, mut_runs to authenticated, anon, service_role;
 
 insert into public.tenants (id, name) values
@@ -192,12 +201,21 @@ create function pg_temp.company_of(p_user uuid) returns text language sql as $f$
   select case p.tenant_id when '0e450000-0000-4000-8000-0000000000a1' then 'A' when '0e450000-0000-4000-8000-0000000000b1' then 'B' else p.tenant_id::text end
          || ':' || p.role::text
     from public.profiles p where p.user_id = p_user $f$;
+-- The email's words on the account, as the function leaves them: a new account gets them from the invite itself, an
+-- existing one from the function's display update just before (company and invited_by; null clears a word).
+create function pg_temp.auth_words(p_email text, p_words jsonb) returns void language sql as $f$
+  update auth.users set raw_user_meta_data = coalesce(raw_user_meta_data, '{}'::jsonb)
+         || jsonb_build_object('company', p_words -> 'company', 'invited_by', p_words -> 'invited_by')
+   where lower(email) = lower(p_email) $f$;
+create function pg_temp.inv_abort(p_owner text, p_invitation text) returns jsonb language sql as $f$
+  select pg_temp.as_service(format('select public.invitation_abort_as(%L, %L)', p_owner, p_invitation)) $f$;
 -- The Edge Function's flow, end to end, for an owner: begin → Auth emails the invite → recorded. Returns begin's result
 -- with the emailed link (link) and the account (user_id).
 create function pg_temp.invite(p_owner text, p_email text, p_role text, p_at timestamptz default now()) returns jsonb language plpgsql as $f$
 declare v jsonb := pg_temp.inv_begin(p_owner, p_email, p_role); v_link text;
 begin
   v_link := pg_temp.auth_invite(v ->> 'email', p_at);
+  perform pg_temp.auth_words(v ->> 'email', v);
   perform pg_temp.inv_sent(p_owner, v ->> 'invitation_id', pg_temp.account(v ->> 'email'), p_at);
   return v || jsonb_build_object('link', v_link, 'user_id', pg_temp.account(v ->> 'email'));
 end $f$;
@@ -206,6 +224,7 @@ create function pg_temp.reinvite(p_owner text, p_invitation text, p_at timestamp
 declare v jsonb := pg_temp.inv_resend(p_owner, p_invitation); v_link text;
 begin
   v_link := pg_temp.auth_invite(v ->> 'email', p_at);
+  perform pg_temp.auth_words(v ->> 'email', v);
   perform pg_temp.inv_sent(p_owner, p_invitation, pg_temp.account(v ->> 'email'), p_at);
   return v || jsonb_build_object('link', v_link, 'user_id', pg_temp.account(v ->> 'email'));
 end $f$;
@@ -457,6 +476,118 @@ begin
   return null;
 end $f$;
 
+-- Another company's begin kills A's live link and its own email never goes out (the function crashed, Auth refused);
+-- then the account is confirmed some other way — an admin's confirm, or an auto-confirmed sign-up (identical here:
+-- email_confirmed_at set with no token used up). Nobody is bound: the kill forgot every company's recorded token.
+create function pg_temp.scn_kill_confirm(p_email text) returns text language plpgsql as $f$
+declare v jsonb;
+begin
+  perform pg_temp.new_hour();
+  v := pg_temp.invite('1e450000-0000-4000-8000-0000000000a1', p_email, 'owner');
+  perform pg_temp.inv_begin('1e450000-0000-4000-8000-0000000000b1', p_email, 'viewer');
+  perform pg_temp.auth_signup_autoconfirm(p_email);
+  if pg_temp.company_of((v ->> 'user_id')::uuid) is not null then
+    return format('kill confirm: an account confirmed after another company''s begin was bound (%s)', pg_temp.company_of((v ->> 'user_id')::uuid));
+  end if;
+  return null;
+end $f$;
+-- The lease: while one company's email to an address is in flight, another company's begin waits (QA429 address_busy).
+create function pg_temp.scn_lease_holds(p_email text) returns text language plpgsql as $f$
+declare h text;
+begin
+  perform pg_temp.new_hour();
+  perform pg_temp.inv_begin('1e450000-0000-4000-8000-0000000000b1', p_email, 'owner');
+  begin
+    perform pg_temp.inv_begin('1e450000-0000-4000-8000-0000000000a1', p_email, 'viewer');
+    return 'lease: another company''s begin went through during the lease';
+  exception when sqlstate 'QA429' then
+    get stacked diagnostics h = pg_exception_hint;
+    if h is distinct from 'address_busy' then return format('lease: refused as %s, not address_busy', h); end if;
+  end;
+  return null;
+end $f$;
+-- ... and so does another company's resend.
+create function pg_temp.scn_lease_resend(p_email text) returns text language plpgsql as $f$
+declare v jsonb; h text;
+begin
+  perform pg_temp.new_hour();
+  v := pg_temp.invite('1e450000-0000-4000-8000-0000000000a1', p_email, 'reviewer');
+  update public.member_invitations set last_sent_at = now() - interval '61 seconds' where id = (v ->> 'invitation_id')::uuid;
+  perform pg_temp.inv_begin('1e450000-0000-4000-8000-0000000000b1', p_email, 'owner');
+  begin
+    perform pg_temp.inv_resend('1e450000-0000-4000-8000-0000000000a1', v ->> 'invitation_id');
+    return 'lease (resend): another company''s resend went through during the lease';
+  exception when sqlstate 'QA429' then
+    get stacked diagnostics h = pg_exception_hint;
+    if h is distinct from 'address_busy' then return format('lease (resend): refused as %s, not address_busy', h); end if;
+  end;
+  return null;
+end $f$;
+-- The lease ends when the email is recorded ...
+create function pg_temp.scn_lease_released(p_email text) returns text language plpgsql as $f$
+begin
+  perform pg_temp.new_hour();
+  perform pg_temp.invite('1e450000-0000-4000-8000-0000000000b1', p_email, 'owner');
+  begin
+    perform pg_temp.inv_begin('1e450000-0000-4000-8000-0000000000a1', p_email, 'viewer');
+  exception when others then
+    return format('lease: still held after the email was recorded (%s)', sqlstate);
+  end;
+  return null;
+end $f$;
+-- ... when the function aborts (its email failed) ...
+create function pg_temp.scn_lease_aborted(p_email text) returns text language plpgsql as $f$
+declare b jsonb;
+begin
+  perform pg_temp.new_hour();
+  b := pg_temp.inv_begin('1e450000-0000-4000-8000-0000000000b1', p_email, 'owner');
+  perform pg_temp.inv_abort('1e450000-0000-4000-8000-0000000000b1', b ->> 'invitation_id');
+  begin
+    perform pg_temp.inv_begin('1e450000-0000-4000-8000-0000000000a1', p_email, 'viewer');
+  exception when others then
+    return format('lease: still held after the abort (%s)', sqlstate);
+  end;
+  return null;
+end $f$;
+-- ... and after 60 s regardless (a function that died).
+create function pg_temp.scn_lease_expires(p_email text) returns text language plpgsql as $f$
+declare b jsonb;
+begin
+  perform pg_temp.new_hour();
+  b := pg_temp.inv_begin('1e450000-0000-4000-8000-0000000000b1', p_email, 'owner');
+  update public.member_invitations set sending_until = now() - interval '1 second' where id = (b ->> 'invitation_id')::uuid;
+  begin
+    perform pg_temp.inv_begin('1e450000-0000-4000-8000-0000000000a1', p_email, 'viewer');
+  exception when others then
+    return format('lease: an expired lease still blocks (%s)', sqlstate);
+  end;
+  return null;
+end $f$;
+-- The reviewer's race, past the lease: B begins for a new address (no account yet, so no display update follows) and its
+-- function outlives the lease; A's whole run lands in between and creates the account with A's words; B's email then goes
+-- to that account, and Auth keeps A's words, so it names A. Its token is never recorded for B (the words are not B's),
+-- and the link binds nobody — never the company the email does not name.
+create function pg_temp.scn_race_late(p_email text) returns text language plpgsql as $f$
+declare b jsonb; v_link text; v_uid uuid;
+begin
+  perform pg_temp.new_hour();
+  b := pg_temp.inv_begin('1e450000-0000-4000-8000-0000000000b1', p_email, 'owner');
+  update public.member_invitations set sending_until = now() - interval '1 second' where id = (b ->> 'invitation_id')::uuid;
+  perform pg_temp.invite('1e450000-0000-4000-8000-0000000000a1', p_email, 'viewer');
+  v_link := pg_temp.auth_invite(p_email, now() + interval '1 second');
+  v_uid := pg_temp.account(p_email);
+  begin
+    perform pg_temp.inv_sent('1e450000-0000-4000-8000-0000000000b1', b ->> 'invitation_id', v_uid, now() + interval '1 second');
+    return 'race late: B''s email, which names A, was recorded for B';
+  exception when sqlstate 'QA409' then null;
+  end;
+  if pg_temp.auth_click(v_link) is null then return 'race late: the live link was refused'; end if;
+  if pg_temp.company_of(v_uid) is not null then
+    return format('race late: the email naming A bound %s', pg_temp.company_of(v_uid));
+  end if;
+  return null;
+end $f$;
+
 -- ── 1. the address rule: one case table, shared with apps/web src/lib/team.ts (team.test.ts reads it) ──
 -- $cases$ input → normalised | null $cases$
 create temp table tm_email_cases (input text, expected text);
@@ -670,6 +801,13 @@ select pg_temp.check((select count(*) from public.member_invitations where email
                      and (select send_count from public.member_invitations where email = 'new.person@example.test') = 2, 'a second invitation row, or the send not counted');
 select pg_temp.check(exists (select 1 from public.audit_log a, tm_seen s where s.k = 'inv_1' and a.event = 'invitation_resent' and a.detail ->> 'invitation_id' = s.v ->> 'invitation_id'),
                      'no audit row for the resend');
+-- while A's email to the address is in flight (A's begin ran, its record has not), another company waits: one answer,
+-- naming no company (QA429 address_busy) — A's own company is not held up by it (the cooldown above answered)
+select pg_temp.fail(m) from (values
+  (pg_temp.refused_svc('select public.begin_invitation_as(''1e450000-0000-4000-8000-0000000000b1'', ''new.person@example.test'', ''viewer'')', 'QA429', 'address_busy'))
+) t(m) where m is not null;
+-- A's function ends the lease (its email failed: an abort)
+select pg_temp.check(pg_temp.inv_abort('1e450000-0000-4000-8000-0000000000a1', v ->> 'invitation_id') ->> 'released' = 'true', 'the abort released nothing') from tm_seen where k = 'inv_1';
 -- companies do not block each other: B invites the same address (its own invitation and role); A's stays open
 insert into tm_seen values ('inv_b', pg_temp.inv_begin('1e450000-0000-4000-8000-0000000000b1', 'new.person@example.test', 'viewer'));
 select pg_temp.check(v ->> 'created' = 'true'
@@ -781,6 +919,14 @@ insert into public.profiles (user_id, tenant_id, role) select pg_temp.account('h
 insert into tm_seen values ('rec_rev', pg_temp.inv_begin('1e450000-0000-4000-8000-0000000000a1', 'sent-revoked@new.example', 'viewer'));
 select pg_temp.auth_invite('sent-revoked@new.example', now());
 select pg_temp.as_user('1e450000-0000-4000-8000-0000000000a1', format('select public.revoke_invitation(%L)', (select v ->> 'invitation_id' from tm_seen where k = 'rec_rev')));
+-- an account whose display data names another company (its first invite was another company's: Auth keeps those words)
+insert into tm_seen values ('rec_words', pg_temp.inv_begin('1e450000-0000-4000-8000-0000000000a1', 'words@new.example', 'viewer'));
+select pg_temp.auth_invite('words@new.example', now());
+select pg_temp.auth_words('words@new.example', '{"company": "Other Company B", "invited_by": "owner-b@test.local"}');
+-- every other account carries this company's words, so each case below fails on its own condition only
+select pg_temp.auth_words(e, (select v from tm_seen where k = 'rec'))
+  from unnest(array['record@new.example', 'record-other@new.example', 'old-token@new.example', 'confirmed@new.example',
+                    'has-company@new.example', 'sent-revoked@new.example']) e;
 create temp table tm_sent (k text primary key, sql text, state text, hint text) on commit drop;
 grant select on tm_sent to service_role;
 insert into tm_sent
@@ -792,12 +938,13 @@ select x.k, format('select public.invitation_sent_as(%L, %L, %L, %L)', x.owner, 
     ('confirmed',     'rec_conf', '1e450000-0000-4000-8000-0000000000a1', 'confirmed@new.example',    now(),                      'QA409', 'token_mismatch'),
     ('company',       'rec_prof', '1e450000-0000-4000-8000-0000000000a1', 'has-company@new.example',  now(),                      'QA409', 'token_mismatch'),
     ('revoked',       'rec_rev',  '1e450000-0000-4000-8000-0000000000a1', 'sent-revoked@new.example', now(),                      'QA410', 'revoked'),
+    ('words',         'rec_words', '1e450000-0000-4000-8000-0000000000a1', 'words@new.example',       now(),                      'QA409', 'token_mismatch'),
     ('other company', 'rec',      '1e450000-0000-4000-8000-0000000000b1', 'record@new.example',       now(),                      'QA404', null)
   ) x(k, seen, owner, email, at, state, hint)
   join tm_seen s on s.k = x.seen;
 with r as materialized (select k, pg_temp.refused_svc(sql, state, hint) as m from tm_sent)
 insert into tm_failures select 'invitation_sent_as ' || k || ': ' || m from r where m is not null;
-select pg_temp.check((select count(*) from tm_sent) = 7, 'the invitation_sent_as cases are missing');
+select pg_temp.check((select count(*) from tm_sent) = 8, 'the invitation_sent_as cases are missing');
 insert into tm_seen values ('rec_ok', pg_temp.inv_sent('1e450000-0000-4000-8000-0000000000a1', (select v ->> 'invitation_id' from tm_seen where k = 'rec'), pg_temp.account('record@new.example'), now()));
 select pg_temp.check(s.v ->> 'recorded' = 'true' and i.user_id = pg_temp.account('record@new.example') and i.token_issued_at = now(), format('the right token was not recorded: %s', s.v))
   from tm_seen s, tm_seen r, public.member_invitations i where s.k = 'rec_ok' and r.k = 'rec' and i.id = (r.v ->> 'invitation_id')::uuid;
@@ -824,7 +971,14 @@ select pg_temp.fail(m) from (values
   (pg_temp.scn_expired('expired@new.example')),
   (pg_temp.scn_moved('moved@new.example')),
   (pg_temp.scn_revoked_live('revoked-live@new.example')),
-  (pg_temp.scn_reinvite_after_revoke('again@new.example'))
+  (pg_temp.scn_reinvite_after_revoke('again@new.example')),
+  (pg_temp.scn_kill_confirm('kill@new.example')),
+  (pg_temp.scn_lease_holds('lease@new.example')),
+  (pg_temp.scn_lease_resend('lease-resend@new.example')),
+  (pg_temp.scn_lease_released('lease-sent@new.example')),
+  (pg_temp.scn_lease_aborted('lease-abort@new.example')),
+  (pg_temp.scn_lease_expires('lease-expired@new.example')),
+  (pg_temp.scn_race_late('race-late@new.example'))
 ) t(m) where m is not null;
 -- the company whose invitation was superseded gets the generic refusal (it never learns which company)
 select pg_temp.fail(m) from (values
@@ -885,7 +1039,7 @@ begin
   perform pg_temp.fail(format('%s is not SECURITY DEFINER with a pinned search_path', x))
     from unnest(array['public.begin_invitation_as(uuid, text, text)', 'public.resend_invitation_as(uuid, uuid)', 'public.invitation_sent_as(uuid, uuid, uuid, timestamptz)',
                       'public.revoke_invitation(uuid)', 'public.set_member_role(uuid, text)', 'public.remove_member(uuid)', 'public.restore_member(uuid)',
-                      'public.team_overview()', 'public.accept_invited_user()']) x
+                      'public.team_overview()', 'public.accept_invited_user()', 'public.invitation_abort_as(uuid, uuid)']) x
    where not exists (select 1 from pg_proc p where p.oid = x::regprocedure and p.prosecdef and p.proconfig @> array['search_path=public']);
   -- the browser-callable invitation functions and the old link trigger are gone
   perform pg_temp.fail(format('%s still exists', x))
@@ -900,12 +1054,14 @@ begin
   r := pg_temp.lock_first();
   if r is not null then perform pg_temp.fail(r); end if;
   -- creating, renewing and recording: the service role only (the Edge Function), never a browser role
-  foreach f in array array['public.begin_invitation_as(uuid, text, text)', 'public.resend_invitation_as(uuid, uuid)', 'public.invitation_sent_as(uuid, uuid, uuid, timestamptz)'] loop
+  foreach f in array array['public.begin_invitation_as(uuid, text, text)', 'public.resend_invitation_as(uuid, uuid)', 'public.invitation_sent_as(uuid, uuid, uuid, timestamptz)',
+                           'public.invitation_abort_as(uuid, uuid)'] loop
     if has_function_privilege('anon', f, 'EXECUTE') or has_function_privilege('authenticated', f, 'EXECUTE') or not has_function_privilege('service_role', f, 'EXECUTE') then
       perform pg_temp.fail(format('%s is not service-role only', f));
     end if;
   end loop;
-  foreach f in array array['public.team_owner_of(text, uuid)', 'public.invitation_account(text)', 'public.invitation_kill_link(uuid)', 'public.display_text(text, integer)'] loop
+  foreach f in array array['public.team_owner_of(text, uuid)', 'public.invitation_account(text)', 'public.invitation_kill_link(uuid)',
+                           'public.invitation_address_free(uuid, text, text)', 'public.display_text(text, integer)'] loop
     if has_function_privilege('anon', f, 'EXECUTE') or has_function_privilege('authenticated', f, 'EXECUTE') or has_function_privilege('service_role', f, 'EXECUTE') then
       perform pg_temp.fail(format('%s is callable by an API role (internal only)', f));
     end if;
@@ -939,73 +1095,77 @@ end $$;
 select pg_temp.restore('public.accept_invited_user()');
 
 -- ── 9. every guard has teeth ──
--- A mutation is caught when its check reports a failure (non-null) or raises. Whatever the check did is undone (a
--- subtransaction rolled back), so a mutation that let an act through leaves the fixture as it was. A check that is
--- itself broken (a syntax error, an unknown function or column — SQLSTATE class 42 other than 42501) is NOT a catch: it
--- is recorded as a failure of its own.
-create function pg_temp.caught(p_check text) returns boolean language plpgsql as $f$
-declare v text; r boolean;
+-- A mutation run records its check's OUTCOME: 'ret:' and what the check returned ('ret:<null>' for nothing), or 'err:',
+-- the SQLSTATE, the hint and the message it raised. Whatever the check did is undone (a subtransaction rolled back), so a
+-- mutation that let an act through leaves the fixture as it was. A run is caught only when its outcome is the one
+-- expected for THAT guard's removal (a LIKE pattern per run) — an unrelated error (a setup that raised, a broken check) is
+-- reported as not caught, never counted.
+create function pg_temp.outcome(p_check text) returns text language plpgsql as $f$
+declare v text; r text; h text;
 begin
   begin
     execute p_check into v;
-    r := v is not null;
+    r := 'ret:' || coalesce(v, '<null>');
     raise exception 'undo' using errcode = 'QAUND';
   exception
     when sqlstate 'QAUND' then null;
     when others then
-      if sqlstate like '42%' and sqlstate <> '42501' then
-        insert into tm_failures values (format('a mutation check is broken (%s %s): %s', sqlstate, sqlerrm, left(p_check, 160)));
-      end if;
-      r := true;
+      get stacked diagnostics h = pg_exception_hint;
+      r := 'err:' || sqlstate || ':' || coalesce(h, '') || ' ' || sqlerrm;
   end;
   return r;
 end $f$;
+-- the harness itself: a run whose setup raises is NOT a catch. R1's scenario on a member's address fails in its own begin
+-- (QA409 already_member) — nothing to do with the token rule R1's run is about — so it must not match R1's expectation.
+insert into tm_seen values ('harness', to_jsonb(pg_temp.outcome($q$select pg_temp.scn_signup_hijack('reviewer-a@test.local')$q$)));
+select pg_temp.check(not ((v #>> '{}') like 'ret:R1:%') and (v #>> '{}') like 'err:QA409:already_member %',
+                     format('the harness counts a setup error as a catch: %s', v)) from tm_seen where k = 'harness';
 -- M1 the session guard
 select pg_temp.mutate('public.team_owner_of(text, uuid)', 'if uid is null then', 'if false then');
-insert into mut_runs select 'session', pg_temp.caught($q$select pg_temp.refused_svc('select public.begin_invitation_as(null, ''m1@new.example'', ''viewer'')', 'QA401')$q$);
+insert into mut_runs select 'session', 'ret:%raised QA403 %', pg_temp.outcome($q$select pg_temp.refused_svc('select public.begin_invitation_as(null, ''m1@new.example'', ''viewer'')', 'QA401')$q$);
 select pg_temp.restore('public.team_owner_of(text, uuid)');
 -- M2 a member of the caller's company is already a member (not "removed")
 select pg_temp.mutate('public.begin_invitation_as(uuid, text, text)', 'if v_prof.removed_at is null then', 'if false then');
-insert into mut_runs select 'already member', pg_temp.caught($q$select pg_temp.refused_svc('select public.begin_invitation_as(''1e450000-0000-4000-8000-0000000000a1'', ''reviewer-a@test.local'', ''viewer'')', 'QA409', 'already_member')$q$);
+insert into mut_runs select 'already member', 'ret:%raised QA409 %hint removed_member (%', pg_temp.outcome($q$select pg_temp.refused_svc('select public.begin_invitation_as(''1e450000-0000-4000-8000-0000000000a1'', ''reviewer-a@test.local'', ''viewer'')', 'QA409', 'already_member')$q$);
 select pg_temp.restore('public.begin_invitation_as(uuid, text, text)');
 -- M3 the owner guard
 select pg_temp.mutate('public.team_owner_of(text, uuid)', 'if v_role is distinct from ''owner'' then', 'if false then');
-insert into mut_runs select 'owner', pg_temp.caught($q$select pg_temp.refused_svc('select public.begin_invitation_as(''1e450000-0000-4000-8000-0000000000a2'', ''m3@new.example'', ''viewer'')', 'QA403')$q$);
+insert into mut_runs select 'owner', 'ret:%was not refused%', pg_temp.outcome($q$select pg_temp.refused_svc('select public.begin_invitation_as(''1e450000-0000-4000-8000-0000000000a2'', ''m3@new.example'', ''viewer'')', 'QA403')$q$);
 select pg_temp.restore('public.team_owner_of(text, uuid)');
 -- M4 the removed flag in auth_tenant_id
 select pg_temp.as_user('1e450000-0000-4000-8000-0000000000a1', 'select public.remove_member(''1e450000-0000-4000-8000-0000000000a3'')');
 select pg_temp.mutate('public.auth_tenant_id()', 'and removed_at is null', '');
-insert into mut_runs select 'removed tenant', pg_temp.caught($q$select case when (pg_temp.as_user('1e450000-0000-4000-8000-0000000000a3', 'select to_jsonb((select count(*) from public.quote_requests))'))::int <> 0 then 'reads' end$q$);
+insert into mut_runs select 'removed tenant', 'ret:reads', pg_temp.outcome($q$select case when (pg_temp.as_user('1e450000-0000-4000-8000-0000000000a3', 'select to_jsonb((select count(*) from public.quote_requests))'))::int <> 0 then 'reads' end$q$);
 select pg_temp.restore('public.auth_tenant_id()');
 -- M5 the removed flag in auth_role
 select pg_temp.mutate('public.auth_role()', 'and removed_at is null', '');
-insert into mut_runs select 'removed role', pg_temp.caught($q$select case when pg_temp.as_user('1e450000-0000-4000-8000-0000000000a3', 'select to_jsonb(public.auth_role())') <> 'null' then 'has a role' end$q$);
+insert into mut_runs select 'removed role', 'ret:has a role', pg_temp.outcome($q$select case when pg_temp.as_user('1e450000-0000-4000-8000-0000000000a3', 'select to_jsonb(public.auth_role())') <> 'null' then 'has a role' end$q$);
 select pg_temp.restore('public.auth_role()');
 select pg_temp.as_user('1e450000-0000-4000-8000-0000000000a1', 'select public.restore_member(''1e450000-0000-4000-8000-0000000000a3'')');
 -- M6 the last owner in set_member_role
 select pg_temp.mutate('public.set_member_role(uuid, text)', 'if v_mem.role = ''owner'' and public.other_owners(v_me.tenant, v_mem.user_id) = 0 then', 'if false then');
-insert into mut_runs select 'last owner role', pg_temp.caught($q$select pg_temp.refused_as('1e450000-0000-4000-8000-0000000000a1', 'select public.set_member_role(''1e450000-0000-4000-8000-0000000000a1'', ''viewer'')', 'QA409', 'last_owner')$q$);
+insert into mut_runs select 'last owner role', 'ret:%was not refused%', pg_temp.outcome($q$select pg_temp.refused_as('1e450000-0000-4000-8000-0000000000a1', 'select public.set_member_role(''1e450000-0000-4000-8000-0000000000a1'', ''viewer'')', 'QA409', 'last_owner')$q$);
 select pg_temp.restore('public.set_member_role(uuid, text)');
 -- M7 the last owner in remove_member
 select pg_temp.mutate('public.remove_member(uuid)', 'if v_mem.role = ''owner'' and public.other_owners(v_me.tenant, v_mem.user_id) = 0 then', 'if false then');
-insert into mut_runs select 'last owner remove', pg_temp.caught($q$select pg_temp.refused_as('1e450000-0000-4000-8000-0000000000a1', 'select public.remove_member(''1e450000-0000-4000-8000-0000000000a1'')', 'QA409', 'last_owner')$q$);
+insert into mut_runs select 'last owner remove', 'ret:%was not refused%', pg_temp.outcome($q$select pg_temp.refused_as('1e450000-0000-4000-8000-0000000000a1', 'select public.remove_member(''1e450000-0000-4000-8000-0000000000a1'')', 'QA409', 'last_owner')$q$);
 select pg_temp.restore('public.remove_member(uuid)');
 -- M8 the owner count only counts active owners (a removed owner would let the last active one go)
 select pg_temp.mutate('public.other_owners(uuid, uuid)', 'and p.removed_at is null', '');
 insert into auth.users (instance_id, id, aud, role, email, created_at, updated_at, email_confirmed_at) values
   ('00000000-0000-0000-0000-000000000000', '1e450000-0000-4000-8000-0000000000a9', 'authenticated', 'authenticated', 'gone-owner-a@test.local', now(), now(), now());
 insert into public.profiles (user_id, tenant_id, role, removed_at) values ('1e450000-0000-4000-8000-0000000000a9', '0e450000-0000-4000-8000-0000000000a1', 'owner', now());
-insert into mut_runs select 'active owners', pg_temp.caught($q$select pg_temp.refused_as('1e450000-0000-4000-8000-0000000000a1', 'select public.set_member_role(''1e450000-0000-4000-8000-0000000000a1'', ''viewer'')', 'QA409', 'last_owner')$q$);
+insert into mut_runs select 'active owners', 'ret:%was not refused%', pg_temp.outcome($q$select pg_temp.refused_as('1e450000-0000-4000-8000-0000000000a1', 'select public.set_member_role(''1e450000-0000-4000-8000-0000000000a1'', ''viewer'')', 'QA409', 'last_owner')$q$);
 select pg_temp.restore('public.other_owners(uuid, uuid)');
 delete from public.profiles where user_id = '1e450000-0000-4000-8000-0000000000a9';
 -- M9 the member's company (set_member_role on another company's member)
 select pg_temp.mutate('public.team_member(text, uuid, uuid)', 'where p.user_id = p_user_id and p.tenant_id = p_tenant', 'where p.user_id = p_user_id');
-insert into mut_runs select 'member company', pg_temp.caught($q$select pg_temp.refused_as('1e450000-0000-4000-8000-0000000000a1', 'select public.set_member_role(''1e450000-0000-4000-8000-0000000000b2'', ''viewer'')', 'QA404')$q$);
+insert into mut_runs select 'member company', 'ret:%was not refused%', pg_temp.outcome($q$select pg_temp.refused_as('1e450000-0000-4000-8000-0000000000a1', 'select public.set_member_role(''1e450000-0000-4000-8000-0000000000b2'', ''viewer'')', 'QA404')$q$);
 select pg_temp.restore('public.team_member(text, uuid, uuid)');
 -- M10 a removed member's role cannot be changed
 select pg_temp.as_user('1e450000-0000-4000-8000-0000000000a1', 'select public.remove_member(''1e450000-0000-4000-8000-0000000000a3'')');
 select pg_temp.mutate('public.set_member_role(uuid, text)', 'if v_mem.removed_at is not null then', 'if false then');
-insert into mut_runs select 'removed role change', pg_temp.caught($q$select pg_temp.refused_as('1e450000-0000-4000-8000-0000000000a1', 'select public.set_member_role(''1e450000-0000-4000-8000-0000000000a3'', ''owner'')', 'QA409', 'removed_member')$q$);
+insert into mut_runs select 'removed role change', 'ret:%was not refused%', pg_temp.outcome($q$select pg_temp.refused_as('1e450000-0000-4000-8000-0000000000a1', 'select public.set_member_role(''1e450000-0000-4000-8000-0000000000a3'', ''owner'')', 'QA409', 'removed_member')$q$);
 select pg_temp.restore('public.set_member_role(uuid, text)');
 select pg_temp.as_user('1e450000-0000-4000-8000-0000000000a1', 'select public.restore_member(''1e450000-0000-4000-8000-0000000000a3'')');
 -- M11 another company's member is not invitable
@@ -1014,147 +1174,174 @@ select pg_temp.mutate('public.begin_invitation_as(uuid, text, text)', 'raise exc
     -- no company', 'null;
     end if;
     -- no company');
-insert into mut_runs select 'other company member', pg_temp.caught($q$select pg_temp.refused_svc('select public.begin_invitation_as(''1e450000-0000-4000-8000-0000000000a1'', ''unconfirmed-b@test.local'', ''viewer'')', 'QA422', 'not_invitable')$q$);
+insert into mut_runs select 'other company member', 'ret:%was not refused%', pg_temp.outcome($q$select pg_temp.refused_svc('select public.begin_invitation_as(''1e450000-0000-4000-8000-0000000000a1'', ''unconfirmed-b@test.local'', ''viewer'')', 'QA422', 'not_invitable')$q$);
 select pg_temp.restore('public.begin_invitation_as(uuid, text, text)');
 -- M12 invitations are per company: another company's open invitation is not the caller's
 -- (B's open invitation written directly: B is at its hourly cap for M15)
 insert into public.member_invitations (tenant_id, email, role, expires_at, last_sent_at)
 values ('0e450000-0000-4000-8000-0000000000b1', 'm12@new.example', 'viewer', now() + interval '7 days', now());
 select pg_temp.mutate('public.begin_invitation_as(uuid, text, text)', 'where i.tenant_id = v_me.tenant and i.email = v_email and i.state = ''pending'' for update', 'where i.email = v_email and i.state = ''pending'' for update');
-insert into mut_runs select 'per company', pg_temp.caught($q$select case when (pg_temp.inv_begin('1e450000-0000-4000-8000-0000000000a1', 'm12@new.example', 'reviewer')) ->> 'created' = 'true' then null else 'joined' end$q$);
+insert into mut_runs select 'per company', 'err:QA409:invitation_pending %', pg_temp.outcome($q$select case when (pg_temp.inv_begin('1e450000-0000-4000-8000-0000000000a1', 'm12@new.example', 'reviewer')) ->> 'created' = 'true' then null else 'joined' end$q$);
 select pg_temp.restore('public.begin_invitation_as(uuid, text, text)');
 -- M13 a confirmed (or never-invited) account with no company is not invitable
 select pg_temp.mutate('public.begin_invitation_as(uuid, text, text)', 'if v_user.email_confirmed_at is not null or v_user.invited_at is null then', 'if false then');
-insert into mut_runs select 'orphan account', pg_temp.caught($q$select pg_temp.refused_svc('select public.begin_invitation_as(''1e450000-0000-4000-8000-0000000000a1'', ''nobody@test.local'', ''viewer'')', 'QA422', 'not_invitable')$q$);
+insert into mut_runs select 'orphan account', 'ret:%was not refused%', pg_temp.outcome($q$select pg_temp.refused_svc('select public.begin_invitation_as(''1e450000-0000-4000-8000-0000000000a1'', ''nobody@test.local'', ''viewer'')', 'QA422', 'not_invitable')$q$);
 select pg_temp.restore('public.begin_invitation_as(uuid, text, text)');
 -- M14 the cooldown
 select pg_temp.inv_begin('1e450000-0000-4000-8000-0000000000a1', 'm14@new.example', 'viewer');
 select pg_temp.mutate('public.invitation_send_allowed(uuid, timestamptz)', 'if p_last_sent is not null and p_last_sent > now() - interval ''60 seconds'' then', 'if false then');
-insert into mut_runs select 'cooldown', pg_temp.caught($q$select pg_temp.refused_svc('select public.begin_invitation_as(''1e450000-0000-4000-8000-0000000000a1'', ''m14@new.example'', ''viewer'')', 'QA429', 'cooldown')$q$);
+insert into mut_runs select 'cooldown', 'ret:%was not refused%', pg_temp.outcome($q$select pg_temp.refused_svc('select public.begin_invitation_as(''1e450000-0000-4000-8000-0000000000a1'', ''m14@new.example'', ''viewer'')', 'QA429', 'cooldown')$q$);
 select pg_temp.restore('public.invitation_send_allowed(uuid, timestamptz)');
 -- M15 the company's hourly cap (B has 20 sends this hour)
 select pg_temp.mutate('public.invitation_send_allowed(uuid, timestamptz)', 'and a.created_at > now() - interval ''1 hour'') >= 20 then', 'and a.created_at > now() - interval ''1 hour'') >= 2000 then');
-insert into mut_runs select 'hourly cap', pg_temp.caught($q$select pg_temp.refused_svc('select public.begin_invitation_as(''1e450000-0000-4000-8000-0000000000b1'', ''m15@new.example'', ''viewer'')', 'QA429', 'tenant_hourly')$q$);
+insert into mut_runs select 'hourly cap', 'ret:%was not refused%', pg_temp.outcome($q$select pg_temp.refused_svc('select public.begin_invitation_as(''1e450000-0000-4000-8000-0000000000b1'', ''m15@new.example'', ''viewer'')', 'QA429', 'tenant_hourly')$q$);
 select pg_temp.restore('public.invitation_send_allowed(uuid, timestamptz)');
 -- M16 the hourly cap counts the caller's company only (A has its own few sends)
 select pg_temp.mutate('public.invitation_send_allowed(uuid, timestamptz)', 'where a.tenant_id = p_tenant and', 'where');
-insert into mut_runs select 'hourly cap company', pg_temp.caught($q$select case when pg_temp.inv_begin('1e450000-0000-4000-8000-0000000000a1', 'm16@new.example', 'viewer') is null then 'refused' end$q$);
+insert into mut_runs select 'hourly cap company', 'err:QA429:tenant_hourly %', pg_temp.outcome($q$select case when pg_temp.inv_begin('1e450000-0000-4000-8000-0000000000a1', 'm16@new.example', 'viewer') is null then 'refused' end$q$);
 select pg_temp.restore('public.invitation_send_allowed(uuid, timestamptz)');
+-- (the two invitations M17 and M18 resend, and the address's other one, are moved past the cooldown and their leases,
+-- so a mutated resend shows exactly what its guard stops)
+update public.member_invitations set last_sent_at = now() - interval '61 seconds', sending_until = null
+ where email in ('b-only@new.example', 'new.person@example.test');
 -- M17 resend: the invitation must be the caller's company's
 select pg_temp.mutate('public.resend_invitation_as(uuid, uuid)', 'and i.tenant_id = v_me.tenant', '');
-insert into mut_runs select 'resend company', pg_temp.caught(format($q$select pg_temp.refused_svc('select public.resend_invitation_as(''1e450000-0000-4000-8000-0000000000a1'', ''%s'')', 'QA404')$q$,
+insert into mut_runs select 'resend company', 'ret:%was not refused%', pg_temp.outcome(format($q$select pg_temp.refused_svc('select public.resend_invitation_as(''1e450000-0000-4000-8000-0000000000a1'', ''%s'')', 'QA404')$q$,
   (select id from public.member_invitations where email = 'b-only@new.example')));
 select pg_temp.restore('public.resend_invitation_as(uuid, uuid)');
 -- M18 resend: a revoked invitation stays revoked
 select pg_temp.mutate('public.resend_invitation_as(uuid, uuid)', 'if v_inv.state <> ''pending'' then', 'if false then');
-insert into mut_runs select 'resend closed', pg_temp.caught(format($q$select pg_temp.refused_svc('select public.resend_invitation_as(''1e450000-0000-4000-8000-0000000000a1'', ''%s'')', 'QA410', 'revoked')$q$,
+insert into mut_runs select 'resend closed', 'ret:%was not refused%', pg_temp.outcome(format($q$select pg_temp.refused_svc('select public.resend_invitation_as(''1e450000-0000-4000-8000-0000000000a1'', ''%s'')', 'QA410', 'revoked')$q$,
   (select v ->> 'invitation_id' from tm_seen where k = 'inv_1')));
 select pg_temp.restore('public.resend_invitation_as(uuid, uuid)');
 -- M19 binding needs the invite's own token consumed (an auto-confirmed sign-up leaves it: R1)
 select pg_temp.mutate('public.accept_invited_user()', 'if exists (select 1 from auth.one_time_tokens', 'if false and exists (select 1 from auth.one_time_tokens');
-insert into mut_runs select 'token consumed', pg_temp.caught($q$select pg_temp.scn_signup_hijack('m19@new.example')$q$);
+insert into mut_runs select 'token consumed', 'ret:R1:%', pg_temp.outcome($q$select pg_temp.scn_signup_hijack('m19@new.example')$q$);
 select pg_temp.restore('public.accept_invited_user()');
 -- M20 binding needs the invitation still pending. The table's own constraint (a revoked row cannot become accepted) is a
 -- second line; it is dropped for this run so the trigger's check is tested on its own.
 alter table public.member_invitations drop constraint member_invitations_revoked;
 select pg_temp.mutate('public.accept_invited_user()', 'i.state = ''pending'' and i.expires_at', 'i.expires_at');
-insert into mut_runs select 'bind pending only', pg_temp.caught($q$select pg_temp.scn_revoked_live('m20@new.example')$q$);
+insert into mut_runs select 'bind pending only', 'ret:revoked live: a revoked invitation bound the account', pg_temp.outcome($q$select pg_temp.scn_revoked_live('m20@new.example')$q$);
 select pg_temp.restore('public.accept_invited_user()');
 -- M21 binding needs the same address
 select pg_temp.mutate('public.accept_invited_user()', 'and i.email = lower(new.email)', '');
-insert into mut_runs select 'bind same address', pg_temp.caught($q$select pg_temp.scn_moved('m21@new.example')$q$);
+insert into mut_runs select 'bind same address', 'ret:moved: an account whose address changed was bound', pg_temp.outcome($q$select pg_temp.scn_moved('m21@new.example')$q$);
 select pg_temp.restore('public.accept_invited_user()');
 -- M22 team_overview: invitations for owners only
 select pg_temp.mutate('public.team_overview()', 'if v_owner then', 'if true then');
-insert into mut_runs select 'invitations owner only', pg_temp.caught($q$select pg_temp.overview_shape(pg_temp.as_user('1e450000-0000-4000-8000-0000000000a3', 'select public.team_overview()'), false)$q$);
+insert into mut_runs select 'invitations owner only', 'ret:a non-owner sees the invitations', pg_temp.outcome($q$select pg_temp.overview_shape(pg_temp.as_user('1e450000-0000-4000-8000-0000000000a3', 'select public.team_overview()'), false)$q$);
 select pg_temp.restore('public.team_overview()');
 -- M23 the company's lock before the role (a concurrent demotion would not be seen)
 select pg_temp.mutate('public.team_owner_of(text, uuid)', 'perform pg_advisory_xact_lock(hashtextextended(''quoteagent.team:'' || tenant::text, 0));', 'null;');
-insert into mut_runs select 'lock before role', pg_temp.lock_first() is not null;
+insert into mut_runs select 'lock before role', 'ret:team_owner_of reads the caller''s role before it takes the company''s lock', pg_temp.outcome($q$select pg_temp.lock_first()$q$);
 select pg_temp.restore('public.team_owner_of(text, uuid)');
 -- M24 binding needs the token recorded for THIS invitation (B's unrecorded email would bind A's invitation)
 select pg_temp.mutate('public.accept_invited_user()', 'and abs(extract(epoch from (new.invited_at - i.token_issued_at))) < 0.001', '');
-insert into mut_runs select 'token match', pg_temp.caught($q$select pg_temp.scn_unrecorded_reinvite('m24@new.example')$q$);
+insert into mut_runs select 'token match', 'ret:unrecorded re-invite: B''s unrecorded email bound%', pg_temp.outcome($q$select pg_temp.scn_unrecorded_reinvite('m24@new.example')$q$);
 select pg_temp.restore('public.accept_invited_user()');
 -- M25 binding needs a token issued after the invitation existed
 select pg_temp.mutate('public.accept_invited_user()', 'and new.invited_at >= i.created_at - interval ''5 seconds''', '');
-insert into mut_runs select 'token after invitation', pg_temp.caught($q$select pg_temp.scn_older_token('m25@new.example')$q$);
+insert into mut_runs select 'token after invitation', 'ret:older token: a token issued before the invitation bound%', pg_temp.outcome($q$select pg_temp.scn_older_token('m25@new.example')$q$);
 select pg_temp.restore('public.accept_invited_user()');
 -- M26 binding needs an email identity only (no OAuth / SSO)
 select pg_temp.mutate('public.accept_invited_user()', 'if exists (select 1 from auth.identities d where d.user_id = new.id and d.provider <> ''email'') then', 'if false then');
-insert into mut_runs select 'email identity only', pg_temp.caught($q$select pg_temp.scn_oauth('m26@new.example')$q$);
+insert into mut_runs select 'email identity only', 'ret:oauth: an account with an OAuth identity was bound%', pg_temp.outcome($q$select pg_temp.scn_oauth('m26@new.example')$q$);
 select pg_temp.restore('public.accept_invited_user()');
 -- M27 the other companies' open invitations of the address are superseded
 select pg_temp.mutate('public.accept_invited_user()', 'set state = ''superseded'' where', 'set state = i.state where');
-insert into mut_runs select 'supersede', pg_temp.caught($q$select pg_temp.scn_two_companies('m27@new.example')$q$);
+insert into mut_runs select 'supersede', 'ret:two companies: B''s invitation not accepted, or A''s open one not superseded', pg_temp.outcome($q$select pg_temp.scn_two_companies('m27@new.example')$q$);
 select pg_temp.restore('public.accept_invited_user()');
 -- M28 begin kills the account's earlier link (R2: A's live link would bind after B took the address over)
 select pg_temp.mutate('public.begin_invitation_as(uuid, text, text)', 'perform public.invitation_kill_link(v_account);', 'null;');
-insert into mut_runs select 'begin kills the old link', pg_temp.caught($q$select pg_temp.scn_capture('m28@new.example')$q$);
+insert into mut_runs select 'begin kills the old link', 'ret:R2: A''s emailed link still signs in%', pg_temp.outcome($q$select pg_temp.scn_capture('m28@new.example')$q$);
 select pg_temp.restore('public.begin_invitation_as(uuid, text, text)');
 -- M29 resend kills the account's earlier link
 select pg_temp.mutate('public.resend_invitation_as(uuid, uuid)', 'perform public.invitation_kill_link(v_account);', 'null;');
-insert into mut_runs select 'resend kills the old link', pg_temp.caught($q$select pg_temp.scn_resend_window('m29@new.example', 'resend')$q$);
-select pg_temp.restore('public.resend_invitation_as(uuid, uuid)');
--- M30 a resend through begin forgets the old token until the new one is recorded
-select pg_temp.mutate('public.begin_invitation_as(uuid, text, text)', ', token_issued_at = null', '');
-insert into mut_runs select 'begin forgets the old token', pg_temp.caught($q$select pg_temp.scn_resend_window('m30@new.example', 'begin')$q$);
-select pg_temp.restore('public.begin_invitation_as(uuid, text, text)');
--- M31 ... and through resend
-select pg_temp.mutate('public.resend_invitation_as(uuid, uuid)', ', token_issued_at = null', '');
-insert into mut_runs select 'resend forgets the old token', pg_temp.caught($q$select pg_temp.scn_resend_window('m31@new.example', 'resend')$q$);
+insert into mut_runs select 'resend kills the old link', 'ret:resend window (resend): the old link still signs in', pg_temp.outcome($q$select pg_temp.scn_resend_window('m29@new.example', 'resend')$q$);
 select pg_temp.restore('public.resend_invitation_as(uuid, uuid)');
 -- M32–M38 invitation_sent_as: each of its conditions on its own
-create function pg_temp.sent_caught(p_k text) returns boolean language sql as $f$
-  select pg_temp.caught(format('select pg_temp.refused_svc(%L, %L, %L)', sql, state, hint)) from tm_sent where k = p_k $f$;
+create function pg_temp.sent_outcome(p_k text) returns text language sql as $f$
+  select pg_temp.outcome(format('select pg_temp.refused_svc(%L, %L, %L)', sql, state, hint)) from tm_sent where k = p_k $f$;
 select pg_temp.mutate('public.invitation_sent_as(uuid, uuid, uuid, timestamp with time zone)', 'and lower(u.email) = v_inv.email', '');
-insert into mut_runs select 'sent: same address', pg_temp.sent_caught('address');
+insert into mut_runs select 'sent: same address', 'ret:%was not refused%', pg_temp.sent_outcome('address');
 select pg_temp.restore('public.invitation_sent_as(uuid, uuid, uuid, timestamp with time zone)');
 select pg_temp.mutate('public.invitation_sent_as(uuid, uuid, uuid, timestamp with time zone)', 'and abs(extract(epoch from (u.invited_at - p_invited_at))) < 0.001', '');
-insert into mut_runs select 'sent: same token', pg_temp.sent_caught('token');
+insert into mut_runs select 'sent: same token', 'ret:%was not refused%', pg_temp.sent_outcome('token');
 select pg_temp.restore('public.invitation_sent_as(uuid, uuid, uuid, timestamp with time zone)');
 select pg_temp.mutate('public.invitation_sent_as(uuid, uuid, uuid, timestamp with time zone)', 'and u.email_confirmed_at is null', '');
-insert into mut_runs select 'sent: never confirmed', pg_temp.sent_caught('confirmed');
+insert into mut_runs select 'sent: never confirmed', 'ret:%was not refused%', pg_temp.sent_outcome('confirmed');
 select pg_temp.restore('public.invitation_sent_as(uuid, uuid, uuid, timestamp with time zone)');
 select pg_temp.mutate('public.invitation_sent_as(uuid, uuid, uuid, timestamp with time zone)', 'and not exists (select 1 from public.profiles p where p.user_id = u.id)', '');
-insert into mut_runs select 'sent: no company', pg_temp.sent_caught('company');
+insert into mut_runs select 'sent: no company', 'ret:%was not refused%', pg_temp.sent_outcome('company');
 select pg_temp.restore('public.invitation_sent_as(uuid, uuid, uuid, timestamp with time zone)');
 select pg_temp.mutate('public.invitation_sent_as(uuid, uuid, uuid, timestamp with time zone)', 'and u.invited_at >= v_inv.last_sent_at - interval ''5 seconds''', '');
-insert into mut_runs select 'sent: after the send', pg_temp.sent_caught('older');
+insert into mut_runs select 'sent: after the send', 'ret:%was not refused%', pg_temp.sent_outcome('older');
 select pg_temp.restore('public.invitation_sent_as(uuid, uuid, uuid, timestamp with time zone)');
 select pg_temp.mutate('public.invitation_sent_as(uuid, uuid, uuid, timestamp with time zone)', 'if v_inv.state <> ''pending'' then', 'if false then');
-insert into mut_runs select 'sent: pending only', pg_temp.sent_caught('revoked');
+insert into mut_runs select 'sent: pending only', 'ret:%was not refused%', pg_temp.sent_outcome('revoked');
 select pg_temp.restore('public.invitation_sent_as(uuid, uuid, uuid, timestamp with time zone)');
 select pg_temp.mutate('public.invitation_sent_as(uuid, uuid, uuid, timestamp with time zone)', 'and i.tenant_id = v_me.tenant for update', ' for update');
-insert into mut_runs select 'sent: own company', pg_temp.sent_caught('other company');
+insert into mut_runs select 'sent: own company', 'ret:%was not refused%', pg_temp.sent_outcome('other company');
 select pg_temp.restore('public.invitation_sent_as(uuid, uuid, uuid, timestamp with time zone)');
 -- M39 revoke kills the emailed link
 select pg_temp.mutate('public.revoke_invitation(uuid)', 'v_dead := public.invitation_kill_link(v_inv.user_id);', 'null;');
-insert into mut_runs select 'revoke kills the link', pg_temp.caught($q$select pg_temp.scn_revoke('m39@new.example')$q$);
+insert into mut_runs select 'revoke kills the link', 'ret:revoke: the revoked invitation''s link still signs in', pg_temp.outcome($q$select pg_temp.scn_revoke('m39@new.example')$q$);
 select pg_temp.restore('public.revoke_invitation(uuid)');
 -- M40 ... only its own: another company's later (live) link survives
 select pg_temp.mutate('public.revoke_invitation(uuid)', 'where u.id = v_inv.user_id and abs(extract(epoch from (u.invited_at - v_inv.token_issued_at))) < 0.001', 'where u.id = v_inv.user_id');
-insert into mut_runs select 'revoke kills its own link only', pg_temp.caught($q$select pg_temp.scn_revoke_other('m40@new.example')$q$);
+insert into mut_runs select 'revoke kills its own link only', 'ret:revoke other: A''s revoke killed B''s live link', pg_temp.outcome($q$select pg_temp.scn_revoke_other('m40@new.example')$q$);
 select pg_temp.restore('public.revoke_invitation(uuid)');
 -- M41 binding needs the invitation unexpired
 select pg_temp.mutate('public.accept_invited_user()', 'and i.expires_at > now() and i.email', 'and i.email');
-insert into mut_runs select 'bind unexpired only', pg_temp.caught($q$select pg_temp.scn_expired('m41@new.example')$q$);
+insert into mut_runs select 'bind unexpired only', 'ret:expired: an expired invitation bound the account', pg_temp.outcome($q$select pg_temp.scn_expired('m41@new.example')$q$);
 select pg_temp.restore('public.accept_invited_user()');
 -- M42 a superseded invitation answers with the generic refusal (names no company, no state)
 select pg_temp.mutate('public.resend_invitation_as(uuid, uuid)', 'if v_inv.state = ''superseded'' then', 'if false then');
-insert into mut_runs select 'resend superseded', pg_temp.caught(format($q$select pg_temp.refused_svc('select public.resend_invitation_as(''1e450000-0000-4000-8000-0000000000a1'', ''%s'')', 'QA422', 'not_invitable')$q$,
+insert into mut_runs select 'resend superseded', 'ret:%raised QA410 %hint superseded (%', pg_temp.outcome(format($q$select pg_temp.refused_svc('select public.resend_invitation_as(''1e450000-0000-4000-8000-0000000000a1'', ''%s'')', 'QA422', 'not_invitable')$q$,
   (select id from public.member_invitations where email = 'shared@new.example' and tenant_id = '0e450000-0000-4000-8000-0000000000a1')));
 select pg_temp.restore('public.resend_invitation_as(uuid, uuid)');
 -- M43 display text removes EVERY format character (not just the first)
 select pg_temp.mutate('public.display_text(text, integer)', '''''' || ', ''g'')), p_max)', '''''' || ', ''i'')), p_max)');
-insert into mut_runs select 'display text', pg_temp.caught($q$select case when public.display_text(U&'Ada\202E evil\200B x', 80) = 'Ada evil x' then null else 'kept' end$q$);
+insert into mut_runs select 'display text', 'ret:kept', pg_temp.outcome($q$select case when public.display_text(U&'Ada\202E evil\200B x', 80) = 'Ada evil x' then null else 'kept' end$q$);
 select pg_temp.restore('public.display_text(text, integer)');
+-- M44 a kill forgets every company's recorded token for the account (else a confirmation after another company's begin
+-- binds to the company whose link was killed)
+select pg_temp.mutate('public.invitation_kill_link(uuid)', 'update public.member_invitations i set token_issued_at = null where i.user_id = p_user_id and i.state = ''pending'';', 'null;');
+insert into mut_runs select 'kill forgets every token', 'ret:kill confirm: an account confirmed after another company''s begin was bound%', pg_temp.outcome($q$select pg_temp.scn_kill_confirm('m44@new.example')$q$);
+select pg_temp.restore('public.invitation_kill_link(uuid)');
+-- M45 begin waits while another company's email to the address is in flight (the lease)
+select pg_temp.mutate('public.begin_invitation_as(uuid, text, text)', 'perform public.invitation_address_free(v_me.tenant, v_email, ''begin_invitation'');', 'null;');
+insert into mut_runs select 'lease holds a begin', 'ret:lease: another company''s begin went through during the lease', pg_temp.outcome($q$select pg_temp.scn_lease_holds('m45@new.example')$q$);
+select pg_temp.restore('public.begin_invitation_as(uuid, text, text)');
+-- M46 ... and so does resend
+select pg_temp.mutate('public.resend_invitation_as(uuid, uuid)', 'perform public.invitation_address_free(v_me.tenant, v_email, ''resend_invitation'');', 'null;');
+insert into mut_runs select 'lease holds a resend', 'ret:lease (resend): another company''s resend went through during the lease', pg_temp.outcome($q$select pg_temp.scn_lease_resend('m46@new.example')$q$);
+select pg_temp.restore('public.resend_invitation_as(uuid, uuid)');
+-- M47 recording the email ends the lease
+select pg_temp.mutate('public.invitation_sent_as(uuid, uuid, uuid, timestamp with time zone)', ', sending_until = null where i.id = v_inv.id', ' where i.id = v_inv.id');
+insert into mut_runs select 'the record ends the lease', 'ret:lease: still held after the email was recorded (QA429)', pg_temp.outcome($q$select pg_temp.scn_lease_released('m47@new.example')$q$);
+select pg_temp.restore('public.invitation_sent_as(uuid, uuid, uuid, timestamp with time zone)');
+-- M48 an abort ends it
+select pg_temp.mutate('public.invitation_abort_as(uuid, uuid)', 'set sending_until = null where', 'set sending_until = i.sending_until where');
+insert into mut_runs select 'an abort ends the lease', 'ret:lease: still held after the abort (QA429)', pg_temp.outcome($q$select pg_temp.scn_lease_aborted('m48@new.example')$q$);
+select pg_temp.restore('public.invitation_abort_as(uuid, uuid)');
+-- M49 the lease lapses after its 60 s
+select pg_temp.mutate('public.invitation_address_free(uuid, text, text)', 'and i.sending_until > now()', 'and i.sending_until is not null');
+insert into mut_runs select 'the lease lapses', 'ret:lease: an expired lease still blocks (QA429)', pg_temp.outcome($q$select pg_temp.scn_lease_expires('m49@new.example')$q$);
+select pg_temp.restore('public.invitation_address_free(uuid, text, text)');
+-- M50 the record needs the account's display words to be this invitation's (the email named the binding company)
+select pg_temp.mutate('public.invitation_sent_as(uuid, uuid, uuid, timestamp with time zone)', 'and (u.raw_user_meta_data ->> ''company'') is not distinct from (v_inv.email_words ->> ''company'')', 'and true');
+select pg_temp.mutate('public.invitation_sent_as(uuid, uuid, uuid, timestamp with time zone)', 'and (u.raw_user_meta_data ->> ''invited_by'') is not distinct from (v_inv.email_words ->> ''invited_by'')', 'and true');
+insert into mut_runs select 'sent: the email''s words', 'ret:%was not refused%', pg_temp.sent_outcome('words');
+select pg_temp.restore('public.invitation_sent_as(uuid, uuid, uuid, timestamp with time zone)');
 
 do $$
 begin
-  insert into tm_failures select format('mutation "%s" survived: its check did not catch the guard''s removal', guard) from mut_runs where not caught;
-  if (select count(*) from mut_runs) <> 43 then
-    insert into tm_failures values (format('expected 43 mutation runs, got %s', (select count(*) from mut_runs)));
+  insert into tm_failures select format('mutation "%s" not caught: expected %s, got %s', guard, expect, left(coalesce(outcome, '-'), 240))
+    from mut_runs where outcome is null or outcome not like expect;
+  if (select count(*) from mut_runs) <> 48 then
+    insert into tm_failures values (format('expected 48 mutation runs, got %s', (select count(*) from mut_runs)));
   end if;
   if exists (select 1 from mut_orig) then
     insert into tm_failures values ('a mutated function was not restored');

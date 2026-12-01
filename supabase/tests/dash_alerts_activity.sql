@@ -24,14 +24,15 @@
 --   * Realtime isolation: audit_log (in the supabase_realtime publication; postgres_changes are filtered by the
 --     subscriber's RLS) has RLS on and exactly one read policy, tenant_id = auth_tenant_id(); a member reads their own
 --     company's rows and never another's, by direct read;
---   * every guard has teeth: each is mutated away in turn and the check above it must then fail — 24 runs.
+--   * every guard has teeth: each is mutated away in turn and its check must then report THAT guard's failure — 24 runs,
+--     each with its expected outcome; any other outcome (a setup that raised, a broken check) is reported as not caught.
 -- Failures are collected and raised together. Rolls back.
 begin;
 
 create temp table aa_failures (msg text) on commit drop;
 create temp table aa_seen (k text primary key, v jsonb) on commit drop;
 create temp table mut_orig (fn regprocedure primary key, def text) on commit drop;
-create temp table mut_runs (guard text primary key, caught boolean) on commit drop;
+create temp table mut_runs (guard text primary key, expect text not null, outcome text) on commit drop;
 grant insert, select, update, delete on aa_failures, aa_seen, mut_runs to authenticated, anon, service_role;
 
 create function pg_temp.fail(p_msg text) returns void language sql as $f$ insert into aa_failures values (p_msg) $f$;
@@ -510,111 +511,112 @@ begin
   execute (select def from mut_orig where fn = p_fn);
   delete from mut_orig where fn = p_fn;
 end $f$;
-create function pg_temp.caught(p_check text) returns boolean language plpgsql as $f$
-declare v text; r boolean;
+-- A mutation run records its check's OUTCOME ('ret:' and what it returned, or 'err:' with the SQLSTATE, hint and message it
+-- raised); everything it did is rolled back. It is caught only when the outcome is the one expected for THAT guard's
+-- removal — an unrelated error (a setup that raised, a broken check) is reported as not caught, never counted.
+create function pg_temp.outcome(p_check text) returns text language plpgsql as $f$
+declare v text; r text; h text;
 begin
   begin
     execute p_check into v;
-    r := v is not null;
+    r := 'ret:' || coalesce(v, '<null>');
     raise exception 'undo' using errcode = 'QAUND';
   exception
     when sqlstate 'QAUND' then null;
     when others then
-      -- a broken check (syntax, unknown function or column: class 42 other than 42501) is a failure, never a catch
-      if sqlstate like '42%' and sqlstate <> '42501' then
-        insert into aa_failures values (format('a mutation check is broken (%s %s): %s', sqlstate, sqlerrm, left(p_check, 160)));
-      end if;
-      r := true;
+      get stacked diagnostics h = pg_exception_hint;
+      r := 'err:' || sqlstate || ':' || coalesce(h, '') || ' ' || sqlerrm;
   end;
   return r;
 end $f$;
 -- the alerts
 select pg_temp.mutate('public.dashboard_alerts()', 'if v_uid is null then', 'if false then');
-insert into mut_runs select 'alerts session', pg_temp.caught($q$select pg_temp.refused_as(null, 'select public.dashboard_alerts()', 'QA401')$q$);
+insert into mut_runs select 'alerts session', 'ret:%raised QA403 %(expected QA401)', pg_temp.outcome($q$select pg_temp.refused_as(null, 'select public.dashboard_alerts()', 'QA401')$q$);
 select pg_temp.restore('public.dashboard_alerts()');
 select pg_temp.mutate('public.dashboard_alerts()', 'if v_tenant is null or v_role is null then', 'if false then');
-insert into mut_runs select 'alerts role', pg_temp.caught($q$select pg_temp.refused_as('1e450000-0000-4000-8000-0000000000e1', 'select public.dashboard_alerts()', 'QA403')$q$);
+insert into mut_runs select 'alerts role', 'ret:%was not refused (expected QA403)', pg_temp.outcome($q$select pg_temp.refused_as('1e450000-0000-4000-8000-0000000000e1', 'select public.dashboard_alerts()', 'QA403')$q$);
 select pg_temp.restore('public.dashboard_alerts()');
 select pg_temp.mutate('public.dashboard_alerts_at(uuid, timestamptz)', 'where s.tenant_id = p_tenant and s.status = ''active'' and s.valid_to <= v_today + v_days
            order by', 'where s.status = ''active'' and s.valid_to <= v_today + v_days
            order by');
 select pg_temp.mutate('public.dashboard_alerts_at(uuid, timestamptz)', 'where s.tenant_id = p_tenant and s.status = ''active'' and s.valid_to <= v_today + v_days;', 'where s.status = ''active'' and s.valid_to <= v_today + v_days;');
-insert into mut_runs select 'snapshots company', pg_temp.caught($q$select pg_temp.alerts_a(public.dashboard_alerts_at('0e450000-0000-4000-8000-0000000000c1', pg_temp.n()))$q$);
+insert into mut_runs select 'snapshots company', 'ret:snapshot alerts: %', pg_temp.outcome($q$select pg_temp.alerts_a(public.dashboard_alerts_at('0e450000-0000-4000-8000-0000000000c1', pg_temp.n()))$q$);
 select pg_temp.restore('public.dashboard_alerts_at(uuid, timestamptz)');
 select pg_temp.mutate('public.dashboard_alerts_at(uuid, timestamptz)', 'and s.status = ''active'' and s.valid_to <= v_today + v_days
            order by', 'and s.valid_to <= v_today + v_days
            order by');
 select pg_temp.mutate('public.dashboard_alerts_at(uuid, timestamptz)', 'and s.status = ''active'' and s.valid_to <= v_today + v_days;', 'and s.valid_to <= v_today + v_days;');
-insert into mut_runs select 'snapshots active', pg_temp.caught($q$select pg_temp.alerts_a(public.dashboard_alerts_at('0e450000-0000-4000-8000-0000000000c1', pg_temp.n()))$q$);
+insert into mut_runs select 'snapshots active', 'ret:snapshot alerts: %', pg_temp.outcome($q$select pg_temp.alerts_a(public.dashboard_alerts_at('0e450000-0000-4000-8000-0000000000c1', pg_temp.n()))$q$);
 select pg_temp.restore('public.dashboard_alerts_at(uuid, timestamptz)');
 select pg_temp.mutate('public.dashboard_alerts_at(uuid, timestamptz)', '(p_now at time zone v_tz)::date', '(p_now at time zone ''UTC'')::date');
-insert into mut_runs select 'alerts time zone', pg_temp.caught($q$select pg_temp.alerts_a(public.dashboard_alerts_at('0e450000-0000-4000-8000-0000000000c1', pg_temp.n()))$q$);
+insert into mut_runs select 'alerts time zone', 'ret:alerts: tz %', pg_temp.outcome($q$select pg_temp.alerts_a(public.dashboard_alerts_at('0e450000-0000-4000-8000-0000000000c1', pg_temp.n()))$q$);
 select pg_temp.restore('public.dashboard_alerts_at(uuid, timestamptz)');
 select pg_temp.mutate('public.dashboard_alerts_at(uuid, timestamptz)', 'and q.status = ''escalated'' and q.archived_at is null', 'and q.status = ''escalated''');
-insert into mut_runs select 'escalations archived', pg_temp.caught($q$select pg_temp.alerts_a(public.dashboard_alerts_at('0e450000-0000-4000-8000-0000000000c1', pg_temp.n()))$q$);
+insert into mut_runs select 'escalations archived', 'ret:escalation alerts: %', pg_temp.outcome($q$select pg_temp.alerts_a(public.dashboard_alerts_at('0e450000-0000-4000-8000-0000000000c1', pg_temp.n()))$q$);
 select pg_temp.restore('public.dashboard_alerts_at(uuid, timestamptz)');
 select pg_temp.mutate('public.dashboard_alerts_at(uuid, timestamptz)', 'coalesce((select max(a.created_at)', 'coalesce((select min(a.created_at)');
-insert into mut_runs select 'escalations latest', pg_temp.caught($q$select pg_temp.alerts_a(public.dashboard_alerts_at('0e450000-0000-4000-8000-0000000000c1', pg_temp.n()))$q$);
+insert into mut_runs select 'escalations latest', 'ret:escalation alerts: %', pg_temp.outcome($q$select pg_temp.alerts_a(public.dashboard_alerts_at('0e450000-0000-4000-8000-0000000000c1', pg_temp.n()))$q$);
 select pg_temp.restore('public.dashboard_alerts_at(uuid, timestamptz)');
 select pg_temp.mutate('public.dashboard_alerts_at(uuid, timestamptz)', 'where q.tenant_id = p_tenant and q.status', 'where q.status');
-insert into mut_runs select 'escalations company', pg_temp.caught($q$select pg_temp.alerts_a(public.dashboard_alerts_at('0e450000-0000-4000-8000-0000000000c1', pg_temp.n()))$q$);
+insert into mut_runs select 'escalations company', 'ret:escalation alerts: %', pg_temp.outcome($q$select pg_temp.alerts_a(public.dashboard_alerts_at('0e450000-0000-4000-8000-0000000000c1', pg_temp.n()))$q$);
 select pg_temp.restore('public.dashboard_alerts_at(uuid, timestamptz)');
 select pg_temp.mutate('public.dashboard_alerts_at(uuid, timestamptz)', 'make_interval(hours => v_hours)', 'make_interval(hours => 2)');
-insert into mut_runs select 'escalations threshold', pg_temp.caught($q$select pg_temp.alerts_a(public.dashboard_alerts_at('0e450000-0000-4000-8000-0000000000c1', pg_temp.n()))$q$);
+insert into mut_runs select 'escalations threshold', 'ret:escalation alerts: %', pg_temp.outcome($q$select pg_temp.alerts_a(public.dashboard_alerts_at('0e450000-0000-4000-8000-0000000000c1', pg_temp.n()))$q$);
 select pg_temp.restore('public.dashboard_alerts_at(uuid, timestamptz)');
 select pg_temp.mutate('public.company_settings_problems(jsonb)', 'and (p ->> ''alert_snapshot_days'')::int between 1 and 90', 'and true');
-insert into mut_runs select 'snapshot days range', pg_temp.caught($q$select case when cardinality(public.company_settings_problems(jsonb_set(public.company_settings_doc(s), '{alert_snapshot_days}', '91'))) = 0 then 'accepted' end
+insert into mut_runs select 'snapshot days range', 'ret:accepted', pg_temp.outcome($q$select case when cardinality(public.company_settings_problems(jsonb_set(public.company_settings_doc(s), '{alert_snapshot_days}', '91'))) = 0 then 'accepted' end
   from public.company_settings s where s.tenant_id = '0e450000-0000-4000-8000-0000000000c1'$q$);
 select pg_temp.restore('public.company_settings_problems(jsonb)');
 -- the activity
 select pg_temp.mutate('public.activity_feed(text[], text, date, date, timestamptz, bigint, integer)', 'if v_uid is null then', 'if false then');
-insert into mut_runs select 'feed session', pg_temp.caught($q$select pg_temp.refused_as(null, 'select public.activity_feed(null, null, null, null, null, null, 50)', 'QA401')$q$);
+insert into mut_runs select 'feed session', 'ret:%raised QA403 %(expected QA401)', pg_temp.outcome($q$select pg_temp.refused_as(null, 'select public.activity_feed(null, null, null, null, null, null, 50)', 'QA401')$q$);
 select pg_temp.restore('public.activity_feed(text[], text, date, date, timestamptz, bigint, integer)');
 select pg_temp.mutate('public.activity_feed(text[], text, date, date, timestamptz, bigint, integer)', 'if v_tenant is null or v_role is null then', 'if false then');
-insert into mut_runs select 'feed role', pg_temp.caught($q$select pg_temp.refused_as('1e450000-0000-4000-8000-0000000000e1', 'select public.activity_feed(null, null, null, null, null, null, 50)', 'QA403')$q$);
+insert into mut_runs select 'feed role', 'ret:%was not refused (expected QA403)', pg_temp.outcome($q$select pg_temp.refused_as('1e450000-0000-4000-8000-0000000000e1', 'select public.activity_feed(null, null, null, null, null, null, 50)', 'QA403')$q$);
 select pg_temp.restore('public.activity_feed(text[], text, date, date, timestamptz, bigint, integer)');
 select pg_temp.mutate('public.activity_feed(text[], text, date, date, timestamptz, bigint, integer)', 'if p_limit is null or p_limit not between 1 and 100 then', 'if false then');
-insert into mut_runs select 'feed limit', pg_temp.caught($q$select pg_temp.refused_as('1e450000-0000-4000-8000-0000000000c1', 'select public.activity_feed(null, null, null, null, null, null, 101)', '22023')$q$);
+insert into mut_runs select 'feed limit', 'ret:%was not refused (expected 22023)', pg_temp.outcome($q$select pg_temp.refused_as('1e450000-0000-4000-8000-0000000000c1', 'select public.activity_feed(null, null, null, null, null, null, 101)', '22023')$q$);
 select pg_temp.restore('public.activity_feed(text[], text, date, date, timestamptz, bigint, integer)');
 select pg_temp.mutate('public.activity_feed(text[], text, date, date, timestamptz, bigint, integer)', 'not p_kinds <@ public.activity_kinds()', 'false');
-insert into mut_runs select 'feed kinds', pg_temp.caught($q$select pg_temp.refused_as('1e450000-0000-4000-8000-0000000000c1', 'select public.activity_feed(''{quote}'', null, null, null, null, null, 50)', '22023')$q$);
+insert into mut_runs select 'feed kinds', 'ret:%was not refused (expected 22023)', pg_temp.outcome($q$select pg_temp.refused_as('1e450000-0000-4000-8000-0000000000c1', 'select public.activity_feed(''{quote}'', null, null, null, null, null, 50)', '22023')$q$);
 select pg_temp.restore('public.activity_feed(text[], text, date, date, timestamptz, bigint, integer)');
 select pg_temp.mutate('public.activity_feed(text[], text, date, date, timestamptz, bigint, integer)', 'if (p_before_at is null) <> (p_before_seq is null) then', 'if false then');
-insert into mut_runs select 'feed cursor', pg_temp.caught($q$select pg_temp.refused_as('1e450000-0000-4000-8000-0000000000c1', 'select public.activity_feed(null, null, null, null, now(), null, 50)', '22023')$q$);
+insert into mut_runs select 'feed cursor', 'ret:%was not refused (expected 22023)', pg_temp.outcome($q$select pg_temp.refused_as('1e450000-0000-4000-8000-0000000000c1', 'select public.activity_feed(null, null, null, null, now(), null, 50)', '22023')$q$);
 select pg_temp.restore('public.activity_feed(text[], text, date, date, timestamptz, bigint, integer)');
 select pg_temp.mutate('public.activity_feed(text[], text, date, date, timestamptz, bigint, integer)', 'from public.audit_log a where a.tenant_id = $1 and', 'from public.audit_log a where');
-insert into mut_runs select 'feed company', pg_temp.caught($q$select pg_temp.feed_shape(pg_temp.feed('1e450000-0000-4000-8000-0000000000c1', null, null, 100))$q$);
+insert into mut_runs select 'feed company', 'ret:another company''s activity leaks into the feed', pg_temp.outcome($q$select pg_temp.feed_shape(pg_temp.feed('1e450000-0000-4000-8000-0000000000c1', null, null, 100))$q$);
 select pg_temp.restore('public.activity_feed(text[], text, date, date, timestamptz, bigint, integer)');
 select pg_temp.mutate('public.activity_feed(text[], text, date, date, timestamptz, bigint, integer)', 'p_from::timestamp at time zone v_tz', 'p_from::timestamp at time zone ''UTC''');
 select pg_temp.mutate('public.activity_feed(text[], text, date, date, timestamptz, bigint, integer)', '(p_to + 1)::timestamp at time zone v_tz', '(p_to + 1)::timestamp at time zone ''UTC''');
-insert into mut_runs select 'feed time zone', pg_temp.caught($q$select case when (select count(*) from jsonb_array_elements(pg_temp.as_user('1e450000-0000-4000-8000-0000000000c3',
+insert into mut_runs select 'feed time zone', 'ret:wrong day', pg_temp.outcome($q$select case when (select count(*) from jsonb_array_elements(pg_temp.as_user('1e450000-0000-4000-8000-0000000000c3',
      'select public.activity_feed(''{archived,unarchived}'', null, ''2026-11-30'', ''2026-11-30'', null, null, 100)') -> 'items')) <> 1 then 'wrong day' end$q$);
 select pg_temp.restore('public.activity_feed(text[], text, date, date, timestamptz, bigint, integer)');
 select pg_temp.mutate('public.activity_kind(text, text, text, text)', 'when p_event = ''profile_role_changed'' then ''role_changed''', 'when p_event = ''profile_role_changed'' then ''role_changed'' else p_event');
-insert into mut_runs select 'usage rows are not activity', pg_temp.caught($q$select pg_temp.not_activity()$q$);
+insert into mut_runs select 'usage rows are not activity', 'ret:%usage/system/%', pg_temp.outcome($q$select pg_temp.not_activity()$q$);
 select pg_temp.restore('public.activity_kind(text, text, text, text)');
 select pg_temp.mutate('public.activity_detail(uuid, text, jsonb, boolean)', 'when p_kind = ''rerun'' then', 'when p_kind = ''rate_import_activated'' then d when p_kind = ''rerun'' then');
-insert into mut_runs select 'detail allowlist', pg_temp.caught($q$select pg_temp.feed_shape(pg_temp.feed('1e450000-0000-4000-8000-0000000000c1', null, null, 100))$q$);
+insert into mut_runs select 'detail allowlist', 'ret:rate_import_activated detail carries %', pg_temp.outcome($q$select pg_temp.feed_shape(pg_temp.feed('1e450000-0000-4000-8000-0000000000c1', null, null, 100))$q$);
 select pg_temp.restore('public.activity_detail(uuid, text, jsonb, boolean)');
 select pg_temp.mutate('public.activity_detail(uuid, text, jsonb, boolean)', '''email'', case when p_owner and', '''email'', case when true and');
-insert into mut_runs select 'invitee address owners only', pg_temp.caught($q$select case when pg_temp.item(pg_temp.feed('1e450000-0000-4000-8000-0000000000c2', null, null, 100), 'member_invited') -> 'detail' ->> 'email' is not null then 'shown' end$q$);
+insert into mut_runs select 'invitee address owners only', 'ret:shown', pg_temp.outcome($q$select case when pg_temp.item(pg_temp.feed('1e450000-0000-4000-8000-0000000000c2', null, null, 100), 'member_invited') -> 'detail' ->> 'email' is not null then 'shown' end$q$);
 select pg_temp.restore('public.activity_detail(uuid, text, jsonb, boolean)');
 select pg_temp.mutate('public.activity_detail(uuid, text, jsonb, boolean)', 'and i.tenant_id = p_tenant) end', ') end');
-insert into mut_runs select 'invitee address company', pg_temp.caught($q$select case when pg_temp.as_user('1e450000-0000-4000-8000-0000000000c1',
+insert into mut_runs select 'invitee address company', 'ret:leaked', pg_temp.outcome($q$select case when pg_temp.as_user('1e450000-0000-4000-8000-0000000000c1',
   'select public.activity_feed(''{member_invited}'', null, ''2026-11-28'', ''2026-11-28'', null, null, 10)')::text like '%b-secret%' then 'leaked' end$q$);
 select pg_temp.restore('public.activity_detail(uuid, text, jsonb, boolean)');
 select pg_temp.mutate('public.activity_detail(uuid, text, jsonb, boolean)', 'where k = any (c_keys)', 'where true');
-insert into mut_runs select 'settings names', pg_temp.caught($q$select pg_temp.feed_shape(pg_temp.feed('1e450000-0000-4000-8000-0000000000c1', null, null, 100))$q$);
+insert into mut_runs select 'settings names', 'ret:the feed leaks %', pg_temp.outcome($q$select pg_temp.feed_shape(pg_temp.feed('1e450000-0000-4000-8000-0000000000c1', null, null, 100))$q$);
 select pg_temp.restore('public.activity_detail(uuid, text, jsonb, boolean)');
 -- audit_log's row security (Realtime isolation): the policy opened, or RLS switched off, must be seen by the direct reads
 -- (each DDL runs inside caught's subtransaction and is rolled back with it)
-insert into mut_runs select 'audit_log policy', pg_temp.caught($q$select pg_temp.audit_rls_after('alter policy audit_log_by_tenant on public.audit_log using (true)')$q$);
-insert into mut_runs select 'audit_log rls', pg_temp.caught($q$select pg_temp.audit_rls_after('alter table public.audit_log disable row level security')$q$);
+insert into mut_runs select 'audit_log policy', 'ret:a member of company A reads another company''s audit rows%', pg_temp.outcome($q$select pg_temp.audit_rls_after('alter policy audit_log_by_tenant on public.audit_log using (true)')$q$);
+insert into mut_runs select 'audit_log rls', 'ret:a member of company A reads another company''s audit rows%', pg_temp.outcome($q$select pg_temp.audit_rls_after('alter table public.audit_log disable row level security')$q$);
 select pg_temp.check(pg_temp.audit_rls() is null, 'audit_log''s row security was not restored after its mutation runs');
 
 do $$
 begin
-  insert into aa_failures select format('mutation "%s" survived: its check did not catch the guard''s removal', guard) from mut_runs where not caught;
+  insert into aa_failures select format('mutation "%s" not caught: expected %s, got %s', guard, expect, left(coalesce(outcome, '-'), 240))
+    from mut_runs where outcome is null or outcome not like expect;
   if (select count(*) from mut_runs) <> 24 then
     insert into aa_failures values (format('expected 24 mutation runs, got %s', (select count(*) from mut_runs)));
   end if;
