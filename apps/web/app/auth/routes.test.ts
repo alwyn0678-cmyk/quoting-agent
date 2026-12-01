@@ -71,10 +71,15 @@ describe("the auth routes redirect relatively, whatever host request.url reports
   // an explicit past Expires as well as Max-Age=0: Next re-serializes a route's Set-Cookie when the session client sets
   // cookies in the same response, and drops Max-Age=0 (seen on the local stack) — Expires survives, so the cookie is deleted
   const CLEARED = `${INVITE_COOKIE}=; Path=/auth/accept; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; HttpOnly; SameSite=Lax`;
-  it("accept: the invitee's own press (a same-origin POST) verifies the cookie's token server-side (type invite), clears it, and lands on / (303)", async () => {
+  it("accept: the invitee's own press (a same-origin POST) verifies the cookie's token server-side (type invite), clears it, and lands on the 'is this you?' page (303) — never straight in", async () => {
     const r = await confirm(withToken("pkce_abc123"));
     expect(auth.verifyOtp).toHaveBeenCalledWith({ type: "invite", token_hash: "pkce_abc123" });
-    expect([r.status, r.headers.get("location"), r.headers.get("set-cookie")]).toEqual([303, "/", CLEARED]);
+    expect([r.status, r.headers.get("location"), r.headers.get("set-cookie")]).toEqual([303, "/auth/accept/done", CLEARED]);
+  });
+  it("accept: a POST the browser marks as cross-site (Sec-Fetch-Site) is refused even when an Origin header matches", async () => {
+    const r = await confirm(withToken("pkce_abc123", { ...SAME, "sec-fetch-site": "cross-site" }));
+    expect(r.status).toBe(403);
+    expect(auth.verifyOtp).not.toHaveBeenCalled();
   });
   it("accept: a token in the form (or the URL) is never used — only the cookie the callback set", async () => {
     const r = await confirm(accept(SAME, "token_hash=pkce_abc123"));
@@ -108,9 +113,21 @@ describe("the auth routes redirect relatively, whatever host request.url reports
     expect(readInviteCookie(`a=1; ${INVITE_COOKIE}=pkce_x9; b=2`)).toBe("pkce_x9");
     for (const h of [null, "", "a=1", `${INVITE_COOKIE}=`, `${INVITE_COOKIE}=a%20b`, `x${INVITE_COOKIE}=pkce_x9`]) expect(readInviteCookie(h), String(h)).toBeNull();
   });
-  it("sign-out: 303 to /login, relative", async () => {
-    const r = await signout();
-    expect(auth.signOut).toHaveBeenCalledOnce();
-    expect([r.status, r.headers.get("location")]).toEqual([303, "/login"]);
+  const out = (headers: Record<string, string>) => new Request("http://localhost:3100/auth/signout", { method: "POST", headers });
+  it("sign-out: a same-origin POST (Origin, or the browser's Sec-Fetch-Site) signs out at once: 303 to /login, relative", async () => {
+    for (const h of [SAME, { ...SAME, "sec-fetch-site": "same-origin" }, { host: "127.0.0.1:3100", "sec-fetch-site": "same-origin" }]) {
+      auth.signOut.mockClear();
+      const r = await signout(out(h));
+      expect(auth.signOut, JSON.stringify(h)).toHaveBeenCalledOnce();
+      expect([r.status, r.headers.get("location")], JSON.stringify(h)).toEqual([303, "/login"]);
+    }
+  });
+  it("sign-out: another site cannot sign a visitor out (logout CSRF) — a foreign Origin, a cross-site fetch, or no proof at all is 403", async () => {
+    for (const h of [{ origin: "https://evil.example", host: "127.0.0.1:3100" }, { ...SAME, "sec-fetch-site": "cross-site" }, { ...SAME, "sec-fetch-site": "same-site" },
+                     { host: "127.0.0.1:3100" }, { origin: "null", host: "127.0.0.1:3100" }]) {
+      const r = await signout(out(h));
+      expect(r.status, JSON.stringify(h)).toBe(403);
+    }
+    expect(auth.signOut).not.toHaveBeenCalled();
   });
 });
