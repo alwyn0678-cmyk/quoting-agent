@@ -59,6 +59,7 @@ function run(world: World) {
       calls.rpc.push({ name, args });
       calls.order.push(name);
       if (name === "invitation_sent_as") return Promise.resolve(world.sent ?? { data: { invitation_id: INV, recorded: true }, error: null });
+      if (name === "invitation_abort_as") return Promise.resolve({ data: { invitation_id: INV, released: true }, error: null });
       return Promise.resolve(world.rpc(name, args));
     },
     setDisplay: (userId, data) => {
@@ -331,7 +332,7 @@ Deno.test("Auth failing to send: 502 (the invitation stays recorded, no token re
   const body = await json(res);
   eq((body.error as { code: string }).code, "email_not_sent", "code");
   assert(!JSON.stringify(body).includes("smtp"), "Auth's text is never passed on");
-  eq(down.calls.rpc.map((c) => c.name), ["begin_invitation_as"], "nothing recorded for an email that did not go out");
+  eq(down.calls.rpc.map((c) => c.name), ["begin_invitation_as", "invitation_abort_as"], "nothing recorded for an email that did not go out; the lease ended");
   const exists = run({ user: OWNER, rpc: ok, invite: { user: null, error: { code: "email_exists", status: 422 } } });
   eq((await exists.h(post(INVITE))).status, 422, "email_exists");
 });
@@ -347,6 +348,37 @@ Deno.test("only POST; a body that is not exactly an invite or a resend is 400 be
     eq((await h(post(bad))).status, 400, `body ${JSON.stringify(bad).slice(0, 60)}`);
   }
   eq(calls.rpc.length + calls.invite.length, 0, "no call");
+});
+
+Deno.test("another company's email to the address is in flight (QA429 address_busy): its own answer, no email", async () => {
+  for (const action of [INVITE, { action: "resend", invitation_id: INV }]) {
+    const { h, calls } = run({ user: OWNER, rpc: () => ({ data: null, error: { code: "QA429", hint: "address_busy", message: "begin_invitation: busy" } }) });
+    const res = await h(post(action));
+    eq(res.status, 429, `status ${action.action}`);
+    eq(await code(res), "address_busy", `code ${action.action}`);
+    eq(calls.invite.length + calls.display.length, 0, `no email ${action.action}`);
+    eq(calls.rpc.map((c) => c.name).includes("invitation_abort_as"), false, `nothing to abort: the database refused the begin (${action.action})`);
+  }
+});
+
+Deno.test("every failure after the begin ends the address's lease at once (invitation_abort_as, the confirmed uid); success does not", async () => {
+  const abort = { name: "invitation_abort_as", args: { p_uid: OWNER, p_invitation_id: INV } };
+  const cases: [string, World][] = [
+    ["display data not set", { user: OWNER, rpc: () => ({ data: okInvitation(true, { account_id: ACCOUNT }), error: null }), display: { error: { message: "down" } } }],
+    ["Auth did not send", { user: OWNER, rpc: ok, invite: { user: null, error: { status: 500 } } }],
+    ["Auth's rate limit", { user: OWNER, rpc: ok, invite: { user: null, error: { status: 429 } } }],
+    ["no account returned", { user: OWNER, rpc: ok, invite: { user: null, error: null } }],
+    ["the record refused", { user: OWNER, rpc: ok, sent: { data: null, error: { code: "QA409", hint: "token_mismatch" } } }],
+  ];
+  for (const [label, world] of cases) {
+    const { h, calls } = run(world);
+    const res = await h(post(INVITE));
+    assert(res.status >= 400, `${label}: an error answer`);
+    eq(calls.rpc.at(-1), abort, `${label}: the lease ended`);
+  }
+  const fine = run({ user: OWNER, rpc: ok });
+  eq((await fine.h(post(INVITE))).status, 201, "success");
+  eq(fine.calls.rpc.some((c) => c.name === "invitation_abort_as"), false, "success: the record ended the lease, no abort");
 });
 
 Deno.test("the pure parts: bearer, parseBody, answerFor, the fixed answers", () => {

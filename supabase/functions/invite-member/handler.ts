@@ -13,8 +13,11 @@
  *   4. the invite email goes to the address the DATABASE returned, never the body's, with the database's words (company,
  *      inviter); for an account an earlier invite created, those words are set on it first (Auth stores them only when
  *      it creates an account) — or no email goes out;
- *   5. invitation_sent_as records the account and the invited_at Auth returned — the token of THIS email. Only that link
- *      can bind the account (0045 accept_invited_user), to this invitation's company and role, when the invitee opens it.
+ *   5. invitation_sent_as records the account and the invited_at Auth returned — the token of THIS email — if the account's
+ *      display data carries this invitation's words (the email named this company). Only that link can bind the account
+ *      (0045 accept_invited_user), to this invitation's company and role, when the invitee opens it.
+ *   The begin holds a 60 s lease on the address: until the record (or an abort, on any failure after the begin), another
+ *   company's begin waits (QA429 address_busy), so it cannot slip in between and create the account with its own words.
  *
  * Pure: no imports. index.ts wires the real clients; handler_test.ts drives it with fakes (deno test, no network).
  */
@@ -45,7 +48,7 @@ export interface RpcError {
 }
 
 type SendError = { code?: string; status?: number; message?: string };
-export type RpcName = "begin_invitation_as" | "resend_invitation_as" | "invitation_sent_as";
+export type RpcName = "begin_invitation_as" | "resend_invitation_as" | "invitation_sent_as" | "invitation_abort_as";
 
 export interface Deps {
   /** false when the platform did not provide the URL, the anon or the service key (fail closed). */
@@ -74,6 +77,7 @@ export const ANSWERS = {
   not_invitable: [422, "That address cannot be invited. Ask them to use another address, or contact support."],
   cooldown: [429, "An invitation was just sent to that address — wait a minute before resending."],
   rate_limited: [429, "Your company has sent many invitations in the last hour — try again later."],
+  address_busy: [429, "An invitation to that address is being sent right now — try again in a minute."],
   not_found: [404, "That invitation was not found."],
   invitation_revoked: [410, "That invitation was revoked — invite the address again instead."],
   invitation_expired: [410, "That invitation has expired — invite the address again instead."],
@@ -170,7 +174,7 @@ export function answerFor(e: RpcError): AnswerCode {
     case "QA422":
       return "not_invitable";
     case "QA429":
-      return e.hint === "cooldown" ? "cooldown" : "rate_limited";
+      return e.hint === "cooldown" ? "cooldown" : e.hint === "address_busy" ? "address_busy" : "rate_limited";
     default:
       return "unavailable";
   }
@@ -238,6 +242,13 @@ export function handler(deps: Deps): (req: Request) => Promise<Response> {
       return answer("unavailable");
     }
 
+    // from here on, any failure ends the address's in-flight lease at once (another company may then begin); best effort —
+    // the lease lapses after 60 s anyway — and the answer is the failure's, whatever the abort did
+    const fail = async (code: AnswerCode): Promise<Response> => {
+      await deps.rpc("invitation_abort_as", { p_uid: uid, p_invitation_id: inv.invitation_id }).catch(() => undefined);
+      return answer(code);
+    };
+
     // 4. the email, to the address the database recorded, in the database's words
     const display: InviteData = {};
     if (inv.company) display.company = inv.company;
@@ -248,14 +259,14 @@ export function handler(deps: Deps): (req: Request) => Promise<Response> {
         .catch((e: unknown) => ({ error: { message: String(e) } }));
       if (set.error) {
         deps.log("invite-member: the account's display data could not be set", { invitation_id: inv.invitation_id });
-        return answer("email_not_sent");
+        return fail("email_not_sent");
       }
     }
     const sent = await deps.invite(inv.email, display).catch((e: unknown) => ({ user: null, error: { message: String(e) } as SendError }));
     if (sent.error) {
       deps.log("invite-member: Auth did not send the invite", { invitation_id: inv.invitation_id, code: sent.error.code ?? null, status: sent.error.status ?? null });
       // Auth's own hourly email limit is a rate limit, not "try again in a minute"
-      return answer(sent.error.code === "email_exists" ? "not_invitable" : sent.error.status === 429 ? "rate_limited" : "email_not_sent");
+      return fail(sent.error.code === "email_exists" ? "not_invitable" : sent.error.status === 429 ? "rate_limited" : "email_not_sent");
     }
 
     // 5. this email's token is the one that may bind: recorded, or the owner is told to resend
@@ -266,7 +277,7 @@ export function handler(deps: Deps): (req: Request) => Promise<Response> {
       : { data: null, error: { code: "no_account" } as RpcError };
     if (recorded.error) {
       deps.log("invite-member: the email's token was not recorded", { invitation_id: inv.invitation_id, code: recorded.error.code ?? null, hint: recorded.error.hint ?? null });
-      return answer("link_not_recorded");
+      return fail("link_not_recorded");
     }
     return Response.json(
       { invitation: { id: inv.invitation_id, email: inv.email, role: inv.role, expires_at: inv.expires_at }, created: inv.created },

@@ -188,6 +188,7 @@ export const INVITE_MESSAGES = {
   not_invitable: "That address cannot be invited. Ask them to use another address, or contact support.",
   cooldown: "An invitation was just sent to that address — wait a minute before resending.",
   rate_limited: "Your company has sent many invitations in the last hour — try again later.",
+  address_busy: "An invitation to that address is being sent right now — try again in a minute.",
   not_found: "That invitation was not found.",
   invitation_revoked: "That invitation was revoked — invite the address again instead.",
   invitation_expired: "That invitation has expired — invite the address again instead.",
