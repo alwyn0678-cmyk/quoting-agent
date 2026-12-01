@@ -4,6 +4,74 @@ Per-phase audit trail (self-review + codex second-opinion + reconciliation). New
 
 ---
 
+## 2026-12-01 — dashboard Stage 5, re-review round: the kill as a "used-up" token, the words/binding race, non-invite links (0045 folded, still not live)
+
+The re-review closed R2 and R3, and closed R1 under the required settings, but showed the database guard could be
+bypassed. It raised two important findings and several minors, using its own scripts (`rev6/`: `kill2.mjs`, `race.mjs`,
+`req.mjs`). 0045 is still not live, so the fixes are folded in. The reviewer's scripts were copied, pointed at the same
+isolated stack (`quoting-agent-dash5`) and run first against the committed code (red), then against the fix. Supervised,
+not pushed.
+
+**1 — a kill read as a used-up token (red on real Auth, then fixed).**
+- How it bound: A invited V and the token was recorded. B's begin killed A's link, and B's email never went out. Then
+  V's account was confirmed without any token — by an admin's confirm (required settings) or by an auto-confirmed
+  sign-up (misconfigured). V was bound to A as owner; with the sign-up, the attacker's session read the team.
+- The fix: `invitation_kill_link` now first forgets every company's recorded token for the account (all pending
+  invitations), then clears the link. That made the resend paths' own token nulling redundant, so it and its two
+  mutation runs were removed.
+- Now: `bound: none`, `team_overview` QA403, for the admin confirm, the sign-up, and the reviewer's sign-up race at
+  0 / 50 / 150 / 400 ms.
+
+**2 — the email's words against the binding company (red, then fixed).**
+- How it happened: B began for a new address. A's whole run landed in between and created the account with A's words.
+  B's email (Auth keeps an account's first words) named Atlas, and the click bound Brigand as owner.
+- Fix (a): `invitation_sent_as` records a token only if the account's display words equal THIS invitation's
+  (`email_words`); otherwise it answers `token_mismatch` and the function answers `link_not_recorded`.
+- Fix (b): a 60 s per-address lease (`sending_until`), set by begin and resend, ended by the record or by
+  `invitation_abort_as` (the function calls it after any failure past its begin). Another company's begin or resend
+  meanwhile answers `QA429 address_busy`, naming no company.
+- Now `race.mjs`: A's run is held off (429), and B's email names Brigand and binds Brigand. The race past an expired
+  lease records nothing and binds nobody (proof scenario).
+
+**3 — non-invite links (observed on GoTrue v2.197, documented precisely).**
+- A signup-type confirmation (after `/resend`) or a recovery link opened from the invitee's own mailbox also binds
+  them, to the inviting company with the invited role. It needs the mailbox, and it changes neither the company nor
+  the role.
+- Anyone can kill an invite link via `/resend`; the owner resends.
+- The proposed `confirmation_sent_at ≈ invited_at` check was tested and NOT added: at the moment of binding, Auth has
+  already cleared `confirmation_sent_at` on the invite path and on the signup path alike (both NULL, captured with a
+  temporary trigger), so it cannot tell them apart. The recovery path keeps it equal to `invited_at`.
+- The 0045 header, the deploy note and ASSUMPTIONS Q24 now say exactly this.
+
+**4 — login CSRF via a planted link.** Accept now lands on `/auth/accept/done`, never straight in: "Is this you? You're
+signed in as <address> and joined <company> as <role>", with Continue and "This isn't me — sign out" (immediate).
+
+**5 — the mutation harness.**
+- Each run now records its outcome and counts only if that outcome matches the one expected for that guard: a message
+  pattern, or a SQLSTATE and hint. A setup that raises, or a broken check, is reported as not caught.
+- Red: the committed `caught()` counted a setup error (QA409 `already_member`) as a catch.
+- Now: a run made to fail in its setup is reported as `not caught: expected ret:R1:%, got err:QA409:already_member`,
+  and the proof checks this on its own harness.
+- Both proofs converted: invitations 48 runs, alerts/activity 24.
+
+**6 — `check-auth-config.sh`.**
+- The token reaches curl on stdin (`printf` builtin, `-H @-`), never in arguments; a test pins that.
+- The Invite user template must contain `/auth/callback?token_hash=`; a missing template fails closed.
+- The report names each setting checked, never a value.
+
+**7 — sign-out** now requires a same-origin POST (Sec-Fetch-Site, else Origin; neither is refused). Accept uses the
+same shared check.
+
+**Tests.** All red first:
+- 0045 proof: missing abort / address_busy.
+- Harness: the committed `caught()` true on a setup error.
+- Deno: 3 failing, then 23/23; 24/24 handler mutations caught.
+- Route tests: 3 failing.
+- `team.ts` answer set: 1 failing.
+- `check-auth-config`: 5 failing.
+
+---
+
 ## 2026-11-30 — dashboard Stage 5, security review round: invitation binding, squatting, Auth settings (0045 folded, still not live)
 
 An independent review of the Stage 5 branch proved three important issues on real Auth (GoTrue v2.197) on the local

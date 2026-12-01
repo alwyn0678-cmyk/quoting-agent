@@ -11,10 +11,10 @@ For the owner. Applies to the hosted Supabase project (database, one Edge Functi
   the migration: until an owner removes someone, the two functions behave exactly as before.
 - **The owner's acts.** Each is a role-checked SECURITY DEFINER function (`QA401` no session, `QA403` not an owner).
   - From the dashboard: `set_member_role`, `remove_member`, `restore_member`, `revoke_invitation`.
-  - Creating, resending and recording an invitation: `begin_invitation_as`, `resend_invitation_as` and
-    `invitation_sent_as`. Only the service role may call them, which means only the `invite-member` function. No
-    browser role can, so no invitation exists without its email. The function passes the uid Auth confirmed for the
-    owner's token, and the database works out the company and the role from that uid.
+  - Creating, resending and recording an invitation: `begin_invitation_as`, `resend_invitation_as`,
+    `invitation_sent_as` and `invitation_abort_as`. Only the service role may call them, which means only the
+    `invite-member` function. No browser role can, so no invitation exists without its email. The function passes the
+    uid Auth confirmed for the owner's token, and the database works out the company and the role from that uid.
 
   A company always keeps an active owner (`QA409 last_owner`). Every team act of a company waits on one lock taken
   before the caller's role is read, so two owners demoting each other cannot both pass. Every act is an audit row: role
@@ -26,14 +26,21 @@ For the owner. Applies to the hosted Supabase project (database, one Edge Functi
   - Refusals: a member's address (`QA409`). Another company's member, or an account without a company, gets one
     generic refusal (`QA422`) that names no company.
   - Auth keeps one live link per account. A new email (another company's invitation, or a resend) replaces the earlier
-    link, and the database clears that earlier link at once. Only the link actually clicked can bind, and only to the
-    company that sent it. The other company's open invitation for the address is then marked superseded.
+    link, and the database clears that earlier link at once — and forgets every company's recorded token for the
+    account, so an account confirmed any other way afterwards binds nobody. Only the link actually clicked can bind,
+    and only to the company that sent it. The other company's open invitation for the address is then marked superseded.
+  - **One email to an address at a time.** While one company's email is in flight (its begin ran, its record has not —
+    at most 60 s), another company's invite or resend of that address answers "An invitation to that address is being
+    sent right now — try again in a minute" (`QA429 address_busy`, naming no company). Without this, a second company
+    could create the account in between with its own words, and the first email would name the wrong company.
+  - A token is recorded only if the account's display words (company, inviter) are this invitation's — so the company
+    the email names is the company the link binds to.
   - Revoking clears the invitation's live link. No account is ever deleted.
 - **Binding happens in the database**, in one trigger on `auth.users`, on an account's first email confirmation. It
   binds only when all four hold:
   1. the confirmation used up the invite's one-time token;
-  2. the token is the one Auth issued for this invitation's email (the function records it right after sending), and
-     it is not older than the invitation;
+  2. the token is the one Auth issued for this invitation's email (the function records it right after sending, only
+     if the email named this company), and it is not older than the invitation;
   3. the invitation is pending and unexpired, for the same address and account;
   4. the account has no OAuth or SSO identity.
 
@@ -64,7 +71,10 @@ For the owner. Applies to the hosted Supabase project (database, one Edge Functi
   - an optional desktop notification, which shows counts only.
 - **The Overview** opens with the alerts. **Settings** has an Alerts section (owners).
 - **An invitation email** names who invited and the company. Its link opens an accept page (the link's token moves into
-  a short-lived cookie, so the page's address carries none). Pressing Accept signs the invitee in with the invited role.
+  a short-lived cookie, so the page's address carries none). Pressing Accept signs the invitee in and shows "Is this
+  you? You're signed in as <address> and joined <company> as <role>", with **Continue** and **This isn't me — sign out**
+  (immediate). Someone else's link opened in your browser is seen, and undone, before any work is done in their account.
+- **Sign-out** accepts only a POST from the dashboard itself (another site cannot sign you out).
 
 ## Required Auth settings
 These are part of the security of invitations, not preferences. The database cannot see how an account came to be
@@ -76,6 +86,7 @@ confirmed, so it relies on Auth confirming an invited address only through the i
 | Providers → Email → **Confirm email** | **on** | `mailer_autoconfirm = false` |
 | **Anonymous sign-ins** | off | `external_anonymous_users_enabled` not true |
 | **OAuth providers** (Google, Azure, GitHub, …) and **SAML SSO** | none enabled | no `external_<provider>_enabled`, no `saml_enabled` |
+| Email Templates → **Invite user** | the body of `supabase/templates/invite.html` | `mailer_templates_invite_content` contains `/auth/callback?token_hash=` |
 
 - **Why.** With sign-ups on and Confirm email off, anyone can sign up with an invited address and Auth itself hands them
   a confirmed session for it. This was reproduced against Auth on the local stack. 0045's binding rules keep such an
@@ -84,10 +95,19 @@ confirmed, so it relies on Auth confirming an invited address only through the i
 - **Do not enable any OAuth or SSO provider without re-reviewing invitation binding.** An account confirmed by a
   provider is not bound (rule 4), but a provider changes how accounts appear for an invited address, and the binding
   was reviewed without one.
+- **Links other than the invite link, as they really behave** (observed on Auth, GoTrue v2.197):
+  - A signup-type confirmation link (after Auth's `/resend`) or a password-reset link, opened from the invitee's own
+    mailbox, also binds them — to the company that invited them, with the invited role. It needs the mailbox, and it
+    changes neither the company nor the role. (A check on Auth's `confirmation_sent_at` was tried to tell these apart:
+    Auth clears that field before it confirms on both the invite path and the signup path, so it cannot.)
+  - Anyone can kill an invite link without the mailbox: Auth's `/resend` for an invited, unconfirmed address replaces
+    its one confirmation token, so the emailed invite link stops working. The owner resends.
 - **The check.** `scripts/check-auth-config.sh` is read-only: one `GET /v1/projects/{ref}/config/auth` to the Management
-  API, using `SUPABASE_PROJECT_REF` and `SUPABASE_ACCESS_TOKEN` from `.env` (as `scripts/db.sh` does). It prints only
-  its verdicts, never the response (which holds provider and SMTP settings) or the token. It exits 0 only when every
-  row above holds. Run it before the function goes live, and again after any change to Auth settings.
+  API, using `SUPABASE_PROJECT_REF` and `SUPABASE_ACCESS_TOKEN` from `.env` (as `scripts/db.sh` does). The token never
+  appears in a process's arguments (the shell's `printf` builtin hands the header to curl on stdin, `-H @-`). It prints
+  the settings it checked and its verdicts — never a value, the response (which holds provider and SMTP settings) or the
+  token. It exits 0 only when every row above holds, the template included (a template it cannot read is a problem).
+  Run it before the function goes live, and again after any change to Auth settings.
 
 ## Order
 | Order | During the window | Ends when |
@@ -128,7 +148,8 @@ Never deploy the function before `scripts/check-auth-config.sh` prints OK.
           has_function_privilege('service_role', 'public.begin_invitation_as(uuid, text, text)', 'EXECUTE')
             and not has_function_privilege('authenticated', 'public.begin_invitation_as(uuid, text, text)', 'EXECUTE')
             and not has_function_privilege('authenticated', 'public.resend_invitation_as(uuid, uuid)', 'EXECUTE')
-            and not has_function_privilege('authenticated', 'public.invitation_sent_as(uuid, uuid, uuid, timestamptz)', 'EXECUTE') as function_only,
+            and not has_function_privilege('authenticated', 'public.invitation_sent_as(uuid, uuid, uuid, timestamptz)', 'EXECUTE')
+            and not has_function_privilege('authenticated', 'public.invitation_abort_as(uuid, uuid)', 'EXECUTE') as function_only,
           not has_table_privilege('authenticated', 'public.member_invitations', 'SELECT') as invitations_internal,
           exists (select 1 from pg_trigger where tgrelid = 'auth.users'::regclass and tgname = 'quoteagent_accept_invited_user')
             and not exists (select 1 from pg_trigger where tgrelid = 'auth.users'::regclass and tgname = 'quoteagent_link_invited_user') as binding_trigger,
@@ -153,9 +174,10 @@ Never deploy the function before `scripts/check-auth-config.sh` prints OK.
      day"; a resend sends a fresh link.
    - **SMTP:** the built-in email service sends only a few emails an hour, so use the company's SMTP (Authentication →
      SMTP Settings). Over Auth's limit, an invite answers "Your company has sent many invitations in the last hour".
-   - **Then run the check:** `scripts/check-auth-config.sh`. It must print
-     `OK: sign-ups off, email confirmation on, no anonymous sign-ins, no OAuth / SSO provider`. If it prints a
-     `PROBLEM` line, fix that setting and run it again. Do not go on until it prints OK.
+   - **Then run the check:** `scripts/check-auth-config.sh`. It must end with
+     `OK: sign-ups off, email confirmation on, no anonymous sign-ins, no OAuth / SSO provider, the Invite user template
+     links to /auth/callback?token_hash=`. If it prints a `PROBLEM` line, fix that setting and run it again. Do not go
+     on until it prints OK.
 6. **Deploy the Edge Function** from the repository root, with the Supabase CLI logged in to the account:
    ```bash
    supabase functions deploy invite-member --project-ref <your project ref>
@@ -164,8 +186,9 @@ Never deploy the function before `scripts/check-auth-config.sh` prints OK.
      `SUPABASE_SERVICE_ROLE_KEY` (or the new `SUPABASE_PUBLISHABLE_KEYS` / `SUPABASE_SECRET_KEYS`), which the platform
      provides to every function.
    - The function first confirms the caller's token with Auth, and only then reads the request (2 KB at most). The
-     service role exists only inside the function. It calls the three invitation functions with the uid Auth confirmed,
-     and Auth's admin API to send the invite (and to set an earlier account's display name for the email).
+     service role exists only inside the function. It calls the invitation functions with the uid Auth confirmed, and
+     Auth's admin API to send the invite (and to set an earlier account's display words for the email). Any failure
+     after its begin ends the address's lease at once (`invitation_abort_as`).
    - Its dependency is pinned by `supabase/functions/invite-member/deno.lock` (frozen by the folder's `deno.json`); CI
      refuses any drift.
    - `supabase/config.toml` keeps the gateway's JWT check on (`verify_jwt = true`), and the function checks the token
@@ -178,7 +201,8 @@ Never deploy the function before `scripts/check-auth-config.sh` prints OK.
 ## After deploying
 - **Team** (as the owner): invite a colleague's address as Reviewer. Then:
   - the email arrives naming you and the company;
-  - its link opens "Join your team on QuoteAgent"; pressing Accept signs them in as Reviewer;
+  - its link opens "Join your team on QuoteAgent"; pressing Accept shows "Is this you?" with their address, the company
+    and Reviewer; Continue opens the dashboard;
   - the pending row turns into a member.
 - **Change their role**: it applies on their next page. Try to demote yourself as the only owner: the database refuses
   ("A company keeps at least one owner").
@@ -191,7 +215,11 @@ Never deploy the function before `scripts/check-auth-config.sh` prints OK.
 
 **Known limits.**
 - Two companies inviting one address replace each other's link (Auth keeps one per account). Each company's Team page
-  still shows its invitation as pending until one is accepted; a resend sends a working link again.
+  still shows its invitation as pending until one is accepted; a resend sends a working link again. While the other
+  company's email is in flight (up to 60 s), inviting the address answers "being sent right now".
+- Anyone can kill an emailed invite link through Auth's `/resend`; the owner resends. A signup-confirmation or
+  password-reset link opened from the invitee's own mailbox also joins them to the inviting company, with the invited
+  role (see Required Auth settings).
 - "The email went out, but its link could not be confirmed" (the function could not record the token): that link will
   not bind. Resend within a minute. If the invitee already opened it, their account is confirmed without a company and
   the address answers "cannot be invited". Delete that account in Authentication → Users (it has no company), then
@@ -212,6 +240,7 @@ drop function if exists public.activity_feed(text[], text, date, date, timestamp
   public.invitation_sent_as(uuid, uuid, uuid, timestamptz), public.revoke_invitation(uuid),
   public.invitation_send_allowed(uuid, timestamptz), public.team_owner(text), public.team_owner_of(text, uuid),
   public.invitation_sender(uuid, text), public.invitation_account(text), public.invitation_kill_link(uuid),
+  public.invitation_abort_as(uuid, uuid), public.invitation_address_free(uuid, text, text),
   public.invitation_result(public.member_invitations, boolean), public.invitation_email(text), public.display_text(text, int),
   public.accept_invited_user(), public.audit_profile_access_change();
 drop table if exists public.member_invitations;
@@ -232,8 +261,12 @@ let them back in.
   - removal: immediate, reversible and audited, with sessions deleted;
   - invitations per company: idempotency, the cooldown, the hourly and open caps, and the generic refusal that never
     names the other company; resend and revoke;
-  - recording the token: another address, another or an older token, a confirmed account or one with a company are
-    refused;
+  - recording the token: another address, another or an older token, a confirmed account, one with a company, or one
+    whose display words name another company are refused;
+  - the lease: another company's begin or resend waits while an email is in flight; the record, an abort or 60 s end
+    it; the reviewer's race past the lease records nothing and binds nobody;
+  - after another company's begin killed A's link and its email never went out, an admin's confirm or an
+    auto-confirmed sign-up binds nobody (the kill forgets every company's recorded token);
   - binding: the click binds the inviting company with the invited role (user metadata ignored); an auto-confirmed
     sign-up binds nothing (R1); the reviewer's four-step capture (R2) fails twice over; an unrecorded token, an older
     token, an OAuth identity, an expired or revoked invitation and a changed address bind nothing; a resend kills the
@@ -242,8 +275,9 @@ let them back in.
     trigger never blocks Auth;
   - display names: control and format characters (bidi overrides such as U+202E) removed;
   - the lock taken before the role; access;
-  - **43 mutation runs**. A check that is itself broken (a syntax error) now fails the proof instead of counting as
-    caught.
+  - **48 mutation runs**. Each counts only when its check reports the outcome expected for that guard (a message
+    pattern, or a SQLSTATE and hint); any other outcome — a setup that raised, a broken check — is reported as not
+    caught. The proof checks this on its own harness.
 - `dash_alerts_activity.sql`. It covers:
   - the two settings and their versions;
   - the day maths' case table, shared with `alerts.test.ts`;
@@ -253,13 +287,15 @@ let them back in.
   - keyset paging with ties; filters by kind, person and local days; refusals;
   - Realtime isolation: `audit_log` RLS on with exactly one read policy (`tenant_id = auth_tenant_id()`), and direct
     reads across companies return nothing;
-  - **24 mutation runs**.
+  - **24 mutation runs**, under the same harness.
 - `dash_activity_perf.sql`: 100,000 audit rows (plus 50,000 for another company). Every page answers in under 8 ms on a
   local stack.
 - Matrices: `hardening_function_privileges.sql` (the three invitation functions: service role only) and
   `hardening_table_privileges.sql`.
-- The function: `deno test` with the folder's `deno.json` and `--frozen` (21 tests, no network or keys), which CI's
+- The function: `deno test` with the folder's `deno.json` and `--frozen` (23 tests, no network or keys), which CI's
   `functions` job runs.
-- The Auth check: `scripts/check-auth-config.test.ts`.
+- The Auth check: `scripts/check-auth-config.test.ts` (the template rule, and that the token never reaches an argument).
+- The accept and sign-out routes: `apps/web/app/auth/routes.test.ts` (Accept lands on "Is this you?"; a cross-site
+  sign-out or Accept is refused).
 
 Run the SQL proofs on a local stack with `bash scripts/db-test-local.sh`, never against the hosted project.
