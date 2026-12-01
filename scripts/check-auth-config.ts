@@ -4,15 +4,17 @@
  * or GoTrue's own public /settings. Required: sign-ups off (disable_signup true), email confirmation on (mailer_autoconfirm
  * false), anonymous sign-ins off, no OAuth provider and no SAML SSO enabled — with any of those, Auth can hand someone a
  * confirmed account for an invited address without the invite link (reproduced on the local stack for sign-ups with
- * autoconfirm). Email and phone sign-in are not OAuth / SSO. Fail closed: a required setting that cannot be read is a
- * problem. Only these settings are read, and only verdicts are printed — never the document (it holds provider and SMTP
- * settings).
- * CLI: `node --import tsx scripts/check-auth-config.ts < settings.json` → one line per problem, exit 1; or "OK", exit 0.
+ * autoconfirm) — and the Invite user email template linking to the dashboard's /auth/callback?token_hash= (the default
+ * template's link cannot be accepted). Email and phone sign-in are not OAuth / SSO. Fail closed: a required setting that
+ * cannot be read is a problem (GoTrue's /settings carries no template, so it can never pass alone). Only these settings are
+ * read, and only verdicts are printed — never a value (the document holds provider and SMTP settings, and the template).
+ * CLI: `node --import tsx scripts/check-auth-config.ts < settings.json` → one line per setting, exit 1 on any problem.
  */
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 const RESERVED = new Set(["email", "phone", "anonymous_users"]);
+const INVITE_LINK = "/auth/callback?token_hash=";
 
 /** The problems with a settings document (empty: invitations may go live). */
 export function authConfigProblems(doc: unknown): string[] {
@@ -39,7 +41,29 @@ export function authConfigProblems(doc: unknown): string[] {
     }
   }
   if (o.saml_enabled === true) problems.push("SAML SSO is enabled — do not enable it without re-reviewing invitation binding");
+  const t = o.mailer_templates_invite_content;
+  if (typeof t !== "string" || t.length === 0) {
+    problems.push("The Invite user email template could not be read — paste supabase/templates/invite.html and check again");
+  } else if (!t.includes(INVITE_LINK)) {
+    problems.push(`The Invite user email template does not link to ${INVITE_LINK} — paste supabase/templates/invite.html`);
+  }
   return problems;
+}
+
+/** What the CLI prints: one line per setting checked (no value), then the verdict. */
+export function authConfigReport(doc: unknown): string[] {
+  const problems = authConfigProblems(doc);
+  const checked = [
+    "checked  sign-ups (disable_signup), email confirmation (mailer_autoconfirm), anonymous sign-ins, OAuth providers, SAML SSO",
+    `checked  Invite user template links to ${INVITE_LINK}`,
+  ];
+  return [
+    ...checked,
+    ...problems.map((p) => `PROBLEM  ${p}`),
+    problems.length === 0
+      ? `OK: sign-ups off, email confirmation on, no anonymous sign-ins, no OAuth / SSO provider, the Invite user template links to ${INVITE_LINK} — invitations may go live`
+      : `${problems.length} problem(s): invitations must not go live until these are fixed`,
+  ];
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
@@ -49,10 +73,6 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   } catch {
     doc = null;
   }
-  const problems = authConfigProblems(doc);
-  for (const p of problems) console.log(`PROBLEM  ${p}`);
-  console.log(problems.length === 0
-    ? "OK: sign-ups off, email confirmation on, no anonymous sign-ins, no OAuth / SSO provider — invitations may go live"
-    : `${problems.length} problem(s): invitations must not go live until these are fixed`);
-  process.exitCode = problems.length === 0 ? 0 : 1;
+  for (const line of authConfigReport(doc)) console.log(line);
+  process.exitCode = authConfigProblems(doc).length === 0 ? 0 : 1;
 }
