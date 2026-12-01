@@ -199,6 +199,10 @@ export const INVITE_MESSAGES = {
 } as const;
 type InviteCode = keyof typeof INVITE_MESSAGES;
 
+/** The platform's own 404 (invite-member is not deployed yet — it waits on the project's email delivery): not a "try again". */
+export const INVITES_NOT_SWITCHED_ON =
+  "Invitations are not switched on yet: they need the project's email delivery (SMTP) set up and the invite function deployed. Ask the person who runs QuoteAgent.";
+
 export type InviteResult = { ok: true; message: string } | { ok: false; message: string };
 
 /** The function's answer as the owner reads it: a known code → its sentence; anything else → "unavailable". */
@@ -215,7 +219,8 @@ export function inviteAnswer(status: number, body: unknown): InviteResult {
     }
   }
   const code = obj(body) && obj(body.error) ? body.error.code : undefined;
-  return { ok: false, message: typeof code === "string" && code in INVITE_MESSAGES ? INVITE_MESSAGES[code as InviteCode] : INVITE_MESSAGES.unavailable };
+  if (typeof code === "string" && code in INVITE_MESSAGES) return { ok: false, message: INVITE_MESSAGES[code as InviteCode] };
+  return { ok: false, message: status === 404 ? INVITES_NOT_SWITCHED_ON : INVITE_MESSAGES.unavailable };
 }
 
 export type InviteCall = { action: "invite"; email: string; role: Role } | { action: "resend"; invitation_id: string };

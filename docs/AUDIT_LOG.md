@@ -4,6 +4,32 @@ Per-phase audit trail (self-review + codex second-opinion + reconciliation). New
 
 ---
 
+## 2026-12-01 — dashboard Stage 5 goes live without invitations (the Free plan refuses email templates without SMTP)
+
+0045 was applied to the hosted project after a backup and the platform check. All 8 landed values were true, and 48/48
+SQL proofs pass against it. The Auth settings were then applied one at a time:
+- applied: email confirmation on, anonymous sign-ins off, 24 h link;
+- refused: the Invite user subject and template. The Management API answered 400 `entitlement_required`: a Free-plan
+  project on the built-in email service cannot change templates.
+
+So `scripts/check-auth-config.sh` still prints its template PROBLEM. By the release's own rule, invitations do not go
+live: invite-member stays undeployed.
+
+The owner had already deferred SMTP ("Later"). The rest of Stage 5 needs no email, so it ships: Team roles, removal and
+restore, live updates, alerts and activity.
+
+One change makes that state honest. Before it, the invite form answered the platform's 404 (function not deployed) with
+the generic "try again shortly". Now it says invitations are not switched on yet (`INVITES_NOT_SWITCHED_ON`, test-first
+in `apps/web/src/lib/team.test.ts`). The function's own `not_found` keeps its sentence.
+
+The deploy guide (step 5) now says: SMTP first, and what works without it.
+
+**Open:**
+- SMTP, then the template, the check printing OK, and the function deploy (steps 5 → 6);
+- after that, one revoke, with the audit row showing `link_revoked: true`.
+
+---
+
 ## 2026-12-01 — dashboard Stage 5, re-review round: the kill as a "used-up" token, the words/binding race, non-invite links (0045 folded, still not live)
 
 The re-review closed R2 and R3, and closed R1 under the required settings, but showed the database guard could be

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
-  INVITE_EMAIL_PATTERN, INVITE_LINK_HOURS, INVITE_MESSAGES, INVITE_TOKEN, callInviteMember, describeTeamRefusal, displayText, inviteAnswer, linkExpired, memberActions, normaliseInviteEmail, parseTeam, readInviteForm, teamActMessage,
+  INVITE_EMAIL_PATTERN, INVITE_LINK_HOURS, INVITE_MESSAGES, INVITE_TOKEN, INVITES_NOT_SWITCHED_ON, callInviteMember, describeTeamRefusal, displayText, inviteAnswer, linkExpired, memberActions, normaliseInviteEmail, parseTeam, readInviteForm, teamActMessage,
   type Team,
 } from "./team.js";
 
@@ -164,6 +164,13 @@ describe("the owner's forms and answers", () => {
     expect(inviteAnswer(409, { error: { code: "<script>", message: "<b>x</b>" } })).toEqual({ ok: false, message: INVITE_MESSAGES.unavailable });
     expect(inviteAnswer(200, { invitation: { email: "x" } })).toEqual({ ok: false, message: INVITE_MESSAGES.unavailable });
     expect(inviteAnswer(500, "not json")).toEqual({ ok: false, message: INVITE_MESSAGES.unavailable });
+  });
+  it("invite-member not deployed (the platform's own 404, no code of the function's): says invitations are not switched on, not 'try again'", () => {
+    expect(inviteAnswer(404, { code: "NOT_FOUND", message: "Requested function was not found" })).toEqual({ ok: false, message: INVITES_NOT_SWITCHED_ON });
+    expect(inviteAnswer(404, null)).toEqual({ ok: false, message: INVITES_NOT_SWITCHED_ON });
+    expect(INVITES_NOT_SWITCHED_ON).not.toMatch(/try again/i);
+    // the function's own not_found (a resend of an unknown invitation) keeps its sentence
+    expect(inviteAnswer(404, { error: { code: "not_found", message: "x" } })).toEqual({ ok: false, message: INVITE_MESSAGES.not_found });
   });
   it("the server action calls invite-member with the owner's OWN session token (and the public key), never a service key", async () => {
     const calls: { url: string; init: RequestInit }[] = [];

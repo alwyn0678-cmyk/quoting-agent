@@ -172,8 +172,15 @@ Never deploy the function before `scripts/check-auth-config.sh` prints OK.
      never to a caller's redirect.
    - **Providers → Email → Email OTP expiration: 86400** (24 h, the maximum). The email and the Team page say "within a
      day"; a resend sends a fresh link.
-   - **SMTP:** the built-in email service sends only a few emails an hour, so use the company's SMTP (Authentication →
-     SMTP Settings). Over Auth's limit, an invite answers "Your company has sent many invitations in the last hour".
+   - **SMTP — set it up first.** On the Free plan, Supabase refuses to change any email template while the project uses
+     its built-in email service (the Management API answers 400 `entitlement_required`; seen on 2026-12-01). The built-in
+     service also delivers only to the Supabase organisation's own members, a few emails an hour. So add the company's
+     SMTP (Authentication → SMTP Settings) **before** the Invite user template. Over Auth's limit, an invite answers
+     "Your company has sent many invitations in the last hour".
+   - **Without SMTP yet:** stop at this step and go on to step 7. Everything else in this release works without email:
+     Team roles, removal and restore, live updates, alerts and activity. Leave invite-member undeployed. The Team page's
+     invite form then answers "Invitations are not switched on yet…" (the platform's 404), and no email leaves. Come
+     back to step 5 → 6 when SMTP is in place.
    - **Then run the check:** `scripts/check-auth-config.sh`. It must end with
      `OK: sign-ups off, email confirmation on, no anonymous sign-ins, no OAuth / SSO provider, the Invite user template
      links to /auth/callback?token_hash=`. If it prints a `PROBLEM` line, fix that setting and run it again. Do not go
