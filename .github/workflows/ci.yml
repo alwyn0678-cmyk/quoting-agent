@@ -94,6 +94,21 @@ jobs:
           NEXT_PUBLIC_SUPABASE_URL: http://127.0.0.1:54321
           NEXT_PUBLIC_SUPABASE_ANON_KEY: ci-placeholder-anon-key
 
+  functions:
+    name: Edge Functions — Deno tests + type check (invite-member, no keys)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5
+        with:
+          deno-version: v2.9.1
+      # The handler with fakes: no network, no keys (auth before the body, the body cap, the service-role calls with the
+      # confirmed uid, the token recorded, refusals, idempotency, fail closed). Then the entry point type-checks against
+      # supabase-js as pinned by the committed lockfile: --frozen (and the function's deno.json) fails on any drift or a
+      # tampered integrity hash.
+      - run: deno test --no-prompt --config=supabase/functions/invite-member/deno.json --frozen supabase/functions/
+      - run: deno check --config=supabase/functions/invite-member/deno.json --frozen supabase/functions/invite-member/index.ts
+
   demo:
     name: Demo — data fresh, typecheck, build, render smoke (static, keyless)
     runs-on: ubuntu-latest

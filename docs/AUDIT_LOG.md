@@ -4,6 +4,271 @@ Per-phase audit trail (self-review + codex second-opinion + reconciliation). New
 
 ---
 
+## 2026-12-01 — dashboard Stage 5, re-review round: the kill as a "used-up" token, the words/binding race, non-invite links (0045 folded, still not live)
+
+The re-review closed R2 and R3, and closed R1 under the required settings, but showed the database guard could be
+bypassed. It raised two important findings and several minors, using its own scripts (`rev6/`: `kill2.mjs`, `race.mjs`,
+`req.mjs`). 0045 is still not live, so the fixes are folded in. The reviewer's scripts were copied, pointed at the same
+isolated stack (`quoting-agent-dash5`) and run first against the committed code (red), then against the fix. Supervised,
+not pushed.
+
+**1 — a kill read as a used-up token (red on real Auth, then fixed).**
+- How it bound: A invited V and the token was recorded. B's begin killed A's link, and B's email never went out. Then
+  V's account was confirmed without any token — by an admin's confirm (required settings) or by an auto-confirmed
+  sign-up (misconfigured). V was bound to A as owner; with the sign-up, the attacker's session read the team.
+- The fix: `invitation_kill_link` now first forgets every company's recorded token for the account (all pending
+  invitations), then clears the link. That made the resend paths' own token nulling redundant, so it and its two
+  mutation runs were removed.
+- Now: `bound: none`, `team_overview` QA403, for the admin confirm, the sign-up, and the reviewer's sign-up race at
+  0 / 50 / 150 / 400 ms.
+
+**2 — the email's words against the binding company (red, then fixed).**
+- How it happened: B began for a new address. A's whole run landed in between and created the account with A's words.
+  B's email (Auth keeps an account's first words) named Atlas, and the click bound Brigand as owner.
+- Fix (a): `invitation_sent_as` records a token only if the account's display words equal THIS invitation's
+  (`email_words`); otherwise it answers `token_mismatch` and the function answers `link_not_recorded`.
+- Fix (b): a 60 s per-address lease (`sending_until`), set by begin and resend, ended by the record or by
+  `invitation_abort_as` (the function calls it after any failure past its begin). Another company's begin or resend
+  meanwhile answers `QA429 address_busy`, naming no company.
+- Now `race.mjs`: A's run is held off (429), and B's email names Brigand and binds Brigand. The race past an expired
+  lease records nothing and binds nobody (proof scenario).
+
+**3 — non-invite links (observed on GoTrue v2.197, documented precisely).**
+- A signup-type confirmation (after `/resend`) or a recovery link opened from the invitee's own mailbox also binds
+  them, to the inviting company with the invited role. It needs the mailbox, and it changes neither the company nor
+  the role.
+- Anyone can kill an invite link via `/resend`; the owner resends.
+- The proposed `confirmation_sent_at ≈ invited_at` check was tested and NOT added: at the moment of binding, Auth has
+  already cleared `confirmation_sent_at` on the invite path and on the signup path alike (both NULL, captured with a
+  temporary trigger), so it cannot tell them apart. The recovery path keeps it equal to `invited_at`.
+- The 0045 header, the deploy note and ASSUMPTIONS Q24 now say exactly this.
+
+**4 — login CSRF via a planted link.** Accept now lands on `/auth/accept/done`, never straight in: "Is this you? You're
+signed in as <address> and joined <company> as <role>", with Continue and "This isn't me — sign out" (immediate).
+
+**5 — the mutation harness.**
+- Each run now records its outcome and counts only if that outcome matches the one expected for that guard: a message
+  pattern, or a SQLSTATE and hint. A setup that raises, or a broken check, is reported as not caught.
+- Red: the committed `caught()` counted a setup error (QA409 `already_member`) as a catch.
+- Now: a run made to fail in its setup is reported as `not caught: expected ret:R1:%, got err:QA409:already_member`,
+  and the proof checks this on its own harness.
+- Both proofs converted: invitations 48 runs, alerts/activity 24.
+
+**6 — `check-auth-config.sh`.**
+- The token reaches curl on stdin (`printf` builtin, `-H @-`), never in arguments; a test pins that.
+- The Invite user template must contain `/auth/callback?token_hash=`; a missing template fails closed.
+- The report names each setting checked, never a value.
+
+**7 — sign-out** now requires a same-origin POST (Sec-Fetch-Site, else Origin; neither is refused). Accept uses the
+same shared check.
+
+**Tests.** All red first:
+- 0045 proof: missing abort / address_busy.
+- Harness: the committed `caught()` true on a setup error.
+- Deno: 3 failing, then 23/23; 24/24 handler mutations caught.
+- Route tests: 3 failing.
+- `team.ts` answer set: 1 failing.
+- `check-auth-config`: 5 failing.
+
+---
+
+## 2026-11-30 — dashboard Stage 5, security review round: invitation binding, squatting, Auth settings (0045 folded, still not live)
+
+An independent review of the Stage 5 branch proved three important issues on real Auth (GoTrue v2.197) on the local
+stack. 0045 is not applied anywhere but a local stack, so the fixes are folded into it. Same isolated worktree and stack
+(`quoting-agent-dash5`), supervised, not pushed. Each fix was written test first and shown red; the three attacks were
+first reproduced against the committed code, then re-run against the fix.
+
+**The three proven issues, and what now stops them.**
+- **R1 — sign-up / autoconfirm hijack.** With sign-ups on and Confirm email off, a sign-up with an invited address got
+  a session from Auth and was bound to the inviting company. The 0045 header and the deploy note had claimed the binding
+  rules would refuse such an account; that was false, and both now say what is true.
+  - Binding now requires that the confirmation used up the invite's own one-time token (a sign-up leaves it in place:
+    observed) and that the token is the one recorded for THIS invitation's email.
+  - The Auth settings are REQUIRED in the deploy note: sign-ups off, Confirm email on, no anonymous sign-ins, no OAuth /
+    SSO provider without re-reviewing the binding. `scripts/check-auth-config.sh` verifies them read-only (one GET to
+    `/v1/projects/{ref}/config/auth`; verdicts only, never the body or the token) and is a deploy step before the
+    function goes live.
+  - Local `supabase/config.toml`: `enable_confirmations = true`. Every local account is created confirmed
+    (`email_confirm: true`), so the trial and the evals are unaffected.
+- **R2 — capture of a live link.** Company A invites; A's invitation lapses; company B re-invites the address directly
+  through PostgREST (no email) and the invitee's click on A's link bound them to B.
+  - B can no longer call the invitation functions (below). Through the function, B's begin clears the account's
+    earlier link at once, and Auth's re-invite replaces it anyway: A's link is refused.
+  - Had A's link survived (the proof disables the clearing to check), it binds nobody: B's invitation has no recorded
+    token, A's has lapsed, and the token must not be older than the invitation.
+- **R3 — squatting.** An owner could create and renew invitations straight through PostgREST, with no email sent, and so
+  block every other company from inviting that address.
+  - `begin_invitation` / `resend_invitation` are gone. `begin_invitation_as(p_uid, …)`, `resend_invitation_as` and
+    `invitation_sent_as` are callable by the service role only; the function passes the uid Auth confirmed, and the
+    database re-derives the company and role from it.
+  - The global one-open-invitation-per-address rule is dropped: one open invitation per (company, address). When an
+    invitation is accepted, the address's other open invitations are superseded.
+
+**How binding works now** (one trigger, `accept_invited_user`). After Auth sends the email, the function records the
+account and the `invited_at` Auth returned (`invitation_sent_as`; 1 ms tolerance for Auth's nanoseconds). A resend
+forgets the recorded token until the new one is recorded. On the first confirmation, the account binds only if the token
+was used up, the recorded token matches and is not older than the invitation, the invitation is pending, unexpired, for
+the same address and account, and the account has no OAuth / SSO identity. Revoke clears the invitation's own live link
+(never another company's later one) and deletes no account.
+
+**The minors.**
+- The invite token is out of every URL: `/auth/callback` moves it into a 10-minute httpOnly, SameSite=Lax cookie scoped
+  to `/auth/accept` (Secure behind TLS, `no-store`, `no-referrer`) and redirects to `/auth/accept` with no query; the
+  confirm route reads only the cookie (a token in the form or URL is ignored) and clears it on every answer.
+- The function confirms the caller with Auth before it reads the body, and reads at most 2 KB (`413` past that,
+  declared or streamed; the stream is cancelled).
+- `supabase/functions/invite-member/deno.json` + `deno.lock`; CI runs `deno test` / `deno check` with that config and
+  `--frozen`, Deno pinned to v2.9.1. A drifted version and a tampered integrity hash were both shown to fail.
+- Display names: control characters become a space and format characters (Unicode Cf: bidi overrides such as U+202E,
+  zero-width, tags) are removed, in SQL (`display_text`, written as escapes so the migration holds no invisible
+  character) and in `team.ts` (`displayText`). A test compares both classes with `\p{Cf}` across every code point.
+- Realtime isolation: a proof that `audit_log` has RLS on with exactly one read policy (`tenant_id = auth_tenant_id()`),
+  plus direct cross-company reads, with two mutation runs (the policy opened, RLS off).
+
+**Tests.**
+- `dash_members_invitations.sql` rewritten around an emulation of Auth's token behaviour: 43 mutation runs (was 26), each
+  checked to be caught by its own rule's message. The 4 attack scenarios plus 12 edge scenarios run unmutated (must
+  hold) and once with their guard removed (must fail).
+- `dash_alerts_activity.sql`: 24 mutation runs (was 22).
+- Deno: 21 tests (was 16), 22/22 handler mutations caught. Vitest: the cookie flow (red: 4 failing), `displayText` and
+  the message set (red), `check-auth-config` (6 tests).
+- Real Auth, local stack: R1–R4 blocked with Auth deliberately misconfigured (sign-ups on, autoconfirm on); R1 gets no
+  session with Confirm email on; R1 refused (`signup_disabled`) under the required settings; the positive control
+  (invite → click → bound with the invited role) works.
+
+**Found along the way.**
+- The mutation helper counted ANY error as a catch, so three resend runs (here and in the earlier suite) were caught by a
+  quoting error, not by their guard. Both proofs' `caught()` now record a broken check (SQLSTATE class 42, except 42501)
+  as a failure; the three checks are fixed.
+- On a freshly started stack the activity perf proof measured ~75 ms (limit 300): `quote_requests` had no statistics,
+  so each item's request lookup used the company index. The fixture now analyzes the table it fills, as production's
+  autovacuum does: ≤ 7.2 ms.
+- Known limits, written into the deploy note: two companies inviting one address replace each other's link (Auth keeps
+  one per account; resend restores it), and an email whose token could not be recorded will not bind (resend).
+
+**For the owner, at deploy time:** apply 0045; set and verify the Auth settings (`scripts/check-auth-config.sh` must
+print OK); then deploy the function; then the dashboard (`docs/setup/dashboard-stage5-deploy.md`).
+
+---
+
+## 2026-11-30 — dashboard Stage 5: Team, invitations (Edge Function), live updates, alerts and activity (migration 0045, not yet applied anywhere but a local stack)
+
+Built on a fresh branch in an isolated worktree on an isolated local stack (`quoting-agent-dash5`, every port +1300),
+supervised; not pushed. Each step was written test first and shown red. An independent review ran before the final gates;
+its findings are folded in below.
+
+**0045.** All new acts and reads are role-checked SECURITY DEFINER functions with a pinned `search_path`, for the caller's
+own company (`QA401` / `QA403` / `QA404` / `22023`; reasons as the error's hint).
+- **Members.**
+  - `set_member_role`, `remove_member`, `restore_member` are owner-only. The last active owner is never demoted or
+    removed (`QA409 last_owner`).
+  - Removal is reversible and immediate: a `profiles.removed_at` flag that `auth_tenant_id()` / `auth_role()` honour,
+    plus the member's `auth.sessions` deleted.
+- **Invitations.**
+  - `begin_invitation` / `resend_invitation` / `revoke_invitation`: one invitation per (company, address), at most one
+    open per address across companies.
+  - Limits: a 60 s cooldown, 20 sends per company per hour, 50 open.
+  - One generic `QA422` for another company's member, an account without a company, or another company's open
+    invitation.
+  - Binding happens in the database: triggers on `auth.users` link an account Auth marks invited, and bind it to its
+    invitation's company and role on its first confirmation. User metadata is never read.
+- **Alerts and activity.**
+  - `dashboard_alerts`: snapshots ending within N days in the company's days, and escalations waiting H hours. N and H
+    are two new versioned settings.
+  - `activity_feed`: allowlisted, keyset-paged on (time, seq), filtered by kind, person and local days, built from fixed
+    SQL fragments with every value bound.
+  - `audit_log` joins the Realtime publication.
+
+**invite-member.** The dashboard's server action calls it with the owner's own session token. The function:
+- needs a Bearer token, which Auth confirms (`getUser`);
+- runs the RPC as that owner;
+- only then uses the platform's service role for `inviteUserByEmail`, to the address the database returned, with the
+  company and inviter as display data;
+- answers in fixed sentences, and fails closed (`503`) on anything unknown.
+
+No secret is added.
+
+**Dashboard.**
+- `/team`: invite; change roles (only what the database would accept); remove and restore; resend and revoke.
+- `/activity`: one sentence per kind; filters in the URL; Older pages.
+- The shell's live centre replaces LiveRefresh:
+  - one Realtime channel on INSERT / UPDATE only;
+  - batched notifications: a toast and one polite live region at most every 10 s;
+  - an opt-in desktop notification with counts only;
+  - a polling fallback that says so.
+- Alerts on the Overview and in the bell; the two thresholds on Settings.
+- The invite link opens an accept page. A same-origin POST verifies the token.
+
+**Red first.**
+- `dash_members_invitations.sql` failed on a stack without 0045.
+- `dash_alerts_activity.sql` failed with its functions dropped.
+- The 14 → 16 Deno tests were shown to have teeth by 11 of 11 handler mutations.
+- Every web library test failed before its module existed: team, alerts, activity, notify, settings, roles, nav, the
+  auth routes, modal.
+
+**Found by the browser run on the real build.**
+- **Auth inserts an invited account first and sets `invited_at` in a second statement.** The insert-only link never
+  linked it, so the invitee signed in with no company. That was fail closed, but not working. The link now follows
+  `UPDATE OF invited_at`, proved by a case in Auth's order that failed red.
+- **The outcome of a remove or revoke vanished:** the row moved away and unmounted its form. The shell's flash note
+  clears itself through a server action, which refreshes the page at once, so it could not be reused. The Team page now
+  has its own single status region.
+
+**Independent review** (9 findings, none blocking). Each fix was written red first:
+- **Revoking left the emailed link working,** and a late click would strand the address. Revoke now deletes the
+  never-confirmed account Auth created, never a confirmed one or a member's (mutations M24–M26).
+- **The owner check ran before the company lock.** One lock is now taken in `team_owner` before the role is read
+  (VOLATILE); this also serialises the caps (a static check and M23).
+- **The invitee's address sat in audit rows,** which every member reads. Audit rows now name the invitation; owners
+  resolve the address through it (a mutation on its company scope).
+- **The invite link's GET used the token** (scanner prefetch, login CSRF). It now goes through an accept page and a
+  same-origin POST, and never replaces another signed-in session.
+- **The "7 days" copy outlived the link's ≤ 24 h.** The copy is honest now, with a "resend" cue.
+- **The removal message ignored `sessions_revoked`.** Messages now say what the database reported.
+- **Auth's own 429** is now mapped to the rate limit.
+- **The live region turned inert under the bell's panel.** It is portalled, and `inertOutside` leaves live regions
+  alone.
+- **The gateway's `verify_jwt` with asymmetric keys** is a deploy note.
+- Not changed: members reading `audit_log` directly (pre-existing; ASSUMPTIONS Q28).
+
+**Perf** (`dash_activity_perf.sql`, 100,000 audit rows plus 50,000 for another company). Every page answers in ≤ 6.2 ms
+(first page 2.7 ms, 30,000 rows deep 2.4 ms, a rare kind 5.7 ms), through the partial activity indexes.
+
+**Bytes.** Measured as every script and stylesheet a signed-in page loads, against the merged Stage 4 build:
+- JS about +10.7 KB raw / +3.2 KB gzip per route (`/` 256.7 → 259.9 KB gzip, `/inbox` 262.3 → 265.5);
+- CSS +10.2 KB raw / +2.6 KB gzip;
+- `/team` 260.7 KB and `/activity` 259.0 KB gzip.
+
+**Gates** (fresh isolated stack). All passed:
+- root vitest 2,201 tests, run after `git add`;
+- `typecheck`, `typecheck:trigger`, web tsc, and the production build with CI placeholders;
+- **52/52** SQL proofs;
+- `deno test` 16/16 and `deno check`;
+- `eval:replay` 85/85, `eval:ingest` 22/22, and `eval:ingest-e2e` / `eval:live-settings` the CI way;
+- `npm run trial` end to end (45 migrations);
+- **114/114** browser checks in our own headless Chromium. They cover:
+  - the invite through Mailpit, opened in a second browser;
+  - the role change on the next page;
+  - the last-owner refusal forced past the page;
+  - a revoked link that signs nobody in;
+  - a live request and an escalation in the other browser, and Realtime isolation between two companies;
+  - alerts;
+  - Activity's pages and filters;
+  - removal (signed out at once) and restore;
+  - no horizontal scroll at 390 / 1024 / 1440 in light and dark;
+  - no console error.
+
+For screenshots only, the seeded Dutch injection fixture was deleted from the local stack (another branch replaces it).
+
+**CI.** A `functions` job runs `deno test` and `deno check` (setup-deno v2.0.5, SHA-pinned). The root vitest never
+collects `supabase/functions`.
+
+**Not done here.** 0045, the function and the Auth settings on the hosted project are the owner's step
+(`docs/setup/dashboard-stage5-deploy.md`); so are stale FX / fuel alerts (P3a-2/3).
+
+---
+
 ## 2026-11-30 — English rate-import showcase (G10) and the README's demo GIF
 
 The owner's rule: everything shown publicly is English. The demo's rate-import walkthrough and the trial's sample
@@ -24,6 +289,8 @@ sheet showed G03, a German buy sheet; the README linked a GIF that did not exist
   pending-link exemption is removed.
 - G03 stays in the golden set as test data. Verified: vitest 2130/2130, typecheck, eval:replay 85/85, eval:ingest
   22/22, `demo:data --check`, the demo's typecheck, both builds, smoke and motion.
+
+---
 
 ## 2026-11-30 — dashboard Stage 4: independent review (1 blocker, 1 important, 6 more) — folded into 0044 before any live apply
 

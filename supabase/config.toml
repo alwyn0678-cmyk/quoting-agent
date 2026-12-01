@@ -232,7 +232,10 @@ enable_signup = true
 # addresses. If disabled, only the new email is required to confirm.
 double_confirm_changes = true
 # If enabled, users need to confirm their email address before signing in.
-enable_confirmations = false
+# On (no autoconfirm), and REQUIRED on the hosted project (docs/setup/dashboard-stage5-deploy.md): with autoconfirm, a
+# sign-up on an invited address gets a session from Auth itself. Every local account is created confirmed
+# (createUser email_confirm: true — seed_demo_login, the trial, the evals), so nothing here relies on autoconfirm.
+enable_confirmations = true
 # If enabled, users will need to reauthenticate or have logged in recently to change their password.
 secure_password_change = false
 # Controls the minimum amount of time that must pass before sending another signup confirmation or password reset email.
@@ -252,10 +255,12 @@ otp_expiry = 3600
 # admin_email = "admin@email.com"
 # sender_name = "Admin"
 
-# Uncomment to customize email template
-# [auth.email.template.invite]
-# subject = "You have been invited"
-# content_path = "./supabase/templates/invite.html"
+# The invite email (dashboard Stage 5, migration 0045): its link carries a one-time token hash to the dashboard's
+# /auth/callback, which verifies it server-side (verifyOtp type "invite") — the SSR pattern, no token in a URL fragment.
+# Hosted: the same template goes in Authentication → Email Templates (docs/setup/dashboard-stage5-deploy.md).
+[auth.email.template.invite]
+subject = "You have been invited to QuoteAgent"
+content_path = "./supabase/templates/invite.html"
 
 # Uncomment to customize notification email template
 # [auth.email.notification.password_changed]
@@ -393,6 +398,12 @@ deno_version = 2
 
 # [edge_runtime.secrets]
 # secret_key = "env(SECRET_VALUE)"
+
+# invite-member (dashboard Stage 5): the owner's invitation. The gateway verifies the caller's JWT before the function
+# runs, and the function verifies it again with Auth (getUser) — no unauthenticated request reaches its code. It needs no
+# secret: SUPABASE_URL, SUPABASE_ANON_KEY and SUPABASE_SERVICE_ROLE_KEY are provided by the platform.
+[functions.invite-member]
+verify_jwt = true
 
 [analytics]
 enabled = true

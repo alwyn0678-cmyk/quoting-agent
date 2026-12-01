@@ -49,7 +49,11 @@ insert into expected_tbl values
   -- update_company_settings (an owner) writes them. The history is read by owners and reviewers (RLS) and
   -- written only by the settings trigger; its own trigger refuses update/delete/truncate for every role.
   ('company_settings',         '', 'r', 'r'),
-  ('company_settings_history', '', 'r', '');
+  ('company_settings_history', '', 'r', ''),
+  -- 0045: invitations — at most one open per (company, address) — written by begin_invitation_as / resend_invitation_as /
+  -- invitation_sent_as / revoke_invitation and the auth.users trigger (as their owner) and read only by team_overview
+  -- (SECURITY DEFINER): no API role reads or writes it; the service role neither (invite-member goes through the _as RPCs).
+  ('member_invitations',       '', '', '');
 
 create temp table priv_failures (msg text) on commit drop;
 grant insert, select on priv_failures to service_role;

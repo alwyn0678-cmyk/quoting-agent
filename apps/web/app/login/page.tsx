@@ -13,7 +13,8 @@ import { Icon, Logo } from "../components/Icon";
  */
 export default function LoginPage({ searchParams }: { searchParams: Promise<{ error?: string | string[] }> }) {
   const params = use(searchParams);
-  const linkFailed = (Array.isArray(params.error) ? params.error[0] : params.error) != null;
+  const failure = Array.isArray(params.error) ? params.error[0] : params.error;
+  const linkFailed = failure != null;
   const [email, setEmail] = useState("");
   const [status, setStatus] = useState<"idle" | "sending" | "sent">("idle");
   const [error, setError] = useState<string | null>(null);
@@ -129,7 +130,9 @@ export default function LoginPage({ searchParams }: { searchParams: Promise<{ er
               {linkFailed && !error ? (
                 <p className="lg-err" role="alert">
                   <Icon name="alert" size={14} />
-                  That sign-in link expired or was already used. Send yourself a new one.
+                  {failure === "invite"
+                    ? "That invitation link expired or was already used. Ask your company's owner to resend the invitation."
+                    : "That sign-in link expired or was already used. Send yourself a new one."}
                 </p>
               ) : null}
               <form onSubmit={onSubmit} noValidate>

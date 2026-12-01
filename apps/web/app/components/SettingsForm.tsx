@@ -3,7 +3,7 @@
 import { startTransition, useActionState, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import {
   baseAfterSave, blankCarrierLabel, blankFuelSource, staleNotice, blankMarginRule, MAX_CARRIER_LABELS, CATEGORIES, CATEGORY_LABEL, CATEGORY_SHORT, KIND_HINT, CURRENCIES, docFromDraft, draftFromDoc, FUEL_SOURCE_LABEL, FUEL_SOURCES,
-  KIND_LABEL, KINDS, LANGUAGE_LABEL, LANGUAGES, MAX_FUEL_SERIES, MAX_MARGIN_RULES, MODES, TERMS_MAX,
+  ALERT_DAYS_MAX, ALERT_HOURS_MAX, KIND_LABEL, KINDS, LANGUAGE_LABEL, LANGUAGES, MAX_FUEL_SERIES, MAX_MARGIN_RULES, MODES, TERMS_MAX,
   type CompanySettingsDoc, type FieldErrors, type MarginRuleDraft, type SettingsDraft, type SettingsFormState,
 } from "../../src/lib/settings";
 import { clockIn, COMMON_TIME_ZONES, isTimeZone } from "../../src/lib/time-zone";
@@ -92,6 +92,19 @@ export function SettingsForm({ doc, version, editable, zones }: { doc: CompanySe
               <option key={z} value={z} label={(COMMON_TIME_ZONES as readonly string[]).includes(z) ? "Common" : undefined} />
             ))}
           </datalist>
+        </section>
+
+        <section className="sgroup" id="alerts">
+          <h2>Alerts</h2>
+          <p className="hint">Shown on the Overview and in the notification bell, for everyone in the company. Days follow the time zone above.</p>
+          <div className="fieldgrid">
+            <Field label="Rate snapshots ending within (days)" error={errors.alert_snapshot_days} hint={`An active rate whose last valid day is this close, or has passed (1–${ALERT_DAYS_MAX}).`}>
+              <input inputMode="numeric" value={draft.alert_snapshot_days} onChange={(e) => set("alert_snapshot_days", e.target.value)} />
+            </Field>
+            <Field label="Escalations waiting at least (hours)" error={errors.alert_escalation_hours} hint={`An escalated request nobody has handled for this long (1–${ALERT_HOURS_MAX}).`}>
+              <input inputMode="numeric" value={draft.alert_escalation_hours} onChange={(e) => set("alert_escalation_hours", e.target.value)} />
+            </Field>
+          </div>
         </section>
 
         <section className="sgroup">

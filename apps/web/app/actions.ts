@@ -9,6 +9,8 @@ import { createSupabaseServerClient } from "../lib/supabase/server";
 import { approveRequest, archiveRequest, unarchiveRequest, requeueRequest, type RpcCaller } from "../src/lib/approve";
 import { activateRateImport, activationState, getRateImport, rejectRateImport, rejectionReason } from "../src/lib/rates";
 import { describeSettingsError, docFromDraft, draftFromJson, updateCompanySettings, type SettingsFormState } from "../src/lib/settings";
+import { callInviteMember, describeTeamRefusal, readInviteForm, teamActMessage, type InviteCall, type InviteResult } from "../src/lib/team";
+import { ROLES, type Role } from "../src/lib/roles";
 
 /** Re-render every view a mutation can affect. */
 function revalidateAll(): void {
@@ -174,4 +176,71 @@ export async function saveSettingsAction(_prev: SettingsFormState, formData: For
     console.error("update_company_settings: RPC failed", error);
     return { status: "refused", message: describeSettingsError(error) };
   }
+}
+
+// ── the team (dashboard Stage 5, migration 0045) ─────────────────────────────────────────────────────────────────────
+/** A team form's state (useActionState): the outcome in one sentence, shown beside the form. `at` makes a repeat visible. */
+export type TeamFormState = { status: "idle" } | { status: "ok" | "refused"; message: string; at: number };
+
+/**
+ * invite-member, called with the signed-in owner's OWN session token. getUser() first re-validates the session with Auth
+ * (the proxy did too); the function validates the token again and the database checks the role and the company. The
+ * dashboard holds no service key: the function's platform service role sends the email.
+ */
+async function invokeInvite(call: InviteCall): Promise<InviteResult> {
+  const supabase = await createSupabaseServerClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  const token = user ? ((await supabase.auth.getSession()).data.session?.access_token ?? null) : null;
+  return callInviteMember(fetch, { url: process.env.NEXT_PUBLIC_SUPABASE_URL!, anonKey: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!, token }, call);
+}
+
+function revalidateTeam(): void {
+  revalidatePath("/team");
+  revalidatePath("/activity");
+}
+
+/** Invite a teammate (the owner's act; the form posts an address and a role, judged by the database). */
+export async function inviteAction(_prev: TeamFormState, formData: FormData): Promise<TeamFormState> {
+  const input = readInviteForm(formData);
+  if (!input) return { status: "refused", message: "Enter an email address and choose a role.", at: Date.now() };
+  const r = await invokeInvite({ action: "invite", ...input });
+  if (!r.ok) console.error("invite-member: the invitation was refused or failed");
+  revalidateTeam();
+  return { status: r.ok ? "ok" : "refused", message: r.message, at: Date.now() };
+}
+
+const TEAM_OPS = ["resend", "revoke", "role", "remove", "restore"] as const;
+type TeamOp = (typeof TEAM_OPS)[number];
+const isRole = (x: string): x is Role => (ROLES as readonly string[]).includes(x);
+
+/**
+ * One owner's act on a member or an invitation: resend (through invite-member), revoke an invitation, change a role,
+ * remove or restore a member (the 0045 RPCs, as the owner — each checks the role, the company and the last-owner rule).
+ * Everything posted is untrusted: the op is allowlisted, the ids are UUIDs, the role one of three; the database decides.
+ */
+export async function teamAction(_prev: TeamFormState, formData: FormData): Promise<TeamFormState> {
+  const op = String(formData.get("op") ?? "") as TeamOp;
+  const id = String(formData.get("id") ?? "").toLowerCase();
+  const role = String(formData.get("role") ?? "");
+  const done = (status: "ok" | "refused", message: string): TeamFormState => (revalidateTeam(), { status, message, at: Date.now() });
+  if (!(TEAM_OPS as readonly string[]).includes(op) || !UUID_RE.test(id) || (op === "role" && !isRole(role))) {
+    return { status: "refused", message: "The form could not be read — reload the page and try again.", at: Date.now() };
+  }
+  if (op === "resend") {
+    const r = await invokeInvite({ action: "resend", invitation_id: id });
+    return done(r.ok ? "ok" : "refused", r.message);
+  }
+  const supabase = await createSupabaseServerClient();
+  const { data, error } =
+    op === "revoke" ? await supabase.rpc("revoke_invitation", { p_invitation_id: id })
+    : op === "role" ? await supabase.rpc("set_member_role", { p_user_id: id, p_role: role })
+    : op === "remove" ? await supabase.rpc("remove_member", { p_user_id: id })
+    : await supabase.rpc("restore_member", { p_user_id: id });
+  if (error) {
+    console.error(`team ${op}: refused`, error.code, error.hint);
+    return done("refused", describeTeamRefusal(error));
+  }
+  return done("ok", teamActMessage(op, data, isRole(role) ? role : null));
 }

@@ -17,6 +17,8 @@ import { isCarrierLabel } from "../../../../packages/agents/src/pipeline/setting
 const MIGRATION = readFileSync(join(__dirname, "../../../../supabase/migrations/0040_company_settings_roles.sql"), "utf8");
 /** 0043 adds the company's time zone (the thirteenth key) and its one rule. */
 const MIGRATION_0043 = readFileSync(join(__dirname, "../../../../supabase/migrations/0043_overview_kpis.sql"), "utf8");
+/** 0045 adds the two alert thresholds (the fourteenth and fifteenth keys). */
+const MIGRATION_0045 = readFileSync(join(__dirname, "../../../../supabase/migrations/0045_team_alerts_activity.sql"), "utf8");
 
 /** The column defaults as a document (0040's = legacyTenantConfig, plus what later steps read; 0043's time zone). */
 const DEFAULTS: CompanySettingsDoc = {
@@ -25,6 +27,8 @@ const DEFAULTS: CompanySettingsDoc = {
   llm_caps: { per_call_usd: 0.5, daily_usd: 20, monthly_usd: 300 }, llm_enabled: true,
   retention: { raw_mail_days: 90, non_quote_mail_days: 30, pseudonymise_after_days: 90, receipts_years: 7, archive_of_record: false, commercial_years: 7, auto_purge: false },
   time_zone: "UTC",
+  alert_snapshot_days: 14,
+  alert_escalation_hours: 4,
 };
 const draft = (over: Partial<SettingsDraft> = {}): SettingsDraft => ({ ...draftFromDoc(DEFAULTS), ...over });
 const rule = (over: Partial<MarginRuleDraft> = {}): MarginRuleDraft => ({ ...blankMarginRule(), id: "air-12", mode: "AIR", value: "12", ...over });
@@ -41,12 +45,37 @@ describe("P3a-1 settings — the form's lists are core's and the database's", ()
     expect([...CATEGORIES]).toEqual(ChargeCategorySchema.options);
     expect([...KINDS]).toEqual(MarginRuleWireSchema.shape.kind.options);
   });
-  it("the document has exactly the keys update_company_settings requires (0040's twelve and 0043's time zone)", () => {
+  it("the document has exactly the keys update_company_settings requires (0040's twelve, 0043's time zone, 0045's alerts)", () => {
     const keys = MIGRATION.match(/c_keys\s+constant text\[\] := array\[([^\]]*)\]/)![1]!;
     const added = [...MIGRATION_0043.matchAll(/if not p \? '([a-z_]+)' then/g)].map((m) => m[1]!);
     expect(added).toEqual(["time_zone"]);
-    expect([...SETTINGS_KEYS].sort()).toEqual([...[...keys.matchAll(/'([^']*)'/g)].map((m) => m[1]!), ...added].sort());
+    const alerts = [...MIGRATION_0045.matchAll(/if not p \? '([a-z_]+)' then/g)].map((m) => m[1]!);
+    expect(alerts).toEqual(["alert_snapshot_days", "alert_escalation_hours"]);
+    expect([...SETTINGS_KEYS].sort()).toEqual([...[...keys.matchAll(/'([^']*)'/g)].map((m) => m[1]!), ...added, ...alerts].sort());
     expect(Object.keys(DEFAULTS).sort()).toEqual([...SETTINGS_KEYS].sort());
+  });
+});
+
+describe("0045 settings — the alert thresholds", () => {
+  it("round-trip as whole numbers, trimmed", () => {
+    const r = docFromDraft(draft({ alert_snapshot_days: " 21 ", alert_escalation_hours: "8" }));
+    expect(r.ok && [r.doc.alert_snapshot_days, r.doc.alert_escalation_hours]).toEqual([21, 8]);
+    expect(draftFromDoc(DEFAULTS)).toMatchObject({ alert_snapshot_days: "14", alert_escalation_hours: "4" });
+  });
+  it("the database's bounds: 1–90 days, 1–168 hours, whole numbers only", () => {
+    for (const ok of ["1", "90"]) expect(errorsOf(draft({ alert_snapshot_days: ok })).alert_snapshot_days, ok).toBeUndefined();
+    for (const bad of ["0", "91", "1.5", "", "fourteen", "-3"]) expect(errorsOf(draft({ alert_snapshot_days: bad })).alert_snapshot_days, bad).toMatch(/1 to 90/);
+    for (const ok of ["1", "168"]) expect(errorsOf(draft({ alert_escalation_hours: ok })).alert_escalation_hours, ok).toBeUndefined();
+    for (const bad of ["0", "169", "2.5", ""]) expect(errorsOf(draft({ alert_escalation_hours: bad })).alert_escalation_hours, bad).toMatch(/1 to 168/);
+    expect(MIGRATION_0045).toContain("between 1 and 90");
+    expect(MIGRATION_0045).toContain("between 1 and 168");
+  });
+  it("the posted draft must carry both as text", () => {
+    const d = draft();
+    expect(draftFromJson(JSON.stringify(d))!.alert_escalation_hours).toBe("4");
+    expect(draftFromJson(JSON.stringify({ ...d, alert_snapshot_days: 14 }))).toBeNull();
+    const { alert_escalation_hours: _omitted, ...without } = d;
+    expect(draftFromJson(JSON.stringify(without))).toBeNull();
   });
 });
 
